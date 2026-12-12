@@ -20,6 +20,7 @@ namespace perlin::bedrock {
         Session& operator=(const Session&) = delete;
 
         enum class SendResult { Sent, Failed, CipherError };
+
     private:
         friend class perlin::GameSession;
         SendResult SendLocked(uint32_t id, const std::vector<uint8_t>& body, bool reliable);

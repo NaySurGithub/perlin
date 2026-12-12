@@ -105,11 +105,13 @@ namespace perlin::gpu {
             if (glm::dot(tangent, tangent) < 1e-12f)
                 tangent = glm::cross(std::fabs(n.y) < 0.9f ? glm::vec3(0, 1, 0) : glm::vec3(1, 0, 0), n);
             tangent = glm::normalize(tangent);
-            const glm::vec3 bitangent = std::fabs(det) > 1e-10f ? (e2 * d1.x - e1 * d2.x) / det : glm::cross(n, tangent);
+            const glm::vec3 bitangent =
+                std::fabs(det) > 1e-10f ? (e2 * d1.x - e1 * d2.x) / det : glm::cross(n, tangent);
             const float handedness = PackTangentSign(glm::dot(glm::cross(n, tangent), bitangent));
             const float mid[2] = {(uv0.x + uv1.x + uv2.x) / 3.0f, (uv0.y + uv1.y + uv2.y) / 3.0f};
             const uint16_t normal[4] = {ToHalf(n.x), ToHalf(n.y), ToHalf(n.z), 0};
-            const uint16_t tang[4] = {ToHalf(tangent.x), ToHalf(tangent.y), ToHalf(tangent.z), ToHalf(handedness)};
+            const uint16_t tang[4] = {ToHalf(tangent.x), ToHalf(tangent.y), ToHalf(tangent.z),
+                                      ToHalf(handedness)};
             const uint16_t midBlock[4] = {0, 0, 0, 0};
             const uint32_t tri[3] = {i0, i1, i2};
             for (int k = 0; k < 3; k++) {
@@ -157,7 +159,8 @@ namespace perlin::gpu {
         static thread_local std::vector<Ready> ready;
         // Only called on the owning renderer thread, never recursively. No GPU
         // resources are owned by these vectors; discard their references on exit.
-        draws.clear(); ready.clear();
+        draws.clear();
+        ready.clear();
         for (const K kind : kinds) {
             draws.clear();
             const auto& bucket = externalByKind[static_cast<size_t>(kind)];
@@ -347,8 +350,9 @@ namespace perlin::gpu {
             for (const ExternalDraw* d : draws) {
                 Ready r;
                 const float alphaRef = shadowPass ? 0.1f : d->alphaRef;
-                const auto known =
-                    std::ranges::find_if(programByAlpha, [&](const auto& e) { return e.first == alphaRef; });
+                const auto known = std::ranges::find_if(programByAlpha, [&](const auto& e) {
+                    return e.first == alphaRef;
+                });
                 if (known != programByAlpha.end()) {
                     r.program = known->second;
                 } else {
@@ -360,11 +364,13 @@ namespace perlin::gpu {
                     continue;
                 Program& p = *r.program;
                 const conduit::texture_handle skin = d->texture ? d->texture : white;
-                const auto texKey = std::make_pair(static_cast<const Program*>(r.program),
-                                                   static_cast<uint64_t>(skin.value));
+                const auto texKey =
+                    std::make_pair(static_cast<const Program*>(r.program), static_cast<uint64_t>(skin.value));
                 if (!recentTextures.get(texKey, r.textures)) {
                     auto cachedGroup = std::lower_bound(textureGroups.begin(), textureGroups.end(), texKey,
-                                                        [](const auto& e, const TextureKey& k) { return e.first < k; });
+                                                        [](const auto& e, const TextureKey& k) {
+                                                            return e.first < k;
+                                                        });
                     if (cachedGroup == textureGroups.end() || cachedGroup->first != texKey) {
                         textureOverride = skin;
                         const conduit::bind_group_handle group = Textures(list, p, attached);
@@ -384,11 +390,13 @@ namespace perlin::gpu {
                 st.dst = d->additive ? conduit::blend_factor::one : conduit::blend_factor::inv_src_alpha;
                 st.srcA = conduit::blend_factor::one;
                 st.dstA = conduit::blend_factor::inv_src_alpha;
-                if (!shadowPass && d->premultiplied) st.src = conduit::blend_factor::one;
+                if (!shadowPass && d->premultiplied)
+                    st.src = conduit::blend_factor::one;
                 if (!shadowPass && d->customBlend) {
                     st.src = d->blendSrc;
                     st.dst = d->blendDst;
-                    st.srcA = d->blendSrc == conduit::blend_factor::src_alpha ? conduit::blend_factor::one : d->blendSrc;
+                    st.srcA = d->blendSrc == conduit::blend_factor::src_alpha ? conduit::blend_factor::one
+                                                                              : d->blendSrc;
                     st.dstA = d->blendDst;
                 }
                 if (!shadowPass && kind == K::Eyes) {
@@ -426,7 +434,8 @@ namespace perlin::gpu {
                 }
                 r.pipe = PipelineFor(p, st);
                 if (!r.textures || !r.pipe) {
-                    if (loggedMissing.insert(std::string("draw-state:") + programName + (shadowPass ? ":s" : ":m"))
+                    if (loggedMissing
+                            .insert(std::string("draw-state:") + programName + (shadowPass ? ":s" : ":m"))
                             .second)
                         Log("jshader", "{}: {} unavailable, draws skipped", programName,
                             !r.textures ? "texture bind group" : "pipeline");
@@ -436,11 +445,13 @@ namespace perlin::gpu {
                     r.slice = {};
                     r.slice.buffer = d->buffer;
                 } else {
-                    const ExternalDraw& geometry = d->geometrySource < queued.size() ? queued[d->geometrySource] : *d;
+                    const ExternalDraw& geometry =
+                        d->geometrySource < queued.size() ? queued[d->geometrySource] : *d;
                     if (geometry.ringStamp != frameStamp || !geometry.ring.data) {
                         geometry.ring = gpu.Ring(geometry.vertices.size(), 16);
                         if (geometry.ring.data) {
-                            std::memcpy(geometry.ring.data, geometry.vertices.data(), geometry.vertices.size());
+                            std::memcpy(geometry.ring.data, geometry.vertices.data(),
+                                        geometry.vertices.size());
                             geometry.ringStamp = frameStamp;
                         }
                     }
@@ -454,7 +465,8 @@ namespace perlin::gpu {
                 if (d->hasOffset) {
                     float* mv = r.state.modelView;
                     for (int rr = 0; rr < 3; rr++)
-                        mv[12 + rr] += mv[rr] * d->offset[0] + mv[4 + rr] * d->offset[1] + mv[8 + rr] * d->offset[2];
+                        mv[12 + rr] +=
+                            mv[rr] * d->offset[0] + mv[4 + rr] * d->offset[1] + mv[8 + rr] * d->offset[2];
                 }
                 r.state.renderStage = stage;
                 r.state.overrideEntity = true;
@@ -465,7 +477,8 @@ namespace perlin::gpu {
                 std::memcpy(r.state.entityColor, d->entityColor, sizeof(d->entityColor));
                 if (d->glintBlend) {
                     const float strength = std::sqrt(std::max(0.0f, d->glintStrength));
-                    for (int i = 0; i < 3; ++i) r.state.colorModulator[i] = strength;
+                    for (int i = 0; i < 3; ++i)
+                        r.state.colorModulator[i] = strength;
                 }
                 ready.push_back(r);
             }
@@ -483,7 +496,8 @@ namespace perlin::gpu {
             uint64_t boundOffset = 0;
             for (Ready& r : ready) {
                 if (!BindUniforms(list, *r.program, r.state)) {
-                    if (shadowPass && loggedMissing.insert(std::string("shadow-uniforms:") + programName).second)
+                    if (shadowPass &&
+                        loggedMissing.insert(std::string("shadow-uniforms:") + programName).second)
                         Log("jshader", "{}: uniform binding failed in the shadow pass", programName);
                     continue;
                 }
@@ -517,10 +531,12 @@ namespace perlin::gpu {
             if (anyStorage || !config.bufferObjects.empty())
                 StorageBarrier(list, *base);
         }
-        draws.clear(); ready.clear();
-        if (draws.capacity() > 16384) std::vector<const ExternalDraw*>().swap(draws);
-        if (ready.capacity() > 16384) std::vector<Ready>().swap(ready);
+        draws.clear();
+        ready.clear();
+        if (draws.capacity() > 16384)
+            std::vector<const ExternalDraw*>().swap(draws);
+        if (ready.capacity() > 16384)
+            std::vector<Ready>().swap(ready);
     }
-
 
 }

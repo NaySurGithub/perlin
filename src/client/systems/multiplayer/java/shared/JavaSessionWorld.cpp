@@ -26,7 +26,8 @@ namespace perlin {
             return javaPlay.blocks[value];
         auto& palette = blockPalette;
         const auto name = IsJava1122() ? java::v1122::BlockName(value) : java::LegacyBlock(value);
-        int32_t hash = palette.FindHashMatching(name, IsJava1122() ? java::v1122::BlockProperties(value) : java::LegacyProperties(value));
+        int32_t hash = palette.FindHashMatching(name, IsJava1122() ? java::v1122::BlockProperties(value)
+                                                                   : java::LegacyProperties(value));
         if (!hash && (value >> 4) == 30)
             hash = palette.FindHash("minecraft:cobweb", "", "");
         if (!hash && (value >> 4) == 165)
@@ -46,8 +47,9 @@ namespace perlin {
         const auto raw = reader.Get(x, y, z);
         if (!raw || !java::ContextualBlock(*raw))
             return;
-        const auto key = java::LegacyAppearanceKey(
-            *raw, [&](int dx, int dy, int dz) { return reader.Get(x + dx, y + dy, z + dz).value_or(0); });
+        const auto key = java::LegacyAppearanceKey(*raw, [&](int dx, int dy, int dz) {
+            return reader.Get(x + dx, y + dy, z + dz).value_or(0);
+        });
         auto found = javaPlay.appearanceCache.find(key);
         uint16_t mapped;
         if (found != javaPlay.appearanceCache.end())
@@ -120,8 +122,8 @@ namespace perlin {
                 return static_cast<int>(value->number);
             };
             auto x = coord("x"), y = coord("y"), z = coord("z");
-            if (!x || !y || !z || *y < 0 || *y >= 256 || *x < column->x * 16 ||
-                *x >= column->x * 16 + 16 || *z < column->z * 16 || *z >= column->z * 16 + 16)
+            if (!x || !y || !z || *y < 0 || *y >= 256 || *x < column->x * 16 || *x >= column->x * 16 + 16 ||
+                *z < column->z * 16 || *z >= column->z * 16 + 16)
                 continue;
             tiles.push_back({*x, *y, *z, std::move(nbt)});
         }
@@ -144,10 +146,14 @@ namespace perlin {
         JavaChunkStates states;
         std::vector<std::array<int, 3>> contextual;
         const auto section = [&](int y, const auto& cells) {
-            if (std::ranges::any_of(cells, [](auto state) { return state != 0; }))
+            if (std::ranges::any_of(cells, [](auto state) {
+                    return state != 0;
+                }))
                 states.sections[y] = std::make_shared<const JavaChunkStates::Section>(cells);
             std::array<uint16_t, 4096> mapped{};
-            java::ReorderSection(cells, mapped, [&](uint16_t state) { return JavaBlock(state); });
+            java::ReorderSection(cells, mapped, [&](uint16_t state) {
+                return JavaBlock(state);
+            });
             netLevel.SetSubChunk(x, z, y, mapped.data());
             for (int i = 0; i < 4096; ++i)
                 if (java::ContextualBlock(cells[i]))

@@ -29,7 +29,9 @@ struct Pool {
         values[entity & 0x7FF] = value;
         pages[page] = values;
     }
-    EntityMembership View() const { return {pages}; }
+    EntityMembership View() const {
+        return {pages};
+    }
 };
 
 int main(int argc, char** argv) {
@@ -69,7 +71,9 @@ int main(int argc, char** argv) {
                 queries.push_back(request);
                 return destination.View();
             },
-            [&](GroundJumpRequest request, uint32_t entity) { creates.emplace_back(request, entity); });
+            [&](GroundJumpRequest request, uint32_t entity) {
+                creates.emplace_back(request, entity);
+            });
         const bool equal =
             queries == std::vector{routes[words[5]]} && creates.size() == words[6] &&
             (creates.empty() ? words[7] == 0 : creates.front() == std::pair{routes[words[5]], words[7]});

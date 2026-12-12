@@ -288,9 +288,15 @@ static void Predictions() {
     Check(PlacedState(17, 2, 5, 0.f, 0.f) == ((17 << 4) | 6) &&
               PlacedState(35, 14, 1, 0.f, 0.f) == ((35 << 4) | 14),
           "log axis and wool colour");
-    const auto air = [](int, int, int) -> uint16_t { return 0; };
-    const auto stone = [](int, int y, int) -> uint16_t { return y == 63 ? 1 << 4 : 0; };
-    const auto dirt = [](int, int y, int) -> uint16_t { return y == 63 ? 3 << 4 : 0; };
+    const auto air = [](int, int, int) -> uint16_t {
+        return 0;
+    };
+    const auto stone = [](int, int y, int) -> uint16_t {
+        return y == 63 ? 1 << 4 : 0;
+    };
+    const auto dirt = [](int, int y, int) -> uint16_t {
+        return y == 63 ? 3 << 4 : 0;
+    };
     Check(!CanPlaceAt(50, 0, 64, 0, 1, air) && CanPlaceAt(50, 0, 64, 0, 1, stone), "torch support");
     Check(!CanPlaceAt(38, 0, 64, 0, 1, stone) && CanPlaceAt(38, 0, 64, 0, 1, dirt), "flower soil");
     Check(Replaceable(31 << 4) && !Replaceable(38 << 4) && Replaceable(78 << 4) &&

@@ -23,10 +23,38 @@ namespace {
         extra.hasNbt = proto::ItemExtraDataWithoutBlockingTickHasNbt::True;
         extra.nbt.emplace();
         extra.nbt->version = 1;
-        extra.nbt->nbt.bytes = {
-            10, 0, 0, 9, 4, 0, 'e', 'n', 'c', 'h', 10, 1, 0, 0, 0,
-            2, 2, 0, 'i', 'd', static_cast<uint8_t>(enchant), static_cast<uint8_t>(enchant >> 8),
-            2, 3, 0, 'l', 'v', 'l', static_cast<uint8_t>(level), static_cast<uint8_t>(level >> 8), 0, 0};
+        extra.nbt->nbt.bytes = {10,
+                                0,
+                                0,
+                                9,
+                                4,
+                                0,
+                                'e',
+                                'n',
+                                'c',
+                                'h',
+                                10,
+                                1,
+                                0,
+                                0,
+                                0,
+                                2,
+                                2,
+                                0,
+                                'i',
+                                'd',
+                                static_cast<uint8_t>(enchant),
+                                static_cast<uint8_t>(enchant >> 8),
+                                2,
+                                3,
+                                0,
+                                'l',
+                                'v',
+                                'l',
+                                static_cast<uint8_t>(level),
+                                static_cast<uint8_t>(level >> 8),
+                                0,
+                                0};
         item.extra = std::move(extra);
         return item;
     }
@@ -38,7 +66,9 @@ namespace {
         item.componentBased = true;
         item.version = proto::ItemstatesEntryVersion::DataDriven;
         net::WriteStream stream(item.nbt.bytes);
-        const auto byte = [&](uint8_t value) { stream.u8(value); };
+        const auto byte = [&](uint8_t value) {
+            stream.u8(value);
+        };
         const auto text = [&](std::string value) {
             uint32_t length = static_cast<uint32_t>(value.size());
             stream.varint(length);
@@ -73,8 +103,12 @@ namespace {
         auto item = EnchantedUseItem(10, 0, 0);
         auto& bytes = std::get<proto::ItemExtraDataWithoutBlockingTick>(item.extra).nbt->nbt.bytes;
         const std::string name = "minecraft:arrow";
-        bytes = {10, 0, 0, 10, 11, 0, 'c', 'h', 'a', 'r', 'g', 'e', 'd', 'I', 't', 'e', 'm',
-                 8, 4, 0, 'N', 'a', 'm', 'e', static_cast<uint8_t>(name.size()), 0};
+        bytes = {10,  0,   0,   10,  11,
+                 0,   'c', 'h', 'a', 'r',
+                 'g', 'e', 'd', 'I', 't',
+                 'e', 'm', 8,   4,   0,
+                 'N', 'a', 'm', 'e', static_cast<uint8_t>(name.size()),
+                 0};
         bytes.insert(bytes.end(), name.begin(), name.end());
         bytes.insert(bytes.end(), {1, 5, 0, 'C', 'o', 'u', 'n', 't', 1, 0, 0});
         return item;
@@ -83,7 +117,9 @@ namespace {
     struct UseRig : selftest::InteractionRig {
         GameSession session;
         struct Air final : physics::World {
-            physics::BlockShape Query(int, int, int) const override { return {}; }
+            physics::BlockShape Query(int, int, int) const override {
+                return {};
+            }
         } air;
         int attempts = 0, releases = 0, starts = 0;
         std::optional<proto::PlayerAuthInputPacket> lastMovement;
@@ -97,9 +133,9 @@ namespace {
             player.ReplayPlace(0.5, 64, 0.5);
             proto::ItemRegistryPacket registry;
             int16_t id = 10;
-            for (const char* name : {"minecraft:crossbow", "minecraft:arrow", "minecraft:trident",
-                                     "minecraft:apple", "minecraft:stone", "minecraft:ender_pearl",
-                                     "minecraft:wind_charge", "minecraft:bow"}) {
+            for (const char* name :
+                 {"minecraft:crossbow", "minecraft:arrow", "minecraft:trident", "minecraft:apple",
+                  "minecraft:stone", "minecraft:ender_pearl", "minecraft:wind_charge", "minecraft:bow"}) {
                 proto::ItemstatesEntry item;
                 item.name = name;
                 item.runtimeId = id++;
@@ -120,9 +156,11 @@ namespace {
                 if (id == proto::InventoryTransactionPacket::kId) {
                     proto::InventoryTransactionPacket packet;
                     decoded &= proto::Read(stream, packet) && stream.remaining() == 0;
-                    if (const auto* use = std::get_if<proto::TransactionUseItem>(&packet.transaction.transactionData))
+                    if (const auto* use =
+                            std::get_if<proto::TransactionUseItem>(&packet.transaction.transactionData))
                         attempts += use->actionType == proto::TransactionUseItemActionType::ClickAir;
-                    releases += packet.transaction.transactionType == proto::TransactionTransactionType::ItemRelease;
+                    releases +=
+                        packet.transaction.transactionType == proto::TransactionTransactionType::ItemRelease;
                 } else if (id == proto::PlayerAuthInputPacket::kId) {
                     proto::PlayerAuthInputPacket packet;
                     decoded &= proto::Read(stream, packet) && stream.remaining() == 0;
@@ -133,7 +171,9 @@ namespace {
             });
         }
 
-        ~UseRig() { session.SetSentTap({}); }
+        ~UseRig() {
+            session.SetSentTap({});
+        }
 
         void Held(const proto::ItemV4& item, const std::string& name) {
             proto::InventorySlotPacket slot;
@@ -154,14 +194,14 @@ namespace {
             interactionPlayer.UpdateEatingAndDrinking(frame, session);
             MovementProtocolTestAccess::Tick(player, session, inputManager, camera, air);
             if (blockUse)
-                interaction::InteractionTestAccess::BlockUse(
-                    interactionPlayer, frame, View(false), hudState.hotbar[hudState.selectedSlot]);
+                interaction::InteractionTestAccess::BlockUse(interactionPlayer, frame, View(false),
+                                                             hudState.hotbar[hudState.selectedSlot]);
         }
     };
 }
 
 namespace perlin::selftest {
-void CheckHeldItemUse(Checker& t) {
+    void CheckHeldItemUse(Checker& t) {
         {
             UseRig r;
             r.Held(EnchantedUseItem(17, 0, 0), "minecraft:bow");
@@ -273,9 +313,10 @@ void CheckHeldItemUse(Checker& t) {
                 registry.itemstates.push_back(CustomUseItem(hasComponent, configured));
                 r.session.InjectIncoming(registry.kId, net::Encode(registry));
                 CustomItemDef definition;
-                t.Check(selftest::G().serverBlocks.Item("test:timed_use", definition) &&
-                            definition.useTicks == 40 && definition.useMovementModifier == expected,
-                        "received custom use metadata preserves explicit and component-dependent default modifiers");
+                t.Check(
+                    selftest::G().serverBlocks.Item("test:timed_use", definition) &&
+                        definition.useTicks == 40 && definition.useMovementModifier == expected,
+                    "received custom use metadata preserves explicit and component-dependent default modifiers");
                 r.Held(EnchantedUseItem(90, 0, 0), "test:timed_use");
                 r.input.OnKeyDown(r.options.GetKey(Action::Forward).code);
                 r.input.OnMouseDown(Mouse::Right);
@@ -300,8 +341,9 @@ void CheckHeldItemUse(Checker& t) {
             r.input.OnMouseDown(Mouse::Right);
             r.Frame();
             r.Frame(false);
-            t.Check(r.decoded && r.attempts == 1 && r.starts == 0 && !r.interactionPlayer.usingItem,
-                    "dry Riptide sends the air-use attempt without starting held use or a movement start flag");
+            t.Check(
+                r.decoded && r.attempts == 1 && r.starts == 0 && !r.interactionPlayer.usingItem,
+                "dry Riptide sends the air-use attempt without starting held use or a movement start flag");
             r.input.OnMouseUp(Mouse::Right);
             r.Frame(false);
             t.Equal(r.releases, 0, "a rejected dry Riptide use has no active charge to release");
@@ -313,19 +355,22 @@ void CheckHeldItemUse(Checker& t) {
             r.Frame();
             for (int tick = 0; tick < 5; ++tick)
                 r.Frame(false);
-            t.Check(r.interactionPlayer.usingItem && r.starts == 1 && r.attempts == 1,
-                    "Quick Charge III starts one crossbow use and remains active before its duration elapses");
+            t.Check(
+                r.interactionPlayer.usingItem && r.starts == 1 && r.attempts == 1,
+                "Quick Charge III starts one crossbow use and remains active before its duration elapses");
             r.Held(EnchantedUseItem(10, 35, 5), "minecraft:crossbow");
             r.Frame(false);
             t.Check(r.interactionPlayer.usingItem,
                     "an enchantment update does not replace the duration captured for an already active use");
             for (int tick = 0; tick < 10; ++tick)
                 r.Frame(false);
-            t.Check(r.decoded && !r.interactionPlayer.usingItem && r.releases == 0 && r.attempts == 1,
-                    "crossbow timer completion stops local use without inventing a release or second transaction");
+            t.Check(
+                r.decoded && !r.interactionPlayer.usingItem && r.releases == 0 && r.attempts == 1,
+                "crossbow timer completion stops local use without inventing a release or second transaction");
             r.input.OnMouseUp(Mouse::Right);
             r.Frame(false);
-            t.Equal(r.releases, 0, "releasing after timed completion cannot duplicate completion as a release");
+            t.Equal(r.releases, 0,
+                    "releasing after timed completion cannot duplicate completion as a release");
             r.input.OnMouseDown(Mouse::Right);
             r.Frame();
             r.Frame(false);
@@ -348,9 +393,8 @@ void CheckHeldItemUse(Checker& t) {
                     "manual release still cancels a retained negative-duration use exactly once");
         }
         {
-            for (const auto& [id, name, duration] :
-                 {std::tuple{int16_t{15}, "minecraft:ender_pearl", 20},
-                  std::tuple{int16_t{16}, "minecraft:wind_charge", 10}}) {
+            for (const auto& [id, name, duration] : {std::tuple{int16_t{15}, "minecraft:ender_pearl", 20},
+                                                     std::tuple{int16_t{16}, "minecraft:wind_charge", 10}}) {
                 UseRig r;
                 auto stack = EnchantedUseItem(id, 0, 0);
                 stack.count = 3;
@@ -365,9 +409,10 @@ void CheckHeldItemUse(Checker& t) {
                     interaction::InteractionTestAccess::ReadyUseRepeat(r.interactionPlayer);
                     r.Frame();
                 }
-                t.Check(r.session.GetInventory().hotbar[0].count == 2 &&
-                            r.session.ItemCooldownTicks(name) == 1 && r.starts == 0,
-                        "retained held-throw attempts cannot consume another item while cooldown remains active");
+                t.Check(
+                    r.session.GetInventory().hotbar[0].count == 2 && r.session.ItemCooldownTicks(name) == 1 &&
+                        r.starts == 0,
+                    "retained held-throw attempts cannot consume another item while cooldown remains active");
                 interaction::InteractionTestAccess::ReadyUseRepeat(r.interactionPlayer);
                 r.Frame();
                 t.Check(r.session.GetInventory().hotbar[0].count == 1 &&
@@ -384,8 +429,9 @@ void CheckHeldItemUse(Checker& t) {
                     interaction::InteractionTestAccess::ReadyUseRepeat(r.interactionPlayer);
                     r.Frame();
                 }
-                t.Check(r.attempts == attempts && r.releases == 0,
-                        "an empty thrown stack clears the retained intention without creating a release transaction");
+                t.Check(
+                    r.attempts == attempts && r.releases == 0,
+                    "an empty thrown stack clears the retained intention without creating a release transaction");
             }
         }
         {
@@ -413,15 +459,17 @@ void CheckHeldItemUse(Checker& t) {
                     finished();
                 }
                 r.Frame(false);
-                t.Check(r.interactionPlayer.usingItem && r.releases == 0,
-                        "charge-finish cancels retained input without fabricating a release or cancelling the active timer");
+                t.Check(
+                    r.interactionPlayer.usingItem && r.releases == 0,
+                    "charge-finish cancels retained input without fabricating a release or cancelling the active timer");
                 for (int tick = 0; tick < 35; ++tick) {
                     interaction::InteractionTestAccess::ReadyUseRepeat(r.interactionPlayer);
                     r.Frame();
                 }
-                t.Check(r.decoded && r.attempts == 1 && r.starts == 1 && r.releases == 0 &&
-                            !r.interactionPlayer.usingItem && !r.session.TakeChargedItemUseReset(),
-                        "charged-item event and NBT in either order prevent same-press crossbow auto-fire after completion");
+                t.Check(
+                    r.decoded && r.attempts == 1 && r.starts == 1 && r.releases == 0 &&
+                        !r.interactionPlayer.usingItem && !r.session.TakeChargedItemUseReset(),
+                    "charged-item event and NBT in either order prevent same-press crossbow auto-fire after completion");
                 r.input.OnMouseUp(Mouse::Right);
                 r.Frame();
                 r.input.OnMouseDown(Mouse::Right);
@@ -432,8 +480,9 @@ void CheckHeldItemUse(Checker& t) {
                     interaction::InteractionTestAccess::ReadyUseRepeat(r.interactionPlayer);
                     r.Frame();
                 }
-                t.Check(r.attempts == 2 && r.releases == 0,
-                        "the completed charge latch cannot restart loaded firing after physical release and a fresh press");
+                t.Check(
+                    r.attempts == 2 && r.releases == 0,
+                    "the completed charge latch cannot restart loaded firing after physical release and a fresh press");
             }
         }
         {
@@ -449,17 +498,19 @@ void CheckHeldItemUse(Checker& t) {
             r.hudState.hotbar[0].aux = 7;
             r.hudState.food = 20;
             r.Frame(false);
-            t.Check(r.interactionPlayer.usingItem && r.attempts == 1 && r.releases == 0 &&
-                        MovementProtocolTestAccess::ItemSlow(r.player),
-                    "nonempty count, aux and hunger changes preserve active food use and its movement slowdown");
+            t.Check(
+                r.interactionPlayer.usingItem && r.attempts == 1 && r.releases == 0 &&
+                    MovementProtocolTestAccess::ItemSlow(r.player),
+                "nonempty count, aux and hunger changes preserve active food use and its movement slowdown");
             r.hudState.hotbar[1] = r.hudState.hotbar[0];
             r.Press(static_cast<Action>(static_cast<int>(Action::Hotbar1) + 1));
             FrameContext hotbarFrame;
             hotbarFrame.live = &r.session;
             interaction::InteractionTestAccess::Hotbar(r.interactionPlayer, hotbarFrame);
-            t.Check(!r.interactionPlayer.usingItem && r.releases == 0 && r.hudState.selectedSlot == 1 &&
-                        !MovementProtocolTestAccess::ItemSlow(r.player),
-                    "changing slots cancels the old use locally without releasing a weapon or sending a consume");
+            t.Check(
+                !r.interactionPlayer.usingItem && r.releases == 0 && r.hudState.selectedSlot == 1 &&
+                    !MovementProtocolTestAccess::ItemSlow(r.player),
+                "changing slots cancels the old use locally without releasing a weapon or sending a consume");
             r.Frame(false);
             t.Check(r.attempts == 1 && r.releases == 0,
                     "a held key cannot reuse an old use timer after selection changes");
@@ -476,5 +527,5 @@ void CheckHeldItemUse(Checker& t) {
             t.Check(r.decoded && r.starts == 0 && r.attempts == 1,
                     "a failed air-use send cannot leak StartUsingItem into a later movement packet");
         }
-}
+    }
 }

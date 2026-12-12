@@ -76,23 +76,27 @@ namespace perlin {
                 chunkDispatchLevel = previousLevel;
                 chunkDispatchGeneration = previousGeneration;
             }
+
         private:
             const Level* previousLevel;
             uint64_t previousGeneration;
         };
 
-}
-        uint64_t GameSession::ReceivedChunkGeneration(const Level& level) {
-            return chunkDispatchLevel == &level ? chunkDispatchGeneration : level.IngestGeneration();
-        }
+    }
+    uint64_t GameSession::ReceivedChunkGeneration(const Level& level) {
+        return chunkDispatchLevel == &level ? chunkDispatchGeneration : level.IngestGeneration();
+    }
     void GameSession::StartChunkWorker() {
-        if (chunkPipeline.thread.joinable()) return;
+        if (chunkPipeline.thread.joinable())
+            return;
         {
             std::lock_guard lock(chunkPipeline.mutex);
             chunkPipeline.stop = false;
         }
         if (!chunkPipeline.decodePool)
-            chunkPipeline.decodePool = std::make_unique<ThreadPool>(WorkerOverride(std::getenv("PERLIN_DECODE_THREADS"), DefaultRenderWorkers().decode, 0, 32), true, "perlin-decode");
+            chunkPipeline.decodePool = std::make_unique<ThreadPool>(
+                WorkerOverride(std::getenv("PERLIN_DECODE_THREADS"), DefaultRenderWorkers().decode, 0, 32),
+                true, "perlin-decode");
         chunkPipeline.thread = std::thread([this] {
             NameThisThread("perlin-chunknet");
             ChunkWorkerMain();
@@ -113,16 +117,19 @@ namespace perlin {
         if (chunkPipeline.thread.joinable())
             chunkPipeline.thread.join();
         // A subsequent start must get live workers, not a stopped pool.
-        if (chunkPipeline.decodePool) chunkPipeline.decodePool->Stop();
+        if (chunkPipeline.decodePool)
+            chunkPipeline.decodePool->Stop();
         chunkPipeline.decodePool.reset();
     }
 
     void GameSession::QueueChunkPacket(uint32_t id, const std::vector<uint8_t>& body,
-                                           const net::context::Settings& codec) {
+                                       const net::context::Settings& codec) {
         {
             std::lock_guard lock(chunkPipeline.mutex);
-            if (chunkPipeline.stop) return;
-            chunkPipeline.in.push_back({id, body, codec, ReceivedChunkGeneration(netLevel), ++chunkPipeline.submitted, chunkPipeline.cancellation});
+            if (chunkPipeline.stop)
+                return;
+            chunkPipeline.in.push_back({id, body, codec, ReceivedChunkGeneration(netLevel),
+                                        ++chunkPipeline.submitted, chunkPipeline.cancellation});
             chunkPipeline.queuedBytes += body.size();
         }
         chunkPipeline.cv.notify_one();
@@ -163,10 +170,12 @@ namespace perlin {
         ++chunkPipeline.barrierWaiters;
         chunkPipeline.completionCv.notify_all();
         chunkPipeline.completionCv.wait(lock, [&] {
-            return chunkPipeline.completed >= watermark || chunkPipeline.cancellation != cancellation || chunkPipeline.stop;
+            return chunkPipeline.completed >= watermark || chunkPipeline.cancellation != cancellation ||
+                   chunkPipeline.stop;
         });
         --chunkPipeline.barrierWaiters;
-        if (chunkPipeline.cancellation != cancellation || chunkPipeline.stop || generation != netLevel.IngestGeneration())
+        if (chunkPipeline.cancellation != cancellation || chunkPipeline.stop ||
+            generation != netLevel.IngestGeneration())
             return ChunkBarrierResult::Cancelled;
         return ChunkBarrierResult::Ready;
     }
@@ -182,7 +191,9 @@ namespace perlin {
                 std::unique_lock lock(chunkPipeline.mutex);
                 chunkPipeline.busy = false;
                 chunkPipeline.completionCv.notify_all();
-                chunkPipeline.cv.wait(lock, [&] { return chunkPipeline.stop || !chunkPipeline.in.empty(); });
+                chunkPipeline.cv.wait(lock, [&] {
+                    return chunkPipeline.stop || !chunkPipeline.in.empty();
+                });
                 if (chunkPipeline.stop) {
                     chunkPipeline.workerId = {};
                     chunkPipeline.completionCv.notify_all();
@@ -233,7 +244,9 @@ namespace perlin {
         std::lock_guard<std::mutex> lk(reqMutex);
         // A publisher radius reduction can remove tens of thousands of
         // columns. Sweep each request container once, not once per column.
-        std::erase_if(chunkPipeline.columns, [&](const auto& entry) { return outside(entry.first); });
+        std::erase_if(chunkPipeline.columns, [&](const auto& entry) {
+            return outside(entry.first);
+        });
         seenColumns.EraseOutside(centerX, centerZ, radius);
         chunkPipeline.loadOrder.ForgetOutside(centerX, centerZ, radius);
         ForgetColumnRequestsIf(outside, false);
@@ -243,14 +256,21 @@ namespace perlin {
     // actual queued requests in sync; erased requestedSlots alone did not stop
     // the nearest queues from sending stale subchunk requests.
     void GameSession::ForgetColumnRequestsIf(const std::function<bool(const ChunkPos&)>& discard,
-                                                bool forgetLoadOrder) {
-        if (forgetLoadOrder) chunkPipeline.loadOrder.ForgetColumnsIf(discard);
-        std::erase_if(chunkPipeline.changes, [&](const auto& entry) { return discard(entry.first); });
+                                             bool forgetLoadOrder) {
+        if (forgetLoadOrder)
+            chunkPipeline.loadOrder.ForgetColumnsIf(discard);
+        std::erase_if(chunkPipeline.changes, [&](const auto& entry) {
+            return discard(entry.first);
+        });
         const auto inColumn = [&](const std::tuple<int, int, int, int>& key) {
             return discard({std::get<1>(key), std::get<3>(key)});
         };
-        std::erase_if(chunkPipeline.inflight, [&](const auto& entry) { return inColumn(entry.first); });
-        std::erase_if(chunkPipeline.retries, [&](const auto& entry) { return inColumn(entry.first); });
+        std::erase_if(chunkPipeline.inflight, [&](const auto& entry) {
+            return inColumn(entry.first);
+        });
+        std::erase_if(chunkPipeline.retries, [&](const auto& entry) {
+            return inColumn(entry.first);
+        });
         std::erase_if(chunkPipeline.requestedSlots, inColumn);
         chunkPipeline.reqQueue.EraseIf(inColumn);
         chunkPipeline.reqQueueFar.EraseIf(inColumn);
@@ -260,15 +280,16 @@ namespace perlin {
     }
 
     void GameSession::OnGamePacket(uint32_t id, const std::vector<uint8_t>& body, bool injected) {
-        if (Cancelled()) return;
+        if (Cancelled())
+            return;
         const net::context::Settings codec = PacketCodecSettings();
         const net::context::ScopedSettings codecScope(codec);
         networkStats.diagPackets++;
         networkStats.rxBytes += body.size();
         networkStats.diagLastId = id;
         networkStats.lastPacketMs = std::chrono::duration_cast<std::chrono::milliseconds>(
-                           std::chrono::steady_clock::now().time_since_epoch())
-                           .count();
+                                        std::chrono::steady_clock::now().time_since_epoch())
+                                        .count();
         {
             std::lock_guard<std::mutex> lk(networkStats.idCountMutex);
             networkStats.idCounts[id]++;
@@ -329,7 +350,8 @@ namespace perlin {
             if (barrier == ChunkBarrierResult::Cancelled)
                 return;
             if (barrier == ChunkBarrierResult::Reentrant) {
-                Log("chunk", "cancelled reentrant world-reading packet {} from the chunk worker", PacketName(id));
+                Log("chunk", "cancelled reentrant world-reading packet {} from the chunk worker",
+                    PacketName(id));
                 return;
             }
             std::lock_guard commitLock(chunkPipeline.commitMutex);

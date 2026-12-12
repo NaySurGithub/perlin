@@ -34,7 +34,9 @@ int main(int argc, char** argv) {
         std::string extra;
         if (row >> extra)
             return 1;
-        const auto f = [&](int i) { return std::bit_cast<float>(words[i]); };
+        const auto f = [&](int i) {
+            return std::bit_cast<float>(words[i]);
+        };
         const auto check = [&](uint32_t actual, int expected) {
             if (actual != words[expected]) {
                 if (failures < 20)

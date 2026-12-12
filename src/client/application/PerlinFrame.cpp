@@ -59,7 +59,9 @@ namespace perlin {
             return;
         }
         struct Apartment {
-            ~Apartment() { RoUninitialize(); }
+            ~Apartment() {
+                RoUninitialize();
+            }
         } apartmentScope;
         Log("uwp", "render thread apartment ready");
 #endif
@@ -72,8 +74,7 @@ namespace perlin {
         while (renderRunning && platform->isRunning && !args.headless) {
             int w = 0, h = 0;
             platform->GetFramebufferSize(w, h);
-            if (!platform->WindowMinimized() && w > 0 && h > 0 &&
-                platform->GetNativeWindowInfo().window)
+            if (!platform->WindowMinimized() && w > 0 && h > 0 && platform->GetNativeWindowInfo().window)
                 break;
             std::this_thread::sleep_for(std::chrono::milliseconds(20));
         }
@@ -99,18 +100,22 @@ namespace perlin {
         Log("uwp", "render services initialized; entering frame loop");
 #endif
 #ifdef __EMSCRIPTEN__
-        RunWebMainLoop([this] { return renderRunning && platform->isRunning ? (FrameStep(), true) : false; },
-                       [this] { TearDownRenderThread(); },
-                       [this] {
-                           const bool exporting = replayStudio.Exporting();
-                           const bool minimized = !exporting && platform->WindowMinimized();
-                           const bool background = !exporting && !platform->WindowFocused();
-                           const int cap =
-                               web_detail::FrameCap(modHost.ModFrameLimit(options.EffectiveFpsCap()),
-                                                    options.backgroundFps, background, minimized, exporting);
-                           return web_detail::ChooseSchedule(options.vsync && !exporting, cap,
-                                                             loop->webWaitingForGpu, background || minimized);
-                       });
+        RunWebMainLoop(
+            [this] {
+                return renderRunning && platform->isRunning ? (FrameStep(), true) : false;
+            },
+            [this] {
+                TearDownRenderThread();
+            },
+            [this] {
+                const bool exporting = replayStudio.Exporting();
+                const bool minimized = !exporting && platform->WindowMinimized();
+                const bool background = !exporting && !platform->WindowFocused();
+                const int cap = web_detail::FrameCap(modHost.ModFrameLimit(options.EffectiveFpsCap()),
+                                                     options.backgroundFps, background, minimized, exporting);
+                return web_detail::ChooseSchedule(options.vsync && !exporting, cap, loop->webWaitingForGpu,
+                                                  background || minimized);
+            });
 #else
         while (renderRunning && platform->isRunning)
             FrameStep();
@@ -224,9 +229,9 @@ namespace perlin {
     bool Perlin::SyncEmbeddedPause() {
 #ifdef PERLIN_SINGLEPLAYER
         if (singleplayerServer) {
-            const bool localWorld = inSingleplayer && sessionReady && session &&
-                !session->IsReplay() && !session->Transferring() && session->Initialized() &&
-                session->GetState() == GameSession::State::InGame;
+            const bool localWorld = inSingleplayer && sessionReady && session && !session->IsReplay() &&
+                                    !session->Transferring() && session->Initialized() &&
+                                    session->GetState() == GameSession::State::InGame;
             const bool paused = localWorld && pause.IsOpen();
             const bool applied = singleplayerServer->SetPaused(paused) && paused;
             if (session)
@@ -651,8 +656,12 @@ namespace perlin {
             if (canGenerate)
                 fgPacer.Pump(
                     idleUntil,
-                    [&](int i, int n, double phase) { return renderer->PresentGenerated(i, n, phase); },
-                    [&] { return renderer->GeneratedFrameSlotReady(); });
+                    [&](int i, int n, double phase) {
+                        return renderer->PresentGenerated(i, n, phase);
+                    },
+                    [&] {
+                        return renderer->GeneratedFrameSlotReady();
+                    });
         }
         if (frame::Profiler::Get().Enabled()) {
             if (const double gpuMs = renderer->LastGpuMs(); gpuMs >= 0)
@@ -873,7 +882,9 @@ namespace perlin {
                 minimizedSince = frameStart;
             } else if (!trimmed && frameStart - minimizedSince > std::chrono::seconds(5)) {
                 trimmed = true;
-                tasks.Run([] { TrimMemory(true); });
+                tasks.Run([] {
+                    TrimMemory(true);
+                });
             }
             loop->frameStatsAway = background || minimized;
             const int cap = minimized ? 5 : background ? options.backgroundFps : 0;

@@ -11,27 +11,31 @@ namespace perlin {
         // Query neighbor-dependent shapes (fences, doors, walls), including boxes
         // that extend out of the block cell. Unknown chunks remain solid.
         entities.SetItemCollider([collision = LevelCollision(netLevel, nullptr)](
-            double x0, double y0, double z0, double x1, double y1, double z1) {
+                                     double x0, double y0, double z0, double x1, double y1, double z1) {
             for (int bx = static_cast<int>(std::floor(x0)); bx <= static_cast<int>(std::floor(x1)); ++bx)
                 for (int bz = static_cast<int>(std::floor(z0)); bz <= static_cast<int>(std::floor(z1)); ++bz)
-                    for (int by = static_cast<int>(std::floor(y0)) - 1; by <= static_cast<int>(std::floor(y1)); ++by) {
+                    for (int by = static_cast<int>(std::floor(y0)) - 1;
+                         by <= static_cast<int>(std::floor(y1)); ++by) {
                         const auto shape = collision.CollisionQuery(bx, by, bz);
                         const auto offset = shape.OffsetAt(bx, by, bz);
                         for (const auto& local : shape.boxes) {
                             const auto b = local.Offset(offset.x, offset.y, offset.z);
                             if (x0 < bx + b.x1 && x1 > bx + b.x0 && y0 < by + b.y1 && y1 > by + b.y0 &&
-                                z0 < bz + b.z1 && z1 > bz + b.z0) return true;
+                                z0 < bz + b.z1 && z1 > bz + b.z0)
+                                return true;
                         }
                     }
             return false;
         });
         entities.SetProjectileLiquid([this](double x, double y, double z) {
             const int bx = static_cast<int>(std::floor(x)), by = static_cast<int>(std::floor(y)),
-                bz = static_cast<int>(std::floor(z));
-            if (netLevel.GetLiquid(bx, by, bz) != 0) return true;
+                      bz = static_cast<int>(std::floor(z));
+            if (netLevel.GetLiquid(bx, by, bz) != 0)
+                return true;
             bool loaded = false;
             const auto id = netLevel.GetBlock(bx, by, bz, loaded);
-            if (!loaded || !id) return false;
+            if (!loaded || !id)
+                return false;
             return LevelCollision::ShapeOf(id).fluid != 0;
         });
         On<AddPlayerPacket>([this](const AddPlayerPacket& p) {
@@ -142,7 +146,9 @@ namespace perlin {
             entities.Pickup(p.runtimeEntityId, p.target);
         });
 
-        On<RemoveEntityPacket>([this](const RemoveEntityPacket& p) { entities.Remove(p.entityIdSelf); });
+        On<RemoveEntityPacket>([this](const RemoveEntityPacket& p) {
+            entities.Remove(p.entityIdSelf);
+        });
 
         const auto placeLocalActor = [this](float x, float y, float z, bool onGround) {
             if (!pose.known || !SaneWorldPos(x, y, z))
@@ -216,9 +222,8 @@ namespace perlin {
             }
             entities.Move(p.runtimeId, {p.position.x, p.position.y, p.position.z}, p.pitch, p.yaw, p.headYaw,
                           p.onGround,
-                          p.mode == MovePlayerPacketMode::Normal
-                              ? entity::EntityTracker::MoveKind::Lerp
-                              : entity::EntityTracker::MoveKind::Teleport);
+                          p.mode == MovePlayerPacketMode::Normal ? entity::EntityTracker::MoveKind::Lerp
+                                                                 : entity::EntityTracker::MoveKind::Teleport);
         });
 
         On<SetEntityDataPacket>([this](const SetEntityDataPacket& p) {

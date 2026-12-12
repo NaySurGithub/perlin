@@ -59,10 +59,9 @@ namespace perlin::movement {
     };
 
     inline bool ValidMoveInput(const MoveInput& input) {
-        for (float value : {input.position[0], input.position[1], input.position[2], input.yaw,
-                            input.pitch, input.eyeHeight, input.moveX, input.moveZ, input.rawX,
-                            input.rawZ, input.analogX, input.analogZ, input.delta[0], input.delta[1],
-                            input.delta[2]})
+        for (float value : {input.position[0], input.position[1], input.position[2], input.yaw, input.pitch,
+                            input.eyeHeight, input.moveX, input.moveZ, input.rawX, input.rawZ, input.analogX,
+                            input.analogZ, input.delta[0], input.delta[1], input.delta[2]})
             if (!std::isfinite(value))
                 return false;
         if (!ValidPlayerPosition(input.position[0], input.position[1], input.position[2]) ||
@@ -77,7 +76,8 @@ namespace perlin::movement {
         if (input.device != InputDevice::Mouse && input.device != InputDevice::Touch &&
             input.device != InputDevice::Gamepad)
             return false;
-        if (input.interaction != InputInteraction::Touch && input.interaction != InputInteraction::Crosshair &&
+        if (input.interaction != InputInteraction::Touch &&
+            input.interaction != InputInteraction::Crosshair &&
             input.interaction != InputInteraction::Classic)
             return false;
         if (input.vehicleRotation)

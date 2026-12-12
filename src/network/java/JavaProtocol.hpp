@@ -17,7 +17,9 @@ namespace perlin::java {
     using Bytes = std::vector<uint8_t>;
     struct Writer {
         Bytes bytes;
-        void U8(uint8_t x) { bytes.push_back(x); }
+        void U8(uint8_t x) {
+            bytes.push_back(x);
+        }
         void U16(uint16_t x) {
             U8(static_cast<uint8_t>(x >> 8));
             U8(static_cast<uint8_t>(x));
@@ -30,8 +32,12 @@ namespace perlin::java {
             U32(static_cast<uint32_t>(x >> 32));
             U32(static_cast<uint32_t>(x));
         }
-        void F32(float x) { U32(std::bit_cast<uint32_t>(x)); }
-        void F64(double x) { U64(std::bit_cast<uint64_t>(x)); }
+        void F32(float x) {
+            U32(std::bit_cast<uint32_t>(x));
+        }
+        void F64(double x) {
+            U64(std::bit_cast<uint64_t>(x));
+        }
         void Var(uint32_t x) {
             do {
                 uint8_t v = x & 127;
@@ -39,7 +45,9 @@ namespace perlin::java {
                 U8(v | (x ? 128 : 0));
             } while (x);
         }
-        void Raw(std::span<const uint8_t> x) { bytes.insert(bytes.end(), x.begin(), x.end()); }
+        void Raw(std::span<const uint8_t> x) {
+            bytes.insert(bytes.end(), x.begin(), x.end());
+        }
         void Array(std::span<const uint8_t> x) {
             Var(static_cast<uint32_t>(x.size()));
             Raw(x);
@@ -56,7 +64,9 @@ namespace perlin::java {
         std::span<const uint8_t> data;
         size_t at = 0;
         bool ok = true;
-        size_t Remaining() const { return data.size() - at; }
+        size_t Remaining() const {
+            return data.size() - at;
+        }
         std::span<const uint8_t> Raw(size_t n) {
             if (!ok || n > Remaining()) {
                 ok = false;
@@ -82,8 +92,12 @@ namespace perlin::java {
             uint64_t a = U32();
             return (a << 32) | U32();
         }
-        float F32() { return std::bit_cast<float>(U32()); }
-        double F64() { return std::bit_cast<double>(U64()); }
+        float F32() {
+            return std::bit_cast<float>(U32());
+        }
+        double F64() {
+            return std::bit_cast<double>(U64());
+        }
         uint32_t Var() {
             uint32_t x = 0;
             for (unsigned i = 0; i < 5; i++) {
@@ -113,7 +127,9 @@ namespace perlin::java {
         }
         void Position(int& x, int& y, int& z) {
             uint64_t p = U64();
-            auto sx = [](uint64_t v, unsigned n) { return int(int64_t(v << (64 - n)) >> (64 - n)); };
+            auto sx = [](uint64_t v, unsigned n) {
+                return int(int64_t(v << (64 - n)) >> (64 - n));
+            };
             x = sx(p >> 38, 26);
             y = sx((p >> 26) & 4095, 12);
             z = sx(p & 0x3ffffff, 26);

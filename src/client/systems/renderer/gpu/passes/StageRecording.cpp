@@ -23,7 +23,7 @@
 #include "util/Log.hpp"
 
 namespace perlin {
-using namespace post;
+    using namespace post;
     void RenderContext_rhi::ReadyForSampling(conduit::command_list& list, const Target& target) {
         Stage stage;
         stage.target = target;
@@ -32,7 +32,8 @@ using namespace post;
         gpu.TransitionBatch(list, transitions);
     }
 
-    void RenderContext_rhi::CollectStageTransitions(const Stage& stage, std::vector<gpu::Gpu::TextureTransition>& transitions) {
+    void RenderContext_rhi::CollectStageTransitions(const Stage& stage,
+                                                    std::vector<gpu::Gpu::TextureTransition>& transitions) {
         const auto& target = stage.target;
         transitions.clear();
         const auto ready = [&](conduit::texture_handle t) {
@@ -91,12 +92,16 @@ using namespace post;
 
     void RenderContext_rhi::FuseStages(std::vector<Stage>& passes) {
         const auto eligible = [&](const Stage& s) {
-            if (s.kind != Stage::Kind::Pass || s.views.empty() || s.reuseDepth) return false;
+            if (s.kind != Stage::Kind::Pass || s.views.empty() || s.reuseDepth)
+                return false;
             // Never move draws across HUD capture, mod hooks, copies or occlusion.
-            if (std::ranges::any_of(s.views, [](View v) { return v == View::Hand || v == View::Gui; })) return false;
+            if (std::ranges::any_of(s.views, [](View v) {
+                    return v == View::Hand || v == View::Gui;
+                }))
+                return false;
             return s.clearColor || s.clearDepth || std::ranges::any_of(s.views, [&](View v) {
-                return !views[static_cast<size_t>(v)].draws.empty();
-            });
+                       return !views[static_cast<size_t>(v)].draws.empty();
+                   });
         };
         size_t out = 0;
         for (size_t i = 0; i < passes.size(); ++i) {
@@ -105,26 +110,27 @@ using namespace post;
             // synchronization boundary. Preserve HUD hooks and depth markers.
             const auto sameTarget = [](const Stage& a, const Stage& b) {
                 return a.target.w == b.target.w && a.target.h == b.target.h &&
-                    a.target.color == b.target.color && a.target.color1 == b.target.color1 &&
-                    a.target.color2 == b.target.color2 && a.target.depth == b.target.depth &&
-                    a.target.colorFormat == b.target.colorFormat && a.toScreen == b.toScreen &&
-                    a.useScreenDepth == b.useScreenDepth;
+                       a.target.color == b.target.color && a.target.color1 == b.target.color1 &&
+                       a.target.color2 == b.target.color2 && a.target.depth == b.target.depth &&
+                       a.target.colorFormat == b.target.colorFormat && a.toScreen == b.toScreen &&
+                       a.useScreenDepth == b.useScreenDepth;
             };
             if (out && eligible(passes[out - 1])) {
                 const Stage& previous = passes[out - 1];
                 const auto skippable = [&](const Stage& s) {
-                    return s.kind == Stage::Kind::Pass && !s.clearColor && !s.clearDepth &&
-                           !s.reuseDepth && !s.discardDepth && !s.overwrite && !s.views.empty() &&
-                           sameTarget(previous, s) && std::ranges::all_of(s.views, [&](View v) {
-                               return v != View::Hand && v != View::Gui && views[static_cast<size_t>(v)].draws.empty();
+                    return s.kind == Stage::Kind::Pass && !s.clearColor && !s.clearDepth && !s.reuseDepth &&
+                           !s.discardDepth && !s.overwrite && !s.views.empty() && sameTarget(previous, s) &&
+                           std::ranges::all_of(s.views, [&](View v) {
+                               return v != View::Hand && v != View::Gui &&
+                                      views[static_cast<size_t>(v)].draws.empty();
                            });
                 };
                 const auto compatible = [&](const Stage& s) {
                     return eligible(s) && sameTarget(previous, s) &&
                            conduit::can_fuse_render_passes(StageDesc(previous), StageDesc(s));
                 };
-                const size_t following = gpu::FindFusionAfterEmpty(std::span<const Stage>(passes), i,
-                                                                  skippable, compatible);
+                const size_t following =
+                    gpu::FindFusionAfterEmpty(std::span<const Stage>(passes), i, skippable, compatible);
                 if (following != i) {
                     i = following - 1;
                     continue;
@@ -140,7 +146,8 @@ using namespace post;
                     continue;
                 }
             }
-            if (out != i) passes[out] = std::move(next);
+            if (out != i)
+                passes[out] = std::move(next);
             ++out;
         }
         passes.resize(out);
@@ -188,7 +195,7 @@ using namespace post;
                 features.Mark(list, ViewName(v));
             first = false;
             list.set_viewport({static_cast<float>(vd.x), static_cast<float>(vd.y), static_cast<float>(vd.w),
-                              static_cast<float>(vd.h), 0.0f, 1.0f});
+                               static_cast<float>(vd.h), 0.0f, 1.0f});
             list.set_scissor({static_cast<int32_t>(vd.x), static_cast<int32_t>(vd.y), vd.w, vd.h});
             Replay(list, vd.draws);
         }
@@ -201,26 +208,33 @@ using namespace post;
         // lists record barriers or resolves; only immutable draw work belongs
         // here. Multiple lists form one ordered graphics submission.
         if (gpu.Api() != conduit::api::d3d12 || !gpu.Settings().parallelSceneRecording ||
-            stage.kind != Stage::Kind::Pass || diagnostics::Profile().views ||
-            PackRunning() || javaActive || packActive || CountedIndirect() ||
-            gpu.Dev().stats().pipelines_pending || stage.views.empty() || PERLIN_ENV("PERLIN_SKIP_PIPE")) return false;
+            stage.kind != Stage::Kind::Pass || diagnostics::Profile().views || PackRunning() || javaActive ||
+            packActive || CountedIndirect() || gpu.Dev().stats().pipelines_pending || stage.views.empty() ||
+            PERLIN_ENV("PERLIN_SKIP_PIPE"))
+            return false;
         size_t total = 0;
-        for (View v : stage.views) total += views[static_cast<size_t>(v)].draws.size();
+        for (View v : stage.views)
+            total += views[static_cast<size_t>(v)].draws.size();
         std::array<gpu::DrawRange, 4> ranges{};
         const size_t count = gpu::PartitionDraws(total, ranges);
-        if (!count) return false;
+        if (!count)
+            return false;
         // Avoid all HUD hooks and per-draw scissor transitions, whose state
         // across range boundaries would require additional replay metadata.
         if (std::ranges::any_of(stage.views, [&](View v) {
-            return v == View::Hand || v == View::Gui ||
-                   std::ranges::any_of(views[static_cast<size_t>(v)].draws,
-                                      [](const DrawCall& d) { return d.scissor; });
-        })) return false;
+                return v == View::Hand || v == View::Gui ||
+                       std::ranges::any_of(views[static_cast<size_t>(v)].draws, [](const DrawCall& d) {
+                           return d.scissor;
+                       });
+            }))
+            return false;
         const auto rd = StageDesc(stage);
         for (uint32_t i = 0; i < rd.color_count; ++i)
-            if (rd.colors[i].resolve) return false;
+            if (rd.colors[i].resolve)
+                return false;
         auto* continuation = gpu.Dev().acquire_command_list(conduit::queue_type::graphics);
-        if (!continuation) return false;
+        if (!continuation)
+            return false;
         struct Task {
             RenderContext_rhi* self;
             const Stage* stage;
@@ -252,17 +266,24 @@ using namespace post;
             auto& pass = tasks[i].pass;
             // Clear exactly once. Intermediate lists preserve every attachment.
             for (uint32_t c = 0; c < pass.color_count; ++c) {
-                if (i) pass.colors[c].load = conduit::load_op::load;
-                if (i + 1 < count) pass.colors[c].store = conduit::store_op::store;
+                if (i)
+                    pass.colors[c].load = conduit::load_op::load;
+                if (i + 1 < count)
+                    pass.colors[c].store = conduit::store_op::store;
             }
-            if (i) pass.depth.load = conduit::load_op::load;
-            if (i + 1 < count) pass.depth.store = conduit::store_op::store;
+            if (i)
+                pass.depth.load = conduit::load_op::load;
+            if (i + 1 < count)
+                pass.depth.store = conduit::store_op::store;
             jobs[i] = {record, &tasks[i]};
         }
         const auto lists = gpu.RecordGraphicsJobs(std::span(jobs).first(count));
         // No shared texture state was changed by workers, so an allocation
         // failure simply uses the original serial pass, including its clear.
-        if (lists.size() != count || std::ranges::any_of(lists, [](auto* p) { return !p; })) return false;
+        if (lists.size() != count || std::ranges::any_of(lists, [](auto* p) {
+                return !p;
+            }))
+            return false;
         static thread_local std::vector<gpu::Gpu::TextureTransition> transitions;
         CollectStageTransitions(stage, transitions);
         gpu.TransitionBatch(*list, transitions);
@@ -279,9 +300,10 @@ using namespace post;
         // Keep the graphics queue order unchanged. Only CPU recording is
         // concurrent. Never record mod hooks, occlusion, capture or shader-pack
         // callbacks on workers, and never let workers allocate uniform slices.
-        if (gpu.Api() != conduit::api::vulkan || !gpu.Settings().parallelSceneRecording || passes.size() < 2 || passes.size() > 16 ||
-            diagnostics::Profile().views || PackRunning() ||
-            CountedIndirect() || gpu.Dev().stats().pipelines_pending) return false;
+        if (gpu.Api() != conduit::api::vulkan || !gpu.Settings().parallelSceneRecording ||
+            passes.size() < 2 || passes.size() > 16 || diagnostics::Profile().views || PackRunning() ||
+            CountedIndirect() || gpu.Dev().stats().pipelines_pending)
+            return false;
         struct PlannedPass {
             const Stage* stage = nullptr;
             std::vector<conduit::texture_barrier> barriers;
@@ -290,11 +312,15 @@ using namespace post;
         static thread_local std::array<PlannedPass, 16> plan;
         size_t count = 0, draws = 0;
         for (const auto& pass : passes) {
-            if (pass.kind != Stage::Kind::Pass ||
-                std::ranges::any_of(pass.views, [](View v) { return v == View::Hand || v == View::Gui; })) return false;
+            if (pass.kind != Stage::Kind::Pass || std::ranges::any_of(pass.views, [](View v) {
+                    return v == View::Hand || v == View::Gui;
+                }))
+                return false;
             size_t n = 0;
-            for (View v : pass.views) n += views[static_cast<size_t>(v)].draws.size();
-            if (!n && !pass.clearColor && !pass.clearDepth) continue;
+            for (View v : pass.views)
+                n += views[static_cast<size_t>(v)].draws.size();
+            if (!n && !pass.clearColor && !pass.clearDepth)
+                continue;
             auto& work = plan[count++];
             work.stage = &pass;
             work.first = draws;
@@ -302,9 +328,11 @@ using namespace post;
             work.end = draws;
         }
         // Driver/list setup overhead outweighs parallel recording for tiny scenes.
-        if (count < 2 || draws < 512) return false;
+        if (count < 2 || draws < 512)
+            return false;
         auto* continuation = gpu.Dev().acquire_command_list(conduit::queue_type::graphics);
-        if (!continuation) return false;
+        if (!continuation)
+            return false;
         // Timestamp the entire ordered parallel batch on its preceding list.
         // Do not write queries concurrently from the recording workers.
         features.Mark(*list, "parallel_scene");
@@ -316,7 +344,10 @@ using namespace post;
             CollectStageTransitions(*plan[i].stage, transitions);
             gpu.PlanTransitions(transitions, plan[i].barriers);
         }
-        struct Task { RenderContext_rhi* self; std::span<const PlannedPass> passes; };
+        struct Task {
+            RenderContext_rhi* self;
+            std::span<const PlannedPass> passes;
+        };
         const auto record = [](conduit::command_list& cmd, void* ptr) noexcept {
             auto& task = *static_cast<Task*>(ptr);
             for (const auto& pass : task.passes) {
@@ -337,7 +368,9 @@ using namespace post;
             jobs[i] = {record, &tasks[i]};
         }
         const auto lists = gpu.RecordGraphicsJobs(std::span(jobs).first(jobsCount));
-        if (lists.size() != jobsCount || std::ranges::any_of(lists, [](auto* cmd) { return !cmd; })) {
+        if (lists.size() != jobsCount || std::ranges::any_of(lists, [](auto* cmd) {
+                return !cmd;
+            })) {
             Task task{this, work};
             record(*list, &task);
             return true;

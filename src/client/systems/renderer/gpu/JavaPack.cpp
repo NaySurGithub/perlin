@@ -82,7 +82,9 @@ namespace perlin::gpu {
     }
     namespace pack_detail {
         std::string TextureStageOf(const std::string& program) {
-            const auto starts = [&](const char* p) { return program.starts_with(p); };
+            const auto starts = [&](const char* p) {
+                return program.starts_with(p);
+            };
             if (starts("shadowcomp"))
                 return "shadowcomp";
             if (starts("gbuffers") || starts("shadow") || starts("dh_"))
@@ -100,10 +102,12 @@ namespace perlin::gpu {
             return "composite";
         }
 
-}
+    }
     void JavaPack::Pool::Start(int n) {
         for (int i = 0; i < std::max(1, n); i++)
-            threads.emplace_back([this] { Loop(); });
+            threads.emplace_back([this] {
+                Loop();
+            });
     }
 
     JavaPack::Pool::~Pool() {
@@ -122,7 +126,9 @@ namespace perlin::gpu {
         auto fut = task->get_future().share();
         {
             std::lock_guard<std::mutex> lock(m);
-            jobs.emplace_back([task] { (*task)(); });
+            jobs.emplace_back([task] {
+                (*task)();
+            });
         }
         cv.notify_one();
         return fut;
@@ -134,7 +140,9 @@ namespace perlin::gpu {
             std::function<void()> job;
             {
                 std::unique_lock<std::mutex> lock(m);
-                cv.wait(lock, [this] { return quit || !jobs.empty(); });
+                cv.wait(lock, [this] {
+                    return quit || !jobs.empty();
+                });
                 if (quit && jobs.empty())
                     return;
                 job = std::move(jobs.front());
@@ -151,7 +159,8 @@ namespace perlin::gpu {
             h = (h ^ s.sampler[i]) * 1099511628211ull;
             h = (h ^ static_cast<uint64_t>(s.dim[i])) * 1099511628211ull;
         }
-        if constexpr (sizeof(size_t) == 4) h ^= h >> 32;
+        if constexpr (sizeof(size_t) == 4)
+            h ^= h >> 32;
         return static_cast<size_t>(h);
     }
 
@@ -167,7 +176,8 @@ namespace perlin::gpu {
 
     void JavaPack::ReleaseAll() {
         conduit::device& dev = gpu.Dev();
-        if (gpu.Api() != conduit::api::webgpu) dev.wait_idle();
+        if (gpu.Api() != conduit::api::webgpu)
+            dev.wait_idle();
         DestroyTargets();
         if (timing.queries)
             dev.destroy(timing.queries);
@@ -235,7 +245,7 @@ namespace perlin::gpu {
     }
 
     conduit::texture_handle JavaPack::MakeTexture(uint32_t w, uint32_t h, conduit::format format,
-                                             conduit::texture_usage usage, const char* texName) {
+                                                  conduit::texture_usage usage, const char* texName) {
         if (gpu.Api() == conduit::api::webgpu &&
             (w > gpu.Caps().limits.max_texture2d || h > gpu.Caps().limits.max_texture2d)) {
             lastError = "shader pack texture exceeds WebGPU dimension limit";
@@ -261,7 +271,9 @@ namespace perlin::gpu {
             return slot;
         conduit::sampler_desc sd;
         sd.max_anisotropy = 1.0f;
-        const auto point = [&] { sd.min = sd.mag = conduit::filter::nearest; };
+        const auto point = [&] {
+            sd.min = sd.mag = conduit::filter::nearest;
+        };
         switch (id) {
         case SPointClamp:
             point();
@@ -317,11 +329,11 @@ namespace perlin::gpu {
 
         std::vector<conduit::bind_layout_entry> imageEntries, bufferEntries;
         for (uint32_t i = 0; i < kImageSlots; i++)
-            imageEntries.push_back({i, conduit::binding_type::storage_texture_rw, conduit::shader_stage::all, 1,
-                                    conduit::texture_dim::tex2d, false});
+            imageEntries.push_back({i, conduit::binding_type::storage_texture_rw, conduit::shader_stage::all,
+                                    1, conduit::texture_dim::tex2d, false});
         for (uint32_t i = 0; i < kSsboSlots; i++)
-            bufferEntries.push_back({i, conduit::binding_type::storage_buffer_rw, conduit::shader_stage::all, 1,
-                                     conduit::texture_dim::tex2d, false});
+            bufferEntries.push_back({i, conduit::binding_type::storage_buffer_rw, conduit::shader_stage::all,
+                                     1, conduit::texture_dim::tex2d, false});
         bl.entries = imageEntries;
         bl.name = "java pack images";
         imageLayout = dev.create_bind_layout(bl);
@@ -355,11 +367,16 @@ namespace perlin::gpu {
     namespace {
         const char* VendorName(uint32_t vendorId, const std::string& adapterName) {
             switch (vendorId) {
-            case 0x10DE: return "NVIDIA Corporation";
-            case 0x1002: return "AMD";
-            case 0x8086: return "Intel";
-            case 0x106B: return "Apple";
-            default: return adapterName.c_str();
+            case 0x10DE:
+                return "NVIDIA Corporation";
+            case 0x1002:
+                return "AMD";
+            case 0x8086:
+                return "Intel";
+            case 0x106B:
+                return "Apple";
+            default:
+                return adapterName.c_str();
             }
         }
 
@@ -370,8 +387,8 @@ namespace perlin::gpu {
         }
 
         int WorkerCount() {
-            return static_cast<int>(WorkerOverride(std::getenv("PERLIN_SHADER_THREADS"),
-                                                   DefaultRenderWorkers().assets, 1, 16));
+            return static_cast<int>(
+                WorkerOverride(std::getenv("PERLIN_SHADER_THREADS"), DefaultRenderWorkers().assets, 1, 16));
         }
 
         class LoadTimer {
@@ -381,7 +398,8 @@ namespace perlin::gpu {
                     return;
                 const auto elapsed = std::chrono::steady_clock::now() - start;
                 std::fprintf(stderr, "[jshader] load %s: %lld ms\n", what,
-                             static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count()));
+                             static_cast<long long>(
+                                 std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count()));
             }
 
         private:
@@ -428,14 +446,15 @@ namespace perlin::gpu {
         shadowCacheOn = cfg.shadowCache;
         shadowPartial = shadowCacheValid = false;
         if (cfg.shadowResolutionLimit >= 128 && config.shadowMapResolution > cfg.shadowResolutionLimit) {
-            Log("jshader", "shadow map {} capped to {} for this gpu and shadow quality", config.shadowMapResolution,
-                cfg.shadowResolutionLimit);
+            Log("jshader", "shadow map {} capped to {} for this gpu and shadow quality",
+                config.shadowMapResolution, cfg.shadowResolutionLimit);
             config.shadowMapResolution = cfg.shadowResolutionLimit;
             shadowResPatch = cfg.shadowResolutionLimit;
         }
     }
 
-    bool JavaPack::EnsurePlaceholderImage(const std::string& name, const std::string& type, const std::string& format) {
+    bool JavaPack::EnsurePlaceholderImage(const std::string& name, const std::string& type,
+                                          const std::string& format) {
         if (imageSlotOf.contains(name))
             return true;
         if (images.size() >= 31)
@@ -452,7 +471,9 @@ namespace perlin::gpu {
         img.info.internalFormat = internal;
         img.format = ImageFormat(internal, img.integer);
         if (img.format == conduit::format::unknown)
-            img.format = ImageFormat(type.starts_with("uimage") ? "r32ui" : type.starts_with("iimage") ? "r32i" : "rgba16f",
+            img.format = ImageFormat(type.starts_with("uimage")   ? "r32ui"
+                                     : type.starts_with("iimage") ? "r32i"
+                                                                  : "rgba16f",
                                      img.integer);
         img.dim = img.info.dims == 3 ? conduit::texture_dim::tex3d : conduit::texture_dim::tex2d;
         conduit::texture_desc td;
@@ -460,14 +481,16 @@ namespace perlin::gpu {
         td.format = img.format;
         td.width = td.height = 1;
         td.depth_or_layers = 1;
-        td.usage = conduit::texture_usage::sampled | conduit::texture_usage::storage | conduit::texture_usage::copy_dst;
+        td.usage = conduit::texture_usage::sampled | conduit::texture_usage::storage |
+                   conduit::texture_usage::copy_dst;
         td.name = name.c_str();
         img.tex = gpu.Dev().create_texture(td);
         if (!img.tex)
             return false;
         gpu.SetState(img.tex, conduit::state::undefined);
         owned.push_back(img.tex);
-        Log("jshader", "image {} is used by the pack but not declared for these settings; using a 1x1 placeholder",
+        Log("jshader",
+            "image {} is used by the pack but not declared for these settings; using a 1x1 placeholder",
             name.c_str());
         imageSlotOf[name] = static_cast<int>(images.size());
         images.push_back(std::move(img));
@@ -522,9 +545,12 @@ namespace perlin::gpu {
         alphaCache.clear();
         const conduit::api api = gpu.Api();
         if (!SupportedBackend(api))
-            return Fail(error, std::string("Java shader packs need the Vulkan, Direct3D 12, Direct3D 11, Metal, OpenGL ES or browser WebGPU (with shader translator) "
-                                           "renderer (this one is ") +
-                                   conduit::api_name(api) + ")");
+            return Fail(
+                error,
+                std::string(
+                    "Java shader packs need the Vulkan, Direct3D 12, Direct3D 11, Metal, OpenGL ES or browser WebGPU (with shader translator) "
+                    "renderer (this one is ") +
+                    conduit::api_name(api) + ")");
         const LoadTimer timer;
         if (!OpenInstance(cfg, error))
             return false;
@@ -549,12 +575,15 @@ namespace perlin::gpu {
             for (const auto& tex : config.textures)
                 if (tex.sampler.starts_with("depthtex") || tex.sampler.starts_with("shadowtex") ||
                     tex.sampler == "gdepthtex" || tex.sampler == "shadow" || tex.sampler == "watershadow")
-                    return Fail(error, "WebGPU Java shaders cannot override depth samplers with custom textures yet");
+                    return Fail(
+                        error, "WebGPU Java shaders cannot override depth samplers with custom textures yet");
             for (const std::string& program : UsageProgramNames()) {
-                if (!instance->ProgramExists(program) || !instance->ProgramEnabled(program)) continue;
+                if (!instance->ProgramExists(program) || !instance->ProgramEnabled(program))
+                    continue;
                 const auto src = instance->Program(program);
                 if (src && (!src->compute.empty() || !src->geometry.text.empty()))
-                    return Fail(error, program + ": WebGPU Java shaders do not support compute/geometry stages yet");
+                    return Fail(error,
+                                program + ": WebGPU Java shaders do not support compute/geometry stages yet");
             }
             for (const std::string& program : instance->PassChain("setup"))
                 if (instance->ProgramEnabled(program))
@@ -616,7 +645,8 @@ namespace perlin::gpu {
             b.customKey = key;
             return b;
         }
-        if (const std::string key = "@" + resolvingProgram + ":" + CanonicalSamplerName(n); customTextures.contains(key)) {
+        if (const std::string key = "@" + resolvingProgram + ":" + CanonicalSamplerName(n);
+            customTextures.contains(key)) {
             b.kind = Kind::Custom;
             b.customKey = key;
             return b;
@@ -689,8 +719,8 @@ namespace perlin::gpu {
         return b;
     }
 
-    std::vector<JavaPack::SamplerBind> JavaPack::ResolveAll(const std::string& progName,
-                                                            const std::vector<jshader::RhiSampler>& samplerList) {
+    std::vector<JavaPack::SamplerBind>
+    JavaPack::ResolveAll(const std::string& progName, const std::vector<jshader::RhiSampler>& samplerList) {
         resolvingWaterShadow = false;
         resolvingStage = TextureStageOf(progName);
         resolvingProgram = progName;
@@ -703,6 +733,5 @@ namespace perlin::gpu {
             out.push_back(ResolveSampler(s));
         return out;
     }
-
 
 }

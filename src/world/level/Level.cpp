@@ -331,8 +331,9 @@ namespace perlin {
                     auto other = chunks.find({(x >> 4) + dx, (z >> 4) + dz});
                     if (other == chunks.end() || !other->second.javaLight)
                         continue;
-                    if (std::ranges::none_of(other->second.javaLight->sections,
-                                             [](const auto& section) { return bool(section); }))
+                    if (std::ranges::none_of(other->second.javaLight->sections, [](const auto& section) {
+                            return bool(section);
+                        }))
                         continue;
                     LogBefore(other->first);
                     auto replacement = std::make_shared<JavaChunkLight>();

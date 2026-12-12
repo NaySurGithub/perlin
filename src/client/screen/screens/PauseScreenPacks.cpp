@@ -29,7 +29,9 @@ namespace perlin::screen {
             return meta.hasIcon ? "mchead:pack:" + dir + "/" + name : std::string(fallback);
         }
 
-        ui::McFont& PackMenuFont() { return ui::McFont::Instance(); }
+        ui::McFont& PackMenuFont() {
+            return ui::McFont::Instance();
+        }
 
         void SubmitPackOverlay(ui::Hud& hud, const ui::SceneDoc& doc, const char* label) {
             std::string error;
@@ -79,8 +81,10 @@ namespace perlin::screen {
         const std::string path = dir + "/" + name;
         std::error_code e;
         const std::string stamp =
-            std::to_string(std::filesystem::is_directory(path, e) ? 0 : std::filesystem::file_size(path, e)) + ":" +
-            std::to_string(static_cast<long long>(std::filesystem::last_write_time(path, e).time_since_epoch().count()));
+            std::to_string(std::filesystem::is_directory(path, e) ? 0 : std::filesystem::file_size(path, e)) +
+            ":" +
+            std::to_string(
+                static_cast<long long>(std::filesystem::last_write_time(path, e).time_since_epoch().count()));
         auto& slot = packUi.metaCache[path];
         if (slot.stamp != stamp) {
             slot.stamp = stamp;
@@ -117,7 +121,6 @@ namespace perlin::screen {
             UpdateModsPage(f, in);
     }
 
-
     void PauseScreen::UpdateResourcePackPage(PauseFrame& f, const PackMenuInput& in) {
         auto& [hud, live, fbW, fbH, now, preview, scale, guiW, guiH, mx, my, down, clickReady] = f;
         [[maybe_unused]] const float gx = in.gx, gy = in.gy, wheel = in.wheel;
@@ -153,8 +156,8 @@ namespace perlin::screen {
         {
             ui::PackEntry e;
             e.name = i18n::TrOr("perlin.packs.defaultName", "Default");
-            e.desc = i18n::TrOr("perlin.packs.defaultDesc",
-                                  "The default look and feel of Minecraft (built-in)");
+            e.desc =
+                i18n::TrOr("perlin.packs.defaultDesc", "The default look and feel of Minecraft (built-in)");
             e.icon = "textures/blocks/grass_side_carried";
             sel.push_back(e);
         }
@@ -170,8 +173,8 @@ namespace perlin::screen {
             avail.push_back(e);
             availNames.push_back(name);
         }
-        const ui::PackScreenLayout l = ui::ComputePackScreenLayout(
-            static_cast<int>(avail.size()), static_cast<int>(sel.size()), guiW, guiH);
+        const ui::PackScreenLayout l = ui::ComputePackScreenLayout(static_cast<int>(avail.size()),
+                                                                   static_cast<int>(sel.size()), guiW, guiH);
         const bool overLeft = inside(l.leftX, l.top, l.panelW, l.bottom - l.top);
         const bool overRight = inside(l.rightX, l.top, l.panelW, l.bottom - l.top);
         if (overLeft)
@@ -181,12 +184,14 @@ namespace perlin::screen {
         packUi.scrollActive = std::clamp(packUi.scrollActive, 0.0f, l.maxScrollA);
         packUi.scrollAvailable = std::clamp(packUi.scrollAvailable, 0.0f, l.maxScrollB);
         const float h = l.bottom - l.top;
-        const auto leftBar = ui::MakeScrollbar(l.leftX + l.panelW - 6, l.top, h,
-                                              avail.size() * l.rowH + 4, packUi.scrollActive, l.maxScrollA);
-        const auto rightBar = ui::MakeScrollbar(l.rightX + l.panelW - 6, l.top, h,
-                                               sel.size() * l.rowH + 4, packUi.scrollAvailable, l.maxScrollB);
-        if (packUi.scrollA.Update(leftBar, gx, gy, click, down, packUi.scrollActive)) click = false;
-        if (packUi.scrollB.Update(rightBar, gx, gy, click, down, packUi.scrollAvailable)) click = false;
+        const auto leftBar = ui::MakeScrollbar(l.leftX + l.panelW - 6, l.top, h, avail.size() * l.rowH + 4,
+                                               packUi.scrollActive, l.maxScrollA);
+        const auto rightBar = ui::MakeScrollbar(l.rightX + l.panelW - 6, l.top, h, sel.size() * l.rowH + 4,
+                                                packUi.scrollAvailable, l.maxScrollB);
+        if (packUi.scrollA.Update(leftBar, gx, gy, click, down, packUi.scrollActive))
+            click = false;
+        if (packUi.scrollB.Update(rightBar, gx, gy, click, down, packUi.scrollAvailable))
+            click = false;
         std::string signature = std::to_string(guiW) + "x" + std::to_string(guiH) + "p" +
                                 std::to_string(static_cast<int>(packUi.scrollActive)) + "," +
                                 std::to_string(static_cast<int>(packUi.scrollAvailable));
@@ -197,15 +202,15 @@ namespace perlin::screen {
             signature += "|" + e.name + e.desc + e.icon + (e.canUp ? "u" : "");
         if (signature != optionsUi.signature || !hud.Overlay().HasOverlay()) {
             optionsUi.signature = signature;
-            SubmitPackOverlay(hud, 
-                ui::BuildPackScreen(avail, sel, i18n::TrOr("perlin.packs.title", "Resource Packs"),
-                                       i18n::TrOr("perlin.packs.hint",
-                                                    "Drag and drop files into this window to add packs"),
-                                       i18n::TrOr("perlin.packs.available", "Available"),
-                                       i18n::TrOr("perlin.packs.selected", "Selected"),
-                                       i18n::TrOr("perlin.packs.openFolder", "Open Pack Folder"),
-                                       i18n::TrOr("gui.done", "Done"), packUi.scrollActive,
-                                       packUi.scrollAvailable, guiW, guiH),
+            SubmitPackOverlay(
+                hud,
+                ui::BuildPackScreen(
+                    avail, sel, i18n::TrOr("perlin.packs.title", "Resource Packs"),
+                    i18n::TrOr("perlin.packs.hint", "Drag and drop files into this window to add packs"),
+                    i18n::TrOr("perlin.packs.available", "Available"),
+                    i18n::TrOr("perlin.packs.selected", "Selected"),
+                    i18n::TrOr("perlin.packs.openFolder", "Open Pack Folder"), i18n::TrOr("gui.done", "Done"),
+                    packUi.scrollActive, packUi.scrollAvailable, guiW, guiH),
                 "resource packs");
         }
         hud.Overlay().MouseMove(gx, gy);
@@ -271,18 +276,24 @@ namespace perlin::screen {
         if (dirty) {
             logUi.initialized = true;
             logUi.width = f.guiW;
-            logUi.lines = diagnostics::WrapLog(logUi.snapshot.text, layout.width - 22.0f,
-                                              [&font](uint32_t cp) { return font.Advance(cp); });
+            logUi.lines =
+                diagnostics::WrapLog(logUi.snapshot.text, layout.width - 22.0f, [&font](uint32_t cp) {
+                    return font.Advance(cp);
+                });
             logUi.fontVersion = font.Version();
             layout = diagnostics::LayoutLog(f.guiW, f.guiH, logUi.lines.size());
-            if (following) logUi.scroll = layout.maxScroll;
+            if (following)
+                logUi.scroll = layout.maxScroll;
             optionsUi.signature.clear();
         }
         logUi.scroll = std::clamp(logUi.scroll - host.inputManager.Scroll() * 33.0f, 0.0f, layout.maxScroll);
-        const auto bar = ui::MakeScrollbar(layout.x + layout.width - 8.0f, layout.top, layout.bottom - layout.top,
-            static_cast<float>(logUi.lines.size()) * layout.lineHeight + 8.0f, logUi.scroll, layout.maxScroll);
+        const auto bar =
+            ui::MakeScrollbar(layout.x + layout.width - 8.0f, layout.top, layout.bottom - layout.top,
+                              static_cast<float>(logUi.lines.size()) * layout.lineHeight + 8.0f, logUi.scroll,
+                              layout.maxScroll);
         const bool barUsed = logUi.bar.Update(bar, gx, gy, clicked, f.down, logUi.scroll);
-        if (!f.down) logUi.dragging = false;
+        if (!f.down)
+            logUi.dragging = false;
         if (!barUsed && clicked && gx >= layout.x && gx < bar.x && gy >= layout.top && gy < layout.bottom) {
             logUi.dragging = true;
             logUi.lastY = gy;
@@ -305,15 +316,19 @@ namespace perlin::screen {
                 ui::TextEdit::CopyToClipboard(logUi.snapshot.text))
                 logUi.copiedUntil = f.now + std::chrono::seconds(2);
         }
-        const std::string status = !logUi.snapshot.available ? "perlin.log is not available" :
-            logUi.snapshot.truncated ? "perlin.log (latest 256 KiB; earlier lines omitted)" : "perlin.log";
+        const std::string status = !logUi.snapshot.available ? "perlin.log is not available"
+                                   : logUi.snapshot.truncated
+                                       ? "perlin.log (latest 256 KiB; earlier lines omitted)"
+                                       : "perlin.log";
         const bool copied = f.now < logUi.copiedUntil;
         const std::string key = "logs:" + std::to_string(f.guiW) + "x" + std::to_string(f.guiH) + ":" +
-            std::to_string(static_cast<int>(logUi.scroll)) + (copied ? ":copied" : "");
+                                std::to_string(static_cast<int>(logUi.scroll)) + (copied ? ":copied" : "");
         if (optionsUi.signature != key || !f.hud.Overlay().HasOverlay()) {
             optionsUi.signature = key;
-            SubmitPackOverlay(f.hud, ui::BuildLogScreen(logUi.lines, status, copied ? "Copy requested" : "Copy", canCopy,
-                                                      logUi.scroll, f.guiW, f.guiH), "logs");
+            SubmitPackOverlay(f.hud,
+                              ui::BuildLogScreen(logUi.lines, status, copied ? "Copy requested" : "Copy",
+                                                 canCopy, logUi.scroll, f.guiW, f.guiH),
+                              "logs");
         }
         f.hud.Overlay().MouseMove(gx, gy);
         f.hud.UpdateOverlay(f.fbW, f.fbH, services.options.guiScale);
@@ -338,23 +353,25 @@ namespace perlin::screen {
         const ui::ShaderScreenLayout l =
             ui::ComputeShaderScreenLayout(static_cast<int>(rows.size()), guiW, guiH);
         packUi.shaderScroll = std::clamp(packUi.shaderScroll - wheel, 0.0f, l.maxScroll);
-        const auto bar = ui::MakeScrollbar(guiW / 2.0f + l.colW / 2 + 6, l.listTop,
-            l.listBottom - l.listTop, l.contentH, packUi.shaderScroll, l.maxScroll);
-        if (packUi.scrollA.Update(bar, gx, gy, click, down, packUi.shaderScroll)) click = false;
+        const auto bar = ui::MakeScrollbar(guiW / 2.0f + l.colW / 2 + 6, l.listTop, l.listBottom - l.listTop,
+                                           l.contentH, packUi.shaderScroll, l.maxScroll);
+        if (packUi.scrollA.Update(bar, gx, gy, click, down, packUi.shaderScroll))
+            click = false;
         std::string signature = std::to_string(guiW) + "x" + std::to_string(guiH) + "l" +
                                 std::to_string(static_cast<int>(packUi.shaderScroll)) + "|" +
-                                std::to_string(selectedRow) + "|" +
-                                std::to_string(PackMenuFont().Version()) + "|";
+                                std::to_string(selectedRow) + "|" + std::to_string(PackMenuFont().Version()) +
+                                "|";
         for (const auto& r : rows)
             signature += r + ";";
         if (signature != optionsUi.signature || !hud.Overlay().HasOverlay()) {
             optionsUi.signature = signature;
-            SubmitPackOverlay(hud, ui::BuildLanguageScreen(
-                       rows, selectedRow, i18n::TrOr("options.language", "Language"),
-                       i18n::TrOr("perlin.language.subtitle",
-                                    "Language translations may not be 100% accurate"),
-                       i18n::TrOr("gui.done", "Done"), packUi.shaderScroll, guiW, guiH),
-                   "language");
+            SubmitPackOverlay(
+                hud,
+                ui::BuildLanguageScreen(
+                    rows, selectedRow, i18n::TrOr("options.language", "Language"),
+                    i18n::TrOr("perlin.language.subtitle", "Language translations may not be 100% accurate"),
+                    i18n::TrOr("gui.done", "Done"), packUi.shaderScroll, guiW, guiH),
+                "language");
         }
         hud.Overlay().MouseMove(gx, gy);
         hud.UpdateOverlay(fbW, fbH, services.options.guiScale);
@@ -399,9 +416,8 @@ namespace perlin::screen {
         }
         std::vector<std::string> rows;
         rows.push_back(i18n::TrOr("perlin.shaders.title", "Shaders") + ": " +
-                       (packUi.shaderPendingEnabled
-                            ? i18n::TrOr("perlin.shaders.enabled", "Enabled")
-                            : i18n::TrOr("perlin.shaders.disabled", "Disabled")));
+                       (packUi.shaderPendingEnabled ? i18n::TrOr("perlin.shaders.enabled", "Enabled")
+                                                    : i18n::TrOr("perlin.shaders.disabled", "Disabled")));
         int selectedRow = -1;
         for (size_t i = 0; i < packUi.foundCache.size(); i++) {
             rows.push_back(packUi.foundCache[i]);
@@ -411,9 +427,10 @@ namespace perlin::screen {
         const ui::ShaderScreenLayout l =
             ui::ComputeShaderScreenLayout(static_cast<int>(rows.size()) + 1, guiW, guiH);
         packUi.shaderScroll = std::clamp(packUi.shaderScroll - wheel, 0.0f, l.maxScroll);
-        const auto bar = ui::MakeScrollbar(guiW / 2.0f + l.colW / 2 + 6, l.listTop,
-            l.listBottom - l.listTop, l.contentH, packUi.shaderScroll, l.maxScroll);
-        if (packUi.scrollA.Update(bar, gx, gy, click, down, packUi.shaderScroll)) click = false;
+        const auto bar = ui::MakeScrollbar(guiW / 2.0f + l.colW / 2 + 6, l.listTop, l.listBottom - l.listTop,
+                                           l.contentH, packUi.shaderScroll, l.maxScroll);
+        if (packUi.scrollA.Update(bar, gx, gy, click, down, packUi.shaderScroll))
+            click = false;
 
         std::string progressText;
         float progress = -1.0f;
@@ -425,16 +442,17 @@ namespace perlin::screen {
                 progressText =
                     live ? i18n::TrOr("perlin.shaders.loadingTextures", "Loading the block textures...")
                          : i18n::TrOr("perlin.shaders.loadsInWorld",
-                                        "The shader pack loads when you join a world");
+                                      "The shader pack loads when you join a world");
                 if (!live)
                     progress = -1.0f;
             } else if (load.active) {
-                progress = load.total > 0 ? static_cast<float>(load.done) / static_cast<float>(load.total)
-                                          : 0.0f;
+                progress =
+                    load.total > 0 ? static_cast<float>(load.done) / static_cast<float>(load.total) : 0.0f;
                 progressText = i18n::TrOr("perlin.shaders.compiling", "Compiling shaders") + " " +
                                std::to_string(load.done) + "/" + std::to_string(load.total) +
                                (load.current.empty() ? std::string() : ": " + load.current);
-            } else if (services.renderer && !services.renderer->JavaShaderPackError().empty() && packUi.shaderLoadWatch) {
+            } else if (services.renderer && !services.renderer->JavaShaderPackError().empty() &&
+                       packUi.shaderLoadWatch) {
                 progressText = services.renderer->JavaShaderPackError();
             }
             if (progress < 0.0f && progressText.empty() && packUi.closeWhenLoaded) {
@@ -447,28 +465,30 @@ namespace perlin::screen {
             if (progress < 0.0f && progressText.empty())
                 packUi.shaderLoadWatch = false;
         }
-        const std::string signature =
-            std::to_string(guiW) + "x" + std::to_string(guiH) + "s" +
-            std::to_string(static_cast<int>(packUi.shaderScroll)) + "|" + std::to_string(selectedRow) +
-            "|" + std::to_string(packUi.shaderPendingEnabled) + "|" + progressText + "|" +
-            std::to_string(static_cast<int>(progress * 200.0f)) + "|" + [&] {
-                std::string s;
-                for (const auto& r : rows)
-                    s += r + ";";
-                return s;
-            }();
+        const std::string signature = std::to_string(guiW) + "x" + std::to_string(guiH) + "s" +
+                                      std::to_string(static_cast<int>(packUi.shaderScroll)) + "|" +
+                                      std::to_string(selectedRow) + "|" +
+                                      std::to_string(packUi.shaderPendingEnabled) + "|" + progressText + "|" +
+                                      std::to_string(static_cast<int>(progress * 200.0f)) + "|" + [&] {
+                                          std::string s;
+                                          for (const auto& r : rows)
+                                              s += r + ";";
+                                          return s;
+                                      }();
         if (signature != optionsUi.signature || !hud.Overlay().HasOverlay()) {
             optionsUi.signature = signature;
-            SubmitPackOverlay(hud, ui::BuildShaderScreen(
-                       rows, selectedRow, 0, i18n::TrOr("perlin.shaderPacks", "Shader Packs"),
-                       i18n::TrOr("perlin.shaders.select", "Select"),
-                       "+ " + i18n::TrOr("perlin.shaders.drag", "Drag and Drop Shader Packs to add"),
-                       i18n::TrOr("perlin.shaders.openFolder", "Open Shader Pack Folder..."),
-                       i18n::TrOr("perlin.shaders.settings", "Shader Pack Settings..."),
-                       i18n::TrOr("perlin.shaders.cancel", "Cancel"),
-                       i18n::TrOr("perlin.shaders.apply", "Apply"), i18n::TrOr("gui.done", "Done"),
-                       packUi.shaderScroll, guiW, guiH, progressText, progress),
-                   "shader packs");
+            SubmitPackOverlay(
+                hud,
+                ui::BuildShaderScreen(
+                    rows, selectedRow, 0, i18n::TrOr("perlin.shaderPacks", "Shader Packs"),
+                    i18n::TrOr("perlin.shaders.select", "Select"),
+                    "+ " + i18n::TrOr("perlin.shaders.drag", "Drag and Drop Shader Packs to add"),
+                    i18n::TrOr("perlin.shaders.openFolder", "Open Shader Pack Folder..."),
+                    i18n::TrOr("perlin.shaders.settings", "Shader Pack Settings..."),
+                    i18n::TrOr("perlin.shaders.cancel", "Cancel"),
+                    i18n::TrOr("perlin.shaders.apply", "Apply"), i18n::TrOr("gui.done", "Done"),
+                    packUi.shaderScroll, guiW, guiH, progressText, progress),
+                "shader packs");
         }
         hud.Overlay().MouseMove(gx, gy);
         hud.UpdateOverlay(fbW, fbH, services.options.guiScale);
@@ -476,7 +496,8 @@ namespace perlin::screen {
             const std::string wanted = packUi.shaderPendingEnabled ? packUi.shaderPending : std::string();
 
             if (wanted == services.options.shaderPack &&
-                (wanted.empty() || services.renderer->JavaShaderPackActive() || !services.javaPackPending.empty()))
+                (wanted.empty() || services.renderer->JavaShaderPackActive() ||
+                 !services.javaPackPending.empty()))
                 return;
             services.options.shaderPack = wanted;
             services.options.Save();
@@ -542,12 +563,14 @@ namespace perlin::screen {
         auto& assets = ui::UiAssets::Instance();
         const auto root = std::filesystem::path(paths::DataDir());
         const auto clearIcons = [&] {
-            for (const auto& key : m.iconKeys) assets.EraseHead(key);
+            for (const auto& key : m.iconKeys)
+                assets.EraseHead(key);
             m.iconKeys.clear();
             ++m.iconRevision;
         };
         const auto refresh = [&] {
-            if (m.scan.valid()) return;
+            if (m.scan.valid())
+                return;
             const auto language = services.options.language;
             m.confirming = false;
             m.status = "Measuring cache files...";
@@ -557,7 +580,9 @@ namespace perlin::screen {
             m.inventory = storage::ScanWithPackMetadata(root, language);
             m.status = m.inventory.incomplete ? "Some inaccessible files were skipped." : "";
 #else
-            m.scan = std::async(std::launch::async, [root, language] { return storage::ScanWithPackMetadata(root, language); });
+            m.scan = std::async(std::launch::async, [root, language] {
+                return storage::ScanWithPackMetadata(root, language);
+            });
 #endif
             optionsUi.signature.clear();
         };
@@ -585,7 +610,10 @@ namespace perlin::screen {
         size_t selectedCount = 0;
         for (const auto& e : entries) {
             total += e.bytes;
-            if (m.selected.contains(e.key)) { selectedBytes += e.bytes; ++selectedCount; }
+            if (m.selected.contains(e.key)) {
+                selectedBytes += e.bytes;
+                ++selectedCount;
+            }
         }
         const float width = std::min(560.0f, std::max(60.0f, float(guiW) - 24));
         const float x = std::floor((guiW - width) * .5f);
@@ -598,11 +626,13 @@ namespace perlin::screen {
             return in.gx >= bx && in.gx < bx + w && in.gy >= y && in.gy < y + h;
         };
         const auto toggle = [&](const std::string& key) {
-            if (!m.selected.erase(key)) m.selected.insert(key);
+            if (!m.selected.erase(key))
+                m.selected.insert(key);
             m.confirming = false;
             optionsUi.signature.clear();
         };
-        if (inside(x, top, width, listH)) m.scroll -= in.wheel;
+        if (inside(x, top, width, listH))
+            m.scroll -= in.wheel;
         m.scroll = std::clamp(m.scroll, 0.0f, maxScroll);
         const auto bar = ui::MakeScrollbar(x + width - 7, top, listH, content, m.scroll, maxScroll);
         const bool scrollConsumed = m.drag.Update(bar, in.gx, in.gy, in.click, down, m.scroll);
@@ -616,69 +646,89 @@ namespace perlin::screen {
                 return;
             }
             if (!busy && inside(x, by, bw, 20)) {
-                if (!entries.empty() && selectedCount == entries.size()) m.selected.clear();
-                else for (const auto& e : entries) m.selected.insert(e.key);
+                if (!entries.empty() && selectedCount == entries.size())
+                    m.selected.clear();
+                else
+                    for (const auto& e : entries)
+                        m.selected.insert(e.key);
                 m.confirming = false;
             } else if (inside(x + bw + 4, by, bw, 20)) {
                 refresh();
             } else if (!busy && selectedCount && inside(x + (bw + 4) * 2, by, bw, 20)) {
                 if (!m.confirming) {
                     m.confirming = true;
-                    m.status = "Confirm deletion of " + std::to_string(selectedCount) + " item(s) on next launch.";
+                    m.status =
+                        "Confirm deletion of " + std::to_string(selectedCount) + " item(s) on next launch.";
                 } else {
                     // Only entries actually measured and displayed can be newly scheduled.
                     auto keys = m.queued;
-                    for (const auto& e : entries) if (m.selected.contains(e.key)) keys.insert(e.key);
+                    for (const auto& e : entries)
+                        if (m.selected.contains(e.key))
+                            keys.insert(e.key);
                     if (storage::WritePending(root, keys)) {
                         m.queued = std::move(keys);
                         SyncStorageJournal();
                         m.status = "Cleanup scheduled. Restart Perlin to free the space.";
-                    } else m.status = "Could not schedule cleanup. Nothing was deleted.";
+                    } else
+                        m.status = "Could not schedule cleanup. Nothing was deleted.";
                     m.confirming = false;
                 }
-            } else if (!m.queued.empty() && inside(x + width - std::min(132.0f, width), by - 22,
-                                                   std::min(132.0f, width), 20)) {
+            } else if (!m.queued.empty() &&
+                       inside(x + width - std::min(132.0f, width), by - 22, std::min(132.0f, width), 20)) {
                 if (storage::WritePending(root, {})) {
                     m.queued.clear();
                     SyncStorageJournal();
                     m.status = "Scheduled cleanup cancelled.";
-                } else m.status = "Could not cancel scheduled cleanup.";
+                } else
+                    m.status = "Could not cancel scheduled cleanup.";
                 m.confirming = false;
             } else if (!busy && inside(x, top, width - (maxScroll > 0 ? 9 : 0), listH)) {
                 const int row = static_cast<int>(std::floor((in.gy - top + m.scroll - 2) / pitch));
-                if (row >= 0 && static_cast<size_t>(row) < entries.size()) toggle(entries[row].key);
+                if (row >= 0 && static_cast<size_t>(row) < entries.size())
+                    toggle(entries[row].key);
             }
             optionsUi.signature.clear();
         }
         selectedBytes = 0;
         selectedCount = 0;
-        for (const auto& e : entries) if (m.selected.contains(e.key)) { selectedBytes += e.bytes; ++selectedCount; }
+        for (const auto& e : entries)
+            if (m.selected.contains(e.key)) {
+                selectedBytes += e.bytes;
+                ++selectedCount;
+            }
         std::string signature = "storage:" + std::to_string(guiW) + ":" + std::to_string(guiH) + ":" +
-                                std::to_string(static_cast<int>(m.scroll)) + ":" + std::to_string(busy) + ":" +
-                                std::to_string(entries.size()) + ":" + std::to_string(total);
+                                std::to_string(static_cast<int>(m.scroll)) + ":" + std::to_string(busy) +
+                                ":" + std::to_string(entries.size()) + ":" + std::to_string(total);
         if (signature != optionsUi.signature || !hud.Overlay().HasOverlay()) {
             optionsUi.signature = signature;
             ui::SceneDoc doc;
             doc.scene.theme = ui::Theme::Menu;
             ui::SceneBuilder b(doc.scene.nodes);
             ui::kit::Dim(b, float(guiW), float(guiH), 150);
-            const auto label = [&](float bx, float y, float w, const std::string& text, const char* color = "", const char* cls = "t clip ellipsis nowrap") {
+            const auto label = [&](float bx, float y, float w, const std::string& text,
+                                   const char* color = "", const char* cls = "t clip ellipsis nowrap") {
                 auto& n = ui::kit::Label(b, bx, y, w, cls, ui::kit::Plain(text, color));
                 n.h = 10;
             };
-            const auto btn = [&](const char* id, float bx, float y, float w, const std::string& text, bool disabled = false) {
+            const auto btn = [&](const char* id, float bx, float y, float w, const std::string& text,
+                                 bool disabled = false) {
                 ui::kit::Button(b, id, bx, y, w, ui::kit::Plain(text), disabled).cls += " ellipsis";
             };
             label(x, 6, width, i18n::TrOr("perlin.options.storage.title", "Storage"), "", "t clip c nowrap");
-            label(x, 20, width, storage::Size(total) + " cached  |  " + std::to_string(entries.size()) + " items");
-            label(x, 33, width, "Caches only. Saves, accounts, mods and personal packs are protected.", "#aaaaaa");
+            label(x, 20, width,
+                  storage::Size(total) + " cached  |  " + std::to_string(entries.size()) + " items");
+            label(x, 33, width, "Caches only. Saves, accounts, mods and personal packs are protected.",
+                  "#aaaaaa");
             ui::kit::Begin(b, x, top, width, listH, "panel");
             const float rw = width - 4 - (maxScroll > 0 ? 8 : 0);
-            if (entries.empty()) label(6, 8, rw - 12, busy ? "Scanning..." : "No cached files found.", "#aaaaaa");
-            const size_t first = std::min(entries.size(), static_cast<size_t>(std::max(0.0f, std::floor((m.scroll - 2) / pitch))));
+            if (entries.empty())
+                label(6, 8, rw - 12, busy ? "Scanning..." : "No cached files found.", "#aaaaaa");
+            const size_t first = std::min(
+                entries.size(), static_cast<size_t>(std::max(0.0f, std::floor((m.scroll - 2) / pitch))));
             for (size_t i = first; i < entries.size(); ++i) {
                 const float y = 2 + pitch * i - m.scroll;
-                if (y >= listH) break;
+                if (y >= listH)
+                    break;
                 const auto& e = entries[i];
                 const bool checked = m.selected.contains(e.key);
                 ui::kit::Rect(b, 2, y, rw, pitch - 2, checked ? "#263a4acc" : "#1c1c1c99");
@@ -696,7 +746,8 @@ namespace perlin::screen {
                 if (showIcon) {
                     const std::string key = "storage:" + std::to_string(m.iconRevision) + ":" + e.key;
                     if (e.isPack && e.pack.hasIcon) {
-                        if (m.iconKeys.insert(key).second) assets.SetHead(key, e.pack.icon);
+                        if (m.iconKeys.insert(key).second)
+                            assets.SetHead(key, e.pack.icon);
                         ui::kit::Image(b, 26, y + 5, 32, 32, "mchead:" + key);
                     } else {
                         ui::kit::Box(b, 26, y + 5, 32, 32, "noicon");
@@ -705,18 +756,28 @@ namespace perlin::screen {
                 }
                 const float titleW = std::max(1.0f, rw - textX - sizeW - 4);
                 const float fullW = std::max(1.0f, rw - textX - 4);
-                const std::string name = e.isPack && e.pack.hasManifest && !e.pack.name.empty() ? e.pack.name : e.name;
-                auto& title = ui::kit::Label(b, textX, y + 4, titleW, "t clip ellipsis nowrap", ui::kit::Formatted(EnsureUtf8(name)));
+                const std::string name =
+                    e.isPack && e.pack.hasManifest && !e.pack.name.empty() ? e.pack.name : e.name;
+                auto& title = ui::kit::Label(b, textX, y + 4, titleW, "t clip ellipsis nowrap",
+                                             ui::kit::Formatted(EnsureUtf8(name)));
                 title.h = 10;
-                const std::string kind = e.category + (e.pack.version.empty() ? "" : " | v" + e.pack.version) +
+                const std::string kind = e.category +
+                                         (e.pack.version.empty() ? "" : " | v" + e.pack.version) +
                                          (e.metadataFromExtracted ? " | extracted metadata" : "");
                 label(textX, y + 15, titleW, EnsureUtf8(kind), "#aaaaaa");
-                label(textX, y + 26, fullW, e.isPack ? EnsureUtf8(e.pack.description.empty() || e.pack.description == "pack.description" ?
-                      (e.pack.hasManifest ? "No pack description" : "Manifest unavailable") : e.pack.description) : "Generated data", "#aaaaaa");
+                label(textX, y + 26, fullW,
+                      e.isPack
+                          ? EnsureUtf8(
+                                e.pack.description.empty() || e.pack.description == "pack.description"
+                                    ? (e.pack.hasManifest ? "No pack description" : "Manifest unavailable")
+                                    : e.pack.description)
+                          : "Generated data",
+                      "#aaaaaa");
                 // Always show the exact cache key, independent of the manifest's claimed title.
                 label(8, y + 41, rw - 12, EnsureUtf8(e.key), "#909090");
                 label(rw - sizeW, y + 4, sizeW - 3, storage::Size(e.bytes), "", "t clip right nowrap");
-                if (m.queued.contains(e.key)) label(rw - sizeW, y + 15, sizeW - 3, "Scheduled", "#f0ce72", "t clip right nowrap");
+                if (m.queued.contains(e.key))
+                    label(rw - sizeW, y + 15, sizeW - 3, "Scheduled", "#f0ce72", "t clip right nowrap");
             }
             if (maxScroll > 0) {
                 const auto drawBar = ui::MakeScrollbar(width - 7, 0, listH, content, m.scroll, maxScroll);
@@ -724,14 +785,23 @@ namespace perlin::screen {
                 ui::kit::Box(b, drawBar.x, drawBar.thumbY, drawBar.w, drawBar.thumbH, "thumb");
             }
             b.End();
-            label(x, bottom + 3, width, std::to_string(selectedCount) + " selected  |  " + storage::Size(selectedBytes));
+            label(x, bottom + 3, width,
+                  std::to_string(selectedCount) + " selected  |  " + storage::Size(selectedBytes));
             label(x, bottom + 14, width - (m.queued.empty() ? 0 : std::min(136.0f, width)),
-                  m.status.empty() ? (m.queued.empty() ? "Delete takes effect on restart." : std::to_string(m.queued.size()) + " items scheduled.") : m.status,
+                  m.status.empty()
+                      ? (m.queued.empty() ? "Delete takes effect on restart."
+                                          : std::to_string(m.queued.size()) + " items scheduled.")
+                      : m.status,
                   "#aaaaaa");
-            if (!m.queued.empty()) btn("stcancel", x + width - std::min(132.0f, width), by - 22, std::min(132.0f, width), "Cancel cleanup");
-            btn("stall", x, by, bw, selectedCount && selectedCount == entries.size() ? "Deselect all" : "Select all", busy || entries.empty());
+            if (!m.queued.empty())
+                btn("stcancel", x + width - std::min(132.0f, width), by - 22, std::min(132.0f, width),
+                    "Cancel cleanup");
+            btn("stall", x, by, bw,
+                selectedCount && selectedCount == entries.size() ? "Deselect all" : "Select all",
+                busy || entries.empty());
             btn("strefresh", x + bw + 4, by, bw, "Refresh", busy);
-            btn("stdelete", x + 2 * (bw + 4), by, bw, m.confirming ? "Confirm" : "Delete", busy || selectedCount == 0);
+            btn("stdelete", x + 2 * (bw + 4), by, bw, m.confirming ? "Confirm" : "Delete",
+                busy || selectedCount == 0);
             btn("stdone", x + 3 * (bw + 4), by, bw, "Done");
             SubmitPackOverlay(hud, doc, "storage");
         }
@@ -817,9 +887,8 @@ namespace perlin::screen {
         for (const mods::ModInfo* info : shown) {
             ui::ModEntry e;
             e.name = info->displayName.empty() ? info->name : info->displayName;
-            e.desc = info->description.empty()
-                         ? i18n::TrOr("perlin.mods.noDescription", "A WebAssembly mod.")
-                         : info->description;
+            e.desc = info->description.empty() ? i18n::TrOr("perlin.mods.noDescription", "A WebAssembly mod.")
+                                               : info->description;
             e.badge = badgeFor(*info, e.badgeColor);
             e.icon = iconFor(*info);
             entries.push_back(e);
@@ -863,8 +932,9 @@ namespace perlin::screen {
             }
             if (!info.error.empty())
                 body += "\n\n" + i18n::TrOr("perlin.mods.errorLabel", "Error") + ": " + info.error;
-            body += "\n\n" + i18n::TrOr("perlin.mods.file", "File") + ": " + info.name + "/" + std::filesystem::path(info.path).filename().string() + " (" +
-                    std::to_string(info.size) + " bytes" +
+            body += "\n\n" + i18n::TrOr("perlin.mods.file", "File") + ": " + info.name + "/" +
+                    std::filesystem::path(info.path).filename().string() + " (" + std::to_string(info.size) +
+                    " bytes" +
                     (info.arch.empty()       ? std::string()
                      : info.arch == "wasm64" ? ", 64-bit"
                                              : ", 32-bit") +
@@ -903,8 +973,11 @@ namespace perlin::screen {
                 packUi.modTimingText.clear();
                 if (info.observedEvents) {
                     char timing[180];
-                    std::snprintf(timing, sizeof timing, "\n\nPerformance (host wait): %llu events\nLast %.3f ms | Average %.3f ms | Peak %.3f ms",
-                                  static_cast<unsigned long long>(info.observedEvents), info.lastEventMs, info.averageEventMs, info.peakEventMs);
+                    std::snprintf(
+                        timing, sizeof timing,
+                        "\n\nPerformance (host wait): %llu events\nLast %.3f ms | Average %.3f ms | Peak %.3f ms",
+                        static_cast<unsigned long long>(info.observedEvents), info.lastEventMs,
+                        info.averageEventMs, info.peakEventMs);
                     packUi.modTimingText = timing;
                 }
             }
@@ -921,12 +994,15 @@ namespace perlin::screen {
             packUi.modScroll -= wheel;
         packUi.modScroll = std::clamp(packUi.modScroll, 0.0f, l.maxScroll);
         packUi.modDetailScroll = std::clamp(packUi.modDetailScroll, 0.0f, l.maxDetailScroll);
-        const auto listBar = ui::MakeScrollbar(l.leftX + l.leftW - 6, l.listTop,
-            l.listBottom - l.listTop, entries.size() * l.rowH + 4, packUi.modScroll, l.maxScroll);
-        const auto detailBar = ui::MakeScrollbar(l.rightX + l.rightW - 6, l.detailTextTop,
-            l.detailTextBottom - l.detailTextTop, l.detailContentH + 8, packUi.modDetailScroll, l.maxDetailScroll);
-        if (packUi.scrollA.Update(listBar, gx, gy, click, down, packUi.modScroll)) click = false;
-        if (packUi.scrollB.Update(detailBar, gx, gy, click, down, packUi.modDetailScroll)) click = false;
+        const auto listBar = ui::MakeScrollbar(l.leftX + l.leftW - 6, l.listTop, l.listBottom - l.listTop,
+                                               entries.size() * l.rowH + 4, packUi.modScroll, l.maxScroll);
+        const auto detailBar =
+            ui::MakeScrollbar(l.rightX + l.rightW - 6, l.detailTextTop, l.detailTextBottom - l.detailTextTop,
+                              l.detailContentH + 8, packUi.modDetailScroll, l.maxDetailScroll);
+        if (packUi.scrollA.Update(listBar, gx, gy, click, down, packUi.modScroll))
+            click = false;
+        if (packUi.scrollB.Update(detailBar, gx, gy, click, down, packUi.modDetailScroll))
+            click = false;
         const bool caret =
             (std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count() / 500) %
                 2 ==
@@ -945,13 +1021,14 @@ namespace perlin::screen {
                                         std::to_string(entries.size()) +
                                         (entries.size() == 1 ? i18n::TrOr("perlin.mods.mod", " mod")
                                                              : i18n::TrOr("perlin.mods.mods", " mods"));
-            SubmitPackOverlay(hud, ui::BuildModScreen(entries, selectedIndex, detail,
-                                         i18n::TrOr("perlin.mods.title", "Mods"), packUi.modSearch, caret,
-                                         showing, i18n::TrOr("perlin.mods.search", "Search..."),
-                                         i18n::TrOr("perlin.mods.openFolder", "Open Mods Folder"),
-                                         i18n::TrOr("gui.done", "Done"), packUi.modScroll,
-                                         packUi.modDetailScroll, guiW, guiH),
-                   "mods");
+            SubmitPackOverlay(
+                hud,
+                ui::BuildModScreen(
+                    entries, selectedIndex, detail, i18n::TrOr("perlin.mods.title", "Mods"), packUi.modSearch,
+                    caret, showing, i18n::TrOr("perlin.mods.search", "Search..."),
+                    i18n::TrOr("perlin.mods.openFolder", "Open Mods Folder"), i18n::TrOr("gui.done", "Done"),
+                    packUi.modScroll, packUi.modDetailScroll, guiW, guiH),
+                "mods");
         }
         hud.Overlay().MouseMove(gx, gy);
         hud.UpdateOverlay(fbW, fbH, services.options.guiScale);

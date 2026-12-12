@@ -16,8 +16,8 @@
 #include <vector>
 
 namespace perlin {
-    std::optional<std::string> GameSession::JavaNameTag(const entity::Entity& e, bool pointed, bool withinScoreRange,
-                                                        bool ridden) const {
+    std::optional<std::string> GameSession::JavaNameTag(const entity::Entity& e, bool pointed,
+                                                        bool withinScoreRange, bool ridden) const {
         if (e.spectator || e.isItem || e.dying || e.scale <= 0)
             return std::nullopt;
         if (!e.isPlayer) {
@@ -85,7 +85,8 @@ namespace perlin {
         uint64_t flags = known ? e.flags : 0;
         const bool modern = IsJava1122();
         const bool local = eid == runtimeId;
-        const uint64_t baseMask = modern ? (63ull & ~uint64_t(entity::flag::UsingItem)) | entity::flag::Gliding : 63ull;
+        const uint64_t baseMask =
+            modern ? (63ull & ~uint64_t(entity::flag::UsingItem)) | entity::flag::Gliding : 63ull;
         uint64_t touched = 0;
         if (local && modern) {
             std::lock_guard lock(attrMutex);
@@ -104,9 +105,13 @@ namespace perlin {
             if (modern && e.type == "minecraft:boat") {
                 if (m.index == java::v1122::kBoatTypeMetadata && m.integer >= 0 && m.integer <= 5)
                     entities.SetVariant(eid, m.integer, std::nullopt, std::nullopt);
-                if (m.index == java::v1122::kBoatLeftPaddleMetadata || m.index == java::v1122::kBoatRightPaddleMetadata)
-                    entities.SetProperty(eid, m.index == java::v1122::kBoatLeftPaddleMetadata ?
-                                              "java_left_paddle" : "java_right_paddle", m.integer ? 1.f : 0.f);
+                if (m.index == java::v1122::kBoatLeftPaddleMetadata ||
+                    m.index == java::v1122::kBoatRightPaddleMetadata)
+                    entities.SetProperty(eid,
+                                         m.index == java::v1122::kBoatLeftPaddleMetadata
+                                             ? "java_left_paddle"
+                                             : "java_right_paddle",
+                                         m.integer ? 1.f : 0.f);
             }
             if (m.index == 0 && m.type == 0) {
                 flags = (flags & ~baseMask) | (static_cast<uint8_t>(m.integer) & baseMask & 63ull);
@@ -148,12 +153,12 @@ namespace perlin {
             if (m.index == 10 && m.type == 0 && e.type == "minecraft:armor_stand") {
                 const bool marker = (m.integer & 0x10) != 0, smallStand = (m.integer & 1) != 0;
                 entities.SetBoundingBox(eid,
-                                        marker  ? 0.f
+                                        marker       ? 0.f
                                         : smallStand ? .25f
-                                                : .5f,
-                                        marker  ? 0.f
+                                                     : .5f,
+                                        marker       ? 0.f
                                         : smallStand ? .9875f
-                                                : 1.975f);
+                                                     : 1.975f);
             }
             if (m.index == 10 && m.type == 0 && e.isPlayer)
                 entities.SetJavaSkinParts(eid, static_cast<uint8_t>(m.integer));
@@ -191,7 +196,8 @@ namespace perlin {
                 (e.type == "minecraft:slime" || e.type == "minecraft:magma_cube"))
                 entities.SetScale(eid, static_cast<float>(std::clamp(m.integer, 1, 127)));
             if (m.index == 10 && m.type == 5 && e.type == "minecraft:item" && m.item.id >= 0) {
-                const auto name = modern ? java::v1122::ItemName(m.item.id, m.item.damage) : java::ItemName(m.item.id, m.item.damage);
+                const auto name = modern ? java::v1122::ItemName(m.item.id, m.item.damage)
+                                         : java::ItemName(m.item.id, m.item.damage);
                 uint32_t block = 0;
                 if (m.item.id <= (modern ? 255 : 197))
                     block = static_cast<uint32_t>(blockPalette.RuntimeId(
@@ -199,7 +205,10 @@ namespace perlin {
                 entities.AddItem(eid, eid, e.pos, name, m.item.count, m.item.damage, block, false);
             }
             if (m.type == 5 && e.type == "minecraft:item_frame" && m.index == 8) {
-                entities.SetHeld(eid, modern ? java::v1122::ItemName(m.item.id, m.item.damage) : java::ItemName(m.item.id, m.item.damage), m.item.damage);
+                entities.SetHeld(eid,
+                                 modern ? java::v1122::ItemName(m.item.id, m.item.damage)
+                                        : java::ItemName(m.item.id, m.item.damage),
+                                 m.item.damage);
             }
             if (m.type == 0 && e.type == "minecraft:item_frame" && m.index == 9) {
                 entities.SetProperty(eid, "item_frame_rotation", static_cast<float>(m.integer & 7));

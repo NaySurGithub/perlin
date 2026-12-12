@@ -59,7 +59,6 @@ namespace perlin::screen {
         void Present(FrameContext& f, int fbW, int fbH);
         void FillFrameHud(FrameContext& f);
 
-
     private:
         void FillHudChat(ui::HudState& s);
         void FillHudSidebar(ui::HudState& s, GameSession* live, bool preview);
@@ -110,7 +109,7 @@ namespace perlin::screen {
         GuiDataState::Notice pickNotice;
         int pickNoticeTicks = 0;
         void DrawPaperDoll(FrameContext& f, int fbW, int fbH);
-        void DrawJavaMap(GameSession& live,int fbW,int fbH);
+        void DrawJavaMap(GameSession& live, int fbW, int fbH);
         bool PaperDollActive(GameSession& live);
         struct {
             std::chrono::steady_clock::time_point last;

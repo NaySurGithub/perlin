@@ -509,7 +509,9 @@ namespace perlin::physics::java189::interact {
                     return true;
             return false;
         };
-        const auto bush = [&] { return bid == 2 || bid == 3 || bid == 60; };
+        const auto bush = [&] {
+            return bid == 2 || bid == 3 || bid == 60;
+        };
         switch (id) {
         case 6:
         case 37:

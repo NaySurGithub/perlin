@@ -58,38 +58,39 @@ namespace perlin::entity {
 
     namespace {
         constexpr int kDeathPoofEvent = 2007;
-}
-void EntityRenderer::View::ServerController::Transition(std::shared_ptr<const ServerAnimation> next, double now) {
-                outgoing = current.request && current.request->blendOutTime > 0.0f ? std::move(current)
-                                                                                   : ServerPlayback{};
-                current = {std::move(next), now};
-                changed = now;
-            }
-bool EntityHost::Query(const std::string& name, const molang::Args& args, Value& out) {
-                return EvalEntityQuery(*this, name, args, out);
-            }
+    }
+    void EntityRenderer::View::ServerController::Transition(std::shared_ptr<const ServerAnimation> next,
+                                                            double now) {
+        outgoing =
+            current.request && current.request->blendOutTime > 0.0f ? std::move(current) : ServerPlayback{};
+        current = {std::move(next), now};
+        changed = now;
+    }
+    bool EntityHost::Query(const std::string& name, const molang::Args& args, Value& out) {
+        return EvalEntityQuery(*this, name, args, out);
+    }
 
-bool EntityHost::QueryFast(molang::QueryCode code, const std::string& name, const molang::Args& args,
-                           Value& out) {
-                return EvalEntityQueryFast(*this, code, name, args, out);
-            }
+    bool EntityHost::QueryFast(molang::QueryCode code, const std::string& name, const molang::Args& args,
+                               Value& out) {
+        return EvalEntityQueryFast(*this, code, name, args, out);
+    }
 
-bool EntityHost::Volatile(const std::string& name) const {
-                return name == "anim_time"sv || name == "all_animations_finished"sv ||
-                       name == "any_animation_finished"sv;
-            }
+    bool EntityHost::Volatile(const std::string& name) const {
+        return name == "anim_time"sv || name == "all_animations_finished"sv ||
+               name == "any_animation_finished"sv;
+    }
 
-bool EntityHost::Context(const std::string& name, Value& out) {
-                if (name == "is_first_person"sv) {
-                    out = Value::Num(firstPerson ? 1 : 0);
-                    return true;
-                }
-                if (name == "player_offhand_arm_height"sv) {
-                    out = Value::Num(offArmHeight);
-                    return true;
-                }
-                return false;
-            }
+    bool EntityHost::Context(const std::string& name, Value& out) {
+        if (name == "is_first_person"sv) {
+            out = Value::Num(firstPerson ? 1 : 0);
+            return true;
+        }
+        if (name == "player_offhand_arm_height"sv) {
+            out = Value::Num(offArmHeight);
+            return true;
+        }
+        return false;
+    }
     void EntityRenderer::TickPlayerBody(const Entity& e, View& v, float dt, float prevYaw, bool classic) {
         v.body.classic = classic;
         if (v.fp && v.bodyTickAt == v.now)
@@ -423,9 +424,8 @@ bool EntityHost::Context(const std::string& name, Value& out) {
                         for (const auto& [animShort, blend] : st->second.animations) {
                             (void)blend;
                             const auto child = def.animations.find(animShort);
-                            const Animation* ca = child != def.animations.end()
-                                                      ? findAnimation(child->second)
-                                                      : nullptr;
+                            const Animation* ca =
+                                child != def.animations.end() ? findAnimation(child->second) : nullptr;
                             if (!ca) {
                                 all = false;
                                 continue;
@@ -581,7 +581,9 @@ bool EntityHost::Context(const std::string& name, Value& out) {
             });
             controller.Transition(next == e.serverAnimations.end() ? nullptr : *next, now);
         }
-        std::erase_if(v.serverControllers, [epoch](const auto& entry) { return entry.second.seen != epoch; });
+        std::erase_if(v.serverControllers, [epoch](const auto& entry) {
+            return entry.second.seen != epoch;
+        });
         for (auto it = v.animStart.begin(); it != v.animStart.end();)
             it = it->second.seen == epoch ? std::next(it) : v.animStart.erase(it);
         return serverPosed;

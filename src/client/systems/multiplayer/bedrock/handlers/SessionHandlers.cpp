@@ -40,7 +40,8 @@ namespace perlin {
 
     void GameSession::RegisterSessionHandlers() {
         On<NetworkSettingsPacket>([this](const NetworkSettingsPacket& p) {
-            bedrockSession.ConfigureCompression(p.compressionThreshold, static_cast<uint16_t>(p.compressionAlgorithm));
+            bedrockSession.ConfigureCompression(p.compressionThreshold,
+                                                static_cast<uint16_t>(p.compressionAlgorithm));
             Log("bedrock", "NetworkSettings threshold={} algorithm={}", p.compressionThreshold,
                 bedrockSession.compressAlgorithm);
             if (!SendLogin()) {
@@ -151,8 +152,9 @@ namespace perlin {
         OnPartial<CommandOutputPacket>([this](const CommandOutputPacket& c) {
             for (const auto& e : c.output) {
                 // A rawtext payload replaces the message and its parameters.
-                const std::string line = e.rawMessage ? ui::FormatRawText(*e.rawMessage)
-                                                      : ui::FormatCommandOutput(e.messageId, e.success, e.parameters);
+                const std::string line = e.rawMessage
+                                             ? ui::FormatRawText(*e.rawMessage)
+                                             : ui::FormatCommandOutput(e.messageId, e.success, e.parameters);
                 if (!line.empty())
                     PushChat(line);
             }
@@ -162,17 +164,19 @@ namespace perlin {
         // decoration around the name and message.
         OnPartial<ChatPacket>([this](const ChatPacket& c) {
             const auto& signedChat = c.signedChat;
-            const std::string& text = signedChat.redactedText.empty() ? signedChat.scanText : signedChat.redactedText;
+            const std::string& text =
+                signedChat.redactedText.empty() ? signedChat.scanText : signedChat.redactedText;
             if (text.empty())
                 return;
             std::string line;
-            if (c.formatting && (c.formatting->namePrefix || c.formatting->namePostfix || c.formatting->messagePrefix ||
-                                 c.formatting->messagePostfix)) {
+            if (c.formatting && (c.formatting->namePrefix || c.formatting->namePostfix ||
+                                 c.formatting->messagePrefix || c.formatting->messagePostfix)) {
                 const auto& f = *c.formatting;
                 line = f.namePrefix.value_or("") + signedChat.authorName + f.namePostfix.value_or("") +
                        f.messagePrefix.value_or("") + text + f.messagePostfix.value_or("");
             } else {
-                line = ui::FormatTextPacket(static_cast<int>(TextPacketType::Chat), false, signedChat.authorName, text, {});
+                line = ui::FormatTextPacket(static_cast<int>(TextPacketType::Chat), false,
+                                            signedChat.authorName, text, {});
             }
             if (line.empty())
                 return;
@@ -184,7 +188,8 @@ namespace perlin {
             const auto step = packs.OnDataInfo(info);
             if (step.step == PackDownloader::Step::RequestChunk) {
                 for (const uint32_t index : step.chunks)
-                    if (!Send(proto::ResourcePackChunkRequestPacket{.packId = step.packId, .chunkIndex = index}))
+                    if (!Send(proto::ResourcePackChunkRequestPacket{.packId = step.packId,
+                                                                    .chunkIndex = index}))
                         Log("packs", "could not send request for chunk {} of {}", index, step.packId);
             } else if (step.step == PackDownloader::Step::Failed) {
                 lastError = "resource pack download failed: " + step.message;
@@ -208,7 +213,8 @@ namespace perlin {
             const auto step = packs.OnChunk(chunk);
             if (step.step == PackDownloader::Step::RequestChunk) {
                 for (const uint32_t index : step.chunks)
-                    if (!Send(proto::ResourcePackChunkRequestPacket{.packId = step.packId, .chunkIndex = index}))
+                    if (!Send(proto::ResourcePackChunkRequestPacket{.packId = step.packId,
+                                                                    .chunkIndex = index}))
                         Log("packs", "could not send request for chunk {} of {}", index, step.packId);
             } else if (step.step == PackDownloader::Step::Failed) {
                 lastError = "resource pack download failed: " + step.message;
@@ -261,8 +267,8 @@ namespace perlin {
             {
                 std::lock_guard<std::mutex> lk(disconnectMutex);
                 networkStats.lastViolation = std::string("it could not read our ") +
-                                PacketName(static_cast<uint32_t>(p.packetId)) + " packet (" +
-                                p.reason.substr(0, 120) + ")";
+                                             PacketName(static_cast<uint32_t>(p.packetId)) + " packet (" +
+                                             p.reason.substr(0, 120) + ")";
             }
             if (static_cast<int>(p.severity) >= 2)
                 SetDisconnectInfo(-1,
@@ -310,7 +316,8 @@ namespace perlin {
                         world.rules[name] = *i;
                 }
             }
-            if (AbilitiesSeq() == 0) ApplyGameTypeAbilities(static_cast<int>(p.worldGamemode));
+            if (AbilitiesSeq() == 0)
+                ApplyGameTypeAbilities(static_cast<int>(p.worldGamemode));
             if (!pose.known && SaneWorldPos(x, y, z))
                 pose = {x, y, z, p.rotation.z, p.rotation.x, p.rotation.z, false, true};
             if (SaneWorldPos(x, y, z)) {

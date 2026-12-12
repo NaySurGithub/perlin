@@ -444,7 +444,9 @@ namespace perlin {
     void Chunk::SetBiomeSection(int section, const uint8_t* cells) {
         Section& s = Ensure(section);
         const uint8_t first = cells[0];
-        if (std::all_of(cells, cells + 4096, [first](uint8_t v) { return v == first; })) {
+        if (std::all_of(cells, cells + 4096, [first](uint8_t v) {
+                return v == first;
+            })) {
             s.biomes.reset();
             s.uniformBiome = first;
             return;

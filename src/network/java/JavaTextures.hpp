@@ -90,7 +90,9 @@ namespace perlin::java {
         std::string skin, cape;
         bool slim = false;
         bool operator==(const Textures&) const = default;
-        bool Empty() const { return skin.empty() && cape.empty(); }
+        bool Empty() const {
+            return skin.empty() && cape.empty();
+        }
     };
     inline Textures ParseTextures(std::string_view encoded, std::string_view uuid) {
         Textures result;

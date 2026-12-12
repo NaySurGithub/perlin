@@ -29,7 +29,8 @@ namespace perlin::gpu {
         uint64_t total = 0;
         for (const Page& p : pages)
             if (p.live && (p.vb.ElementBytes() == kHalfUvVertexBytes ||
-                           p.vb.ElementBytes() == kHalfPositionVertexBytes)) total += p.vb.Bytes();
+                           p.vb.ElementBytes() == kHalfPositionVertexBytes))
+                total += p.vb.Bytes();
         return total;
     }
 
@@ -107,12 +108,12 @@ namespace perlin::gpu {
                     return;
             }
             const float x0 = g.cx * 16.0f, z0 = g.cz * 16.0f;
-            const uint8_t mask = FrustumPlaneMask(frustum.planes, x0, g.minY, z0, x0 + 16.0f, g.maxY, z0 + 16.0f);
+            const uint8_t mask =
+                FrustumPlaneMask(frustum.planes, x0, g.minY, z0, x0 + 16.0f, g.maxY, z0 + 16.0f);
             if (mask == kFrustumOutside)
                 return;
             const float dx = x0 + 8.0f - camX, dz = z0 + 8.0f - camZ;
-            visible.push_back({dx * dx + dz * dz, &g,
-                               mask && g.size != 16 ? kAllFrustumPlanes : mask});
+            visible.push_back({dx * dx + dz * dz, &g, mask && g.size != 16 ? kAllFrustumPlanes : mask});
         };
         if (translucentOnly) {
             for (const Chunk* chunk : blended)
@@ -122,8 +123,9 @@ namespace perlin::gpu {
                 consider(entry.second);
         }
 
-        std::ranges::sort(visible,
-                          [](const Visible& x, const Visible& y) { return x.distance < y.distance; });
+        std::ranges::sort(visible, [](const Visible& x, const Visible& y) {
+            return x.distance < y.distance;
+        });
         const size_t realCount = visible.size();
         for (const auto& [gkey, group] : lodGroups) {
             const auto groupResult =
@@ -162,8 +164,8 @@ namespace perlin::gpu {
                     if (bit >= 0 && bit < 32 && !(g.secVis & (1u << bit)))
                         continue;
                 }
-                if (!FrustumSectionVisible(frustum.planes, item.planeMask, x0, g.minY, g.maxY, z0,
-                                           sec.minY, sec.maxY, x0 + extent, z0 + extent))
+                if (!FrustumSectionVisible(frustum.planes, item.planeMask, x0, g.minY, g.maxY, z0, sec.minY,
+                                           sec.maxY, x0 + extent, z0 + extent))
                     continue;
                 visibleSections.push_back(&sec);
             }
@@ -173,8 +175,10 @@ namespace perlin::gpu {
     }
 
     void ChunkMeshStore::BuildCullRecords(RenderLayer layer, std::vector<CullRecord>& records,
-                                          std::vector<CullBucket>& buckets, bool caveCulling, bool append) const {
-        if (!append) records.clear();
+                                          std::vector<CullBucket>& buckets, bool caveCulling,
+                                          bool append) const {
+        if (!append)
+            records.clear();
         buckets.clear();
         const size_t base = records.size();
         const size_t slot = static_cast<size_t>(layer);
@@ -228,7 +232,8 @@ namespace perlin::gpu {
         }
     }
 
-    void ChunkMeshStore::CollectRuns(RenderLayer layer, bool farToNear, std::vector<Run>& out, const float* faceCamera) {
+    void ChunkMeshStore::CollectRuns(RenderLayer layer, bool farToNear, std::vector<Run>& out,
+                                     const float* faceCamera) {
         const auto view = CollectRunsView(layer, farToNear, out, faceCamera);
         if (view.empty())
             out.clear();
@@ -236,8 +241,9 @@ namespace perlin::gpu {
             out.assign(view.begin(), view.end());
     }
 
-    std::span<const ChunkMeshStore::Run> ChunkMeshStore::CollectRunsView(
-        RenderLayer layer, bool farToNear, std::vector<Run>& scratch, const float* faceCamera) {
+    std::span<const ChunkMeshStore::Run> ChunkMeshStore::CollectRunsView(RenderLayer layer, bool farToNear,
+                                                                         std::vector<Run>& scratch,
+                                                                         const float* faceCamera) {
         SelectionCache& selection = selections[selected];
         // An upload/unload can invalidate the stored pointers. The normal frame calls Select first;
         // also make a caller that skipped it safe rather than dereferencing old section storage.
@@ -268,7 +274,7 @@ namespace perlin::gpu {
     }
 
     void ChunkMeshStore::BuildRuns(const SelectionCache& selection, RenderLayer layer, bool farToNear,
-                                  std::vector<Run>& out, const float* faceCamera) const {
+                                   std::vector<Run>& out, const float* faceCamera) const {
         out.clear();
         const auto& visible = selection.visible;
         const auto& visibleSections = selection.sections;
@@ -401,16 +407,19 @@ namespace perlin::gpu {
 
         caveGrid.assign(static_cast<size_t>(W) * D, nullptr);
         for (const auto& entry : chunks)
-            caveGrid[static_cast<size_t>(entry.second.cz - minZ) * W + (entry.second.cx - minX)] = &entry.second;
+            caveGrid[static_cast<size_t>(entry.second.cz - minZ) * W + (entry.second.cx - minX)] =
+                &entry.second;
 
         const auto reached = caveTraversal.Walk(W, D, H, ccx - minX, ccz - minZ, csy - minS,
-            [&](size_t column, int section) -> uint16_t {
-                const Chunk* g = caveGrid[column];
-                if (!g) return 0x7fffu;
-                const int i = section + minS - g->visMin;
-                if (i < 0 || i >= static_cast<int>(g->conn.size())) return 0x7fffu;
-                return g->conn[static_cast<size_t>(i)];
-            });
+                                                [&](size_t column, int section) -> uint16_t {
+                                                    const Chunk* g = caveGrid[column];
+                                                    if (!g)
+                                                        return 0x7fffu;
+                                                    const int i = section + minS - g->visMin;
+                                                    if (i < 0 || i >= static_cast<int>(g->conn.size()))
+                                                        return 0x7fffu;
+                                                    return g->conn[static_cast<size_t>(i)];
+                                                });
         for (auto& entry : chunks) {
             Chunk& g = entry.second;
             const uint32_t col = reached[static_cast<size_t>(g.cz - minZ) * W + (g.cx - minX)];

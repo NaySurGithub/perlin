@@ -249,8 +249,12 @@ namespace perlin::ui {
         const float totalW = spread ? 300.f : 192.f;
         const float scale = std::max(.25f, std::min({1.f, (w - 8.f) / totalW, (h - 55.f) / 192.f}));
         const float left = (w - totalW * scale) / 2.f, top = std::max(2.f, (h - 192.f * scale - 46.f) / 2.f);
-        const auto X = [&](float p) { return left + p * scale; };
-        const auto Y = [&](float p) { return top + p * scale; };
+        const auto X = [&](float p) {
+            return left + p * scale;
+        };
+        const auto Y = [&](float p) {
+            return top + p * scale;
+        };
         const auto paper = [&](float x, float ww) {
             kit::Rect(b, X(x), Y(1), ww * scale, 180 * scale, "#92643c", "0");
             kit::Rect(b, X(x + 3), Y(4), (ww - 6) * scale, 174 * scale, "#e8d2a0", "1");
@@ -319,7 +323,9 @@ namespace perlin::ui {
             return doc;
         }
 
-        const auto measure = [&](const std::string& text, bool bold) { return font.Width(text, 1.f, bold); };
+        const auto measure = [&](const std::string& text, bool bold) {
+            return font.Width(text, 1.f, bold);
+        };
         for (size_t side = 0; side < (spread ? 2u : 1u); ++side) {
             const size_t index = page + side;
             if (index >= document.pages.size()) {

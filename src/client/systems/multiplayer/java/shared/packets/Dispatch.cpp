@@ -17,8 +17,8 @@ namespace perlin {
         if (!javaSession || !java::RegisteredPlay(javaSession->Protocol(), id, true))
             return false;
         id = javaSession->IncomingHandler(id);
-        const bool handled = id >= 0x100 ? IsJava1122() && DecodeJava1122Packet(id, in)
-                                        : DecodeJavaPacket(id, in);
+        const bool handled =
+            id >= 0x100 ? IsJava1122() && DecodeJava1122Packet(id, in) : DecodeJavaPacket(id, in);
         return handled && in.ok && in.Remaining() == 0;
     }
     bool GameSession::DecodeJavaPacket(uint32_t id, java::Reader& in) {

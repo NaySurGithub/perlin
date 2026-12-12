@@ -77,8 +77,8 @@ namespace perlin::ui {
     KeybindLayout ComputeKeybindLayout(int rows, int guiW, int guiH);
     Scrollbar KeybindScrollbar(const KeybindLayout& layout, float scroll, int guiW);
     ui::SceneDoc BuildKeybindsScreen(const std::vector<KeybindRow>& rows, const std::string& title,
-                                       const std::string& done, const std::string& reset, float scroll,
-                                       int guiW, int guiH, const std::string& undo = {}, bool canUndo = false);
+                                     const std::string& done, const std::string& reset, float scroll,
+                                     int guiW, int guiH, const std::string& undo = {}, bool canUndo = false);
     inline constexpr const char* kKeybindDoneId = "kbdone";
     inline constexpr const char* kKeybindUndoId = "kbundo";
 
@@ -112,8 +112,8 @@ namespace perlin::ui {
                                        int columns = 2);
     Scrollbar OptionsScrollbar(const OptionsLayout& layout, float scroll, int guiW);
     ui::SceneDoc BuildOptionsScreen(const std::vector<OptionsRow>& rows, const std::string& title,
-                                      const std::string& done, float scroll, int guiW, int guiH,
-                                      int hover = -1, int columns = 2);
+                                    const std::string& done, float scroll, int guiW, int guiH, int hover = -1,
+                                    int columns = 2);
 
     struct ListButton {
         std::string text;
@@ -137,7 +137,7 @@ namespace perlin::ui {
     };
     ListLayout ComputeListLayout(int rows, int guiW, int guiH);
     ui::SceneDoc BuildListScreen(const std::vector<ListRow>& rows, const std::string& title,
-                                   const std::string& done, float scroll, int guiW, int guiH);
+                                 const std::string& done, float scroll, int guiW, int guiH);
 
     struct WorldRow {
         enum class Kind { Section, Toggle, Segmented, Slider, Number, Button } kind = Kind::Section;
@@ -157,7 +157,7 @@ namespace perlin::ui {
     };
     WorldLayout ComputeWorldLayout(const std::vector<WorldRow>& rows, int guiW, int guiH, float scroll);
     ui::SceneDoc BuildWorldScreen(const std::vector<WorldRow>& rows, const std::string& title,
-                                    const std::string& done, float scroll, int guiW, int guiH);
+                                  const std::string& done, float scroll, int guiW, int guiH);
 
     struct PackEntry {
         std::string name, desc, icon;
@@ -168,14 +168,16 @@ namespace perlin::ui {
         float panelW = 200, leftX = 0, rightX = 0, top = 36, bottom = 0, rowH = 36, btnY = 0, btnW = 200,
               openX = 0, doneX = 0;
         float maxScrollA = 0, maxScrollB = 0;
-        float RowY(int i, float scroll) const { return top + 2.0f + static_cast<float>(i) * rowH - scroll; }
+        float RowY(int i, float scroll) const {
+            return top + 2.0f + static_cast<float>(i) * rowH - scroll;
+        }
     };
     PackScreenLayout ComputePackScreenLayout(int available, int selected, int guiW, int guiH);
     ui::SceneDoc BuildPackScreen(const std::vector<PackEntry>& available,
-                                   const std::vector<PackEntry>& selected, const std::string& title,
-                                   const std::string& subtitle, const std::string& availableLabel,
-                                   const std::string& selectedLabel, const std::string& open,
-                                   const std::string& done, float scrollA, float scrollB, int guiW, int guiH);
+                                 const std::vector<PackEntry>& selected, const std::string& title,
+                                 const std::string& subtitle, const std::string& availableLabel,
+                                 const std::string& selectedLabel, const std::string& open,
+                                 const std::string& done, float scrollA, float scrollB, int guiW, int guiH);
 
     struct ShaderScreenLayout {
         float colX = 0, colW = 300, listTop = 32, listBottom = 0, rowH = 22, contentH = 0, maxScroll = 0;
@@ -187,18 +189,16 @@ namespace perlin::ui {
     };
     ShaderScreenLayout ComputeShaderScreenLayout(int rows, int guiW, int guiH);
     ui::SceneDoc BuildShaderScreen(const std::vector<std::string>& rows, int selectedRow, int toggleRow,
-                                     const std::string& title, const std::string& subtitle,
-                                     const std::string& dragText, const std::string& open,
-                                     const std::string& settings, const std::string& cancel,
-                                     const std::string& apply, const std::string& done, float scroll,
-                                     int guiW, int guiH, const std::string& progressText = {},
-                                     float progress = -1.0f);
+                                   const std::string& title, const std::string& subtitle,
+                                   const std::string& dragText, const std::string& open,
+                                   const std::string& settings, const std::string& cancel,
+                                   const std::string& apply, const std::string& done, float scroll, int guiW,
+                                   int guiH, const std::string& progressText = {}, float progress = -1.0f);
 
     SceneDoc BuildLogScreen(const std::vector<std::string>& lines, const std::string& status,
                             const std::string& copyLabel, bool canCopy, float scroll, int guiW, int guiH);
 
-    ui::SceneDoc BuildPauseScreen(const PauseScreenText& text, int guiW,
-                                    int guiH);
+    ui::SceneDoc BuildPauseScreen(const PauseScreenText& text, int guiW, int guiH);
 
     struct WardrobeCard {
         std::string name;
@@ -222,22 +222,30 @@ namespace perlin::ui {
         float doneX = 0, doneY = 0, doneW = 200, hintY = 0;
         int totalLines = 0, firstLine = 0, maxFirst = 0;
         std::vector<WardrobeLine> lines;
-        float AddX() const { return listX + listW - addW; }
-        float TrashX() const { return AddX() - 3.0f - trashW; }
-        float ToggleW() const { return TrashX() - 4.0f - listX; }
-        float CardX(int i) const { return listX + static_cast<float>(i % cols) * (cardW + gap); }
+        float AddX() const {
+            return listX + listW - addW;
+        }
+        float TrashX() const {
+            return AddX() - 3.0f - trashW;
+        }
+        float ToggleW() const {
+            return TrashX() - 4.0f - listX;
+        }
+        float CardX(int i) const {
+            return listX + static_cast<float>(i % cols) * (cardW + gap);
+        }
     };
     WardrobeLayout ComputeWardrobeLayout(int skinCards, int capeCards, bool skinOpen, bool capeOpen,
                                          int firstLine, int guiW, int guiH);
     ui::SceneDoc BuildWardrobeScene(const std::vector<WardrobeCard>& skins,
-                                 const std::vector<WardrobeCard>& capes, bool skinOpen, bool capeOpen,
-                                 int firstLine, const std::string& previewImg, const std::string& previewName,
-                                 bool slim, bool canTrashSkin, bool canTrashCape, const WardrobeText& t,
-                                 int guiW, int guiH);
+                                    const std::vector<WardrobeCard>& capes, bool skinOpen, bool capeOpen,
+                                    int firstLine, const std::string& previewImg,
+                                    const std::string& previewName, bool slim, bool canTrashSkin,
+                                    bool canTrashCape, const WardrobeText& t, int guiW, int guiH);
 
     ui::SceneDoc BuildLanguageScreen(const std::vector<std::string>& rows, int selectedRow,
-                                       const std::string& title, const std::string& subtitle,
-                                       const std::string& done, float scroll, int guiW, int guiH);
+                                     const std::string& title, const std::string& subtitle,
+                                     const std::string& done, float scroll, int guiW, int guiH);
 }
 
 namespace perlin::screen {
@@ -270,11 +278,18 @@ namespace perlin::screen {
         std::function<std::string()> activeAccountId;
         std::function<void(const std::string&, const std::string&, const std::string&)> setAccountSkin;
         // in a singleplayer world, where leaving saves it ("Save and Quit to Title")
-        std::function<bool()> inSingleplayer = [] { return false; };
-        std::function<std::string()> activeJavaAuth = [] { return std::string(); };
+        std::function<bool()> inSingleplayer = [] {
+            return false;
+        };
+        std::function<std::string()> activeJavaAuth = [] {
+            return std::string();
+        };
         std::function<void(std::shared_ptr<JavaWardrobe>, std::string, std::string)> loadJavaWardrobe = {};
-        std::function<void(std::shared_ptr<JavaWardrobe>, std::string, JavaWardrobeChange)> applyJavaWardrobe = {};
-        std::function<display::FullscreenModes()> fullscreenModes = [] { return display::FullscreenModes{}; };
+        std::function<void(std::shared_ptr<JavaWardrobe>, std::string, JavaWardrobeChange)>
+            applyJavaWardrobe = {};
+        std::function<display::FullscreenModes()> fullscreenModes = [] {
+            return display::FullscreenModes{};
+        };
     };
 
     struct PackMenuInput {
@@ -291,89 +306,90 @@ namespace perlin::screen {
             : OverlayScreen(id, traits), host(host), services(services) {}
         Claim Update(Frame& frame) override;
         void UpdatePauseScreen(ui::Hud& hud, GameSession* live, int fbW, int fbH);
-        bool OnChatSettings() const { return view == 1 && optionsUi.page == 12; }
+        bool OnChatSettings() const {
+            return view == 1 && optionsUi.page == 12;
+        }
 
         bool previewOpened = false, players = false;
         int view = 0;
         WardrobeState wardrobe;
 
-    struct OptionsMenu {
-        int drag = -1, page = 0, sub = 0;
-        std::string dragLabel;
-        int bindCapture = -1, controlsTab = 0, bindDevice = 0;
-        bool bindWasCapturing = false;
-        bool bindLeftArmed = false;
-        struct BindUndo {
-            int target = -1;
-            int device = 0;
-            std::string plugin, id;
-            Binding previous;
+        struct OptionsMenu {
+            int drag = -1, page = 0, sub = 0;
+            std::string dragLabel;
+            int bindCapture = -1, controlsTab = 0, bindDevice = 0;
+            bool bindWasCapturing = false;
+            bool bindLeftArmed = false;
+            struct BindUndo {
+                int target = -1;
+                int device = 0;
+                std::string plugin, id;
+                Binding previous;
+            };
+            std::vector<BindUndo> bindUndo;
+            TimePoint bindStartedAt;
+            bool touchEditing = false, touchEditHidden = false, touchEditSeen = false;
+            float kbScroll = 0.0f, scroll = 0.0f;
+            bool scrollDrag = false;
+            float scrollGrab = 0.0f;
+            int scrollKey = -1;
+            int hoverRow = -1;
+            int typingRow = -1;
+            int typingKey = -1;
+            std::string typingText;
+            bool typingCommit = false;
+            bool rightDown = false;
+            TimePoint hoverSince;
+            std::map<std::string, std::pair<int, double>> worldOverride;
+            std::string signature;
+        } optionsUi;
+
+        struct PackMetaCacheEntry {
+            std::string stamp;
+            PackMeta meta;
         };
-        std::vector<BindUndo> bindUndo;
-        TimePoint bindStartedAt;
-        bool touchEditing = false, touchEditHidden = false, touchEditSeen = false;
-        float kbScroll = 0.0f, scroll = 0.0f;
-        bool scrollDrag = false;
-        float scrollGrab = 0.0f;
-        int scrollKey = -1;
-        int hoverRow = -1;
-        int typingRow = -1;
-        int typingKey = -1;
-        std::string typingText;
-        bool typingCommit = false;
-        bool rightDown = false;
-        TimePoint hoverSince;
-        std::map<std::string, std::pair<int, double>> worldOverride;
-        std::string signature;
-    } optionsUi;
+        struct PackMenu {
+            float scrollActive = 0.0f, scrollAvailable = 0.0f, shaderScroll = 0.0f;
+            float modScroll = 0.0f, modDetailScroll = 0.0f;
+            ui::ScrollbarDrag scrollA, scrollB;
+            int scrollPage = -1;
+            std::string modSelected, modSearch;
+            std::string modTimingName, modTimingText;
+            TimePoint modTimingAt{};
+            std::string shaderPending, metaStampDir;
+            bool shaderPendingEnabled = false, shaderPendingInit = false;
+            bool closeWhenLoaded = false, shaderLoadWatch = false;
+            std::map<std::string, PackMetaCacheEntry> metaCache;
+            std::map<std::string, std::string> modIconStamp;
+            std::vector<std::string> foundCache;
+            TimePoint foundAt;
+            std::vector<std::string> pending;
+            bool pendingInit = false;
+            std::vector<std::string> modRowTips;
+        } packUi;
 
+        struct StorageMenu {
+            storage::Inventory inventory;
+            std::future<storage::Inventory> scan;
+            std::set<std::string> selected, queued;
+            bool initialized = false, confirming = false;
+            float scroll = 0;
+            ui::ScrollbarDrag drag;
+            std::set<std::string> iconKeys;
+            uint64_t iconRevision = 0;
+            std::string status;
+        } storageUi;
 
-    struct PackMetaCacheEntry {
-        std::string stamp;
-        PackMeta meta;
-    };
-    struct PackMenu {
-        float scrollActive = 0.0f, scrollAvailable = 0.0f, shaderScroll = 0.0f;
-        float modScroll = 0.0f, modDetailScroll = 0.0f;
-        ui::ScrollbarDrag scrollA, scrollB;
-        int scrollPage = -1;
-        std::string modSelected, modSearch;
-        std::string modTimingName, modTimingText;
-        TimePoint modTimingAt{};
-        std::string shaderPending, metaStampDir;
-        bool shaderPendingEnabled = false, shaderPendingInit = false;
-        bool closeWhenLoaded = false, shaderLoadWatch = false;
-        std::map<std::string, PackMetaCacheEntry> metaCache;
-        std::map<std::string, std::string> modIconStamp;
-        std::vector<std::string> foundCache;
-        TimePoint foundAt;
-        std::vector<std::string> pending;
-        bool pendingInit = false;
-        std::vector<std::string> modRowTips;
-    } packUi;
-
-    struct StorageMenu {
-        storage::Inventory inventory;
-        std::future<storage::Inventory> scan;
-        std::set<std::string> selected, queued;
-        bool initialized = false, confirming = false;
-        float scroll = 0;
-        ui::ScrollbarDrag drag;
-        std::set<std::string> iconKeys;
-        uint64_t iconRevision = 0;
-        std::string status;
-    } storageUi;
-
-    struct LogMenu {
-        diagnostics::LogSnapshot snapshot;
-        std::vector<std::string> lines;
-        bool initialized = false, dragging = false;
-        float scroll = 0, lastY = 0;
-        int width = -1;
-        uint32_t fontVersion = 0;
-        TimePoint nextRead{}, copiedUntil{};
-        ui::ScrollbarDrag bar;
-    } logUi;
+        struct LogMenu {
+            diagnostics::LogSnapshot snapshot;
+            std::vector<std::string> lines;
+            bool initialized = false, dragging = false;
+            float scroll = 0, lastY = 0;
+            int width = -1;
+            uint32_t fontVersion = 0;
+            TimePoint nextRead{}, copiedUntil{};
+            ui::ScrollbarDrag bar;
+        } logUi;
 
     private:
         void UpdateLogsPage(PauseFrame& f);
@@ -417,7 +433,8 @@ namespace perlin::screen {
         }
         void SetBindingOf(Action a, const Binding& b) {
             if (!(BindingOf(a) == b)) {
-                optionsUi.bindUndo.push_back({static_cast<int>(a), optionsUi.bindDevice, {}, {}, BindingOf(a)});
+                optionsUi.bindUndo.push_back(
+                    {static_cast<int>(a), optionsUi.bindDevice, {}, {}, BindingOf(a)});
                 if (optionsUi.bindUndo.size() > 64)
                     optionsUi.bindUndo.erase(optionsUi.bindUndo.begin());
             }

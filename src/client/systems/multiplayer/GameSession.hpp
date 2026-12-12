@@ -228,7 +228,9 @@ namespace perlin {
             return Transmit(P::kId, body, false);
         }
 
-        template <class P, class Fn> void On(Fn&& fn) { dispatcher.On<P>(std::forward<Fn>(fn)); }
+        template <class P, class Fn> void On(Fn&& fn) {
+            dispatcher.On<P>(std::forward<Fn>(fn));
+        }
         template <class P, class Fn> void OnPartial(Fn&& fn) {
             dispatcher.OnPartial<P>(std::forward<Fn>(fn));
         }
@@ -643,59 +645,59 @@ namespace perlin {
     private:
         bool SendJavaUse(const std::optional<java::session::BlockHit>& hit, bool offhand);
         using ChunkLoadContext = bedrock::ChunkPipeline::ChunkLoadContext;
-bool BedrockSendUseItemOnBlock(int bx, int by, int bz, int face, const float click[3],
-                                         const float eye[3], int use, const int dest[3], bool repeat);
-bool JavaSendUseItemInAir(const float eye[3], bool held);
-bool BedrockSendUseItemInAir(const float eye[3], bool held);
-bool BedrockSendReleaseItem(const float eye[3]);
-bool BedrockSendAttackEntity(uint64_t targetRuntimeId, const float eye[3], const float click[3]);
-bool JavaSendInteractEntity(uint64_t targetRuntimeId, const float eye[3], const float click[3]);
-bool BedrockSendInteractEntity(uint64_t targetRuntimeId, const float eye[3], const float click[3]);
-bool BedrockSendLeaveVehicle();
-bool BedrockSendPickBlock(int bx, int by, int bz);
-bool JavaSendCreditsFinished();
-bool BedrockSendCreditsFinished();
-bool BedrockSendPickEntity(uint64_t runtimeId);
-bool JavaSendDropSelected(int count);
-bool BedrockSendDropSelected(int count);
-bool BedrockOpenInventory();
-bool JavaOpenMountInventory();
-bool BedrockOpenMountInventory();
-bool BedrockCloseInventory();
-bool JavaTakeServerClosedInventory();
-bool BedrockTakeServerClosedInventory();
-bool JavaInvBusy() const;
-bool BedrockInvBusy() const;
-void BedrockInvPump();
-void BedrockInvFillRecipe(int index);
-void JavaInvCreativeClone(int addr);
-void BedrockInvCreativeClone(int addr);
-void BedrockInvCreativePlace(int addr);
-void BedrockInvCreativeTake(uint32_t entryId, int mode);
-void BedrockInvDestroyCursor();
-void BedrockInvDropCursor(bool whole);
-bool BedrockSendDropRequest(int slot, int count);
-bool JavaSwapInventorySlots(int a, int b);
-bool BedrockSwapInventorySlots(int a, int b);
-void BedrockInvDropSlot(int addr, bool whole);
-void BedrockInvReturnCursor();
-FurnaceProgress JavaFurnace() const;
-FurnaceProgress BedrockFurnace() const;
-void JavaInvClick(int addr, bool right);
-void BedrockInvClick(int addr, bool right);
-void BedrockInvShiftClick(int addr);
-void JavaInvHotbarKey(int addr, int hotbar);
-void BedrockInvHotbarKey(int addr, int hotbar);
-void BedrockInvSwapOffhand(int addr);
-void JavaSwapOffhand();
-void BedrockSwapOffhand();
-void JavaInvSpread(const std::vector<int>& slots, int mode);
-void BedrockInvSpread(const std::vector<int>& slots, int mode);
-struct InventoryMover;
-void StackAddress(proto::StackRequestSlotInfo& slot, int address, const proto::ItemV4& raw);
-static uint64_t ReceivedChunkGeneration(const Level& level);
-bool CanUpdate() const;
-void ResetJavaConnection();
+        bool BedrockSendUseItemOnBlock(int bx, int by, int bz, int face, const float click[3],
+                                       const float eye[3], int use, const int dest[3], bool repeat);
+        bool JavaSendUseItemInAir(const float eye[3], bool held);
+        bool BedrockSendUseItemInAir(const float eye[3], bool held);
+        bool BedrockSendReleaseItem(const float eye[3]);
+        bool BedrockSendAttackEntity(uint64_t targetRuntimeId, const float eye[3], const float click[3]);
+        bool JavaSendInteractEntity(uint64_t targetRuntimeId, const float eye[3], const float click[3]);
+        bool BedrockSendInteractEntity(uint64_t targetRuntimeId, const float eye[3], const float click[3]);
+        bool BedrockSendLeaveVehicle();
+        bool BedrockSendPickBlock(int bx, int by, int bz);
+        bool JavaSendCreditsFinished();
+        bool BedrockSendCreditsFinished();
+        bool BedrockSendPickEntity(uint64_t runtimeId);
+        bool JavaSendDropSelected(int count);
+        bool BedrockSendDropSelected(int count);
+        bool BedrockOpenInventory();
+        bool JavaOpenMountInventory();
+        bool BedrockOpenMountInventory();
+        bool BedrockCloseInventory();
+        bool JavaTakeServerClosedInventory();
+        bool BedrockTakeServerClosedInventory();
+        bool JavaInvBusy() const;
+        bool BedrockInvBusy() const;
+        void BedrockInvPump();
+        void BedrockInvFillRecipe(int index);
+        void JavaInvCreativeClone(int addr);
+        void BedrockInvCreativeClone(int addr);
+        void BedrockInvCreativePlace(int addr);
+        void BedrockInvCreativeTake(uint32_t entryId, int mode);
+        void BedrockInvDestroyCursor();
+        void BedrockInvDropCursor(bool whole);
+        bool BedrockSendDropRequest(int slot, int count);
+        bool JavaSwapInventorySlots(int a, int b);
+        bool BedrockSwapInventorySlots(int a, int b);
+        void BedrockInvDropSlot(int addr, bool whole);
+        void BedrockInvReturnCursor();
+        FurnaceProgress JavaFurnace() const;
+        FurnaceProgress BedrockFurnace() const;
+        void JavaInvClick(int addr, bool right);
+        void BedrockInvClick(int addr, bool right);
+        void BedrockInvShiftClick(int addr);
+        void JavaInvHotbarKey(int addr, int hotbar);
+        void BedrockInvHotbarKey(int addr, int hotbar);
+        void BedrockInvSwapOffhand(int addr);
+        void JavaSwapOffhand();
+        void BedrockSwapOffhand();
+        void JavaInvSpread(const std::vector<int>& slots, int mode);
+        void BedrockInvSpread(const std::vector<int>& slots, int mode);
+        struct InventoryMover;
+        void StackAddress(proto::StackRequestSlotInfo& slot, int address, const proto::ItemV4& raw);
+        static uint64_t ReceivedChunkGeneration(const Level& level);
+        bool CanUpdate() const;
+        void ResetJavaConnection();
         bool PredictPlaceState(int x, int y, int z, int32_t runtimeId, bool resolved);
         void HandleBatch(PreparedBatch batch);
         bool NextBatch(PreparedBatch& batch);

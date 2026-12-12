@@ -20,11 +20,17 @@ namespace perlin::ui {
         ~ChestUi();
         void Reset();
         void Warm(const std::vector<std::string>& packDirs);
-        bool Ready() const { return state.load() == 2; }
-        bool HasCustomLayout() const { return Ready() && customLayout; }
+        bool Ready() const {
+            return state.load() == 2;
+        }
+        bool HasCustomLayout() const {
+            return Ready() && customLayout;
+        }
         bool Build(const InventoryView& view, const std::string& screen, int guiW, int guiH, SceneDoc& doc,
                    float (&panel)[4]);
-        const std::string& Problem() const { return problem; }
+        const std::string& Problem() const {
+            return problem;
+        }
 
     private:
         UiLibrary library;

@@ -45,13 +45,13 @@
 #include "util/TaskGroup.hpp"
 
 namespace perlin::ui {
-namespace {
+    namespace {
         std::mutex gImageMutex;
         std::map<std::string, std::string> gImages;
         std::set<std::string> gImagePending;
         std::atomic<uint32_t> gImageVersion{0};
         uint64_t gImageEpoch = 0;
-}
+    }
     namespace {
         enum class ImageState { Pending, Ready, Failed };
         ImageState EnsureFormImage(const std::string& url, std::string* out = nullptr) {
@@ -59,12 +59,16 @@ namespace {
             {
                 std::lock_guard lock(gImageMutex);
                 if (const auto it = gImages.find(url); it != gImages.end()) {
-                    if (it->second.empty()) return ImageState::Failed;
-                    if (out) *out = it->second;
+                    if (it->second.empty())
+                        return ImageState::Failed;
+                    if (out)
+                        *out = it->second;
                     return ImageState::Ready;
                 }
-                if (!url.starts_with("http://") && !url.starts_with("https://")) return ImageState::Failed;
-                if (!gImagePending.insert(url).second) return ImageState::Pending;
+                if (!url.starts_with("http://") && !url.starts_with("https://"))
+                    return ImageState::Failed;
+                if (!gImagePending.insert(url).second)
+                    return ImageState::Pending;
                 epoch = gImageEpoch;
             }
             ProcessTasks().Run([url, epoch]() {
@@ -77,7 +81,8 @@ namespace {
                     Log("form", "image fetch failed for {}: {}", url, e.what());
                 }
                 std::lock_guard lock(gImageMutex);
-                if (epoch != gImageEpoch) return;
+                if (epoch != gImageEpoch)
+                    return;
                 gImagePending.erase(url);
                 gImages[url] = std::move(body);
                 gImageVersion++;
@@ -112,8 +117,8 @@ namespace {
                 const std::string shown = e.value.empty() && !focused ? "\xC2\xA7"
                                                                         "8" +
                                                                             e.placeholder
-                                          : focused ? TextFieldPlain(e.value, true)
-                                                    : e.value;
+                                          : focused                   ? TextFieldPlain(e.value, true)
+                                                                      : e.value;
                 return e.text.empty() ? shown : e.text + ": " + shown;
             }
             default:
@@ -145,7 +150,8 @@ namespace {
 
         class FormData final : public UiData {
         public:
-            explicit FormData(const FormModel& f) : form(f), items(f.type == FormModel::Type::Modal ? modalItems : f.buttons) {
+            explicit FormData(const FormModel& f)
+                : form(f), items(f.type == FormModel::Type::Modal ? modalItems : f.buttons) {
                 if (form.type == FormModel::Type::Modal) {
                     FormButton a, b;
                     a.text = form.button1;
@@ -224,7 +230,8 @@ namespace {
                     return static_cast<int>(form.elements.size());
                 if (collection == "custom_dropdown" && form.openDropdown >= 0 &&
                     static_cast<size_t>(form.openDropdown) < form.elements.size())
-                    return static_cast<int>(form.elements[static_cast<size_t>(form.openDropdown)].options.size());
+                    return static_cast<int>(
+                        form.elements[static_cast<size_t>(form.openDropdown)].options.size());
                 return 0;
             }
 
@@ -264,10 +271,11 @@ namespace {
                                binding == "#custom_slider_enabled") {
                         out = json::Value(true);
                     } else if (binding == "#dropdown_option_text") {
-                        out =
-                            json::Value(e.options.empty() ? std::string() : e.options[static_cast<size_t>(e.index)]);
+                        out = json::Value(e.options.empty() ? std::string()
+                                                            : e.options[static_cast<size_t>(e.index)]);
                     } else if (binding == "#custom_dropdown_length") {
-                        out = json::Value(static_cast<double>(form.openDropdown == index ? e.options.size() : 0));
+                        out = json::Value(
+                            static_cast<double>(form.openDropdown == index ? e.options.size() : 0));
                     } else {
                         return false;
                     }
@@ -289,7 +297,8 @@ namespace {
                         return false;
                     return true;
                 }
-                if (collection != "form_buttons") return false;
+                if (collection != "form_buttons")
+                    return false;
                 if (index < 0 || static_cast<size_t>(index) >= items.size()) {
                     // Explicit placeholder slots are common in resource-pack grids.
                     // Their empty string is not a null value in Bedrock view expressions.
@@ -309,8 +318,9 @@ namespace {
 
                     if (b.imageType == "url") {
                         const auto state = EnsureFormImage(b.imageData);
-                        out = json::Value(state == ImageState::Ready ? "mcurl:" + b.imageData :
-                                          state == ImageState::Pending ? std::string("loading") : std::string());
+                        out = json::Value(state == ImageState::Ready     ? "mcurl:" + b.imageData
+                                          : state == ImageState::Pending ? std::string("loading")
+                                                                         : std::string());
                     } else {
                         out = json::Value(b.imageType == "path" ? b.imageData : std::string());
                     }
@@ -318,8 +328,8 @@ namespace {
                 }
                 if (binding == "#form_button_texture_file_system") {
                     out = json::Value(std::string(b.imageType == "url"    ? "Url"
-                                           : b.imageType == "path" ? "InUserPackage"
-                                                                   : ""));
+                                                  : b.imageType == "path" ? "InUserPackage"
+                                                                          : ""));
                     return true;
                 }
                 if (binding == "#form_button_contents") {
@@ -412,7 +422,8 @@ namespace {
     }
 
     void FormUi::Warm(const std::vector<std::string>& packDirs) {
-        if (ServerPacks::Instance().Mounting()) return;
+        if (ServerPacks::Instance().Mounting())
+            return;
         const std::string wanted = WarmKey(packDirs);
         if (state.load() == 1)
             return;
@@ -451,7 +462,8 @@ namespace {
                 return;
             }
             BuildReport report;
-            tree = BuildTree(library, "server_form.third_party_server_screen", EngineRootVariables(), report, true);
+            tree = BuildTree(library, "server_form.third_party_server_screen", EngineRootVariables(), report,
+                             true);
             if (!tree) {
                 problem = "server_form.third_party_server_screen could not be built";
                 state = 3;
@@ -564,17 +576,18 @@ namespace {
             }
         }
         // Labels, headers and dividers are not expected to produce a button action.
-        const size_t buttons = form.type == FormModel::Type::Modal    ? 2
-                               : form.type == FormModel::Type::Custom ? 0
-                               : std::ranges::count_if(form.buttons, [](const FormButton& b) {
-                                     return b.kind.empty() || b.kind == "button";
-                                 });
+        const size_t buttons = form.type == FormModel::Type::Modal ? 2
+                               : form.type == FormModel::Type::Custom
+                                   ? 0
+                                   : std::ranges::count_if(form.buttons, [](const FormButton& b) {
+                                         return b.kind.empty() || b.kind == "button";
+                                     });
 
         if (buttons > 0 && !buttonValidation.validated && !anim.events.contains("screen.exit_pop")) {
             auto buttonState = CheckFormButtons(*root, doc, anim);
             // Some pack-authored simple forms present the button rows as read-only cards.
-            if (buttonState == FormContentState::Missing && ServerStyled() && form.type == FormModel::Type::Simple &&
-                FormRowsAreInformational(doc, form.buttons))
+            if (buttonState == FormContentState::Missing && ServerStyled() &&
+                form.type == FormModel::Type::Simple && FormRowsAreInformational(doc, form.buttons))
                 buttonState = FormContentState::Present;
             if (buttonValidation.Accept(buttonState))
                 return true;
@@ -593,4 +606,3 @@ namespace {
         return true;
     }
 }
-

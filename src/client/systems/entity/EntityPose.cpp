@@ -114,7 +114,7 @@ namespace perlin::entity {
             pose["root"].position.y -= 2.0f;
         }
 
-}
+    }
     namespace {
         bool ClassicRig(const Entity& e, const attachable::Geometry* geometry) {
             if (!e.isPlayer || !geometry ||
@@ -164,8 +164,12 @@ namespace perlin::entity {
     bool EntityRenderer::Build(const Entity& e, View& v, const FrameIn& in, std::vector<Layer>& layers,
                                float& outScale, bool paperDoll) {
         struct FpPoseGuard {
-            FpPoseGuard(bool on) { attachable::gFirstPersonPose = on; }
-            ~FpPoseGuard() { attachable::gFirstPersonPose = false; }
+            FpPoseGuard(bool on) {
+                attachable::gFirstPersonPose = on;
+            }
+            ~FpPoseGuard() {
+                attachable::gFirstPersonPose = false;
+            }
         } fpPoseGuard(v.fp);
         const ClientEntityDef* def = assets.Entity(e.type);
         if (!def)

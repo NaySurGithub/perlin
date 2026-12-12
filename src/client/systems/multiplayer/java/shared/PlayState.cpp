@@ -31,10 +31,9 @@
 
 #include "client/systems/multiplayer/java/shared/PacketSupport.hpp"
 
-
 namespace perlin {
     using namespace java_session_detail;
-void GameSession::ResetJavaConnection() {
+    void GameSession::ResetJavaConnection() {
         javaPlay.joined = false;
         javaPlay.skyLight = true;
         javaPlay.wireDimension = 0;
@@ -107,7 +106,7 @@ void GameSession::ResetJavaConnection() {
             ResetJavaWindowLocked();
             javaPlay.serverClosed = false;
         }
-}
+    }
 
     void GameSession::ResetJavaPlayExtras(bool newConnection) {
         javaPlay.cameraEntity = 0;

@@ -12,10 +12,10 @@
 #include "client/systems/multiplayer/bedrock/inventory/Actions.hpp"
 
 namespace perlin {
-using namespace proto;
-using namespace bedrock::actions;
-using inventory::SameRaw;
-using inventory::SameStack;
+    using namespace proto;
+    using namespace bedrock::actions;
+    using inventory::SameRaw;
+    using inventory::SameStack;
     uint32_t GameSession::CreativeEntryFor(const ItemStackInfo& info) const {
         std::lock_guard lock(statusMutex);
         for (const CreativeItem& c : creative.items)
@@ -28,7 +28,7 @@ using inventory::SameStack;
         return 0;
     }
 
-void GameSession::BedrockInvCreativeClone(int addr) {
+    void GameSession::BedrockInvCreativeClone(int addr) {
         ItemStackInfo info;
         {
             std::lock_guard lock(statusMutex);
@@ -42,7 +42,7 @@ void GameSession::BedrockInvCreativeClone(int addr) {
             InvCreativeTake(entry, 0);
     }
 
-void GameSession::BedrockInvCreativePlace(int addr) {
+    void GameSession::BedrockInvCreativePlace(int addr) {
         ItemStackInfo info;
         {
             std::lock_guard lock(statusMutex);
@@ -54,8 +54,9 @@ void GameSession::BedrockInvCreativePlace(int addr) {
         if (!entry)
             return;
         InvEnqueue([this, entry, addr](ItemStackRequest& r) {
-            const auto found = std::ranges::find_if(
-                creative.items, [&](const CreativeItem& c) { return c.entryId == entry; });
+            const auto found = std::ranges::find_if(creative.items, [&](const CreativeItem& c) {
+                return c.entryId == entry;
+            });
             const auto rawIt = creativeRaw.find(entry);
             if (found == creative.items.end() || rawIt == creativeRaw.end())
                 return false;
@@ -85,10 +86,11 @@ void GameSession::BedrockInvCreativePlace(int addr) {
         });
     }
 
-void GameSession::BedrockInvCreativeTake(uint32_t entryId, int mode) {
+    void GameSession::BedrockInvCreativeTake(uint32_t entryId, int mode) {
         InvEnqueue([this, entryId, mode](ItemStackRequest& r) {
-            const auto found = std::ranges::find_if(
-                creative.items, [&](const CreativeItem& c) { return c.entryId == entryId; });
+            const auto found = std::ranges::find_if(creative.items, [&](const CreativeItem& c) {
+                return c.entryId == entryId;
+            });
             const auto rawIt = creativeRaw.find(entryId);
             if (found == creative.items.end() || rawIt == creativeRaw.end())
                 return false;
@@ -123,7 +125,7 @@ void GameSession::BedrockInvCreativeTake(uint32_t entryId, int mode) {
         });
     }
 
-void GameSession::BedrockInvDestroyCursor() {
+    void GameSession::BedrockInvDestroyCursor() {
         InvEnqueue([this](ItemStackRequest& r) {
             auto& C = InvInfoLocked(kInvCursor);
             auto& raw = InvRawLocked(kInvCursor);
@@ -141,7 +143,7 @@ void GameSession::BedrockInvDestroyCursor() {
         });
     }
 
-void GameSession::BedrockInvDropCursor(bool whole) {
+    void GameSession::BedrockInvDropCursor(bool whole) {
         InvEnqueue([this, whole](ItemStackRequest& r) {
             auto& C = InvInfoLocked(kInvCursor);
             auto& raw = InvRawLocked(kInvCursor);
@@ -168,7 +170,7 @@ void GameSession::BedrockInvDropCursor(bool whole) {
         });
     }
 
-bool GameSession::BedrockSendDropRequest(int slot, int count) {
+    bool GameSession::BedrockSendDropRequest(int slot, int count) {
         if (slot < 0 || slot >= 36)
             return false;
         {
@@ -204,7 +206,7 @@ bool GameSession::BedrockSendDropRequest(int slot, int count) {
         return true;
     }
 
-bool GameSession::BedrockSwapInventorySlots(int a, int b) {
+    bool GameSession::BedrockSwapInventorySlots(int a, int b) {
         if (a < 0 || a >= 36 || b < 0 || b >= 36 || a == b)
             return false;
         {
@@ -222,13 +224,13 @@ bool GameSession::BedrockSwapInventorySlots(int a, int b) {
         return true;
     }
 
-void GameSession::BedrockInvDropSlot(int addr, bool whole) {
+    void GameSession::BedrockInvDropSlot(int addr, bool whole) {
         if (addr < 0 || addr >= 36)
             return;
         DropInventorySlot(addr, whole);
     }
 
-void GameSession::BedrockInvReturnCursor() {
+    void GameSession::BedrockInvReturnCursor() {
         for (int src : {kInvCursor, kInvCraft0, kInvCraft0 + 1, kInvCraft0 + 2, kInvCraft0 + 3, kInvWork0,
                         kInvWork0 + 1, kInvWork0 + 2, kInvWork0 + 3, kInvWork0 + 4, kInvWork0 + 5,
                         kInvWork0 + 6, kInvWork0 + 7, kInvWork0 + 8}) {

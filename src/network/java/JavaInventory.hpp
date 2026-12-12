@@ -297,7 +297,8 @@ namespace perlin::java {
     };
     // NetHandlerPlayClient.handleOpenWindow. Any other type with slots is a generic container
     // shown as a chest; a type without slots opens no screen.
-    inline std::optional<WindowSpec> DescribeWindow(std::string_view type, int advertised, bool modern = false) {
+    inline std::optional<WindowSpec> DescribeWindow(std::string_view type, int advertised,
+                                                    bool modern = false) {
         if (type == "minecraft:crafting_table")
             return WindowSpec{WindowKind::Workbench, 10};
         if (type == "minecraft:furnace")

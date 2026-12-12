@@ -361,8 +361,9 @@ namespace perlin {
             std::erase_if(list, [&](const ModHooks::Button& b) {
                 return b.plugin == ctx.plugin && b.def.id == def.id;
             });
-            if (std::ranges::count_if(
-                    list, [&](const ModHooks::Button& b) { return b.plugin == ctx.plugin; }) >= 32)
+            if (std::ranges::count_if(list, [&](const ModHooks::Button& b) {
+                    return b.plugin == ctx.plugin;
+                }) >= 32)
                 return Status::Failed;
             list.push_back({ctx.plugin, std::move(def)});
             return Status::Ok;
@@ -515,7 +516,9 @@ namespace perlin {
                 else
                     packs.erase(it);
             }
-            scope.PostMain([this] { deps.applyTexturePacks(); });
+            scope.PostMain([this] {
+                deps.applyTexturePacks();
+            });
             return Status::Ok;
         });
 
@@ -558,11 +561,16 @@ namespace perlin {
             hudChanged = modHooks.hud.erase(plugin) > 0;
             modHooks.debug.erase(plugin);
             modHooks.entities.erase(plugin);
-            std::erase_if(modHooks.meshes, [&](const auto& m) { return m.first.starts_with(plugin + "/"); });
-            std::erase_if(modHooks.attachedMeshes,
-                          [&](const auto& m) { return m.first.starts_with(plugin + "/"); });
+            std::erase_if(modHooks.meshes, [&](const auto& m) {
+                return m.first.starts_with(plugin + "/");
+            });
+            std::erase_if(modHooks.attachedMeshes, [&](const auto& m) {
+                return m.first.starts_with(plugin + "/");
+            });
             modHooks.frame.erase(plugin);
-            std::erase_if(modHooks.buttons, [&](const ModHooks::Button& b) { return b.plugin == plugin; });
+            std::erase_if(modHooks.buttons, [&](const ModHooks::Button& b) {
+                return b.plugin == plugin;
+            });
             if (modHooks.customOwner == plugin)
                 modHooks.customOpen = false;
             modHooks.loadingHidden.erase(plugin);
@@ -573,8 +581,9 @@ namespace perlin {
                 } else {
                     ++it;
                 }
-            packsChanged =
-                std::erase_if(modHooks.packs, [&](const auto& p) { return p.first == plugin; }) > 0;
+            packsChanged = std::erase_if(modHooks.packs, [&](const auto& p) {
+                               return p.first == plugin;
+                           }) > 0;
         }
         DropModExtra(plugin);
         DropModRev2(plugin);

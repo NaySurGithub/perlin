@@ -3,16 +3,24 @@
 #include "client/systems/multiplayer/java/1.8.9/Session.hpp"
 
 namespace perlin::java::session::v189 {
-Version Session::Protocol() const { return Version::Release189; }
+    Version Session::Protocol() const {
+        return Version::Release189;
+    }
 
-uint32_t Session::IncomingHandler(uint32_t id) const { return id; }
+    uint32_t Session::IncomingHandler(uint32_t id) const {
+        return id;
+    }
 
-void Session::ResetMovement() { movement = {}; }
+    void Session::ResetMovement() {
+        movement = {};
+    }
 
-float Session::ReportedYaw() const { return movement.last.yaw; }
+    float Session::ReportedYaw() const {
+        return movement.last.yaw;
+    }
 
-
-    Packet Session::EncodeInteract(uint32_t target, bool, const std::optional<std::array<float, 3>>& point) const {
+    Packet Session::EncodeInteract(uint32_t target, bool,
+                                   const std::optional<std::array<float, 3>>& point) const {
         Packet packet{0x02, {}};
         packet.body.Var(target);
         packet.body.Var(point ? 2 : 0);

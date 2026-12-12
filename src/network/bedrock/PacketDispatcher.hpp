@@ -25,9 +25,13 @@ namespace perlin::net {
             Channel<P>().handlers.push_back({std::forward<Fn>(fn), true});
         }
 
-        template <class Fn> void OnRaw(uint32_t id, Fn&& fn) { raw[id].emplace_back(std::forward<Fn>(fn)); }
+        template <class Fn> void OnRaw(uint32_t id, Fn&& fn) {
+            raw[id].emplace_back(std::forward<Fn>(fn));
+        }
 
-        void OnFailure(FailureHandler handler) { failure = std::move(handler); }
+        void OnFailure(FailureHandler handler) {
+            failure = std::move(handler);
+        }
 
         Result Dispatch(uint32_t id, const uint8_t* data, size_t size) const {
             Result result = Result::Unhandled;
@@ -55,7 +59,9 @@ namespace perlin::net {
             return result;
         }
 
-        bool Handles(uint32_t id) const { return channels.contains(id) || raw.contains(id); }
+        bool Handles(uint32_t id) const {
+            return channels.contains(id) || raw.contains(id);
+        }
 
     private:
         struct ChannelBase {
@@ -80,7 +86,9 @@ namespace perlin::net {
                         handler.callback(packet);
                 return ok;
             }
-            const char* Name() const override { return P::kName; }
+            const char* Name() const override {
+                return P::kName;
+            }
         };
 
         template <class P> TypedChannel<P>& Channel() {

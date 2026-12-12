@@ -6,7 +6,10 @@
 #include <array>
 #include <optional>
 
-namespace perlin { class TexturePack; class ServerPacks; }
+namespace perlin {
+    class TexturePack;
+    class ServerPacks;
+}
 namespace perlin::ui {
     class UiAssets;
     class McFont;
@@ -23,7 +26,10 @@ namespace perlin::ui {
         size_t caret = 0;
         std::array<size_t, 2> scroll{};
         bool autoScroll = false;
-        struct CaretPoint { size_t page, offset; float x, y, h; };
+        struct CaretPoint {
+            size_t page, offset;
+            float x, y, h;
+        };
         std::vector<CaretPoint> carets;
         bool spread = false;
         uint64_t textureGeneration = UINT64_MAX, rootGeneration = UINT64_MAX, serverGeneration = UINT64_MAX;
@@ -32,7 +38,9 @@ namespace perlin::ui {
         void Focus(int field, std::optional<size_t> offset = std::nullopt);
         void Step(int direction);
         bool Edit(const InputManager::Typed& typed);
-        bool WantsKeyboard() const { return document.editable && focus != -1 && pendingUrl.empty(); }
+        bool WantsKeyboard() const {
+            return document.editable && focus != -1 && pendingUrl.empty();
+        }
         bool Click(std::string_view id, float x, float y);
         SceneDoc Build(int w, int h, bool caretVisible, UiAssets& assets, McFont& font,
                        const TexturePack& textures, const ServerPacks& serverPacks);

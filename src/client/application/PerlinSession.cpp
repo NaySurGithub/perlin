@@ -41,8 +41,9 @@ namespace perlin {
         replayStudio.Pump(dt);
 
         if (connectsInFlight.load() == 0)
-            std::erase_if(retiredSessions,
-                          [](const std::unique_ptr<GameSession>& s) { return !s->Transferring(); });
+            std::erase_if(retiredSessions, [](const std::unique_ptr<GameSession>& s) {
+                return !s->Transferring();
+            });
         live = sessionReady && session && !session->Transferring() ? session.get() : nullptr;
         if (live) {
             const physics::State& viewerState = player.State();
@@ -89,8 +90,9 @@ namespace perlin {
         if (!replayCtl.Playing()) {
             player.SetFovEffects(options.fovEffects);
             player.Update(*live, inputManager, camera, levelRenderer->Blocks(),
-                          live->IsJava() ? f.javaSimulationDt : dt,
-                          [&] { interaction.TickCreativeBreaking(*live); });
+                          live->IsJava() ? f.javaSimulationDt : dt, [&] {
+                              interaction.TickCreativeBreaking(*live);
+                          });
         }
 
         live->Entities().Snapshot(frameEntities);
@@ -196,7 +198,9 @@ namespace perlin {
             const auto nowTrim = std::chrono::steady_clock::now();
             if (nowTrim - lastTrim > std::chrono::seconds(45)) {
                 lastTrim = nowTrim;
-                tasks.Run([] { TrimMemory(false); });
+                tasks.Run([] {
+                    TrimMemory(false);
+                });
             }
         }
         levelRenderer->SetBetterGrass(options.betterGrass ? 1 : 0);

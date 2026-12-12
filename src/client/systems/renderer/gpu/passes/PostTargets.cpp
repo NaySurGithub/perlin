@@ -23,8 +23,8 @@
 #include "util/Log.hpp"
 
 namespace perlin {
-using namespace post;
-namespace post {
+    using namespace post;
+    namespace post {
         void StoreMatrix(const glm::dmat4& m, float* out) {
             for (int c = 0; c < 4; c++)
                 for (int row = 0; row < 4; row++)
@@ -32,7 +32,8 @@ namespace post {
         }
 
         conduit::texture_handle MakeTarget(gpu::Gpu& gpu, uint32_t w, uint32_t h, conduit::format format,
-                                      conduit::texture_usage usage, const char* name, bool reversedDepth) {
+                                           conduit::texture_usage usage, const char* name,
+                                           bool reversedDepth) {
             conduit::texture_desc td;
             td.format = format;
             td.width = std::max(1u, w);
@@ -47,7 +48,7 @@ namespace post {
             return t;
         }
 
-}
+    }
     bool RenderContext_rhi::JavaChainReady() const {
         if (!javaActive)
             return false;
@@ -60,16 +61,21 @@ namespace post {
     }
 
     bool RenderContext_rhi::EnsureJavaChainTargets(uint32_t w, uint32_t h) {
-        const conduit::format kPostColor = javaActive ? conduit::format::rgba16_float : conduit::format::rgba8_unorm;
+        const conduit::format kPostColor =
+            javaActive ? conduit::format::rgba16_float : conduit::format::rgba8_unorm;
         const bool aliasScene = post.sceneColor && post.worldW == w && post.worldH == h &&
                                 !PERLIN_ENV("PERLIN_NO_BAKED_JAVA_TARGET_REUSE");
-        if (aliasScene && post.javaTempC) ReleasePostTexture(post.javaTempC);
+        if (aliasScene && post.javaTempC)
+            ReleasePostTexture(post.javaTempC);
         if (post.javaC1 && post.javaC2 && post.javaC3 && post.javaC4 && post.javaC5 && post.javaC7 &&
-            post.javaTempA && post.javaTempB && (aliasScene || post.javaTempC) && post.javaChainW == w && post.javaChainH == h)
+            post.javaTempA && post.javaTempB && (aliasScene || post.javaTempC) && post.javaChainW == w &&
+            post.javaChainH == h)
             return true;
-        if (gpu.Api() != conduit::api::webgpu) gpu.Dev().wait_idle();
-        for (conduit::texture_handle* t : {&post.javaC1, &post.javaC2, &post.javaC3, &post.javaC4, &post.javaC5,
-                                      &post.javaC7, &post.javaTempA, &post.javaTempB, &post.javaTempC}) {
+        if (gpu.Api() != conduit::api::webgpu)
+            gpu.Dev().wait_idle();
+        for (conduit::texture_handle* t :
+             {&post.javaC1, &post.javaC2, &post.javaC3, &post.javaC4, &post.javaC5, &post.javaC7,
+              &post.javaTempA, &post.javaTempB, &post.javaTempC}) {
             ReleasePostTexture(*t);
         }
         const auto make = [&](const char* name) {
@@ -86,7 +92,8 @@ namespace post {
         post.javaC7 = make("java colortex7");
         post.javaTempA = make("java temp a");
         post.javaTempB = make("java temp b");
-        if (!aliasScene) post.javaTempC = make("java temp c");
+        if (!aliasScene)
+            post.javaTempC = make("java temp c");
         post.javaChainClear = true;
         post.javaChainW = w;
         post.javaChainH = h;
@@ -99,7 +106,8 @@ namespace post {
     }
 
     void RenderContext_rhi::BuildJavaChainStages() {
-        const conduit::format kPostColor = javaActive ? conduit::format::rgba16_float : conduit::format::rgba8_unorm;
+        const conduit::format kPostColor =
+            javaActive ? conduit::format::rgba16_float : conduit::format::rgba8_unorm;
         const uint32_t w = static_cast<uint32_t>(plan.w), h = static_cast<uint32_t>(plan.h);
         if (post.javaChainClear) {
             for (auto texture : {post.javaC1, post.javaC2, post.javaC3, post.javaC5, post.javaC7}) {
@@ -179,8 +187,8 @@ namespace post {
             Target t;
             // Baked composite4 only reads colortex0 and writes colortex3.
             // It is full-screen and does not discard or blend, so no feedback copy.
-            const bool direct = r.program == Program::JavaComposite4 &&
-                                !PERLIN_ENV("PERLIN_NO_BAKED_JAVA_TARGET_REUSE");
+            const bool direct =
+                r.program == Program::JavaComposite4 && !PERLIN_ENV("PERLIN_NO_BAKED_JAVA_TARGET_REUSE");
             t.color = direct ? r.d0 : post.javaTempA;
             t.w = w;
             t.h = h;
@@ -192,7 +200,8 @@ namespace post {
             s.views = {r.view};
             s.overwrite = true;
             stages.push_back(s);
-            if (!direct) pushCopy(post.javaTempA, r.d0);
+            if (!direct)
+                pushCopy(post.javaTempA, r.d0);
             if (r.d1)
                 pushCopy(post.javaTempB, r.d1);
         }
@@ -200,7 +209,8 @@ namespace post {
         out.toScreen = !(plan.temporal || plan.finalAA);
         if (plan.temporal || plan.finalAA) {
             out.target.color = post.javaFinal;
-            out.target.w = w; out.target.h = h;
+            out.target.w = w;
+            out.target.h = h;
             out.target.colorFormat = conduit::format::rgba8_unorm;
         }
         out.views = {View::JavaFinal};
@@ -208,13 +218,15 @@ namespace post {
         stages.push_back(out);
         {
             ViewData& vd = views[static_cast<size_t>(View::JavaFinal)];
-            vd.colorFormat = (plan.temporal || plan.finalAA) ? conduit::format::rgba8_unorm : gpu.TargetFormat();
+            vd.colorFormat =
+                (plan.temporal || plan.finalAA) ? conduit::format::rgba8_unorm : gpu.TargetFormat();
             vd.depthFormat = conduit::format::unknown;
         }
     }
 
     void RenderContext_rhi::ReleasePostTexture(conduit::texture_handle& texture) {
-        if (!texture) return;
+        if (!texture)
+            return;
         std::erase(postTextures, texture);
         gpu.DestroyTexture(texture);
         texture = {};
@@ -230,16 +242,21 @@ namespace post {
                 age = 0;
                 return false;
             }
-            if (age >= idleLimit) return false;
+            if (age >= idleLimit)
+                return false;
             return ++age == idleLimit;
         };
-        if (!blur) post.histValid = false;
+        if (!blur)
+            post.histValid = false;
         if (idle(blur, post.histIdle)) {
-            for (auto& t : post.hist) ReleasePostTexture(t);
+            for (auto& t : post.hist)
+                ReleasePostTexture(t);
             post.read = 0;
         }
-        if (idle(bloom, post.bloomIdle) && post.bloom[0]) ReleaseBloomTargets();
-        if (!scene) post.sceneValid = false;
+        if (idle(bloom, post.bloomIdle) && post.bloom[0])
+            ReleaseBloomTargets();
+        if (!scene)
+            post.sceneValid = false;
         if (idle(scene, post.sceneIdle)) {
             ReleasePostTexture(post.sceneColor);
             ReleasePostTexture(post.sceneDepth);
@@ -254,7 +271,8 @@ namespace post {
               &post.bloom[1],   &post.bloom[2],   &post.bloom[3],   &post.up[0],   &post.up[1],
               &post.up[2],      &post.sceneColor, &post.sceneDepth, &post.javaAux, &post.javaC1,
               &post.javaC2,     &post.javaC3,     &post.javaC4,     &post.javaC5,  &post.javaC7,
-              &post.javaTempA,  &post.javaTempB,  &post.javaTempC, &post.packLow, &post.packDepth, &post.javaFinal})
+              &post.javaTempA,  &post.javaTempB,  &post.javaTempC,  &post.packLow, &post.packDepth,
+              &post.javaFinal})
             if (*t) {
                 gpu.DestroyTexture(*t);
                 *t = {};
@@ -269,18 +287,22 @@ namespace post {
     }
 
     bool RenderContext_rhi::EnsureWorldTargets(uint32_t w, uint32_t h, bool, bool history) {
-        const conduit::format format = javaActive ? conduit::format::rgba16_float : conduit::format::rgba8_unorm;
-        if (!post.worldColor || !post.worldDepth || post.worldW != w || post.worldH != h || post.worldFormat != format) {
+        const conduit::format format =
+            javaActive ? conduit::format::rgba16_float : conduit::format::rgba8_unorm;
+        if (!post.worldColor || !post.worldDepth || post.worldW != w || post.worldH != h ||
+            post.worldFormat != format) {
             // A real size/format change may temporarily require two complete
             // sets of large targets. Keep the existing conservative resize wait
             // to avoid GPU memory spikes. Enabling blur alone does not resize.
-            if ((post.worldColor || post.worldDepth) && gpu.Api() != conduit::api::webgpu) gpu.Dev().wait_idle();
+            if ((post.worldColor || post.worldDepth) && gpu.Api() != conduit::api::webgpu)
+                gpu.Dev().wait_idle();
             DestroyPostTargets();
             post.worldColor = MakeTarget(gpu, w, h, format, kColorRt, "world color");
-            post.worldDepth = MakeTarget(gpu, w, h, kPostDepth,
-                                         conduit::texture_usage::depth_target | conduit::texture_usage::sampled |
-                                             conduit::texture_usage::copy_src,
-                                         "world depth", true);
+            post.worldDepth =
+                MakeTarget(gpu, w, h, kPostDepth,
+                           conduit::texture_usage::depth_target | conduit::texture_usage::sampled |
+                               conduit::texture_usage::copy_src,
+                           "world depth", true);
             post.worldW = w;
             post.worldH = h;
             post.worldFormat = format;
@@ -294,15 +316,18 @@ namespace post {
         }
         if (history && (!post.hist[0] || !post.hist[1])) {
             // Allocate the pair lazily, without recreating unrelated render targets.
-            for (auto& t : post.hist) ReleasePostTexture(t);
+            for (auto& t : post.hist)
+                ReleasePostTexture(t);
             post.histValid = false;
             post.read = 0;
             for (auto& t : post.hist) {
                 t = MakeTarget(gpu, w, h, format, kColorRt, "blur history");
-                if (t) postTextures.push_back(t);
+                if (t)
+                    postTextures.push_back(t);
             }
             if (!post.hist[0] || !post.hist[1]) {
-                for (auto& t : post.hist) ReleasePostTexture(t);
+                for (auto& t : post.hist)
+                    ReleasePostTexture(t);
                 Log("render", "could not create the blur history; blur off for this frame");
                 plan.blur = false;
             }
@@ -330,10 +355,12 @@ namespace post {
     }
 
     bool RenderContext_rhi::EnsureUpscaleTargets(uint32_t required) {
-        if (!required || required > 3) return false;
+        if (!required || required > 3)
+            return false;
         const uint32_t w = static_cast<uint32_t>(width), h = static_cast<uint32_t>(height);
         if (post.upW != w || post.upH != h) {
-            if ((post.up[0] || post.up[1] || post.up[2]) && gpu.Api() != conduit::api::webgpu) gpu.Dev().wait_idle();
+            if ((post.up[0] || post.up[1] || post.up[2]) && gpu.Api() != conduit::api::webgpu)
+                gpu.Dev().wait_idle();
             for (auto& t : post.up) {
                 if (t) {
                     std::erase(postTextures, t);
@@ -349,7 +376,8 @@ namespace post {
         // Temporal scaling needs two history images, plus optional sharpening.
         // Keep existing compatible targets warm until a resize or post reset.
         for (uint32_t i = 0; i < required; ++i) {
-            if (post.up[i]) continue;
+            if (post.up[i])
+                continue;
             post.up[i] = MakeTarget(gpu, w, h, kPostColor, kColorRt, "upscaled");
             if (!post.up[i]) {
                 post.upHistoryValid = false;
@@ -362,15 +390,18 @@ namespace post {
     }
 
     bool RenderContext_rhi::EnsureSceneTargets() {
-        const conduit::format kPostColor = javaActive ? conduit::format::rgba16_float : conduit::format::rgba8_unorm;
+        const conduit::format kPostColor =
+            javaActive ? conduit::format::rgba16_float : conduit::format::rgba8_unorm;
         if (post.sceneColor && post.sceneDepth && post.worldW)
             return true;
         ReleasePostTexture(post.sceneColor);
         ReleasePostTexture(post.sceneDepth);
         post.sceneColor =
             MakeTarget(gpu, post.worldW, post.worldH, kPostColor,
-                       javaActive ? kColorRt : (conduit::texture_usage::sampled | conduit::texture_usage::copy_dst |
-                                               conduit::texture_usage::copy_src), "scene color");
+                       javaActive ? kColorRt
+                                  : (conduit::texture_usage::sampled | conduit::texture_usage::copy_dst |
+                                     conduit::texture_usage::copy_src),
+                       "scene color");
         post.sceneDepth = MakeTarget(gpu, post.worldW, post.worldH, kPostDepth,
                                      conduit::texture_usage::depth_target | conduit::texture_usage::sampled |
                                          conduit::texture_usage::copy_dst,
@@ -387,6 +418,5 @@ namespace post {
         postTextures.push_back(post.sceneDepth);
         return true;
     }
-
 
 }

@@ -749,7 +749,9 @@ namespace perlin {
             std::lock_guard<std::mutex> lk(scriptMutex);
             scriptMessages.Push(p.messageId, p.data);
         });
-        auto accept = [this]<class... T>() { (On<T>([](const T&) {}), ...); };
+        auto accept = [this]<class... T>() {
+            (On<T>([](const T&) {}), ...);
+        };
         accept.template
         operator()<EmotePacket, HurtArmorPacket, LevelEventGenericPacket, ServerPostMovePacket,
                    SetLastHurtByPacket, SimulationTypePacket, SpawnExperienceOrbPacket,

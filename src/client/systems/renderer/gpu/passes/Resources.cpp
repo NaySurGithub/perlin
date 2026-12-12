@@ -79,7 +79,9 @@ namespace perlin {
         // turn keep it, so trials run during normal slow play, while real
         // scene changes restart them. ABBA interleaving absorbs slow drift.
         uint64_t h = 1469598103934665603ull;
-        const auto mix = [&](int64_t v) { h = (h ^ static_cast<uint64_t>(v)) * 1099511628211ull; };
+        const auto mix = [&](int64_t v) {
+            h = (h ^ static_cast<uint64_t>(v)) * 1099511628211ull;
+        };
         for (int i = 0; i < 3; i++)
             mix(static_cast<int64_t>(std::floor(frame.cameraPosition[i] / 4.0f)));
         // Rotation/projection part of the view-projection (columns 0-2, rows 0-3).
@@ -395,8 +397,9 @@ namespace perlin {
         bd.memory = conduit::memory_class::readback;
         bd.name = "capture";
         conduit::buffer_handle buffer{};
-        const auto reusable =
-            std::ranges::find_if(capturePool, [&](const CaptureBuffer& b) { return b.bytes == bd.size; });
+        const auto reusable = std::ranges::find_if(capturePool, [&](const CaptureBuffer& b) {
+            return b.bytes == bd.size;
+        });
         if (reusable != capturePool.end()) {
             buffer = reusable->handle;
             capturePool.erase(reusable);
@@ -569,6 +572,5 @@ namespace perlin {
         dev.destroy(buffer);
         return true;
     }
-
 
 }

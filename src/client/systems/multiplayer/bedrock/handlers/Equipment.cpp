@@ -154,8 +154,10 @@ namespace perlin {
             std::lock_guard lock(statusMutex);
             pendingEffectUpdates.push_back(
                 {p.tick, p.effectId, p.amplifier, on, p.duration, p.ambient, p.particles});
-            auto existing = std::find_if(activeEffects.begin(), activeEffects.end(),
-                                         [&](const ActiveEffect& effect) { return effect.id == p.effectId; });
+            auto existing =
+                std::find_if(activeEffects.begin(), activeEffects.end(), [&](const ActiveEffect& effect) {
+                    return effect.id == p.effectId;
+                });
             if (!on) {
                 if (existing != activeEffects.end())
                     activeEffects.erase(existing);

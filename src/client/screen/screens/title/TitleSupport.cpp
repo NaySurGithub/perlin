@@ -29,10 +29,10 @@ namespace perlin::screen::title {
                 json::Value form;
                 std::string err;
                 if (json::Value::Parse(contents, form, err) && form.IsObject()) {
-                    d.Set("#title_text", json::Value(form.Find("title") ? form.Find("title")->StringOr("")
-                                                                     : std::string()));
+                    d.Set("#title_text",
+                          json::Value(form.Find("title") ? form.Find("title")->StringOr("") : std::string()));
                     d.Set("#form_text", json::Value(form.Find("content") ? form.Find("content")->StringOr("")
-                                                                      : std::string()));
+                                                                         : std::string()));
                     const json::Value* list =
                         form.Find("elements") ? form.Find("elements") : form.Find("buttons");
                     int i = 0;
@@ -43,7 +43,7 @@ namespace perlin::screen::title {
                             d.Collection("form_buttons")
                                 .push_back({{"#form_button_text",
                                              json::Value(e.Find("text") ? e.Find("text")->StringOr("")
-                                                                     : std::string())},
+                                                                        : std::string())},
                                             {"#form_button_texture",
                                              json::Value(data ? data->StringOr("") : std::string())}});
                             d.FactoryItems("buttons").push_back({"button", {}, "form_buttons", i++});
@@ -78,17 +78,16 @@ namespace perlin::screen::title {
             d.Set("#objective_sidebar_name", std::string(PERLIN_ENV("PERLIN_TEST_SIDEBAR_TITLE")
                                                              ? PERLIN_ENV("PERLIN_TEST_SIDEBAR_TITLE")
                                                              : "CubeCraft"));
-            const std::vector<std::pair<std::string, int>> rows = {
-                {"\u00a7bUser: \u00a7f" + playerName, 8},
-                {"\u00a7bVIP Level: \u00a7f15", 7},
-                {"\u00a7bLevel: \u00a7f17", 6},
-                {"\u00a7bLobby: \u00a7fEU #11", 5},
-                {"\u00a7bPlayers: \u00a7f7,183", 4},
-                {" ", 3},
-                {"\u00a77"
-                 "28/10/26 (de0ax)",
-                 2},
-                {"\u00a76cubecraft.net", 1}};
+            const std::vector<std::pair<std::string, int>> rows = {{"\u00a7bUser: \u00a7f" + playerName, 8},
+                                                                   {"\u00a7bVIP Level: \u00a7f15", 7},
+                                                                   {"\u00a7bLevel: \u00a7f17", 6},
+                                                                   {"\u00a7bLobby: \u00a7fEU #11", 5},
+                                                                   {"\u00a7bPlayers: \u00a7f7,183", 4},
+                                                                   {" ", 3},
+                                                                   {"\u00a77"
+                                                                    "28/10/26 (de0ax)",
+                                                                    2},
+                                                                   {"\u00a76cubecraft.net", 1}};
             d.Set("#scoreboard_sidebar_size", static_cast<double>(rows.size()));
             for (const auto& [name, score] : rows) {
                 d.Collection("scoreboard_players").push_back({{"#player_name_sidebar", json::Value(name)}});
@@ -149,8 +148,8 @@ namespace perlin::screen::title {
         std::ofstream(ServersPath(), std::ios::binary) << root.Dump(2);
     }
 
-    std::string SkinDollKey(ui::UiAssets& assets, const std::string& skinPath, const std::string& capePath, bool showCape,
-                            float headYaw, float headPitch, std::string& lastKey) {
+    std::string SkinDollKey(ui::UiAssets& assets, const std::string& skinPath, const std::string& capePath,
+                            bool showCape, float headYaw, float headPitch, std::string& lastKey) {
 
         const int qy = static_cast<int>(std::lround(headYaw / 3.0f)) * 3,
                   qp = static_cast<int>(std::lround(headPitch / 3.0f)) * 3;
@@ -227,10 +226,9 @@ namespace perlin::screen::title {
         for (int y = 0; y < 8; y++)
             for (int x = 0; x < 8; x++) {
                 const auto px = [&](int ox, int oy, uint8_t out[4]) {
-                    const size_t i =
-                        (static_cast<size_t>((oy + y) * sc + sc / 2) * static_cast<size_t>(w) +
-                         static_cast<size_t>((ox + x) * sc + sc / 2)) *
-                        4;
+                    const size_t i = (static_cast<size_t>((oy + y) * sc + sc / 2) * static_cast<size_t>(w) +
+                                      static_cast<size_t>((ox + x) * sc + sc / 2)) *
+                                     4;
                     for (int c = 0; c < 4; c++)
                         out[c] = i + 3 < rgba.size() ? rgba[i + c] : 255;
                 };
@@ -271,7 +269,8 @@ namespace perlin::screen::title {
     }
 
     bool IsServerFieldPage(ui::TitlePage page) {
-        return page == ui::TitlePage::Edit || page == ui::TitlePage::Direct || page == ui::TitlePage::AddRealm;
+        return page == ui::TitlePage::Edit || page == ui::TitlePage::Direct ||
+               page == ui::TitlePage::AddRealm;
     }
 
     ui::TitlePage ParentPage(ui::TitlePage page) {

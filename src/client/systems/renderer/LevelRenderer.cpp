@@ -62,12 +62,15 @@ namespace perlin {
             defaultMiB = 8;
 #endif
         const unsigned poolMiB = WorkerOverride(PERLIN_ENV("PERLIN_MESH_CACHE_MIB"), defaultMiB, 0, 512);
-        meshObjects = std::make_unique<ReusableObjectPool<Tessellator>>(maxInFlight + 2, size_t(poolMiB) << 20);
+        meshObjects =
+            std::make_unique<ReusableObjectPool<Tessellator>>(maxInFlight + 2, size_t(poolMiB) << 20);
         reuseBudget = size_t(poolMiB) << 20;
         reuseColumns = poolMiB ? std::clamp<size_t>(poolMiB, 16, 128) : 0;
         reuseCache.reserve(reuseColumns);
-        uploadBytes = static_cast<uint64_t>(WorkerOverride(PERLIN_ENV("PERLIN_MESH_UPLOAD_MIB"),
-                                                           static_cast<unsigned>(policy.uploadBytes >> 20), 1, 128)) << 20;
+        uploadBytes =
+            static_cast<uint64_t>(WorkerOverride(PERLIN_ENV("PERLIN_MESH_UPLOAD_MIB"),
+                                                 static_cast<unsigned>(policy.uploadBytes >> 20), 1, 128))
+            << 20;
         // Let the OS place workers; hard pinning on heterogeneous phones can
         // concentrate all meshing on the same two cores and starve the frame.
         meshPool = std::make_unique<ThreadPool>(threads, true, "perlin-mesh", false, maxInFlight + 3);
@@ -101,8 +104,12 @@ namespace perlin {
             registry.LoadRules(rules);
         registry.LoadBehaviorPack(options.bedrockSamplesDir + "/repo/behavior_pack/blocks");
 
-        registry.SetDerivedOpacity([this](uint16_t id) { return BlockLightOpacity(*LiveBlocks(), id); });
-        registry.SetOcclusion([](uint16_t id, FaceOcclusion& out) { return BlockFaceOcclusion(id, out); });
+        registry.SetDerivedOpacity([this](uint16_t id) {
+            return BlockLightOpacity(*LiveBlocks(), id);
+        });
+        registry.SetOcclusion([](uint16_t id, FaceOcclusion& out) {
+            return BlockFaceOcclusion(id, out);
+        });
         lightingConfigured = true;
     }
 
@@ -126,7 +133,8 @@ namespace perlin {
             if (!found) {
                 Texture icons;
                 const int atlasWidth = 256;
-                if (LoadTexture(root + "textures/gui/icons.png", icons) && icons.width >= ui::kCrosshairSize) {
+                if (LoadTexture(root + "textures/gui/icons.png", icons) &&
+                    icons.width >= ui::kCrosshairSize) {
                     const int size = std::max(1, icons.width * ui::kCrosshairSize / atlasWidth);
                     if (size <= icons.height) {
                         cross.width = cross.height = size;
@@ -144,7 +152,8 @@ namespace perlin {
                 crosshairLoaded = true;
             }
         }
-        if (!load("textures/environment/sun.png", sun) || !load("textures/environment/moon_phases.png", moon) ||
+        if (!load("textures/environment/sun.png", sun) ||
+            !load("textures/environment/moon_phases.png", moon) ||
             !load("textures/environment/clouds.png", clouds))
             return;
 
@@ -252,11 +261,12 @@ namespace perlin {
             if (!packsSettling && serverBlocks.Pending() &&
                 (fastBuild || now - lastCustomBuild >= std::chrono::milliseconds(60))) {
                 lastCustomBuild = now;
-                if (blocks->ApplyCustom(options.bedrockSamplesDir + "/repo/resource_pack", fastBuild ? 40.0 : 6.0) &&
+                if (blocks->ApplyCustom(options.bedrockSamplesDir + "/repo/resource_pack",
+                                        fastBuild ? 40.0 : 6.0) &&
                     blocks->TilesLoaded() > uploadedTiles) {
                     const int tiles = blocks->TilesLoaded();
-                    if (!context.AppendAtlasTiles(blocks->AtlasPixels().data(), BlockLibrary::TilePx(), uploadedTiles,
-                                                  tiles))
+                    if (!context.AppendAtlasTiles(blocks->AtlasPixels().data(), BlockLibrary::TilePx(),
+                                                  uploadedTiles, tiles))
                         context.UploadAtlas(blocks->AtlasPixels().data(), BlockLibrary::TilePx(), tiles);
                     uploadedTiles = tiles;
                 }
@@ -323,8 +333,8 @@ namespace perlin {
                 texturePackResolved = true;
                 if (!texturePackOpened) {
                     std::string error;
-                    TexturePack::Instance().OpenStack(paths::DataDir() + "/texturepacks", options.texturePacks,
-                                                      error);
+                    TexturePack::Instance().OpenStack(paths::DataDir() + "/texturepacks",
+                                                      options.texturePacks, error);
                     if (!error.empty())
                         Log("textures", "{} (using default textures)", error);
                 }
@@ -346,8 +356,8 @@ namespace perlin {
             }
 
             const bool hasServerPacks = serverPacks.HasServerPacks();
-            assetJob = std::async(std::launch::async, [lib = stagedBlocks, tints = stagedTints, packDir, vanillaDir,
-                                                      hasServerPacks] {
+            assetJob = std::async(std::launch::async, [lib = stagedBlocks, tints = stagedTints, packDir,
+                                                       vanillaDir, hasServerPacks] {
                 LowerThreadPriority();
                 AssetLoad r;
                 const auto t0 = std::chrono::steady_clock::now();

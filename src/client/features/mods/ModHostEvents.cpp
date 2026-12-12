@@ -174,8 +174,9 @@ namespace perlin {
                 std::string contentType;
                 for (const auto& [k, v] : headers) {
                     std::string lower = k;
-                    std::transform(lower.begin(), lower.end(), lower.begin(),
-                                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                    std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) {
+                        return static_cast<char>(std::tolower(c));
+                    });
                     if (lower == "content-type")
                         contentType = v;
                     else if (lower != "host" && lower != "content-length" && lower != "transfer-encoding" &&
@@ -256,8 +257,9 @@ namespace perlin {
                 req.path = path;
                 for (const auto& h : headers) {
                     std::string lower = h.first;
-                    std::transform(lower.begin(), lower.end(), lower.begin(),
-                                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                    std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) {
+                        return static_cast<char>(std::tolower(c));
+                    });
                     if (lower == "host" || lower == "content-length" || lower == "transfer-encoding" ||
                         lower == "connection")
                         continue;
@@ -290,8 +292,9 @@ namespace perlin {
                 ev.status = res.status;
                 for (const auto& h : res.headers) {
                     std::string key = h.first;
-                    std::transform(key.begin(), key.end(), key.begin(),
-                                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                    std::transform(key.begin(), key.end(), key.begin(), [](unsigned char c) {
+                        return static_cast<char>(std::tolower(c));
+                    });
                     ev.headers.emplace_back(std::move(key), h.second);
                 }
                 if (!savePath.empty() && ev.status >= 200 && ev.status < 300) {

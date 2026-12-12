@@ -156,7 +156,8 @@ namespace perlin {
             if (!in.ok || in.Remaining())
                 return false;
             const bool dimensionChanged = javaPlay.wireDimension != dim;
-            Log("java", "respawn dimension {} -> {} (reload={})", javaPlay.wireDimension, dim, dimensionChanged);
+            Log("java", "respawn dimension {} -> {} (reload={})", javaPlay.wireDimension, dim,
+                dimensionChanged);
             initializedSent = false;
             gotSpawn = false;
             haveStartPos = false;
@@ -294,14 +295,16 @@ namespace perlin {
             java::Slot item;
             if (!java::ReadSlot(in, item))
                 return false;
-            auto name = IsJava1122() ? java::v1122::ItemName(item.id, item.damage) : java::ItemName(item.id, item.damage);
+            auto name = IsJava1122() ? java::v1122::ItemName(item.id, item.damage)
+                                     : java::ItemName(item.id, item.damage);
             if (slot == 0)
                 entities.SetHeld(eid, name, item.damage);
             else if (IsJava1122() && slot == 1) {
                 entities.SetOffHand(eid, name, item.damage);
             } else if (slot >= (IsJava1122() ? 2 : 1) && slot <= (IsJava1122() ? 5 : 4)) {
                 auto details = java::DescribeSlot(item);
-                entities.SetArmor(eid, (IsJava1122() ? 5 : 4) - slot, name, details.color, !details.enchants.empty());
+                entities.SetArmor(eid, (IsJava1122() ? 5 : 4) - slot, name, details.color,
+                                  !details.enchants.empty());
             }
             return true;
         }

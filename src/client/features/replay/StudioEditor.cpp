@@ -41,7 +41,7 @@ namespace perlin::replay {
             }
         };
 
-}
+    }
     uint8_t Studio::EditorTracks() const {
         uint8_t tracks = ui::kBasicEditorTracks;
         if (!timeline.speed.empty())
@@ -408,7 +408,9 @@ namespace perlin::replay {
         replay::TimelineEditor keys(timeline, e.sel);
         const auto [base, dir] = SideAction::Parse(id);
         const bool fine = f.shift;
-        const auto cycle = [dir](int v, int count) { return (v + dir + count) % count; };
+        const auto cycle = [dir](int v, int count) {
+            return (v + dir + count) % count;
+        };
         if (base.starts_with("inspector_")) {
             e.inspectorTab = std::clamp(base.back() - '0', 0, 3);
             e.sideScroll = 0;

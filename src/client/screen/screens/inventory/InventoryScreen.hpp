@@ -11,7 +11,6 @@
 #include <string>
 #include <vector>
 
-
 namespace perlin::screen {
     struct CreativeState {
         int tab = 0;

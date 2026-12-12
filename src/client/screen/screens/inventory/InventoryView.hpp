@@ -62,15 +62,16 @@ namespace perlin::ui {
                          kInvAddrWork = 47, kInvAddrHorse = 56, kInvAddrChest = 73;
     void InventorySlotPos(int addr, int& x, int& y, bool workbench = false, int chestRows = 0);
     int InventoryPanelH(const InventoryView& view);
-    void AddEffectsPanel(SceneBuilder& builder, const std::vector<HudEffect>& effects, int x, int y, int guiW);
+    void AddEffectsPanel(SceneBuilder& builder, const std::vector<HudEffect>& effects, int x, int y,
+                         int guiW);
     void BeginSlot(SceneBuilder& builder, const std::string& id, int x, int y);
     void AddSlotItem(SceneBuilder& builder, const HudItem& item, int countX, int countY);
     void EndSlot(SceneBuilder& builder);
     int InventoryPanelX(const InventoryView& view, int guiW);
     int InventoryPanelW(const InventoryView& view);
     // java::WindowKind values with their own layout.
-    inline constexpr int kJavaHopper = 4, kJavaDispenser = 5, kJavaBrewing = 6, kJavaEnchanting = 7, kJavaAnvil = 8,
-                         kJavaBeacon = 9, kJavaVillager = 10, kJavaHorse = 11;
+    inline constexpr int kJavaHopper = 4, kJavaDispenser = 5, kJavaBrewing = 6, kJavaEnchanting = 7,
+                         kJavaAnvil = 8, kJavaBeacon = 9, kJavaVillager = 10, kJavaHorse = 11;
     inline constexpr int kBookCols = 5, kBookRows = 4;
 
     SceneDoc BuildInventoryScreen(const InventoryView& view, int guiW, int guiH);

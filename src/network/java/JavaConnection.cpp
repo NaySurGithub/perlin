@@ -86,8 +86,12 @@ namespace perlin::java {
                    EVP_EncryptInit_ex(enc, EVP_aes_128_cfb8(), nullptr, key.data(), key.data()) == 1 &&
                    EVP_DecryptInit_ex(dec, EVP_aes_128_cfb8(), nullptr, key.data(), key.data()) == 1;
         }
-        bool Encrypt(Bytes& data) { return Apply(enc, data, true); }
-        bool Decrypt(Bytes& data) { return Apply(dec, data, false); }
+        bool Encrypt(Bytes& data) {
+            return Apply(enc, data, true);
+        }
+        bool Decrypt(Bytes& data) {
+            return Apply(dec, data, false);
+        }
         static bool Apply(EVP_CIPHER_CTX* ctx, Bytes& data, bool encrypt) {
             if (data.empty())
                 return true;
@@ -167,10 +171,10 @@ namespace perlin::java {
         const bool valid = phase == State::Opening  ? ValidateHandshake(id, body, version)
                            : phase == State::Login  ? ValidateServerboundLogin(id, body)
                            : phase == State::Status ? ValidateStatus(id, body, false)
-                           : phase == State::Play   ? (version == Version::Release1122
-                                                          ? v1122::ValidateServerbound(id, body)
-                                                          : ValidateServerboundPlay(id, body))
-                                                    : false;
+                           : phase == State::Play
+                               ? (version == Version::Release1122 ? v1122::ValidateServerbound(id, body)
+                                                                  : ValidateServerboundPlay(id, body))
+                               : false;
         if (!valid)
             return false;
         Bytes frame = Frame(id, body, compression);
@@ -364,8 +368,10 @@ namespace perlin::java {
                         Reader probe = in;
                         std::string channel;
                         Bytes payload;
-                        if (v1122::ReadPluginMessage(probe, channel, payload) && v1122::ForgeChannel(channel)) {
-                            Fail("This Forge 1.12.2 server requires a mod handshake (" + channel + "). Perlin does not yet support required Forge mods or custom registries.");
+                        if (v1122::ReadPluginMessage(probe, channel, payload) &&
+                            v1122::ForgeChannel(channel)) {
+                            Fail("This Forge 1.12.2 server requires a mod handshake (" + channel +
+                                 "). Perlin does not yet support required Forge mods or custom registries.");
                             break;
                         }
                     }

@@ -52,6 +52,5 @@ namespace perlin::ui {
     };
     void JavaCreativeTabPos(int tab, int& x, int& y, bool& top);
     SceneDoc BuildJavaCreativeScreen(const JavaCreativeView& view, int guiW, int guiH);
-    SceneDoc BuildCreativeScreen(const CreativeView& view, int guiW,
-                                       int guiH);
+    SceneDoc BuildCreativeScreen(const CreativeView& view, int guiW, int guiH);
 }

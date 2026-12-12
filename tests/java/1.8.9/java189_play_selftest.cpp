@@ -25,7 +25,9 @@ static void VLong(Writer& w, uint64_t x) {
     } while (x);
 }
 struct Air : physics::World {
-    physics::BlockShape Query(int, int, int) const override { return {}; }
+    physics::BlockShape Query(int, int, int) const override {
+        return {};
+    }
 };
 int main() {
     Writer w;

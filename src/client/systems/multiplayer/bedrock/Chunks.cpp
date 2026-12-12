@@ -101,12 +101,12 @@ namespace perlin {
         mm.Queue(event, std::move(w));
     }
 
-    void GameSession::HandleLevelChunk(const LevelChunkPacket& pkt,
-                                           std::optional<ChunkLoadContext> resumed) {
+    void GameSession::HandleLevelChunk(const LevelChunkPacket& pkt, std::optional<ChunkLoadContext> resumed) {
         const uint64_t generation = ReceivedChunkGeneration(netLevel);
         const bool requestMode = IsRequestMode(pkt);
-        const bool distant = requestMode && std::max(std::abs(pkt.x - viewCenterChunk[0]),
-                                                 std::abs(pkt.z - viewCenterChunk[1])) > chunkPipeline.nearRadius;
+        const bool distant =
+            requestMode && std::max(std::abs(pkt.x - viewCenterChunk[0]),
+                                    std::abs(pkt.z - viewCenterChunk[1])) > chunkPipeline.nearRadius;
         ChunkLoadContext context;
         {
             std::lock_guard commitLock(chunkPipeline.commitMutex);
@@ -182,13 +182,15 @@ namespace perlin {
                 if (!ChunkContextCurrent(context, false))
                     return;
                 if (blockPalette.Sequential() && !parsed.empty()) {
-                    const auto top = std::ranges::max_element(
-                        parsed, [](const auto& a, const auto& b) { return a.first < b.first; });
+                    const auto top = std::ranges::max_element(parsed, [](const auto& a, const auto& b) {
+                        return a.first < b.first;
+                    });
                     if (!top->second.storages.empty() && !top->second.storages[0].persistent &&
                         top->second.storages[0].palette.size() == 1) {
                         const int32_t seen = top->second.storages[0].palette[0];
                         if (!blockPalette.SequenceVerified() && blockPalette.SequenceLoaded()) {
-                            if (!blockPalette.CalibrateSequence(seen) && blockPalette.SequentialAir() != seen) {
+                            if (!blockPalette.CalibrateSequence(seen) &&
+                                blockPalette.SequentialAir() != seen) {
                                 blockPalette.SetSequentialAir(seen);
                                 Log("block",
                                     "server uses sequential block ids but its air id {} does not match our "
@@ -207,8 +209,8 @@ namespace perlin {
             };
             std::vector<Preparation> prepared(parsed.size());
             const auto prepare = [this, &parsed, &prepared, &pkt](size_t i) {
-                prepared[i].valid = PrepareSubChunk(pkt.x, pkt.z, parsed[i].first, parsed[i].second,
-                                                    prepared[i].chunk);
+                prepared[i].valid =
+                    PrepareSubChunk(pkt.x, pkt.z, parsed[i].first, parsed[i].second, prepared[i].chunk);
             };
             if (parsed.size() >= 4 && chunkPipeline.decodePool)
                 chunkPipeline.decodePool->ParallelFor(parsed.size(), prepare);
@@ -219,11 +221,12 @@ namespace perlin {
             if (!ChunkContextCurrent(context, false))
                 return;
             for (auto& result : prepared) {
-                if (!result.valid || !chunkPipeline.loadOrder.MayWriteSection(context.order, result.chunk.absY))
+                if (!result.valid ||
+                    !chunkPipeline.loadOrder.MayWriteSection(context.order, result.chunk.absY))
                     continue;
                 ApplyPendingChunkChanges(context, result.chunk);
                 if (netLevel.SetPreparedSubChunk(pkt.x, pkt.z, result.chunk.absY,
-                                                std::move(result.chunk.storage), context.target)) {
+                                                 std::move(result.chunk.storage), context.target)) {
                     chunkPipeline.loadOrder.RecordSectionWrite(context.order, result.chunk.absY);
                     statSubChunksApplied++;
                 }
@@ -257,7 +260,7 @@ namespace perlin {
     }
 
     void GameSession::ParseBlockEntities(const uint8_t* data, size_t size, bool scan,
-                                            const ChunkLoadContext* context) {
+                                         const ChunkLoadContext* context) {
         size_t at = 0;
         while (at + 3 <= size) {
             if (scan && !(data[at] == 0x0A && data[at + 1] == 0x00)) {
@@ -319,10 +322,9 @@ namespace perlin {
             storage.words.resize(nwords);
             for (size_t word = 0; word < nwords; ++word) {
                 const uint8_t* bytes = payload.data() + off + word * 4;
-                storage.words[word] = static_cast<uint32_t>(bytes[0]) |
-                                      (static_cast<uint32_t>(bytes[1]) << 8) |
-                                      (static_cast<uint32_t>(bytes[2]) << 16) |
-                                      (static_cast<uint32_t>(bytes[3]) << 24);
+                storage.words[word] =
+                    static_cast<uint32_t>(bytes[0]) | (static_cast<uint32_t>(bytes[1]) << 8) |
+                    (static_cast<uint32_t>(bytes[2]) << 16) | (static_cast<uint32_t>(bytes[3]) << 24);
             }
             off += nwords * 4;
             auto& pal = storage.palette;
@@ -489,14 +491,15 @@ namespace perlin {
                 CompleteRequest(body.key, true);
                 continue;
             }
-            if (body.requireLatest && !chunkPipeline.loadOrder.MayWriteSection(body.context.order, result.chunk.absY)) {
+            if (body.requireLatest &&
+                !chunkPipeline.loadOrder.MayWriteSection(body.context.order, result.chunk.absY)) {
                 CompleteRequest(body.key, false);
                 continue;
             }
             ApplyPendingChunkChanges(body.context, result.chunk);
-            const bool installed = netLevel.SetPreparedSubChunk(std::get<1>(body.key), std::get<3>(body.key),
-                                                               result.chunk.absY, std::move(result.chunk.storage),
-                                                               body.context.target);
+            const bool installed =
+                netLevel.SetPreparedSubChunk(std::get<1>(body.key), std::get<3>(body.key), result.chunk.absY,
+                                             std::move(result.chunk.storage), body.context.target);
             if (!installed)
                 continue;
             chunkPipeline.loadOrder.RecordSectionWrite(body.context.order, result.chunk.absY);
@@ -506,7 +509,7 @@ namespace perlin {
             const auto& bytes = body.Bytes();
             if (!body.allAir && result.consumed < bytes.size())
                 ParseBlockEntities(bytes.data() + result.consumed, bytes.size() - result.consumed, false,
-                                     body.requireLatest ? &body.context : nullptr);
+                                   body.requireLatest ? &body.context : nullptr);
         }
     }
 
@@ -566,12 +569,14 @@ namespace perlin {
         return out;
     }
 
-    void GameSession::SendBlobStatus(const std::vector<uint64_t>& missing, const std::vector<uint64_t>& have) {
+    void GameSession::SendBlobStatus(const std::vector<uint64_t>& missing,
+                                     const std::vector<uint64_t>& have) {
         constexpr size_t kMaxPerList = 0xFFF;
         size_t m = 0, h = 0;
         while (m < missing.size() || h < have.size()) {
             ClientCacheBlobStatusPacket status;
-            const size_t mn = std::min(kMaxPerList, missing.size() - m), hn = std::min(kMaxPerList, have.size() - h);
+            const size_t mn = std::min(kMaxPerList, missing.size() - m),
+                         hn = std::min(kMaxPerList, have.size() - h);
             status.missing.assign(missing.begin() + static_cast<std::ptrdiff_t>(m),
                                   missing.begin() + static_cast<std::ptrdiff_t>(m + mn));
             status.have.assign(have.begin() + static_cast<std::ptrdiff_t>(h),
@@ -702,7 +707,9 @@ namespace perlin {
                     it = chunkPipeline.blobWaits.erase(it);
                 }
             }
-            std::erase_if(chunkPipeline.changes, [](const auto& entry) { return entry.second.expired(); });
+            std::erase_if(chunkPipeline.changes, [](const auto& entry) {
+                return entry.second.expired();
+            });
             for (const auto& key : dropped)
                 CompleteRequest(key, true);
             // A lost full-column cache response must not leave its reserved column
@@ -729,7 +736,7 @@ namespace perlin {
     }
 
     bool GameSession::PrepareSubChunk(int cx, int cz, int absSubY, const SubChunkData& sc,
-                                         PreparedSubChunk& prepared) {
+                                      PreparedSubChunk& prepared) {
         prepared.absY = absSubY;
         if (sc.storages.empty()) {
             prepared.storage = Chunk::PreparedSection{};
@@ -801,7 +808,8 @@ namespace perlin {
     bool GameSession::ChunkContextCurrent(const ChunkLoadContext& context, bool requireSlot) const {
         const auto current = netLevel.CaptureChunkWriteTarget(context.order.x, context.order.z);
         if (!context.target.incarnation || current.generation != context.target.generation ||
-            current.generation != context.order.generation || current.incarnation != context.target.incarnation)
+            current.generation != context.order.generation ||
+            current.incarnation != context.target.incarnation)
             return false;
         return requireSlot ? chunkPipeline.loadOrder.CurrentSlot(context.order)
                            : chunkPipeline.loadOrder.CurrentColumn(context.order);
@@ -844,7 +852,8 @@ namespace perlin {
         }
     }
 
-    void GameSession::ApplyPendingChunkChanges(const ChunkLoadContext& context, PreparedSubChunk& prepared) const {
+    void GameSession::ApplyPendingChunkChanges(const ChunkLoadContext& context,
+                                               PreparedSubChunk& prepared) const {
         if (!context.changes)
             return;
         const auto section = context.changes->sections.find(prepared.absY);

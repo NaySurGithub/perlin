@@ -23,7 +23,7 @@
 #include "util/Log.hpp"
 
 namespace perlin {
-using namespace post;
+    using namespace post;
     namespace {
         constexpr View kWorldViews[] = {View::World, View::WorldLate, View::Entity, View::Late};
     }
@@ -84,7 +84,8 @@ using namespace post;
                     return v == View::HudDoll || v == View::Debug || v == View::Doll || v == View::Top ||
                            v == View::ExportUi;
                 };
-                if (s.toScreen && !s.clearColor && !s.views.empty() && std::all_of(s.views.begin(), s.views.end(), uiOnly)) {
+                if (s.toScreen && !s.clearColor && !s.views.empty() &&
+                    std::all_of(s.views.begin(), s.views.end(), uiOnly)) {
                     size_t draws = 0;
                     for (View v : s.views)
                         draws += views[static_cast<size_t>(v)].draws.size();
@@ -104,7 +105,8 @@ using namespace post;
     }
 
     void RenderContext_rhi::ReleaseBloomTargets() {
-        for (conduit::texture_handle& t : post.bloom) ReleasePostTexture(t);
+        for (conduit::texture_handle& t : post.bloom)
+            ReleasePostTexture(t);
     }
 
     void RenderContext_rhi::ApplyTemporalJitter() {
@@ -136,12 +138,13 @@ using namespace post;
     }
 
     bool RenderContext_rhi::EnsureJavaAuxTarget(conduit::format colorFormat) {
-        if (post.javaAux && post.worldW == static_cast<uint32_t>(plan.w) && post.worldH == static_cast<uint32_t>(plan.h))
+        if (post.javaAux && post.worldW == static_cast<uint32_t>(plan.w) &&
+            post.worldH == static_cast<uint32_t>(plan.h))
             return true;
         if (post.javaAux)
             gpu.DestroyTexture(post.javaAux);
-        post.javaAux = MakeTarget(gpu, static_cast<uint32_t>(plan.w), static_cast<uint32_t>(plan.h), colorFormat,
-                                  kColorRt, "java aux");
+        post.javaAux = MakeTarget(gpu, static_cast<uint32_t>(plan.w), static_cast<uint32_t>(plan.h),
+                                  colorFormat, kColorRt, "java aux");
         if (!post.javaAux)
             return false;
         postTextures.push_back(post.javaAux);
@@ -222,21 +225,24 @@ using namespace post;
         vd.depthFormat = conduit::format::unknown;
     }
 
-    void RenderContext_rhi::PlanUpscaleStages(const FrameParams& params, bool noUpscale, conduit::format colorFormat) {
+    void RenderContext_rhi::PlanUpscaleStages(const FrameParams& params, bool noUpscale,
+                                              conduit::format colorFormat) {
         const bool spatial = !plan.temporal && plan.scaled && params.upscaler != 0 &&
                              (params.upscaler != 4 || params.upscaleSharpness > 0.001f) && !noUpscale &&
                              ProgramIndex(Program::Upscale) >= 0;
         const bool sharpen = params.upscaleSharpness > 0.001f && ProgramIndex(Program::Upscale) >= 0;
         const auto screenFormat = gpu.TargetFormat();
         const bool native = gpu.Api() == conduit::api::d3d12 || gpu.Api() == conduit::api::vulkan;
-        const bool compatibleTarget = native && colorFormat == conduit::format::rgba8_unorm &&
+        const bool compatibleTarget =
+            native && colorFormat == conduit::format::rgba8_unorm &&
             (screenFormat == conduit::format::rgba8_unorm || screenFormat == conduit::format::bgra8_unorm);
         const bool builtins = builtinPrograms[static_cast<size_t>(Program::Post)] &&
                               builtinPrograms[static_cast<size_t>(Program::Upscale)];
-        plan.fusedSpatial = gpu::FuseFilteredOutput(spatial, plan.temporal, sharpen, compatibleTarget, builtins,
-            plan.blur || plan.bloom || plan.sceneCopy || params.antiAliasing > 0 ||
-            params.modPost.enabled || packActive || javaActive || PackRunning(),
-            PERLIN_ENV("PERLIN_NO_POST_FUSION") != nullptr);
+        plan.fusedSpatial =
+            gpu::FuseFilteredOutput(spatial, plan.temporal, sharpen, compatibleTarget, builtins,
+                                    plan.blur || plan.bloom || plan.sceneCopy || params.antiAliasing > 0 ||
+                                        params.modPost.enabled || packActive || javaActive || PackRunning(),
+                                    PERLIN_ENV("PERLIN_NO_POST_FUSION") != nullptr);
         const uint32_t required = (plan.temporal ? 2u : 1u) + unsigned(sharpen) - unsigned(plan.fusedSpatial);
         if (!((plan.temporal || spatial) && (!required || EnsureUpscaleTargets(required)))) {
             plan.fusedSpatial = false;
@@ -246,7 +252,8 @@ using namespace post;
         const auto addPass = [&](int target, View view) {
             Stage s;
             s.toScreen = target < 0;
-            if (!s.toScreen) s.target.color = post.up[target];
+            if (!s.toScreen)
+                s.target.color = post.up[target];
             s.target.w = static_cast<uint32_t>(width);
             s.target.h = static_cast<uint32_t>(height);
             s.target.colorFormat = s.toScreen ? screenFormat : colorFormat;
@@ -274,7 +281,8 @@ using namespace post;
     }
 
     void RenderContext_rhi::PlanPost(const FrameParams& params) {
-        const conduit::format colorFormat = javaActive ? conduit::format::rgba16_float : conduit::format::rgba8_unorm;
+        const conduit::format colorFormat =
+            javaActive ? conduit::format::rgba16_float : conduit::format::rgba8_unorm;
         plan = PostPlan{};
         stages.clear();
         shadowStages.clear();
@@ -322,9 +330,11 @@ using namespace post;
             // large allocations). Otherwise keep them warm during brief menu transitions.
             if (post.worldColor && (PackRunning() || post.inactiveFrames >= 120))
                 DestroyPostTargets();
-            else if (post.worldColor) ++post.inactiveFrames;
+            else if (post.worldColor)
+                ++post.inactiveFrames;
             post.histValid = post.sceneValid = false;
-            if (!PackRunning() || jpackUpscaler != 3) post.upHistoryValid = false;
+            if (!PackRunning() || jpackUpscaler != 3)
+                post.upHistoryValid = false;
             PlanPackUpscale(params);
             PlanDirectFrame(params);
             return;
@@ -344,7 +354,8 @@ using namespace post;
         plan.bloomMasked = plan.bloom && menuBlurOutput;
         plan.bloom = plan.bloom && !menuBlurOutput && EnsureBloomTargets();
         TrimPostTargets(plan.blur, plan.bloom || (menuBlurOutput && fx.bloom), plan.sceneCopy);
-        if (!plan.temporal) post.upHistoryValid = false;
+        if (!plan.temporal)
+            post.upHistoryValid = false;
         ConfigureWorldViews(colorFormat);
 
         if (JavaChainReady() &&
@@ -378,15 +389,22 @@ using namespace post;
             plan.finalAA = params.antiAliasing > 0 && ProgramIndex(Program::Upscale) >= 0;
             if ((plan.temporal || plan.finalAA) && ProgramIndex(Program::Upscale) >= 0) {
                 const uint32_t w = static_cast<uint32_t>(plan.w), h = static_cast<uint32_t>(plan.h);
-                if (post.javaFinalW != w || post.javaFinalH != h) ReleasePostTexture(post.javaFinal);
+                if (post.javaFinalW != w || post.javaFinalH != h)
+                    ReleasePostTexture(post.javaFinal);
                 if (!post.javaFinal) {
-                    post.javaFinal = MakeTarget(gpu, w, h, conduit::format::rgba8_unorm, kColorRt, "java temporal input");
-                    if (post.javaFinal) postTextures.push_back(post.javaFinal);
-                    post.javaFinalW = w; post.javaFinalH = h; post.upHistoryValid = false;
+                    post.javaFinal =
+                        MakeTarget(gpu, w, h, conduit::format::rgba8_unorm, kColorRt, "java temporal input");
+                    if (post.javaFinal)
+                        postTextures.push_back(post.javaFinal);
+                    post.javaFinalW = w;
+                    post.javaFinalH = h;
+                    post.upHistoryValid = false;
                 }
                 plan.finalAA = plan.finalAA && static_cast<bool>(post.javaFinal);
-                plan.temporal = plan.temporal && post.javaFinal && EnsureUpscaleTargets(params.upscaleSharpness > 0.001f ? 3 : 2);
-            } else plan.temporal = false;
+                plan.temporal = plan.temporal && post.javaFinal &&
+                                EnsureUpscaleTargets(params.upscaleSharpness > 0.001f ? 3 : 2);
+            } else
+                plan.temporal = false;
             BuildJavaChainStages();
             if (plan.temporal) {
                 PlanUpscaleStages(params, noUpscale, conduit::format::rgba8_unorm);
@@ -394,8 +412,10 @@ using namespace post;
                 PlanOutputStage();
             } else {
                 post.upHistoryValid = false;
-                if (plan.finalAA) PlanOutputStage();
-                else ReleasePostTexture(post.javaFinal);
+                if (plan.finalAA)
+                    PlanOutputStage();
+                else
+                    ReleasePostTexture(post.javaFinal);
             }
             PlanOverlayStages();
             return;
@@ -406,9 +426,12 @@ using namespace post;
             PlanBlurStage(world, colorFormat);
         PlanUpscaleStages(params, noUpscale, colorFormat);
         // Jitter only after we know a resolve pass and its history targets exist.
-        if (plan.temporal) ApplyTemporalJitter();
-        else post.upHistoryValid = false;
-        if (!plan.fusedSpatial) PlanOutputStage();
+        if (plan.temporal)
+            ApplyTemporalJitter();
+        else
+            post.upHistoryValid = false;
+        if (!plan.fusedSpatial)
+            PlanOutputStage();
         PlanOverlayStages();
     }
 
@@ -425,7 +448,8 @@ using namespace post;
             ReleasePostTexture(post.packDepth);
             post.upHistoryValid = false;
             if (post.packLow) {
-                if (gpu.Api() != conduit::api::webgpu) gpu.Dev().wait_idle();
+                if (gpu.Api() != conduit::api::webgpu)
+                    gpu.Dev().wait_idle();
                 postTextures.erase(std::remove(postTextures.begin(), postTextures.end(), post.packLow),
                                    postTextures.end());
                 gpu.DestroyTexture(post.packLow);
@@ -437,14 +461,17 @@ using namespace post;
         const uint32_t iw = std::max(1u, static_cast<uint32_t>(static_cast<float>(width) * scale));
         const uint32_t ih = std::max(1u, static_cast<uint32_t>(static_cast<float>(height) * scale));
         if (!post.packLow || post.packLowW != iw || post.packLowH != ih) {
-            ReleasePostTexture(post.packDepth); post.upHistoryValid = false;
+            ReleasePostTexture(post.packDepth);
+            post.upHistoryValid = false;
             if (post.packLow) {
-                if (gpu.Api() != conduit::api::webgpu) gpu.Dev().wait_idle();
+                if (gpu.Api() != conduit::api::webgpu)
+                    gpu.Dev().wait_idle();
                 postTextures.erase(std::remove(postTextures.begin(), postTextures.end(), post.packLow),
                                    postTextures.end());
                 gpu.DestroyTexture(post.packLow);
             }
-            post.packLow = MakeTarget(gpu, iw, ih, conduit::format::rgba8_unorm, kColorRt, "pack low resolution");
+            post.packLow =
+                MakeTarget(gpu, iw, ih, conduit::format::rgba8_unorm, kColorRt, "pack low resolution");
             post.packLowW = post.packLow ? iw : 0;
             post.packLowH = post.packLow ? ih : 0;
             if (!post.packLow)
@@ -454,25 +481,35 @@ using namespace post;
         const bool sharpen = (spatial || temporal) && params.upscaleSharpness > 0.001f;
         if (temporal) {
             if (!post.packDepth) {
-                post.packDepth = MakeTarget(gpu, iw, ih, kPostDepth,
-                    conduit::texture_usage::depth_target | conduit::texture_usage::sampled, "pack temporal depth");
-                if (post.packDepth) postTextures.push_back(post.packDepth);
+                post.packDepth =
+                    MakeTarget(gpu, iw, ih, kPostDepth,
+                               conduit::texture_usage::depth_target | conduit::texture_usage::sampled,
+                               "pack temporal depth");
+                if (post.packDepth)
+                    postTextures.push_back(post.packDepth);
                 post.upHistoryValid = false;
             }
             if (post.packDepth && EnsureUpscaleTargets(sharpen ? 3 : 2)) {
-                plan.packUpscale = plan.temporal = true; plan.w = static_cast<int>(iw); plan.h = static_cast<int>(ih);
+                plan.packUpscale = plan.temporal = true;
+                plan.w = static_cast<int>(iw);
+                plan.h = static_cast<int>(ih);
                 PlanUpscaleStages(params, noUpscale, conduit::format::rgba8_unorm);
                 const auto j = gpu::JitterFor(post.frameIndex++, plan.w, plan.h, kOrigin > 0.5f);
-                plan.jitter[0] = j.clip[0]; plan.jitter[1] = j.clip[1];
-                plan.jitterUv[0] = j.uv[0]; plan.jitterUv[1] = j.uv[1];
+                plan.jitter[0] = j.clip[0];
+                plan.jitter[1] = j.clip[1];
+                plan.jitterUv[0] = j.uv[0];
+                plan.jitterUv[1] = j.uv[1];
                 PlanOutputStage();
                 return true;
             }
         }
-        ReleasePostTexture(post.packDepth); post.upHistoryValid = false;
+        ReleasePostTexture(post.packDepth);
+        post.upHistoryValid = false;
         const bool filter = spatial && (jpackUpscaler != 4 || sharpen);
-        const uint32_t intermediates = (filter && (sharpen || aa) ? 1u : 0u) + (filter && sharpen && aa ? 1u : 0u);
-        if (intermediates && !EnsureUpscaleTargets(intermediates)) return false;
+        const uint32_t intermediates =
+            (filter && (sharpen || aa) ? 1u : 0u) + (filter && sharpen && aa ? 1u : 0u);
+        if (intermediates && !EnsureUpscaleTargets(intermediates))
+            return false;
         plan.packUpscale = true;
         plan.packSharpen = filter && sharpen;
         plan.packSpatial = filter;
@@ -480,32 +517,45 @@ using namespace post;
         const uint32_t W = static_cast<uint32_t>(width), H = static_cast<uint32_t>(height);
         const auto add = [&](View view, int target) {
             Stage s;
-            s.views = {view}; s.overwrite = true;
+            s.views = {view};
+            s.overwrite = true;
             ViewData& vd = views[static_cast<size_t>(view)];
             vd.depthFormat = conduit::format::unknown;
             vd.colorFormat = target < 0 ? gpu.TargetFormat() : kPostColor;
-            if (target < 0) { s.toScreen = true; s.clearColor = true; }
-            else { s.target.color = post.up[target]; s.target.w = W; s.target.h = H; s.target.colorFormat = kPostColor; }
+            if (target < 0) {
+                s.toScreen = true;
+                s.clearColor = true;
+            } else {
+                s.target.color = post.up[target];
+                s.target.w = W;
+                s.target.h = H;
+                s.target.colorFormat = kPostColor;
+            }
             stages.push_back(s);
         };
         if (filter) {
             add(View::Up0, (sharpen || aa) ? 0 : -1);
-            if (sharpen) add(View::Up1, aa ? 1 : -1);
+            if (sharpen)
+                add(View::Up1, aa ? 1 : -1);
         }
-        if (aa || !filter) PlanOutputStage();
+        if (aa || !filter)
+            PlanOutputStage();
         return true;
     }
 
     void RenderContext_rhi::RecordPackUpscale() {
         if (!post.packLow || !jpackGathered)
             return;
-        if (plan.temporal) { RecordTemporalOutput(RecordUpscale(post.packLow, post.packLowW, post.packLowH)); return; }
+        if (plan.temporal) {
+            RecordTemporalOutput(RecordUpscale(post.packLow, post.packLowW, post.packLowH));
+            return;
+        }
         const FrameParams& params = frame;
         const uint32_t W = static_cast<uint32_t>(width), H = static_cast<uint32_t>(height);
         const float sharp = std::clamp(params.upscaleSharpness, 0.0f, 1.0f);
         const float mode = jpackUpscaler == 1 ? 0.0f : jpackUpscaler == 4 ? 3.0f : 1.0f;
-        const auto pass = [&](View view, conduit::texture_handle from, float m, uint32_t fromW, uint32_t fromH,
-                              conduit::format format) {
+        const auto pass = [&](View view, conduit::texture_handle from, float m, uint32_t fromW,
+                              uint32_t fromH, conduit::format format) {
             uni.Vec4("u_post", 0.0f, kOrigin, 0.0f, 0.0f);
             uni.Vec4("u_up", m, sharp, 0.0f, 0.0f);
             uni.Vec4("u_upSize", static_cast<float>(fromW), static_cast<float>(fromH), static_cast<float>(W),
@@ -521,9 +571,11 @@ using namespace post;
             if (plan.packSharpen) {
                 pass(View::Up1, post.up[0], 2.0f, W, H, plan.finalAA ? kPostColor : gpu.TargetFormat());
                 shown = post.up[1];
-            } else shown = post.up[0];
+            } else
+                shown = post.up[0];
         }
-        if (plan.finalAA || !plan.packSpatial) RecordTemporalOutput(shown);
+        if (plan.finalAA || !plan.packSpatial)
+            RecordTemporalOutput(shown);
     }
 
     void RenderContext_rhi::RecordTemporalOutput(conduit::texture_handle source) {
@@ -531,8 +583,8 @@ using namespace post;
         uni.Vec4("u_post", 0.0f, kOrigin, 0.0f, 0.0f);
         uni.Vec4("u_up", 3.0f, 0.0f, static_cast<float>(frame.antiAliasing), 0.0f);
         const auto* src = gpu.Dev().get_desc(source);
-        uni.Vec4("u_upSize", static_cast<float>(src ? src->width : W), static_cast<float>(src ? src->height : H),
-                 static_cast<float>(W), static_cast<float>(H));
+        uni.Vec4("u_upSize", static_cast<float>(src ? src->width : W),
+                 static_cast<float>(src ? src->height : H), static_cast<float>(W), static_cast<float>(H));
         BindTexture("s_cur", source, gpu::SamplerKind::LinearClamp);
         FullscreenPass(View::BlurOut, Program::Upscale, gpu.TargetFormat(), W, H, false);
         ResetBindings();
@@ -547,49 +599,62 @@ using namespace post;
         const uint32_t W = gpu.TargetWidth(), H = gpu.TargetHeight();
         const auto format = gpu.TargetFormat();
         if (!desc || ProgramIndex(Program::Upscale) < 0 || !W || !H ||
-            (!conduit::has(desc->usage, conduit::texture_usage::copy_src) && gpu.Api() != conduit::api::d3d12) ||
+            (!conduit::has(desc->usage, conduit::texture_usage::copy_src) &&
+             gpu.Api() != conduit::api::d3d12) ||
             !conduit::has(gpu.Caps().format_support(format), conduit::format_use::sampled))
             return false;
         const int x = std::clamp(editorPreviewRect[0], 0, static_cast<int>(W) - 1);
         const int y = std::clamp(editorPreviewRect[1], 0, static_cast<int>(H) - 1);
         const uint32_t w = std::clamp(editorPreviewRect[2], 1, static_cast<int>(W) - x);
         const uint32_t h = std::clamp(editorPreviewRect[3], 1, static_cast<int>(H) - y);
-        if (!editorPreviewColor || editorPreviewW != W || editorPreviewH != H || editorPreviewFormat != format) {
+        if (!editorPreviewColor || editorPreviewW != W || editorPreviewH != H ||
+            editorPreviewFormat != format) {
             ReleasePostTexture(editorPreviewColor);
-            editorPreviewColor = MakeTarget(gpu, W, H, format,
-                conduit::texture_usage::sampled | conduit::texture_usage::copy_dst, "replay editor preview");
-            editorPreviewW = W; editorPreviewH = H; editorPreviewFormat = format;
+            editorPreviewColor = MakeTarget(
+                gpu, W, H, format, conduit::texture_usage::sampled | conduit::texture_usage::copy_dst,
+                "replay editor preview");
+            editorPreviewW = W;
+            editorPreviewH = H;
+            editorPreviewFormat = format;
         }
-        if (!editorPreviewColor) return false;
+        if (!editorPreviewColor)
+            return false;
         ResetBindings();
         uni.Vec4("u_post", 0.0f, kOrigin, 0.0f, 0.0f);
         uni.Vec4("u_up", 0.0f, 0.0f, 0.0f, 0.0f);
-        uni.Vec4("u_upSize", static_cast<float>(W), static_cast<float>(H), static_cast<float>(w), static_cast<float>(h));
+        uni.Vec4("u_upSize", static_cast<float>(W), static_cast<float>(H), static_cast<float>(w),
+                 static_cast<float>(h));
         BindTexture("s_cur", editorPreviewColor, gpu::SamplerKind::LinearClamp);
         FullscreenPass(View::ReplayPreview, Program::Upscale, format, w, h, false);
         auto& view = views[static_cast<size_t>(View::ReplayPreview)];
-        view.x = static_cast<uint32_t>(x); view.y = static_cast<uint32_t>(y);
+        view.x = static_cast<uint32_t>(x);
+        view.y = static_cast<uint32_t>(y);
         return !view.draws.empty();
     }
 
     void RenderContext_rhi::InsertEditorPreview(const Target& screen) {
         const auto it = std::find_if(stages.begin(), stages.end(), [](const Stage& s) {
-            return s.kind == Stage::Kind::Pass && std::find(s.views.begin(), s.views.end(), View::Top) != s.views.end();
+            return s.kind == Stage::Kind::Pass &&
+                   std::find(s.views.begin(), s.views.end(), View::Top) != s.views.end();
         });
-        if (it == stages.end()) return;
+        if (it == stages.end())
+            return;
         const auto index = it - stages.begin();
         Stage copy;
         copy.kind = Stage::Kind::Copy;
-        copy.copySrc = screen.color; copy.copyDst = editorPreviewColor;
-        copy.copyW = screen.w; copy.copyH = screen.h;
+        copy.copySrc = screen.color;
+        copy.copyDst = editorPreviewColor;
+        copy.copyW = screen.w;
+        copy.copyH = screen.h;
         Stage preview;
-        preview.toScreen = true; preview.target = screen; preview.target.depth = {};
+        preview.toScreen = true;
+        preview.target = screen;
+        preview.target.depth = {};
         preview.clearColor = true;
         preview.clear[0] = preview.clear[1] = preview.clear[2] = .065f;
         preview.views = {View::ReplayPreview};
         stages.insert(stages.begin() + index, std::move(copy));
         stages.insert(stages.begin() + index + 1, std::move(preview));
     }
-
 
 }

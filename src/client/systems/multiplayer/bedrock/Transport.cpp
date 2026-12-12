@@ -109,16 +109,20 @@ namespace perlin {
     }
 
     void GameSession::HandleBatch(PreparedBatch batch) {
-        if (Cancelled()) return;
+        if (Cancelled())
+            return;
         const auto dispatchStarted = NetworkClock::now();
         if (batch.received != NetworkClock::time_point{})
-            receiveLatency.Add(std::chrono::duration<double, std::milli>(dispatchStarted - batch.received).count());
+            receiveLatency.Add(
+                std::chrono::duration<double, std::milli>(dispatchStarted - batch.received).count());
         if (batch.decoding != NetworkClock::time_point{} && batch.ready >= batch.decoding)
             codecLatency.Add(std::chrono::duration<double, std::milli>(batch.ready - batch.decoding).count());
         struct DispatchTimer {
             LatencySamples& samples;
             NetworkClock::time_point start;
-            ~DispatchTimer() { samples.Add(std::chrono::duration<double, std::milli>(NetworkClock::now() - start).count()); }
+            ~DispatchTimer() {
+                samples.Add(std::chrono::duration<double, std::milli>(NetworkClock::now() - start).count());
+            }
         } timer{dispatchLatency, dispatchStarted};
         if (!batch.error.empty()) {
             lastError = std::move(batch.error);
@@ -126,15 +130,17 @@ namespace perlin {
             return;
         }
         networkStats.rxWireBytes += batch.wireBytes;
-        if (batch.bytes.size() == batch.offset) return;
+        if (batch.bytes.size() == batch.offset)
+            return;
         wire::Reader r(batch.bytes.data() + batch.offset, batch.bytes.size() - batch.offset);
         for (;;) {
             wire::FramedPacket packet;
             const auto result = wire::ReadFramedPacket(r, packet);
-            if (result == wire::PacketReadResult::End) return;
+            if (result == wire::PacketReadResult::End)
+                return;
             if (result != wire::PacketReadResult::Packet) {
-                lastError = result == wire::PacketReadResult::TruncatedBatch
-                    ? "truncated batch" : "truncated packet header";
+                lastError = result == wire::PacketReadResult::TruncatedBatch ? "truncated batch"
+                                                                             : "truncated packet header";
                 state = State::Failed;
                 return;
             }
@@ -143,9 +149,11 @@ namespace perlin {
                 continue;
             }
             const std::vector<uint8_t> body(packet.body.begin(), packet.body.end());
-            if (Cancelled()) return;
+            if (Cancelled())
+                return;
             OnGamePacket(packet.header.id, body);
-            if (Cancelled() || state == State::Failed) return;
+            if (Cancelled() || state == State::Failed)
+                return;
         }
     }
 }

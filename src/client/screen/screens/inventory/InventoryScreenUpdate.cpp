@@ -67,7 +67,8 @@ namespace perlin::screen {
             }
         }
         if ((!this->IsOpen() && (workbenchOpened || horseOpened || chestOpened) ||
-             (chestOpened && live && !live->IsJava())) && !host.screens.IsOpen(Id::Death)) {
+             (chestOpened && live && !live->IsJava())) &&
+            !host.screens.IsOpen(Id::Death)) {
             if (chestOpened && live && !live->IsJava())
                 this->chestUi.Warm(host.serverPackDirectories());
             Open(now);
@@ -334,10 +335,13 @@ namespace perlin::screen {
                     all.push_back(e);
                 }
             }
-            std::ranges::stable_sort(
-                all, [](const auto& a, const auto& b) { return a.craftable && !b.craftable; });
+            std::ranges::stable_sort(all, [](const auto& a, const auto& b) {
+                return a.craftable && !b.craftable;
+            });
             if (recipeFilter)
-                std::erase_if(all, [](const auto& recipe) { return !recipe.craftable; });
+                std::erase_if(all, [](const auto& recipe) {
+                    return !recipe.craftable;
+                });
             this->recipeAll = std::move(all);
         }
         if (v.bookOpen) {
@@ -378,7 +382,8 @@ namespace perlin::screen {
         std::string signature = std::to_string(guiW) + "x" + std::to_string(guiH) + "|" +
                                 std::to_string(this->hoverAddr) + this->hoverId + (v.bookOpen ? "B" : "b") +
                                 std::to_string(this->bookPage) + (this->workbench ? "W" : "w") +
-                                (v.javaEdition ? "J" : "j") + (v.java1122 ? "340" : "") + std::to_string(v.recipes.size());
+                                (v.javaEdition ? "J" : "j") + (v.java1122 ? "340" : "") +
+                                std::to_string(v.recipes.size());
         for (const auto& e : v.effects)
             signature += std::to_string(e.id) + ":" + std::to_string(e.amplifier) + ":" +
                          std::to_string(e.ticks / 20) + ";";
@@ -414,8 +419,8 @@ namespace perlin::screen {
         if (v.chestRows > 0) {
             if (!v.javaEdition)
                 this->chestUi.Warm(host.serverPackDirectories());
-            signature += "K" + std::to_string(v.chestRows) + ":" + std::to_string(v.chestSlotCount) + v.title +
-                         (!v.javaEdition && this->chestUi.HasCustomLayout() ? "J" : "j");
+            signature += "K" + std::to_string(v.chestRows) + ":" + std::to_string(v.chestSlotCount) +
+                         v.title + (!v.javaEdition && this->chestUi.HasCustomLayout() ? "J" : "j");
             for (const auto& it : v.chestItems)
                 sig(it);
         }
@@ -440,7 +445,8 @@ namespace perlin::screen {
             std::string error;
             ui::SceneDoc chestDoc;
             const bool useCustomLayout = !v.javaEdition && v.chestRows > 0 &&
-                (v.chestSlotCount == 27 || v.chestSlotCount == 54) && this->chestUi.HasCustomLayout();
+                                         (v.chestSlotCount == 27 || v.chestSlotCount == 54) &&
+                                         this->chestUi.HasCustomLayout();
             this->jsonPanel = useCustomLayout &&
                               this->chestUi.Build(v, this->chestScreen, guiW, guiH, chestDoc, this->panel);
             if (useCustomLayout && !this->jsonPanel && this->chestUi.Problem() != this->chestProblem) {
@@ -494,11 +500,12 @@ namespace perlin::screen {
                     this->dragSlots.push_back(addr);
             };
             auto outside = [&](float x, float y) {
-                const int px = ui::InventoryPanelX(v, guiW), ph = ui::InventoryPanelH(v), py = (guiH - ph) / 2;
+                const int px = ui::InventoryPanelX(v, guiW), ph = ui::InventoryPanelH(v),
+                          py = (guiH - ph) / 2;
                 return this->jsonPanel
-                    ? x < this->panel[0] || y < this->panel[1] || x > this->panel[0] + this->panel[2] ||
-                          y > this->panel[1] + this->panel[3]
-                    : x < px || y < py || x > px + ui::InventoryPanelW(v) || y > py + ph;
+                           ? x < this->panel[0] || y < this->panel[1] ||
+                                 x > this->panel[0] + this->panel[2] || y > this->panel[1] + this->panel[3]
+                           : x < px || y < py || x > px + ui::InventoryPanelW(v) || y > py + ph;
             };
             for (const auto& event : host.inputManager.TakeGuiButtons()) {
                 const float x = event.x / static_cast<float>(scale), y = event.y / static_cast<float>(scale);

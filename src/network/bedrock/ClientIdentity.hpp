@@ -27,12 +27,16 @@ namespace perlin {
         ClientIdentity(const ClientIdentity&) = delete;
         ClientIdentity& operator=(const ClientIdentity&) = delete;
 
-        bool Valid() const { return key != nullptr; }
+        bool Valid() const {
+            return key != nullptr;
+        }
 
         std::string PublicKeyB64() const;
 
         std::string BuildMultiplayerToken(const std::string& playerName, const std::string& uuid);
-        const std::string& MultiplayerToken() const { return mpToken; }
+        const std::string& MultiplayerToken() const {
+            return mpToken;
+        }
         void SetMultiplayerToken(std::string token, std::string issuer) {
             mpToken = std::move(token);
             mpIssuer = std::move(issuer);
@@ -41,7 +45,9 @@ namespace perlin {
         std::string AssertOffer(const std::string& sdp, const std::string& identityProvider = {}) const;
 
         bool Sign(const std::string& signingInput, std::vector<uint8_t>& rawSig) const;
-        EC_KEY* Key() const { return key; }
+        EC_KEY* Key() const {
+            return key;
+        }
 
     private:
         EC_KEY* key = nullptr;

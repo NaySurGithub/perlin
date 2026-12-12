@@ -102,7 +102,10 @@ namespace {
 #endif
 
 void AppPlatform_SDL::ShowSignInCode(const std::string& url, const std::string& code) {
-    if (args.headless) { perlin::Log("login", "Open {} and enter {}", url, code); return; }
+    if (args.headless) {
+        perlin::Log("login", "Open {} and enter {}", url, code);
+        return;
+    }
     struct Job {
         std::string url, code;
     };
@@ -121,12 +124,17 @@ void AppPlatform_SDL::ShowSignInCode(const std::string& url, const std::string& 
 
 void AppPlatform_SDL::CloseSignIn() {
 #if defined(__ANDROID__)
-    SDL_RunOnMainThread([](void*) { CallActivity("closeSignIn", nullptr); }, nullptr, false);
+    SDL_RunOnMainThread(
+        [](void*) {
+            CallActivity("closeSignIn", nullptr);
+        },
+        nullptr, false);
 #endif
 }
 
 void AppPlatform_SDL::SetClipboard(const std::string& text) {
-    if (args.headless) return;
+    if (args.headless)
+        return;
     SDL_RunOnMainThread(
         [](void* data) {
             std::unique_ptr<std::string> t(static_cast<std::string*>(data));
@@ -136,7 +144,8 @@ void AppPlatform_SDL::SetClipboard(const std::string& text) {
 }
 
 std::string AppPlatform_SDL::GetClipboard() {
-    if (args.headless) return {};
+    if (args.headless)
+        return {};
     std::string text;
     SDL_RunOnMainThread(
         [](void* data) {
@@ -207,7 +216,10 @@ namespace {
 #endif
 
 void AppPlatform_SDL::OpenUrl(const std::string& url) {
-    if (args.headless) { perlin::Log("headless", "URL requested: {}", url); return; }
+    if (args.headless) {
+        perlin::Log("headless", "URL requested: {}", url);
+        return;
+    }
 #ifdef __EMSCRIPTEN__
     if (url.starts_with("file://")) {
         std::string path = url.substr(7);
@@ -302,7 +314,8 @@ extern "C" EMSCRIPTEN_KEEPALIVE void perlin_web_file_picked(const char* path) {
 #endif
 
 bool AppPlatform_SDL::PickFile(const std::string& kind) {
-    if (args.headless) return false;
+    if (args.headless)
+        return false;
     const bool image = kind == "skin" || kind == "cape";
 #if defined(PERLIN_IOS)
     return perlin::ios::PickDocument(kind, [this, kind](const char* source) {
@@ -314,7 +327,9 @@ bool AppPlatform_SDL::PickFile(const std::string& kind) {
 #elif defined(__EMSCRIPTEN__)
     gWebPicker = this;
     const std::string prefix = kind == "cape" ? "cape_" : kind == "skin" ? "skin_" : "import_";
-    perlin_js_pick_file(kind == "replay_media" ? "image/*,audio/*,video/*" : image ? "image/png" : ".zip,.mcpack,.mcaddon,.mcworld,.mctemplate,.wasm,.png",
+    perlin_js_pick_file(kind == "replay_media" ? "image/*,audio/*,video/*"
+                        : image                ? "image/png"
+                                               : ".zip,.mcpack,.mcaddon,.mcworld,.mctemplate,.wasm,.png",
                         ImportDir().c_str(), prefix.c_str());
     return true;
 #elif defined(SDL_PLATFORM_ANDROID)
@@ -328,9 +343,12 @@ bool AppPlatform_SDL::PickFile(const std::string& kind) {
             std::unique_ptr<Request> request(static_cast<Request*>(data));
             static const SDL_DialogFileFilter kImages[] = {{"PNG image", "png"}};
             SDL_PropertiesID props = SDL_CreateProperties();
-            static const SDL_DialogFileFilter kMedia[] = {{"Replay media", "png;jpg;jpeg;bmp;webp;mp4;mkv;mov;webm;avi;gif;mp3;wav;ogg;flac;m4a;aac;opus"}};
+            static const SDL_DialogFileFilter kMedia[] = {
+                {"Replay media",
+                 "png;jpg;jpeg;bmp;webp;mp4;mkv;mov;webm;avi;gif;mp3;wav;ogg;flac;m4a;aac;opus"}};
             if (request->kind == "replay_media") {
-                SDL_SetPointerProperty(props, SDL_PROP_FILE_DIALOG_FILTERS_POINTER, const_cast<SDL_DialogFileFilter*>(kMedia));
+                SDL_SetPointerProperty(props, SDL_PROP_FILE_DIALOG_FILTERS_POINTER,
+                                       const_cast<SDL_DialogFileFilter*>(kMedia));
                 SDL_SetNumberProperty(props, SDL_PROP_FILE_DIALOG_NFILTERS_NUMBER, 1);
             } else if (request->image) {
                 SDL_SetPointerProperty(props, SDL_PROP_FILE_DIALOG_FILTERS_POINTER,
@@ -357,15 +375,24 @@ bool AppPlatform_SDL::PickFile(const std::string& kind) {
         new Request{this, kind, image}, false);
     return true;
 #elif !defined(PERLIN_UWP)
-    if (kind != "replay_media") return false;
-    SDL_RunOnMainThread([](void* userdata) {
-        static const SDL_DialogFileFilter filters[] = {{"Replay media", "png;jpg;jpeg;bmp;webp;mp4;mkv;mov;webm;avi;gif;mp3;wav;ogg;flac;m4a;aac;opus"}};
-        SDL_ShowOpenFileDialog([](void* context, const char* const* files, int) {
-            if (!files) return;
-            auto* self = static_cast<AppPlatform_SDL*>(context);
-            for (auto f = files; *f; ++f) self->PushDropped(*f);
-        }, userdata, nullptr, filters, 1, nullptr, true);
-    }, this, false);
+    if (kind != "replay_media")
+        return false;
+    SDL_RunOnMainThread(
+        [](void* userdata) {
+            static const SDL_DialogFileFilter filters[] = {
+                {"Replay media",
+                 "png;jpg;jpeg;bmp;webp;mp4;mkv;mov;webm;avi;gif;mp3;wav;ogg;flac;m4a;aac;opus"}};
+            SDL_ShowOpenFileDialog(
+                [](void* context, const char* const* files, int) {
+                    if (!files)
+                        return;
+                    auto* self = static_cast<AppPlatform_SDL*>(context);
+                    for (auto f = files; *f; ++f)
+                        self->PushDropped(*f);
+                },
+                userdata, nullptr, filters, 1, nullptr, true);
+        },
+        this, false);
     return true;
 #else
     (void)image;
@@ -374,7 +401,10 @@ bool AppPlatform_SDL::PickFile(const std::string& kind) {
 }
 
 bool AppPlatform_SDL::ConfirmDialog(const std::string& title, const std::string& message) {
-    if (args.headless) { perlin::Log("headless", "Noninteractive dialog declined: {}: {}", title, message); return false; }
+    if (args.headless) {
+        perlin::Log("headless", "Noninteractive dialog declined: {}: {}", title, message);
+        return false;
+    }
 #ifdef __EMSCRIPTEN__
     return perlin_js_confirm(title.c_str(), message.c_str()) == 1;
 #else
@@ -398,4 +428,3 @@ bool AppPlatform_SDL::ConfirmDialog(const std::string& title, const std::string&
     return pressed == 1;
 #endif
 }
-

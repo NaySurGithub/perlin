@@ -478,8 +478,10 @@ namespace perlin {
         features.TimeEveryFrame(diagnostics::Profile().enabled || frame.frameGenRequested ||
                                     bool(occlusionSample) || bool(terrainTimingSample) || bool(tunerSample),
                                 diagnostics::Profile().enabled);
-        features.GpuBegin(dev, *list, gpu.FrameSlot(), gpu.Frames(), occlusionSample, terrainTimingSample, tunerSample);
-        if (const auto timing = features.TakeTunerTiming(); timing.sample && tuner.Observe(timing.sample, timing.ms)) {
+        features.GpuBegin(dev, *list, gpu.FrameSlot(), gpu.Frames(), occlusionSample, terrainTimingSample,
+                          tunerSample);
+        if (const auto timing = features.TakeTunerTiming();
+            timing.sample && tuner.Observe(timing.sample, timing.ms)) {
             Log("render", "device tuning: {} {} (current {} ms, alternative {} ms)",
                 gpu::TunableName(tuner.LastKnob()), tuner.Value(tuner.LastKnob()) ? "on" : "off",
                 tuner.LastCurrentMs(), tuner.LastOtherMs());
@@ -810,8 +812,9 @@ namespace perlin {
                        (stageIndex >= releaseAt || end < releaseAt)) {
                     const auto& candidate = stages[end];
                     if (candidate.kind != Stage::Kind::Pass ||
-                        std::ranges::any_of(candidate.views,
-                                            [](View v) { return v == View::Hand || v == View::Gui; }))
+                        std::ranges::any_of(candidate.views, [](View v) {
+                            return v == View::Hand || v == View::Gui;
+                        }))
                         break;
                     ++end;
                 }
@@ -836,7 +839,9 @@ namespace perlin {
                 hudlessTaken = true;
             }
             if (!underHudDone && stage.kind == Stage::Kind::Pass &&
-                std::ranges::any_of(stage.views, [](View v) { return v == View::Hand || v == View::Gui; })) {
+                std::ranges::any_of(stage.views, [](View v) {
+                    return v == View::Hand || v == View::Gui;
+                })) {
                 modGpu->Record(*list, gpu::ModStage::UnderHud, &modScreen);
                 underHudDone = true;
             }
@@ -912,6 +917,5 @@ namespace perlin {
         modGpu->EndFrame();
         return true;
     }
-
 
 }

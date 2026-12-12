@@ -9,14 +9,17 @@ namespace perlin {
         RegisterPacketHandlers();
         StartChunkWorker();
     }
-    GameSession::~GameSession() { Retire(); }
+    GameSession::~GameSession() {
+        Retire();
+    }
 
     const char* GameSession::PacketName(uint32_t id) {
         return proto::PacketName(id);
     }
 
     bool GameSession::Connect(const std::string& host, uint16_t port) {
-        if (IsJava()) return ConnectJava(host, port);
+        if (IsJava())
+            return ConnectJava(host, port);
         return ConnectWithRetry(host, port, false);
     }
 
@@ -33,7 +36,8 @@ namespace perlin {
     void GameSession::Retire() {
         CancelConnect();
         Disconnect();
-        if (authTask.valid()) authTask.wait();
+        if (authTask.valid())
+            authTask.wait();
         StopChunkWorker();
     }
 
@@ -42,10 +46,14 @@ namespace perlin {
         if (transferThread.joinable() && !IsTransferWorker())
             transferThread.join();
         state = State::Disconnected;
-        if (JavaTransport()) JavaTransport()->Close();
+        if (JavaTransport())
+            JavaTransport()->Close();
         StopBatchPipeline();
         bedrockSession.Disconnect();
-        { std::lock_guard<std::mutex> lk(scriptMutex); scriptMessages.Clear(); }
+        {
+            std::lock_guard<std::mutex> lk(scriptMutex);
+            scriptMessages.Clear();
+        }
         entities.ClearServerAnimations();
         cacheStatusSent = false;
         packsCompletedSent = false;

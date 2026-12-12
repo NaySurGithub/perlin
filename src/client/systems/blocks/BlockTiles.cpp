@@ -33,7 +33,7 @@
 #include "util/Log.hpp"
 
 namespace perlin {
-using namespace block_textures;
+    using namespace block_textures;
     BlockLibrary::BlockLibrary() : BlockLibrary(TexturePack::Instance(), ServerPacks::Instance()) {}
 
     BlockLibrary::BlockLibrary(TexturePack& pack, ServerPacks& serverResources)
@@ -48,9 +48,9 @@ using namespace block_textures;
     void BlockLibrary::SetTexturePack(bool active) {
         int widest = 16;
         if (active) {
-            static const char* const kProbe[] = {"stone",  "dirt",       "cobblestone", "planks_oak",
-                                                 "sand",   "grass_side", "log_oak",     "bedrock",
-                                                 "gravel", "iron_block", "grass_side_overlay", "grass_top"};
+            static const char* const kProbe[] = {
+                "stone",   "dirt",   "cobblestone", "planks_oak",         "sand",     "grass_side", "log_oak",
+                "bedrock", "gravel", "iron_block",  "grass_side_overlay", "grass_top"};
             TexturePack& pack = texturePack;
             for (const char* name : kProbe) {
                 Texture t;
@@ -65,8 +65,7 @@ using namespace block_textures;
         while (size < widest && size < 256)
             size <<= 1;
         tilePx = size;
-        Log("textures", "pack={} tile={}px", (active ? texturePack.Description() : "<vanilla>"),
-            size);
+        Log("textures", "pack={} tile={}px", (active ? texturePack.Description() : "<vanilla>"), size);
     }
 
     namespace {
@@ -220,7 +219,9 @@ using namespace block_textures;
 
     std::vector<uint8_t> BlockLibrary::FoliageFlags() const {
         std::vector<uint8_t> flags;
-        const auto has = [](const std::string& s, const char* part) { return s.contains(part); };
+        const auto has = [](const std::string& s, const char* part) {
+            return s.contains(part);
+        };
         const auto mark = [&](const std::string& path, int tile) {
             if (tile < 0)
                 return;
@@ -279,7 +280,8 @@ using namespace block_textures;
         float crop[4] = {0, 0, 1, 1};
         bool cropped = false;
         if (const size_t hash = stem.find('#'); hash != std::string::npos) {
-            cropped = std::sscanf(stem.c_str() + hash + 1, "%f,%f,%f,%f", &crop[0], &crop[1], &crop[2], &crop[3]) == 4;
+            cropped = std::sscanf(stem.c_str() + hash + 1, "%f,%f,%f,%f", &crop[0], &crop[1], &crop[2],
+                                  &crop[3]) == 4;
             stem.resize(hash);
         }
         const auto tries = BlockTextureCandidates(stem, fancy);
@@ -287,23 +289,28 @@ using namespace block_textures;
         for (const std::string& dir : serverPacks.Directories()) {
             for (auto& t : tries) {
                 source = serverTextureReads.Read(dir + "/" + t, scratch, LoadTexture);
-                if (source) break;
+                if (source)
+                    break;
             }
-            if (source) break;
+            if (source)
+                break;
         }
         if (!source && pack.Active()) {
             std::string key = "pack-candidates/";
-            for (const auto& t : tries) key += t + "|";
-            source = localTextureReads.Read(key, scratch,
-                [&](const std::string&, Texture& dst) { return pack.LoadCandidates(tries, dst); });
+            for (const auto& t : tries)
+                key += t + "|";
+            source = localTextureReads.Read(key, scratch, [&](const std::string&, Texture& dst) {
+                return pack.LoadCandidates(tries, dst);
+            });
         }
         if (!source)
             for (auto& t : tries) {
                 const std::string full = vanillaRpRoot + "/" + t;
                 const auto cached = PrefetchCache().find(BlockTextureReadCache::Key(full));
-                source = cached != PrefetchCache().end() ? &cached->second :
-                    localTextureReads.Read(full, scratch, LoadTexture);
-                if (source) break;
+                source = cached != PrefetchCache().end() ? &cached->second
+                                                         : localTextureReads.Read(full, scratch, LoadTexture);
+                if (source)
+                    break;
             }
         if (!source) {
             fetchFails++;
@@ -316,7 +323,8 @@ using namespace block_textures;
         return StoreTile(pngRelPath, *source, flipbook);
     }
 
-    int BlockLibrary::StoreTile(const std::string& pngRelPath, const Texture& source, const Flipbook* flipbook) {
+    int BlockLibrary::StoreTile(const std::string& pngRelPath, const Texture& source,
+                                const Flipbook* flipbook) {
         auto& tiles = flipbook ? tileByFlipbook : tileByPng;
         const auto& key = flipbook ? flipbook->atlasTile : pngRelPath;
         if (const auto it = tiles.find(key); it != tiles.end())
@@ -337,8 +345,9 @@ using namespace block_textures;
         if (flipbook) {
             anim.ticksPerFrame = flipbook->ticksPerFrame;
             anim.blendFrames = flipbook->blendFrames && anim.ticksPerFrame > 1;
-            std::ranges::copy_if(flipbook->order, std::back_inserter(anim.order),
-                                 [frames](int frame) { return frame >= 0 && frame < frames; });
+            std::ranges::copy_if(flipbook->order, std::back_inserter(anim.order), [frames](int frame) {
+                return frame >= 0 && frame < frames;
+            });
         }
         if (anim.order.empty() && frames > 1) {
             anim.order.resize(static_cast<size_t>(frames));
@@ -354,8 +363,8 @@ using namespace block_textures;
         int partialAlpha = 0;
         uint8_t* tilePixels = atlas.data() + static_cast<size_t>(tile) * kTilePx * kTilePx * 4;
         const int first = anim.order.empty() ? 0 : anim.order.front();
-        ResampleFrame(data + static_cast<size_t>(first) * fh * w * 4, fw, fh, static_cast<size_t>(w),
-                      kTilePx, tilePixels);
+        ResampleFrame(data + static_cast<size_t>(first) * fh * w * 4, fw, fh, static_cast<size_t>(w), kTilePx,
+                      tilePixels);
         for (int y = 0; y < kTilePx; y++) {
             for (int x = 0; x < kTilePx; x++) {
                 const uint8_t* src = tilePixels + (static_cast<size_t>(y) * kTilePx + x) * 4;
@@ -533,7 +542,8 @@ using namespace block_textures;
             snap.version = alphaVersion.load(std::memory_order_relaxed);
             snap.owner = this;
         }
-        return static_cast<size_t>(tile) < snap.data.size() ? snap.data[static_cast<size_t>(tile)] : TileAlpha{};
+        return static_cast<size_t>(tile) < snap.data.size() ? snap.data[static_cast<size_t>(tile)]
+                                                            : TileAlpha{};
     }
 
     float BlockLibrary::SaturationOf(int tile) const {
@@ -560,8 +570,11 @@ using namespace block_textures;
             src.lastSample = sample;
             const auto* current = src.pixels.data() + frameBytes * static_cast<size_t>(src.order[frame]);
             auto* dst = atlas.data() + frameBytes * static_cast<size_t>(tile);
-            const auto* next = subframe == 0 ? current : src.pixels.data() + frameBytes *
-                static_cast<size_t>(src.order[(frame + 1) % src.order.size()]);
+            const auto* next =
+                subframe == 0
+                    ? current
+                    : src.pixels.data() +
+                          frameBytes * static_cast<size_t>(src.order[(frame + 1) % src.order.size()]);
             if (UpdateAnimationFrame(dst, current, next, frameBytes, ticks, subframe))
                 emit(tile, dst);
         }
@@ -598,7 +611,9 @@ using namespace block_textures;
     }
 
     namespace {
-        BlockPalette& AppearancePalette() { return BlockPalette::Instance(); }
+        BlockPalette& AppearancePalette() {
+            return BlockPalette::Instance();
+        }
     }
     std::string BlockLibrary::RuntimeBlockName(int32_t runtimeId) const {
         auto& palette = AppearancePalette();

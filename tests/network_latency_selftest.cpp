@@ -11,7 +11,13 @@
 
 using namespace perlin;
 using namespace std::chrono_literals;
-#define CHECK(x) do { if (!(x)) { std::fprintf(stderr, "failed line %d: %s\n", __LINE__, #x); std::abort(); } } while (false)
+#define CHECK(x)                                                                                             \
+    do {                                                                                                     \
+        if (!(x)) {                                                                                          \
+            std::fprintf(stderr, "failed line %d: %s\n", __LINE__, #x);                                      \
+            std::abort();                                                                                    \
+        }                                                                                                    \
+    } while (false)
 
 class Fixture final : public Transport {
 public:
@@ -19,20 +25,42 @@ public:
     std::atomic<bool> connected{true};
     std::atomic<int> sent{0};
     std::atomic<bool> holdWait{false}, waiting{false};
-    void Disconnect() override { connected = false; queue.Close(); }
-    bool SendReliable(const std::vector<uint8_t>&) override { ++sent; return true; }
-    bool SendUnreliable(const std::vector<uint8_t>& data) override { return SendReliable(data); }
-    bool TryReceive(std::vector<uint8_t>& out) override { return queue.Pop(out); }
-    bool TryReceiveTimed(ReceivedBatch& out) override { return queue.Pop(out); }
-    bool SupportsReceiveWait() const override { return true; }
+    void Disconnect() override {
+        connected = false;
+        queue.Close();
+    }
+    bool SendReliable(const std::vector<uint8_t>&) override {
+        ++sent;
+        return true;
+    }
+    bool SendUnreliable(const std::vector<uint8_t>& data) override {
+        return SendReliable(data);
+    }
+    bool TryReceive(std::vector<uint8_t>& out) override {
+        return queue.Pop(out);
+    }
+    bool TryReceiveTimed(ReceivedBatch& out) override {
+        return queue.Pop(out);
+    }
+    bool SupportsReceiveWait() const override {
+        return true;
+    }
     bool WaitForData(std::chrono::milliseconds timeout) override {
         waiting = true;
-        while (holdWait) std::this_thread::yield();
+        while (holdWait)
+            std::this_thread::yield();
         return queue.Wait(timeout);
     }
-    bool IsConnected() const override { return connected; }
-    std::string LastError() const override { return {}; }
-    const NetherNetServerInfo& Info() const override { return info; }
+    bool IsConnected() const override {
+        return connected;
+    }
+    std::string LastError() const override {
+        return {};
+    }
+    const NetherNetServerInfo& Info() const override {
+        return info;
+    }
+
 private:
     NetherNetServerInfo info;
 };
@@ -56,17 +84,22 @@ int main() {
         Fixture net;
         BatchPipeline pipeline;
         CHECK(pipeline.Start(net, Decode));
-        for (int i = 0; i < 250; ++i) net.queue.Push({static_cast<uint8_t>(i)});
+        for (int i = 0; i < 250; ++i)
+            net.queue.Push({static_cast<uint8_t>(i)});
         net.queue.Push({250});
         net.queue.Push({251});
         for (int i = 0; i <= 250; ++i) {
             PreparedBatch batch;
-            Await([&] { return pipeline.PopOrDecode(net, batch); });
+            Await([&] {
+                return pipeline.PopOrDecode(net, batch);
+            });
             CHECK(batch.bytes == std::vector<uint8_t>{static_cast<uint8_t>(i)});
             CHECK(batch.barrier == (i == 250));
             CHECK(batch.ready >= batch.received);
         }
-        Await([&] { return pipeline.Drained(); });
+        Await([&] {
+            return pipeline.Drained();
+        });
         pipeline.Stop();
         ReceivedBatch after;
         CHECK(net.TryReceiveTimed(after) && after.bytes == std::vector<uint8_t>{251});
@@ -76,7 +109,9 @@ int main() {
         BatchPipeline pipeline;
         net.holdWait = true;
         CHECK(pipeline.Start(net, Decode));
-        Await([&] { return net.waiting.load(); });
+        Await([&] {
+            return net.waiting.load();
+        });
         // The receive worker is parked. The main thread can take a ready
         // packet without waiting for the worker or adding another frame.
         net.queue.Push({1});
@@ -92,11 +127,14 @@ int main() {
         std::atomic<bool> decoding{false}, release{false};
         CHECK(pipeline.Start(net, [&](ReceivedBatch&& in) {
             decoding = true;
-            while (!release) std::this_thread::yield();
+            while (!release)
+                std::this_thread::yield();
             return Decode(std::move(in));
         }));
         net.queue.Push({1});
-        Await([&] { return decoding.load(); });
+        Await([&] {
+            return decoding.load();
+        });
         net.queue.Push({2});
         PreparedBatch packet;
         // An in-flight older decode must not block input or allow packet 2
@@ -104,9 +142,13 @@ int main() {
         CHECK(!pipeline.PopOrDecode(net, packet));
         CHECK(net.SendReliable({9}) && net.sent == 1);
         release = true;
-        Await([&] { return pipeline.PopOrDecode(net, packet); });
+        Await([&] {
+            return pipeline.PopOrDecode(net, packet);
+        });
         CHECK(packet.bytes == std::vector<uint8_t>{1});
-        Await([&] { return pipeline.PopOrDecode(net, packet); });
+        Await([&] {
+            return pipeline.PopOrDecode(net, packet);
+        });
         CHECK(packet.bytes == std::vector<uint8_t>{2});
         net.Disconnect();
         pipeline.Stop();
@@ -130,7 +172,8 @@ int main() {
         rtt.Sample(1400);
         CHECK(rtt.Rtt() > 20 && rtt.Jitter() > 10 && rtt.Timeout() > 250);
         LatencySamples samples;
-        for (int i = 1; i <= 100; ++i) samples.Add(i);
+        for (int i = 1; i <= 100; ++i)
+            samples.Add(i);
         const auto s = samples.Read();
         CHECK(s.p50 == 50 && s.p95 == 95 && s.p99 == 99 && s.count == 100);
     }

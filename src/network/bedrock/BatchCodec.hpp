@@ -5,7 +5,9 @@
 #include <span>
 #include "network/bedrock/BatchPipeline.hpp"
 
-namespace perlin { class PacketCipher; }
+namespace perlin {
+    class PacketCipher;
+}
 
 namespace perlin::batchcodec {
     bool SnappyCompress(const std::vector<uint8_t>& in, std::vector<uint8_t>& out);

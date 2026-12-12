@@ -165,8 +165,12 @@ namespace perlin::servers {
             bool Credentials(std::vector<friendworld::IceServerInfo>& s, std::string& e) override {
                 return inner->Credentials(s, e);
             }
-            bool Alive() const override { return inner->Alive(); }
-            void Close() override { inner->SetHandler(nullptr); }
+            bool Alive() const override {
+                return inner->Alive();
+            }
+            void Close() override {
+                inner->SetHandler(nullptr);
+            }
         };
 
         ui::ServerEntry SectionHeader(std::string name, size_t count, int sectionId) {
@@ -196,7 +200,8 @@ namespace perlin::servers {
                     uint16_t port = 0;
                     java::Connection connection;
                     bool got = false;
-                    if (java::ParseTarget(address, host, port) && connection.Open(host, port, {}, {}, true, java::VersionForTarget(address))) {
+                    if (java::ParseTarget(address, host, port) &&
+                        connection.Open(host, port, {}, {}, true, java::VersionForTarget(address))) {
                         const auto deadline = Clock::now() + std::chrono::seconds(5);
                         while (!got && connection.GetState() != java::Connection::State::Failed &&
                                Clock::now() < deadline) {
@@ -214,7 +219,8 @@ namespace perlin::servers {
                                 }
                                 if (java::VersionForTarget(address) == java::Version::Release1122) {
                                     if (auto forge = java::v1122::ReadForgeStatus(data)) {
-                                        r.version += (r.version.empty() ? "" : " - ") + std::string("Forge (") +
+                                        r.version += (r.version.empty() ? "" : " - ") +
+                                                     std::string("Forge (") +
                                                      std::to_string(forge->mods.size()) + " mods)";
                                     }
                                 }
@@ -739,10 +745,12 @@ namespace perlin::servers {
             xbox::Account acct(authPath);
             std::string error;
             std::shared_ptr<friendworld::Lease> lease;
-            if (acct.SignInSaved(error) &&
-                friendworld::Join(
-                    acct, xuid, kBedrockVersion, lease,
-                    [this](const std::string& text) { SetJoinMessage(text); }, error)) {
+            if (acct.SignInSaved(error) && friendworld::Join(
+                                               acct, xuid, kBedrockVersion, lease,
+                                               [this](const std::string& text) {
+                                                   SetJoinMessage(text);
+                                               },
+                                               error)) {
                 std::lock_guard lock(tabMutex);
                 friendLeaseReady = std::move(lease);
             } else {
@@ -806,7 +814,9 @@ namespace perlin::servers {
         friendLease.reset();
         if (!lease)
             return;
-        tasks.Run([lease = std::move(lease)]() mutable { lease.reset(); });
+        tasks.Run([lease = std::move(lease)]() mutable {
+            lease.reset();
+        });
     }
 
     void ServerBrowser::Poll(ui::TitleModel& title) {

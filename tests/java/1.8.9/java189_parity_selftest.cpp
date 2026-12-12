@@ -33,14 +33,18 @@ struct LegacyWorld : World {
     bool ground = false;
     bool loaded = true;
     mutable size_t queries = 0;
-    bool CollisionChunkReady(int, int) const override { return loaded; }
+    bool CollisionChunkReady(int, int) const override {
+        return loaded;
+    }
     uint16_t Get(int x, int y, int z) const {
         auto i = blocks.find({x, y, z});
         return i != blocks.end() ? i->second : ground && y == 0 ? Raw(1) : 0;
     }
     BlockShape Query(int x, int y, int z) const override {
         ++queries;
-        return LegacyCollision(Get(x, y, z), x, y, z, [&](int a, int b, int c) { return Get(a, b, c); });
+        return LegacyCollision(Get(x, y, z), x, y, z, [&](int a, int b, int c) {
+            return Get(a, b, c);
+        });
     }
 };
 static std::string Base64(std::string_view in) {
@@ -266,7 +270,9 @@ int main() {
                 return v;
         return std::string{};
     };
-    const auto empty = [](int, int, int) { return uint16_t(0); };
+    const auto empty = [](int, int, int) {
+        return uint16_t(0);
+    };
     for (int meta = 0; meta < 16; ++meta) {
         auto bed = LegacyProperties(Raw(26, meta));
         Check(prop(bed, "head_piece_bit") == std::to_string((meta >> 3) & 1), "bed half");
@@ -276,23 +282,28 @@ int main() {
         Check(prop(button, "facing_direction") == std::to_string(faces[meta & 7]), "button face");
         Check(prop(button, "button_pressed_bit") == std::to_string((meta >> 3) & 1), "button pressed");
     }
-    auto stairs = LegacyAppearance(
-        Raw(53), [](int x, int y, int z) { return x == 1 && y == 0 && z == 0 ? Raw(53, 2) : uint16_t(0); });
+    auto stairs = LegacyAppearance(Raw(53), [](int x, int y, int z) {
+        return x == 1 && y == 0 && z == 0 ? Raw(53, 2) : uint16_t(0);
+    });
     Check(prop(stairs.second, "corner").starts_with("outer_"), "outer stair render state");
-    stairs = LegacyAppearance(
-        Raw(53), [](int x, int y, int z) { return x == -1 && y == 0 && z == 0 ? Raw(53, 2) : uint16_t(0); });
+    stairs = LegacyAppearance(Raw(53), [](int x, int y, int z) {
+        return x == -1 && y == 0 && z == 0 ? Raw(53, 2) : uint16_t(0);
+    });
     Check(prop(stairs.second, "corner").starts_with("inner_"), "inner stair render state");
     Check(prop(LegacyAppearance(Raw(53), empty).second, "corner") == "none", "straight stair render state");
-    auto fence = LegacyAppearance(
-        Raw(85), [](int x, int y, int z) { return x == 1 && y == 0 && z == 0 ? Raw(1) : uint16_t(0); });
+    auto fence = LegacyAppearance(Raw(85), [](int x, int y, int z) {
+        return x == 1 && y == 0 && z == 0 ? Raw(1) : uint16_t(0);
+    });
     Check(prop(fence.second, "connection_east") == "1" && prop(fence.second, "connection_west") == "0",
           "fence faces");
     for (int low = 0; low < 8; ++low)
         for (int upper = 8; upper < 12; ++upper) {
-            auto a = LegacyAppearance(Raw(64, low),
-                                      [&](int, int y, int) { return y == 1 ? Raw(64, upper) : uint16_t(0); });
-            auto b = LegacyAppearance(Raw(64, upper),
-                                      [&](int, int y, int) { return y == -1 ? Raw(64, low) : uint16_t(0); });
+            auto a = LegacyAppearance(Raw(64, low), [&](int, int y, int) {
+                return y == 1 ? Raw(64, upper) : uint16_t(0);
+            });
+            auto b = LegacyAppearance(Raw(64, upper), [&](int, int y, int) {
+                return y == -1 ? Raw(64, low) : uint16_t(0);
+            });
             Check(prop(a.second, "cardinal_direction") == prop(b.second, "cardinal_direction") &&
                       prop(a.second, "open_bit") == prop(b.second, "open_bit") &&
                       prop(a.second, "door_hinge_bit") == prop(b.second, "door_hinge_bit"),

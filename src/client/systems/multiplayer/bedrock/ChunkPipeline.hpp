@@ -22,7 +22,7 @@
 #include <vector>
 
 namespace perlin::bedrock {
-struct ChunkPipeline {
+    struct ChunkPipeline {
         struct DeferredChunkChanges {
             struct CellEdit {
                 uint64_t revision = 0;
@@ -90,12 +90,24 @@ struct ChunkPipeline {
                 cz = z;
                 set.insert(all.begin(), all.end());
             }
-            void push(const Key& k) { set.insert(k); }
-            bool empty() const { return set.empty(); }
-            size_t size() const { return set.size(); }
-            Key front() const { return *set.begin(); }
-            void pop() { set.erase(set.begin()); }
-            template <class Pred> void EraseIf(Pred&& pred) { std::erase_if(set, pred); }
+            void push(const Key& k) {
+                set.insert(k);
+            }
+            bool empty() const {
+                return set.empty();
+            }
+            size_t size() const {
+                return set.size();
+            }
+            Key front() const {
+                return *set.begin();
+            }
+            void pop() {
+                set.erase(set.begin());
+            }
+            template <class Pred> void EraseIf(Pred&& pred) {
+                std::erase_if(set, pred);
+            }
 
         private:
             struct Less {
@@ -156,7 +168,9 @@ struct ChunkPipeline {
             bool hasData = true;
             bool retry = false;
             bool requireLatest = false;
-            const std::vector<uint8_t>& Bytes() const { return borrowed ? *borrowed : owned; }
+            const std::vector<uint8_t>& Bytes() const {
+                return borrowed ? *borrowed : owned;
+            }
         };
-};
+    };
 }

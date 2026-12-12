@@ -349,7 +349,8 @@ namespace perlin {
     void GameSession::SetDayCycle(bool running) {
         std::lock_guard<std::mutex> lk(timeMutex);
         const auto now = SimClock::Now();
-        if (timeTotal >= 0 && dayCycleRunning && !clockPaused && !embeddedPaused && timeAt.time_since_epoch().count() != 0)
+        if (timeTotal >= 0 && dayCycleRunning && !clockPaused && !embeddedPaused &&
+            timeAt.time_since_epoch().count() != 0)
             timeTotal += std::chrono::duration_cast<std::chrono::milliseconds>(now - timeAt).count() / 50;
         timeAt = now;
         dayCycleRunning = running;

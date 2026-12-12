@@ -37,8 +37,8 @@ namespace perlin {
         }
     }
 
-bool GameSession::BedrockSendUseItemOnBlock(int bx, int by, int bz, int face, const float click[3],
-                                         const float eye[3], int use, const int dest[3], bool repeat) {
+    bool GameSession::BedrockSendUseItemOnBlock(int bx, int by, int bz, int face, const float click[3],
+                                                const float eye[3], int use, const int dest[3], bool repeat) {
         if (face < 0 || face > 5)
             return false;
         InventoryTransactionPacket p;
@@ -168,7 +168,7 @@ bool GameSession::BedrockSendUseItemOnBlock(int bx, int by, int bz, int face, co
         return true;
     }
 
-bool GameSession::BedrockSendUseItemInAir(const float eye[3], bool held) {
+    bool GameSession::BedrockSendUseItemInAir(const float eye[3], bool held) {
         if (OpenHeldBook())
             return true;
         const net::context::ScopedSettings codecScope(PacketCodecSettings());
@@ -337,7 +337,7 @@ bool GameSession::BedrockSendUseItemInAir(const float eye[3], bool held) {
         return true;
     }
 
-bool GameSession::BedrockSendReleaseItem(const float eye[3]) {
+    bool GameSession::BedrockSendReleaseItem(const float eye[3]) {
         InventoryTransactionPacket p;
         p.transaction.transactionType = TransactionTransactionType::ItemRelease;
         TransactionTransactionDataCase2 r;
@@ -359,7 +359,8 @@ bool GameSession::BedrockSendReleaseItem(const float eye[3]) {
         return Send(p);
     }
 
-bool GameSession::BedrockSendAttackEntity(uint64_t targetRuntimeId, const float eye[3], const float click[3]) {
+    bool GameSession::BedrockSendAttackEntity(uint64_t targetRuntimeId, const float eye[3],
+                                              const float click[3]) {
         InventoryTransactionPacket p;
         p.transaction.transactionType = TransactionTransactionType::ItemUseOnEntity;
         TransactionTransactionDataCase1 a;
@@ -377,7 +378,8 @@ bool GameSession::BedrockSendAttackEntity(uint64_t targetRuntimeId, const float 
         return Send(p);
     }
 
-bool GameSession::BedrockSendInteractEntity(uint64_t targetRuntimeId, const float eye[3], const float click[3]) {
+    bool GameSession::BedrockSendInteractEntity(uint64_t targetRuntimeId, const float eye[3],
+                                                const float click[3]) {
         InventoryTransactionPacket p;
         p.transaction.transactionType = TransactionTransactionType::ItemUseOnEntity;
         TransactionTransactionDataCase1 a;
@@ -396,7 +398,7 @@ bool GameSession::BedrockSendInteractEntity(uint64_t targetRuntimeId, const floa
         return Send(p);
     }
 
-bool GameSession::BedrockSendLeaveVehicle() {
+    bool GameSession::BedrockSendLeaveVehicle() {
         const int64_t uid = ridingUid.load();
         if (uid == 0)
             return false;
@@ -411,7 +413,7 @@ bool GameSession::BedrockSendLeaveVehicle() {
         return Send(p);
     }
 
-bool GameSession::BedrockSendPickBlock(int bx, int by, int bz) {
+    bool GameSession::BedrockSendPickBlock(int bx, int by, int bz) {
         BlockPickRequestPacket p;
         p.x = bx;
         p.y = by;
@@ -424,14 +426,14 @@ bool GameSession::BedrockSendPickBlock(int bx, int by, int bz) {
         return Send(p);
     }
 
-bool GameSession::BedrockSendCreditsFinished() {
+    bool GameSession::BedrockSendCreditsFinished() {
         ShowCreditsPacket p;
         p.runtimeEntityId = runtimeId;
         p.status = 1;
         return Send(p);
     }
 
-bool GameSession::BedrockSendPickEntity(uint64_t runtimeId) {
+    bool GameSession::BedrockSendPickEntity(uint64_t runtimeId) {
         EntityPickRequestPacket p;
         p.runtimeEntityId = runtimeId;
         p.withData = false;
@@ -442,7 +444,7 @@ bool GameSession::BedrockSendPickEntity(uint64_t runtimeId) {
         return Send(p);
     }
 
-bool GameSession::BedrockSendDropSelected(int count) {
+    bool GameSession::BedrockSendDropSelected(int count) {
         int slot;
         {
             std::lock_guard lock(statusMutex);
@@ -506,7 +508,9 @@ namespace perlin {
         }
         if (resolved == 0 || resolved != static_cast<int>(states.size()))
             return false;
-        std::ranges::sort(states, [](const auto& a, const auto& b) { return a.first < b.first; });
+        std::ranges::sort(states, [](const auto& a, const auto& b) {
+            return a.first < b.first;
+        });
         const uint16_t placed = palette.Intern(BlockPalette::HashState(name, states));
         const int32_t runtime = palette.RuntimeId(placed);
         if (palette.Name(placed) != name || palette.InternRuntime(runtime) != placed)
@@ -616,8 +620,9 @@ namespace perlin {
                 return false;
         }
         std::lock_guard lock(predictMutex);
-        std::erase_if(predictedPlaces,
-                      [generation](const PredictedPlace& p) { return p.generation != generation; });
+        std::erase_if(predictedPlaces, [generation](const PredictedPlace& p) {
+            return p.generation != generation;
+        });
         if (predictedPlaces.size() >= 64)
             return false;
         bool loaded = false;
@@ -724,7 +729,7 @@ namespace perlin {
         Send(stop);
     }
 
-bool GameSession::BedrockOpenInventory() {
+    bool GameSession::BedrockOpenInventory() {
         InteractPacket p;
         p.actionId = InteractPacketActionId::OpenInventory;
         p.targetEntityId = runtimeId;
@@ -734,7 +739,7 @@ bool GameSession::BedrockOpenInventory() {
         return Send(p);
     }
 
-bool GameSession::BedrockOpenMountInventory() {
+    bool GameSession::BedrockOpenMountInventory() {
         const int64_t uid = ridingUid.load();
         entity::Entity mount;
         if (uid == 0 || !entities.FindUnique(uid, mount))
@@ -747,7 +752,7 @@ bool GameSession::BedrockOpenMountInventory() {
         return Send(p);
     }
 
-bool GameSession::BedrockCloseInventory() {
+    bool GameSession::BedrockCloseInventory() {
         InvReturnCursor();
         {
             std::lock_guard lock(statusMutex);
@@ -806,7 +811,8 @@ bool GameSession::BedrockCloseInventory() {
             // confirms the one the server requested.
             VirtualContainerClosePacket v;
             v.sessionId = *virtualSession;
-            v.kind = requested ? VirtualContainerClosePacketKind::Confirmed : VirtualContainerClosePacketKind::Closed;
+            v.kind = requested ? VirtualContainerClosePacketKind::Confirmed
+                               : VirtualContainerClosePacketKind::Closed;
             v.cause = requested ? VirtualContainerClosePacketCause::ServerRequested
                                 : VirtualContainerClosePacketCause::UserClosed;
             Log("inventory", "close virtual container {} (window {})", v.sessionId, window);
@@ -820,7 +826,7 @@ bool GameSession::BedrockCloseInventory() {
         return Send(p);
     }
 
-bool GameSession::BedrockTakeServerClosedInventory() {
+    bool GameSession::BedrockTakeServerClosedInventory() {
         std::lock_guard lock(statusMutex);
         if (!serverClosedInventory || !inventoryOpen || inventoryWindowType != serverCloseWindowType)
             return false;

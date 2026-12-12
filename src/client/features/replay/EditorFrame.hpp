@@ -3,8 +3,8 @@
 #include "client/ui/ReplayControls.hpp"
 
 namespace perlin::replay {
-        constexpr double kSpeedSteps[] = {0.1, 0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0};
-        constexpr int kSpeedStepCount = static_cast<int>(std::size(kSpeedSteps));
+    constexpr double kSpeedSteps[] = {0.1, 0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0};
+    constexpr int kSpeedStepCount = static_cast<int>(std::size(kSpeedSteps));
 
     struct Studio::EditorFrame {
         ui::Hud& hud;
@@ -22,6 +22,5 @@ namespace perlin::replay {
         bool captured = false, down = false;
         bool inMenu = false, inDock = false, inSide = false;
     };
-
 
 }

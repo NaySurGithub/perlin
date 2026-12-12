@@ -58,7 +58,8 @@ namespace perlin::gpu {
             return;
         g.vCount = quads * 4;
         const auto layout = halfUvPacking && vertexStride == kCompactVertexBytes && !extBytes
-            ? PreparedHalfTerrainLayout(tess, halfPositionPacking) : HalfTerrainLayout{};
+                                ? PreparedHalfTerrainLayout(tess, halfPositionPacking)
+                                : HalfTerrainLayout{};
         bool half = layout.uv;
         bool halfPosition = layout.position;
         uint32_t stride = halfPosition ? kHalfPositionVertexBytes : half ? kHalfUvVertexBytes : vertexStride;
@@ -71,12 +72,15 @@ namespace perlin::gpu {
             } else if (half) {
                 half = false;
                 stride = vertexStride;
-            } else return;
+            } else
+                return;
             if (!Alloc(g.vCount, g, stride)) {
-                if (!half) return;
+                if (!half)
+                    return;
                 half = false;
                 stride = vertexStride;
-                if (!Alloc(g.vCount, g, stride)) return;
+                if (!Alloc(g.vCount, g, stride))
+                    return;
             }
         }
         if (!EnsurePattern((g.vOff + g.vCount) / 4)) {
@@ -94,7 +98,8 @@ namespace perlin::gpu {
 
         const uint32_t vertexLimit = static_cast<uint32_t>(verts.size());
         const auto layerIndices = [&](size_t l) {
-            return std::span<const uint32_t>(tess.Indices(static_cast<RenderLayer>(l))).first(g.layerCount[l]);
+            return std::span<const uint32_t>(tess.Indices(static_cast<RenderLayer>(l)))
+                .first(g.layerCount[l]);
         };
 
         static constexpr size_t kSortLayers[2] = {static_cast<size_t>(RenderLayer::Translucent),
@@ -171,10 +176,12 @@ namespace perlin::gpu {
                         c[1] += verts[v].y;
                         c[2] += verts[v].z;
                     }
-                    for (float x : c) sc.centers[center++] = x * 0.25f;
+                    for (float x : c)
+                        sc.centers[center++] = x * 0.25f;
                 }
             }
-            if (sortKnown) SortQuads(sc, sortX, sortY, sortZ);
+            if (sortKnown)
+                SortQuads(sc, sortX, sortY, sortZ);
         }
         // Do not write translucent geometry twice into write-combined staging.
         // Layer order and offsets are identical to the shared index pattern.
@@ -183,7 +190,8 @@ namespace perlin::gpu {
             size_t cached = 0;
             for (size_t l = 0; l < kRenderLayerCount; ++l) {
                 const uint32_t n = g.layerCount[l] / 6 * 4;
-                if (!n) continue;
+                if (!n)
+                    continue;
                 uint8_t* dst = staged + size_t{g.iOff[l] / 6 * 4 - g.vOff} * bytesPer;
                 if (cache && (l == kSortLayers[0] || l == kSortLayers[1])) {
                     const size_t bytes = size_t{n} * bytesPer;
@@ -199,8 +207,9 @@ namespace perlin::gpu {
             stageLayers(staged, stride, sortCache ? &sortCache->vertices : nullptr, gather);
         }
         if (!extra.empty())
-            if (uint8_t* staged = static_cast<uint8_t*>(gpu->StageBuffer(
-                    pg.ext, static_cast<uint64_t>(g.vOff) * extBytes, static_cast<size_t>(g.vCount) * extBytes))) {
+            if (uint8_t* staged =
+                    static_cast<uint8_t*>(gpu->StageBuffer(pg.ext, static_cast<uint64_t>(g.vOff) * extBytes,
+                                                           static_cast<size_t>(g.vCount) * extBytes))) {
                 stageLayers(staged, extBytes, sortCache ? &sortCache->ext : nullptr, gatherExt);
             }
 
@@ -270,7 +279,8 @@ namespace perlin::gpu {
         static thread_local std::vector<float> centreScratch;
         std::array<QuadSpan, 2> changed{};
         for (const SortCache::Range& r : sc.ranges) {
-            if (r.quads < 2) continue;
+            if (r.quads < 2)
+                continue;
             keys.resize(r.quads);
             for (uint32_t i = 0; i < r.quads; i++) {
                 const float* c = &sc.centers[static_cast<size_t>(r.quad + i) * 3];
@@ -278,7 +288,8 @@ namespace perlin::gpu {
                 keys[i] = {dx * dx + dy * dy + dz * dz, i};
             }
             const QuadSpan span = SortQuadKeys(keys);
-            if (!span) continue;
+            if (!span)
+                continue;
             const size_t layer = r.quad < sc.layerQuads[0] ? 0 : 1;
             const uint32_t layerQuad = r.quad - (layer ? sc.layerQuads[0] : 0);
             changed[layer].Include({layerQuad + span.first, layerQuad + span.end});
@@ -330,7 +341,9 @@ namespace perlin::gpu {
         sortSettled = true;
         if (due.empty())
             return;
-        std::sort(due.begin(), due.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+        std::sort(due.begin(), due.end(), [](const auto& a, const auto& b) {
+            return a.first < b.first;
+        });
         size_t spent = 0;
         for (const auto& [d2, c] : due) {
             if (spent >= kBudgetBytes) {

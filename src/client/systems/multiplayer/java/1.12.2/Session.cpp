@@ -2,12 +2,17 @@
 #include "network/java/1.12.2/Java1122SessionWire.hpp"
 
 namespace perlin::java::session::v1122 {
-Version Session::Protocol() const { return Version::Release1122; }
+    Version Session::Protocol() const {
+        return Version::Release1122;
+    }
 
-void Session::ResetMovement() { movement.Reset(); }
+    void Session::ResetMovement() {
+        movement.Reset();
+    }
 
-float Session::ReportedYaw() const { return movement.last.yaw; }
-
+    float Session::ReportedYaw() const {
+        return movement.last.yaw;
+    }
 
     namespace {
         java::v1122::Hand HandFor(bool offhand) {
@@ -20,7 +25,7 @@ float Session::ReportedYaw() const { return movement.last.yaw; }
     }
 
     Packet Session::EncodeInteract(uint32_t target, bool offhand,
-                         const std::optional<std::array<float, 3>>& point) const {
+                                   const std::optional<std::array<float, 3>>& point) const {
         return Native(java::v1122::InteractEntity(target, HandFor(offhand), point));
     }
 
@@ -32,11 +37,13 @@ float Session::ReportedYaw() const { return movement.last.yaw; }
         const auto hand = HandFor(offhand);
         if (!hit)
             return Native(java::v1122::HandPacket(java::v1122::Serverbound::UseItem, hand));
-        return Native(java::v1122::BlockPlace(hit->x, hit->y, hit->z, hit->face, hand,
-                                          hit->cursor[0], hit->cursor[1], hit->cursor[2]));
+        return Native(java::v1122::BlockPlace(hit->x, hit->y, hit->z, hit->face, hand, hit->cursor[0],
+                                              hit->cursor[1], hit->cursor[2]));
     }
 
-    uint32_t Session::IncomingHandler(uint32_t id) const { return java::v1122::SessionHandler(id); }
+    uint32_t Session::IncomingHandler(uint32_t id) const {
+        return java::v1122::SessionHandler(id);
+    }
     std::optional<Packet> Session::EncodeShared(uint32_t id, const Writer& body) const {
         auto encoded = java::v1122::EncodeShared(id, body.bytes);
         if (!encoded)

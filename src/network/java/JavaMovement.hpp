@@ -15,7 +15,9 @@ namespace perlin::java {
         float Speed() const {
             return static_cast<float>(std::clamp(withoutSprint * sprintMultiplier, 0.0, 1024.0));
         }
-        void SetSprinting(bool sprinting) { sprintMultiplier = sprinting ? 1.300000011920929 : 1.0; }
+        void SetSprinting(bool sprinting) {
+            sprintMultiplier = sprinting ? 1.300000011920929 : 1.0;
+        }
     };
     struct PositionLook {
         std::array<double, 3> position{};

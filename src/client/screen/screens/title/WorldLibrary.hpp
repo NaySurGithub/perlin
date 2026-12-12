@@ -16,9 +16,11 @@ namespace perlin::screen {
     inline constexpr FlatPreset kFlatPresets[] = {
         {"Classic Flat", "minecraft:bedrock,2*minecraft:dirt,minecraft:grass_block"},
         {"Tunnelers' Dream", "minecraft:bedrock,230*minecraft:stone,5*minecraft:dirt,minecraft:grass_block"},
-        {"Water World", "minecraft:bedrock,5*minecraft:stone,5*minecraft:dirt,5*minecraft:sand,90*minecraft:water"},
+        {"Water World",
+         "minecraft:bedrock,5*minecraft:stone,5*minecraft:dirt,5*minecraft:sand,90*minecraft:water"},
         {"Overworld", "minecraft:bedrock,59*minecraft:stone,3*minecraft:dirt,minecraft:grass_block"},
-        {"Snowy Kingdom", "minecraft:bedrock,59*minecraft:stone,3*minecraft:dirt,minecraft:grass_block,minecraft:snow_layer"},
+        {"Snowy Kingdom",
+         "minecraft:bedrock,59*minecraft:stone,3*minecraft:dirt,minecraft:grass_block,minecraft:snow_layer"},
         {"Bottomless Pit", "2*minecraft:cobblestone,3*minecraft:dirt,minecraft:grass_block"},
         {"Desert", "minecraft:bedrock,3*minecraft:stone,52*minecraft:sandstone,8*minecraft:sand"},
         {"Redstone Ready", "minecraft:bedrock,3*minecraft:stone,116*minecraft:sandstone"},

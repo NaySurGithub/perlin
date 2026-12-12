@@ -20,10 +20,13 @@ namespace perlin::screen {
         std::string StampOf(const std::string& path) {
             std::error_code e;
             return std::to_string(static_cast<unsigned long long>(fsys::file_size(path, e))) + ":" +
-                   std::to_string(static_cast<long long>(fsys::last_write_time(path, e).time_since_epoch().count()));
+                   std::to_string(
+                       static_cast<long long>(fsys::last_write_time(path, e).time_since_epoch().count()));
         }
 
-        std::string Stem(const std::string& path) { return fsys::path(path).stem().string(); }
+        std::string Stem(const std::string& path) {
+            return fsys::path(path).stem().string();
+        }
 
         std::vector<std::string> ListPngs(const std::string& dir) {
             std::vector<std::string> out;
@@ -56,15 +59,23 @@ namespace perlin::screen {
     // Reads the Java account's capes in the background and caches their textures.
     void WardrobeController::StartJava() {
         const std::string path = deps.javaAuthPath ? deps.javaAuthPath() : std::string();
-        if (path.empty()) { state.java.reset(); return; }
-        if (state.java && state.java->authPath == path) return;
+        if (path.empty()) {
+            state.java.reset();
+            return;
+        }
+        if (state.java && state.java->authPath == path)
+            return;
         auto java = std::make_shared<JavaWardrobe>();
         java->authPath = path;
         // Only a choice made in the wardrobe changes the Mojang profile.
         {
             std::error_code e;
-            const long long stamp = deps.options.skin.empty() ? 0 : fsys::last_write_time(deps.options.skin, e).time_since_epoch().count();
-            java->uploadedSkin = deps.options.skin + "|" + std::to_string(stamp) + "|" + std::to_string(deps.options.slimArms ? 1 : 0);
+            const long long stamp =
+                deps.options.skin.empty()
+                    ? 0
+                    : fsys::last_write_time(deps.options.skin, e).time_since_epoch().count();
+            java->uploadedSkin = deps.options.skin + "|" + std::to_string(stamp) + "|" +
+                                 std::to_string(deps.options.slimArms ? 1 : 0);
             java->baseCape = deps.options.cape;
         }
         state.java = java;
@@ -92,9 +103,9 @@ namespace perlin::screen {
         return false;
     }
 
-    void WardrobeController::RenderCard(const std::string& key, const std::vector<unsigned char>* skin, int sw,
-                                        int sh, bool slim, const std::vector<unsigned char>* cape, int cw, int ch,
-                                        float yaw) {
+    void WardrobeController::RenderCard(const std::string& key, const std::vector<unsigned char>* skin,
+                                        int sw, int sh, bool slim, const std::vector<unsigned char>* cape,
+                                        int cw, int ch, float yaw) {
         ui::SkinView v;
         v.skin = skin;
         v.skinW = sw;
@@ -120,8 +131,8 @@ namespace perlin::screen {
         if (!LoadSkinConfig(cfg, loaded, err))
             return;
         state.slimGuess[path] = DetectSlimSkin(loaded.skinRgba, loaded.skinWidth, loaded.skinHeight);
-        RenderCard("skin:" + path, &loaded.skinRgba, loaded.skinWidth, loaded.skinHeight, SlimOf(path), nullptr, 0, 0,
-                   -32.0f);
+        RenderCard("skin:" + path, &loaded.skinRgba, loaded.skinWidth, loaded.skinHeight, SlimOf(path),
+                   nullptr, 0, 0, -32.0f);
     }
 
     void WardrobeController::EnsureCape(const std::string& path) {
@@ -132,8 +143,8 @@ namespace perlin::screen {
         slot = stamp;
         Texture t;
         if (LoadTexture(path, t))
-            RenderCard("cape:" + path, &steve.pixels, steve.width, steve.height, false, &t.pixels, t.width, t.height,
-                       180.0f);
+            RenderCard("cape:" + path, &steve.pixels, steve.width, steve.height, false, &t.pixels, t.width,
+                       t.height, 180.0f);
     }
 
     void WardrobeController::EnsureDefaultCards() {
@@ -171,12 +182,20 @@ namespace perlin::screen {
             bool javaCape = false;
             {
                 std::lock_guard lock(state.java->mutex);
-                for (const auto& c : state.java->capes) if (c.file == options.cape) { capeId = c.id; javaCape = true; }
+                for (const auto& c : state.java->capes)
+                    if (c.file == options.cape) {
+                        capeId = c.id;
+                        javaCape = true;
+                    }
             }
             const bool hideCape = options.cape.empty();
             std::error_code stampError;
-            const long long stamp = options.skin.empty() ? 0 : fsys::last_write_time(options.skin, stampError).time_since_epoch().count();
-            const std::string skinKey = options.skin + "|" + std::to_string(stamp) + "|" + std::to_string(loaded.slimArms ? 1 : 0);
+            const long long stamp =
+                options.skin.empty()
+                    ? 0
+                    : fsys::last_write_time(options.skin, stampError).time_since_epoch().count();
+            const std::string skinKey =
+                options.skin + "|" + std::to_string(stamp) + "|" + std::to_string(loaded.slimArms ? 1 : 0);
             bool uploadSkin = false, capeChanged = false;
             {
                 std::lock_guard lock(state.java->mutex);
@@ -191,7 +210,7 @@ namespace perlin::screen {
             auto java = state.java;
             if (deps.applyJavaWardrobe && (uploadSkin || capeChanged))
                 deps.applyJavaWardrobe(java, authPath,
-                    {skinPath, capeId, slim, javaCape, hideCape, uploadSkin, capeChanged});
+                                       {skinPath, capeId, slim, javaCape, hideCape, uploadSkin, capeChanged});
         }
     }
 
@@ -204,7 +223,8 @@ namespace perlin::screen {
             cards.skins.push_back({Stem(path), "mchead:skin:" + path, state.skin == path});
             cards.skinPaths.push_back(path);
         }
-        cards.capes.push_back({TrOr("perlin.wardrobe.noCape", "No Cape"), "mchead:cape:none", state.cape.empty()});
+        cards.capes.push_back(
+            {TrOr("perlin.wardrobe.noCape", "No Cape"), "mchead:cape:none", state.cape.empty()});
         cards.capePaths.push_back("");
         if (state.java) {
             std::lock_guard lock(state.java->mutex);
@@ -225,8 +245,9 @@ namespace perlin::screen {
     }
 
     ui::WardrobeLayout WardrobeController::LayoutFor(const Cards& cards) const {
-        return ui::ComputeWardrobeLayout(static_cast<int>(cards.skins.size()), static_cast<int>(cards.capes.size()),
-                                         state.skinOpen, state.capeOpen, state.line, in.guiW, in.guiH);
+        return ui::ComputeWardrobeLayout(static_cast<int>(cards.skins.size()),
+                                         static_cast<int>(cards.capes.size()), state.skinOpen, state.capeOpen,
+                                         state.line, in.guiW, in.guiH);
     }
 
     void WardrobeController::ScrollList(const ui::WardrobeLayout& layout) {
@@ -260,11 +281,12 @@ namespace perlin::screen {
     std::string WardrobeController::PreviewKey(bool slimNow) const {
         const auto& parts = deps.options.skinParts;
         return state.skin + "|" + state.cape + "|" + std::to_string(slimNow) + "|" +
-               std::to_string(static_cast<int>(state.yaw)) + "|" + std::to_string(static_cast<int>(state.pitch)) + "|" +
-               state.stamp["skin:" + state.skin] + "|" + state.stamp["cape:" + state.cape] + "|" +
-               std::to_string(parts.cape) + std::to_string(parts.jacket) + std::to_string(parts.leftSleeve) +
-               std::to_string(parts.rightSleeve) + std::to_string(parts.leftPants) + std::to_string(parts.rightPants) +
-               std::to_string(parts.hat) + (state.drag ? "d" : "s");
+               std::to_string(static_cast<int>(state.yaw)) + "|" +
+               std::to_string(static_cast<int>(state.pitch)) + "|" + state.stamp["skin:" + state.skin] + "|" +
+               state.stamp["cape:" + state.cape] + "|" + std::to_string(parts.cape) +
+               std::to_string(parts.jacket) + std::to_string(parts.leftSleeve) +
+               std::to_string(parts.rightSleeve) + std::to_string(parts.leftPants) +
+               std::to_string(parts.rightPants) + std::to_string(parts.hat) + (state.drag ? "d" : "s");
     }
 
     void WardrobeController::RefreshPreview(const std::string& previewKey, bool slimNow,
@@ -275,8 +297,8 @@ namespace perlin::screen {
         SkinConfig cfg;
         cfg.skinPath = state.skin;
         cfg.capePath = state.cape;
-        const std::string source = state.skin + "|" + state.cape + "|" + state.stamp["skin:" + state.skin] + "|" +
-                                   state.stamp["cape:" + state.cape];
+        const std::string source = state.skin + "|" + state.cape + "|" + state.stamp["skin:" + state.skin] +
+                                   "|" + state.stamp["cape:" + state.cape];
         if (state.previewSource != source) {
             state.previewSource = source;
             state.previewLoaded = {};
@@ -305,13 +327,14 @@ namespace perlin::screen {
         v.rightPants = parts.rightPants;
         v.hat = parts.hat;
         const float q = state.drag ? 1.5f : 3.0f;
-        ui::UiAssets::Instance().SetHead("ward:cur" + std::to_string(state.previewSerial),
-                                         ui::RenderSkin3D(v, static_cast<int>(layout.prevW * q),
-                                                          static_cast<int>(layout.prevH * q)));
+        ui::UiAssets::Instance().SetHead(
+            "ward:cur" + std::to_string(state.previewSerial),
+            ui::RenderSkin3D(v, static_cast<int>(layout.prevW * q), static_cast<int>(layout.prevH * q)));
     }
 
     void WardrobeController::ShowOverlay(const Cards& cards, const ui::WardrobeLayout& layout,
-                                         const std::string& previewKey, const std::string& defaultName, bool slimNow) {
+                                         const std::string& previewKey, const std::string& defaultName,
+                                         bool slimNow) {
         ui::WardrobeText wt;
         wt.title = TrOr("perlin.wardrobe", "Wardrobe");
         wt.skins = TrOr("perlin.wardrobe.skins", "Skins");
@@ -328,17 +351,18 @@ namespace perlin::screen {
         wt.dragHint = TrOr("perlin.wardrobe.drag", "Drag to rotate");
         const std::string previewName = state.skin.empty() ? defaultName : Stem(state.skin);
         const std::string signature =
-            std::to_string(in.guiW) + "x" + std::to_string(in.guiH) + "w" + std::to_string(layout.firstLine) + "|" +
-            previewKey + "|" + std::to_string(state.previewSerial) + "|" + std::to_string(cards.skins.size()) + "," +
-            std::to_string(cards.capes.size()) + "|" + state.skin + state.cape + std::to_string(state.skinOpen) +
-            std::to_string(state.capeOpen);
+            std::to_string(in.guiW) + "x" + std::to_string(in.guiH) + "w" + std::to_string(layout.firstLine) +
+            "|" + previewKey + "|" + std::to_string(state.previewSerial) + "|" +
+            std::to_string(cards.skins.size()) + "," + std::to_string(cards.capes.size()) + "|" + state.skin +
+            state.cape + std::to_string(state.skinOpen) + std::to_string(state.capeOpen);
         if (signature != deps.overlaySignature || !deps.hud.Overlay().HasOverlay()) {
             deps.overlaySignature = signature;
             std::string error;
             if (!deps.hud.Overlay().SetOverlay(
-                    ui::BuildWardrobeScene(cards.skins, cards.capes, state.skinOpen, state.capeOpen, state.line,
-                                         "mchead:ward:cur" + std::to_string(state.previewSerial), previewName, slimNow,
-                                         !state.skin.empty(), !state.cape.empty(), wt, in.guiW, in.guiH),
+                    ui::BuildWardrobeScene(
+                        cards.skins, cards.capes, state.skinOpen, state.capeOpen, state.line,
+                        "mchead:ward:cur" + std::to_string(state.previewSerial), previewName, slimNow,
+                        !state.skin.empty(), !state.cape.empty(), wt, in.guiW, in.guiH),
                     error))
                 Log("ui", "wardrobe screen: {}", error);
         }
@@ -362,8 +386,8 @@ namespace perlin::screen {
         state.previewKey.clear();
     }
 
-    WardrobeController::Outcome WardrobeController::HandleClick(const Cards& cards, const ui::WardrobeLayout& l,
-                                                                bool slimNow) {
+    WardrobeController::Outcome WardrobeController::HandleClick(const Cards& cards,
+                                                                const ui::WardrobeLayout& l, bool slimNow) {
         const auto openFolder = [&](const std::string& dir) {
             std::error_code e;
             deps.openUrl("file://" + fsys::absolute(dir, e).generic_string());

@@ -12,11 +12,11 @@
 #include "client/systems/multiplayer/bedrock/inventory/Actions.hpp"
 
 namespace perlin {
-using namespace proto;
-using namespace bedrock::actions;
-using inventory::SameRaw;
-using inventory::SameStack;
-GameSession::FurnaceProgress GameSession::BedrockFurnace() const {
+    using namespace proto;
+    using namespace bedrock::actions;
+    using inventory::SameRaw;
+    using inventory::SameStack;
+    GameSession::FurnaceProgress GameSession::BedrockFurnace() const {
         FurnaceProgress out;
         int window = -1, kind = -1;
         {

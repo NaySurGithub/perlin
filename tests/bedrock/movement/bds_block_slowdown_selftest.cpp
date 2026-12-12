@@ -34,7 +34,9 @@ int main(int argc, char** argv) {
         std::string extra;
         if (row >> extra)
             return 1;
-        const auto f = [&](int i) { return std::bit_cast<float>(words[i]); };
+        const auto f = [&](int i) {
+            return std::bit_cast<float>(words[i]);
+        };
         bool equal = true;
         if (kind == 'D') {
             Float3 multiplier{f(0), f(1), f(2)}, movement{f(3), f(4), f(5)}, velocity{f(6), f(7), f(8)};

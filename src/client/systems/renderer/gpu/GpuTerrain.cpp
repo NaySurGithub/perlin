@@ -26,7 +26,7 @@ namespace perlin::gpu {
     extern const unsigned char kTerrainGraphDxil[];
     extern const size_t kTerrainGraphDxilSize;
 
-using namespace terrain;
+    using namespace terrain;
     namespace {
         constexpr uint32_t kOtherGroup = 3;
         conduit::shader_handle MakeCompute(Gpu& g, const char* name) {
@@ -51,9 +51,9 @@ using namespace terrain;
             return TerrainRecordCommandBound(r.flags, r.faces);
         }
     }
-namespace terrain {
-        conduit::buffer_handle MakeBuffer(Gpu& g, uint64_t bytes, conduit::buffer_usage usage, uint32_t stride,
-                                          const char* name) {
+    namespace terrain {
+        conduit::buffer_handle MakeBuffer(Gpu& g, uint64_t bytes, conduit::buffer_usage usage,
+                                          uint32_t stride, const char* name) {
             conduit::buffer_desc b;
             b.size = std::max<uint64_t>(bytes, 16);
             b.usage = usage;
@@ -127,11 +127,16 @@ namespace terrain {
             return false;
         const auto cs = conduit::shader_stage::compute;
         const conduit::bind_layout_entry cullEntries[] = {
-            {0, conduit::binding_type::storage_buffer, cs},    {1, conduit::binding_type::storage_buffer, cs},
-            {2, conduit::binding_type::storage_buffer, cs},    {3, conduit::binding_type::storage_buffer_rw, cs},
-            {4, conduit::binding_type::storage_buffer_rw, cs}, {5, conduit::binding_type::storage_buffer_rw, cs},
-            {6, conduit::binding_type::storage_buffer_rw, cs}, {7, conduit::binding_type::storage_buffer_rw, cs},
-            {8, conduit::binding_type::uniform_buffer, cs},    {9, conduit::binding_type::storage_buffer, cs},
+            {0, conduit::binding_type::storage_buffer, cs},
+            {1, conduit::binding_type::storage_buffer, cs},
+            {2, conduit::binding_type::storage_buffer, cs},
+            {3, conduit::binding_type::storage_buffer_rw, cs},
+            {4, conduit::binding_type::storage_buffer_rw, cs},
+            {5, conduit::binding_type::storage_buffer_rw, cs},
+            {6, conduit::binding_type::storage_buffer_rw, cs},
+            {7, conduit::binding_type::storage_buffer_rw, cs},
+            {8, conduit::binding_type::uniform_buffer, cs},
+            {9, conduit::binding_type::storage_buffer, cs},
             {10, conduit::binding_type::storage_buffer_rw, cs},
         };
         conduit::bind_layout_desc bl;
@@ -166,7 +171,8 @@ namespace terrain {
         cp.layout = hizPipelineLayout;
         cp.name = "hiz_build";
         hizPipeline = dev.create_compute_pipeline(cp);
-        return cullLayout && hizLayout && cullPipelineLayout && hizPipelineLayout && cullPipeline && hizPipeline;
+        return cullLayout && hizLayout && cullPipelineLayout && hizPipelineLayout && cullPipeline &&
+               hizPipeline;
     }
 
     bool GpuTerrain::Init(Gpu& g, ChunkMeshStore& store) {
@@ -198,7 +204,8 @@ namespace terrain {
         groups.assign(frames, {});
         if (!EnsureRecordCapacity(16384) || !EnsureBuckets(64) || !EnsureCaveCapacity(4096))
             return false;
-        chunkTable = MakeBuffer(g, 4096 * sizeof(ChunkRow), conduit::buffer_usage::storage | conduit::buffer_usage::copy_dst,
+        chunkTable = MakeBuffer(g, 4096 * sizeof(ChunkRow),
+                                conduit::buffer_usage::storage | conduit::buffer_usage::copy_dst,
                                 sizeof(ChunkRow), "terrain chunk table");
         if (!chunkTable)
             return false;
@@ -219,8 +226,9 @@ namespace terrain {
             for (conduit::bind_group_handle h : groups)
                 dev.destroy(h);
             dev.destroy(graphPipeline);
-            for (conduit::buffer_handle b : {recordBuffer, visibility, bucketBuffer, caveBuffer, commandsEarly,
-                                             commandsLate, counts, hiz, chunkTable, commandsShadow})
+            for (conduit::buffer_handle b :
+                 {recordBuffer, visibility, bucketBuffer, caveBuffer, commandsEarly, commandsLate, counts,
+                  hiz, chunkTable, commandsShadow})
                 if (b) {
                     gpu->ForgetBuffer(b);
                     dev.destroy(b);
@@ -243,18 +251,22 @@ namespace terrain {
         if (wanted <= recordCapacity && (!trim || recordCapacity <= 4 * uint64_t(std::max(wanted, 16384u))))
             return true;
         uint32_t size = trim ? 16384u : std::max(recordCapacity, 16384u);
-        while (size < wanted) size *= 2;
+        while (size < wanted)
+            size *= 2;
         const auto storage = conduit::buffer_usage::storage | conduit::buffer_usage::copy_dst;
-        auto nextRecords = MakeBuffer(*gpu, uint64_t{size} * sizeof(Record), storage, sizeof(Record), "terrain records");
+        auto nextRecords =
+            MakeBuffer(*gpu, uint64_t{size} * sizeof(Record), storage, sizeof(Record), "terrain records");
         auto nextVisibility = MakeBuffer(*gpu, uint64_t{size} * 4, storage, 4, "terrain visibility");
         if (!nextRecords || !nextVisibility) {
-            Drop(*gpu, nextRecords); Drop(*gpu, nextVisibility);
+            Drop(*gpu, nextRecords);
+            Drop(*gpu, nextVisibility);
             return wanted <= recordCapacity;
         }
         const uint64_t bytes = uint64_t{size} * sizeof(uint32_t);
         void* zero = gpu->StageBuffer(nextVisibility, conduit::state::shader_write, 0, bytes);
         if (!zero) {
-            Drop(*gpu, nextRecords); Drop(*gpu, nextVisibility);
+            Drop(*gpu, nextRecords);
+            Drop(*gpu, nextVisibility);
             return wanted <= recordCapacity;
         }
         std::memset(zero, 0, static_cast<size_t>(bytes));
@@ -264,9 +276,11 @@ namespace terrain {
         visibility = nextVisibility;
         recordCapacity = size;
         mirror.resize(size, Record{});
-        if (trim) mirror.shrink_to_fit();
+        if (trim)
+            mirror.shrink_to_fit();
         dirtyRanges.clear();
-        if (highWater) dirtyRanges.push_back({0, highWater});
+        if (highWater)
+            dirtyRanges.push_back({0, highWater});
         groupsDirty = true;
         cacheValid = false;
         return true;
@@ -305,16 +319,22 @@ namespace terrain {
         if (wanted <= caveCapacity && (!trim || caveCapacity <= 4 * uint64_t(std::max(wanted, 4096u))))
             return true;
         uint32_t size = trim ? 4096u : std::max(caveCapacity, 4096u);
-        while (size < wanted) size *= 2;
-        auto next = MakeBuffer(*gpu, uint64_t{size} * 4,
-                                conduit::buffer_usage::storage | conduit::buffer_usage::copy_dst, 4, "terrain caves");
-        if (!next) return wanted <= caveCapacity;
+        while (size < wanted)
+            size *= 2;
+        auto next =
+            MakeBuffer(*gpu, uint64_t{size} * 4,
+                       conduit::buffer_usage::storage | conduit::buffer_usage::copy_dst, 4, "terrain caves");
+        if (!next)
+            return wanted <= caveCapacity;
         Drop(*gpu, caveBuffer);
         caveBuffer = next;
         caveCapacity = size;
         caveBits.resize(size, ~0u);
         caveUploaded.clear();
-        if (trim) { caveBits.shrink_to_fit(); caveUploaded.shrink_to_fit(); }
+        if (trim) {
+            caveBits.shrink_to_fit();
+            caveUploaded.shrink_to_fit();
+        }
         caveBuilt = ~0ull;
         groupsDirty = true;
         cacheValid = false;
@@ -383,16 +403,23 @@ namespace terrain {
     void GpuTerrain::RebuildGroups() {
         conduit::device& dev = gpu->Dev();
         if (!hiz && !EnsureHiz(2, 2)) {
-            for (auto& group : groups) { dev.destroy(group); group = {}; }
+            for (auto& group : groups) {
+                dev.destroy(group);
+                group = {};
+            }
             return;
         }
         for (size_t i = 0; i < groups.size(); i++) {
             dev.destroy(groups[i]);
             const conduit::bind_group_entry entries[] = {
-                {0, 0, {recordBuffer, 0, 0}, {}, {}},  {1, 0, {bucketBuffer, 0, 0}, {}, {}},
-                {2, 0, {caveBuffer, 0, 0}, {}, {}},    {3, 0, {visibility, 0, 0}, {}, {}},
-                {4, 0, {commandsEarly, 0, 0}, {}, {}}, {5, 0, {commandsLate, 0, 0}, {}, {}},
-                {6, 0, {counts, 0, 0}, {}, {}},        {7, 0, {hiz, 0, 0}, {}, {}},
+                {0, 0, {recordBuffer, 0, 0}, {}, {}},
+                {1, 0, {bucketBuffer, 0, 0}, {}, {}},
+                {2, 0, {caveBuffer, 0, 0}, {}, {}},
+                {3, 0, {visibility, 0, 0}, {}, {}},
+                {4, 0, {commandsEarly, 0, 0}, {}, {}},
+                {5, 0, {commandsLate, 0, 0}, {}, {}},
+                {6, 0, {counts, 0, 0}, {}, {}},
+                {7, 0, {hiz, 0, 0}, {}, {}},
                 {8, 0, {paramBuffers[i], 0, sizeof(Params)}, {}, {}},
                 {9, 0, {chunkTable, 0, 0}, {}, {}},
                 {10, 0, {commandsShadow, 0, 0}, {}, {}},
@@ -422,7 +449,8 @@ namespace terrain {
             const Record& r = mirror[i];
             if (r.bucket != ~0u && r.bucket < bucketNeed.size()) {
                 const uint32_t need = (bucketNeed[r.bucket] -= MaxRuns(r));
-                if (!need || bucketCap[r.bucket] > 4 * std::max<uint64_t>(need, 256)) layoutDirty = true;
+                if (!need || bucketCap[r.bucket] > 4 * std::max<uint64_t>(need, 256))
+                    layoutDirty = true;
             }
             mirror[i] = Record{};
             mirror[i].bucket = ~0u;
@@ -510,7 +538,10 @@ namespace terrain {
             } else {
                 caveSlot = caveHigh++;
             }
-            if (!EnsureCaveCapacity(caveHigh)) { ready = false; return; }
+            if (!EnsureCaveCapacity(caveHigh)) {
+                ready = false;
+                return;
+            }
             caveBuilt = ~0ull;
         }
         BuildRecords(g, key.lod, caveSlot, built);
@@ -519,14 +550,24 @@ namespace terrain {
         e.size = static_cast<uint32_t>(built.size());
         if (e.size) {
             e.start = AllocBlock(e.size);
-            if (!EnsureRecordCapacity(highWater)) { ready = false; return; }
+            if (!EnsureRecordCapacity(highWater)) {
+                ready = false;
+                return;
+            }
             const uint32_t buckets = static_cast<uint32_t>(meshes->Pages() * kLayers.size());
-            if (!EnsureBuckets(buckets)) { ready = false; return; }
+            if (!EnsureBuckets(buckets)) {
+                ready = false;
+                return;
+            }
             for (uint32_t i = 0; i < e.size; i++) {
                 mirror[e.start + i] = built[i];
                 const uint32_t b = built[i].bucket;
-                if (b >= bucketNeed.size() && !EnsureBuckets(b + 1)) { ready = false; return; }
-                if (!bucketNeed[b]) layoutDirty = true;
+                if (b >= bucketNeed.size() && !EnsureBuckets(b + 1)) {
+                    ready = false;
+                    return;
+                }
+                if (!bucketNeed[b])
+                    layoutDirty = true;
                 bucketNeed[b] += MaxRuns(built[i]);
                 if (bucketNeed[b] > bucketCap[b])
                     layoutDirty = true;
@@ -556,18 +597,23 @@ namespace terrain {
         highWater = liveRecords = 0;
         for (const auto& [key, g] : meshes->ChunkMap()) {
             Place({key, false}, g);
-            if (!ready) return;
+            if (!ready)
+                return;
         }
         for (const auto& [key, g] : meshes->LodMap()) {
             Place({key, true}, g);
-            if (!ready) return;
+            if (!ready)
+                return;
         }
         caveBuilt = ~0ull;
         layoutDirty = true;
         const uint64_t bytes = uint64_t{recordCapacity} * sizeof(uint32_t);
         if (bytes) {
             void* zero = gpu->StageBuffer(visibility, conduit::state::shader_write, 0, bytes);
-            if (!zero) { ready = false; return; }
+            if (!zero) {
+                ready = false;
+                return;
+            }
             std::memset(zero, 0, static_cast<size_t>(bytes));
         }
     }
@@ -575,7 +621,8 @@ namespace terrain {
     void GpuTerrain::CompactRecords() {
         std::vector<Entry*> ordered;
         ordered.reserve(entries.size());
-        for (auto& [key, entry] : entries) ordered.push_back(&entry);
+        for (auto& [key, entry] : entries)
+            ordered.push_back(&entry);
         highWater = CompactRecordRanges(std::span(ordered), mirror);
         freeBlocks.clear();
         caveFree.clear();
@@ -583,13 +630,15 @@ namespace terrain {
         // Renumber cave masks consistently with their records; UploadCave
         // reconstructs each mask from the same live chunk on this frame.
         for (Entry* entry : ordered) {
-            if (entry->caveSlot == ~0u) continue;
+            if (entry->caveSlot == ~0u)
+                continue;
             entry->caveSlot = caveHigh++;
             for (uint32_t i = entry->start; i < entry->start + entry->size; ++i)
                 mirror[i].caveSlot = entry->caveSlot;
         }
         dirtyRanges.clear();
-        if (highWater) dirtyRanges.push_back({0, highWater});
+        if (highWater)
+            dirtyRanges.push_back({0, highWater});
         caveUploaded.clear();
         caveBuilt = ~0ull;
         chunkTableDirty = layoutDirty = true;
@@ -600,7 +649,10 @@ namespace terrain {
         if (highWater) {
             const uint64_t bytes = uint64_t(highWater) * sizeof(uint32_t);
             void* zero = gpu->StageBuffer(visibility, conduit::state::shader_write, 0, bytes);
-            if (!zero) { ready = false; return; }
+            if (!zero) {
+                ready = false;
+                return;
+            }
             std::memset(zero, 0, static_cast<size_t>(bytes));
         }
     }
@@ -631,7 +683,10 @@ namespace terrain {
                 continue;
             Place(key, it->second);
             const auto placed = entries.find(key);
-            if (!ready) { changes.clear(); return; }
+            if (!ready) {
+                changes.clear();
+                return;
+            }
             if (placed != entries.end() && placed->second.size)
                 fresh.emplace_back(placed->second.start, placed->second.start + placed->second.size);
         }
@@ -641,12 +696,17 @@ namespace terrain {
             size_t i = 0;
             while (i < fresh.size()) {
                 uint32_t from = fresh[i].first, to = fresh[i++].second;
-                while (i < fresh.size() && fresh[i].first <= to) to = std::max(to, fresh[i++].second);
+                while (i < fresh.size() && fresh[i].first <= to)
+                    to = std::max(to, fresh[i++].second);
                 // One staged range per contiguous group rather than a
                 // succession of 1 KiB copies and upload descriptors.
                 const uint64_t bytes = uint64_t{to - from} * sizeof(uint32_t);
-                void* zero = gpu->StageBuffer(visibility, conduit::state::shader_write, uint64_t{from} * 4, bytes);
-                if (!zero) { ready = false; return; }
+                void* zero =
+                    gpu->StageBuffer(visibility, conduit::state::shader_write, uint64_t{from} * 4, bytes);
+                if (!zero) {
+                    ready = false;
+                    return;
+                }
                 std::memset(zero, 0, static_cast<size_t>(bytes));
             }
         }
@@ -654,58 +714,88 @@ namespace terrain {
 
     void GpuTerrain::Layout() {
         const uint32_t buckets = static_cast<uint32_t>(meshes->Pages() * kLayers.size());
-        if (!EnsureBuckets(std::max<uint32_t>(1u, buckets))) { ready = false; return; }
+        if (!EnsureBuckets(std::max<uint32_t>(1u, buckets))) {
+            ready = false;
+            return;
+        }
         if (bucketNeed.size() > buckets) {
-            bucketNeed.resize(buckets); bucketBase.resize(buckets); bucketCap.resize(buckets);
+            bucketNeed.resize(buckets);
+            bucketBase.resize(buckets);
+            bucketCap.resize(buckets);
         }
         bucketCount = static_cast<uint32_t>(bucketNeed.size());
         // Early indirect commands have two bounded regions. Keep shader word
         // addressing within uint32 and honor the largest native buffer size.
-        const uint64_t capacityLimit = std::min<uint64_t>(UINT32_MAX / 10u,
-            gpu->Caps().limits.max_buffer_size / (2u * kCommandBytes));
+        const uint64_t capacityLimit =
+            std::min<uint64_t>(UINT32_MAX / 10u, gpu->Caps().limits.max_buffer_size / (2u * kCommandBytes));
         uint64_t total = 0;
         for (uint32_t b = 0; b < bucketCount; b++) {
             const uint64_t need = bucketNeed[b];
             if (!need || need > bucketCap[b] || bucketCap[b] > 4 * std::max<uint64_t>(need, 256)) {
                 const uint64_t desired = need ? std::bit_ceil(need + need / 4 + 64) : 0;
-                if (desired > capacityLimit) { ready = false; return; }
+                if (desired > capacityLimit) {
+                    ready = false;
+                    return;
+                }
                 bucketCap[b] = static_cast<uint32_t>(desired);
             }
-            if (bucketCap[b] > capacityLimit - total) { ready = false; return; }
+            if (bucketCap[b] > capacityLimit - total) {
+                ready = false;
+                return;
+            }
             bucketBase[b] = static_cast<uint32_t>(total);
             total += bucketCap[b];
         }
         if (total > commandCapacity || commandCapacity > 4 * std::max<uint64_t>(total, 4096)) {
             const uint64_t size = std::min(capacityLimit, std::bit_ceil(std::max<uint64_t>(total, 4096)));
             const auto usage = conduit::buffer_usage::storage | conduit::buffer_usage::indirect;
-            auto early = MakeBuffer(*gpu, uint64_t{size} * 2u * kCommandBytes, usage, 4, "terrain draws early/near");
+            auto early =
+                MakeBuffer(*gpu, uint64_t{size} * 2u * kCommandBytes, usage, 4, "terrain draws early/near");
             auto late = MakeBuffer(*gpu, uint64_t{size} * kCommandBytes, usage, 4, "terrain draws late");
-            auto shadow = MakeBuffer(*gpu, uint64_t{size} * kCommandBytes, usage, 4, "terrain shadow casters");
+            auto shadow =
+                MakeBuffer(*gpu, uint64_t{size} * kCommandBytes, usage, 4, "terrain shadow casters");
             if (early && late && shadow) {
-                Drop(*gpu, commandsEarly); Drop(*gpu, commandsLate); Drop(*gpu, commandsShadow);
-                commandsEarly = early; commandsLate = late; commandsShadow = shadow;
+                Drop(*gpu, commandsEarly);
+                Drop(*gpu, commandsLate);
+                Drop(*gpu, commandsShadow);
+                commandsEarly = early;
+                commandsLate = late;
+                commandsShadow = shadow;
                 commandCapacity = static_cast<uint32_t>(size);
                 groupsDirty = true;
             } else {
-                Drop(*gpu, early); Drop(*gpu, late); Drop(*gpu, shadow);
-                if (total > commandCapacity) { ready = false; return; }
+                Drop(*gpu, early);
+                Drop(*gpu, late);
+                Drop(*gpu, shadow);
+                if (total > commandCapacity) {
+                    ready = false;
+                    return;
+                }
             }
         }
         bucketTable.resize(bucketCount);
         for (uint32_t b = 0; b < bucketCount; b++)
             bucketTable[b] = {bucketBase[b], bucketCap[b]};
         bool staged = true;
-        submission::DirtySpans(std::span<const std::array<uint32_t, 2>>(bucketTable),
-                               std::span<const std::array<uint32_t, 2>>(bucketUploaded), 8,
-            [&](size_t first, size_t count) {
-                if (!staged) return;
+        submission::DirtySpans(
+            std::span<const std::array<uint32_t, 2>>(bucketTable),
+            std::span<const std::array<uint32_t, 2>>(bucketUploaded), 8, [&](size_t first, size_t count) {
+                if (!staged)
+                    return;
                 const size_t bytes = count * sizeof(bucketTable[0]);
                 void* dest = gpu->StageBuffer(bucketBuffer, conduit::state::shader_read_other,
                                               first * sizeof(bucketTable[0]), bytes);
-                if (!dest) { staged = false; return; }
+                if (!dest) {
+                    staged = false;
+                    return;
+                }
                 std::memcpy(dest, bucketTable.data() + first, bytes);
             });
-        if (!staged) { ready = false; bucketUploaded.clear(); return; }
+        if (!staged) {
+            ready = false;
+            bucketUploaded.clear();
+            return;
+        }
         bucketUploaded.assign(bucketTable.begin(), bucketTable.end());
         BuildActiveTerrainBuckets(bucketNeed, bucketCap, activeBuckets);
         layoutDirty = false;
@@ -728,12 +818,12 @@ namespace terrain {
             caveBits[e.caveSlot] = it == meshes->ChunkMap().end() ? ~0u : it->second.secVis;
         }
         const std::span<const uint32_t> current(caveBits.data(), caveHigh);
-        submission::DirtySpans(current, std::span<const uint32_t>(caveUploaded), 16, [&](size_t first, size_t count) {
-            gpu->WriteBuffer(caveBuffer, conduit::state::shader_read_other, uint64_t{first} * 4,
-                             current.data() + first, uint64_t{count} * 4);
-        });
+        submission::DirtySpans(
+            current, std::span<const uint32_t>(caveUploaded), 16, [&](size_t first, size_t count) {
+                gpu->WriteBuffer(caveBuffer, conduit::state::shader_read_other, uint64_t{first} * 4,
+                                 current.data() + first, uint64_t{count} * 4);
+            });
         caveUploaded.assign(current.begin(), current.end());
     }
-
 
 }

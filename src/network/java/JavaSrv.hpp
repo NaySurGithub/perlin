@@ -9,7 +9,9 @@ namespace perlin::java {
     // A DNS answer's first SRV record, with name compression. Kept separate from the
     // resolver so that it is testable on every platform.
     inline std::optional<std::pair<std::string, uint16_t>> ParseSrvAnswer(std::span<const uint8_t> m) {
-        const auto u16 = [&](size_t at) -> int { return at + 1 < m.size() ? (m[at] << 8) | m[at + 1] : -1; };
+        const auto u16 = [&](size_t at) -> int {
+            return at + 1 < m.size() ? (m[at] << 8) | m[at + 1] : -1;
+        };
         const auto skip = [&](size_t& at) {
             for (int guard = 0; guard < 128 && at < m.size(); ++guard) {
                 const uint8_t c = m[at];

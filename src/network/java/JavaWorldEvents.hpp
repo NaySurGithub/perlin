@@ -11,7 +11,9 @@ namespace perlin::java {
         uint32_t entity;
         int x = 0, y = 0, z = 0;
         uint8_t stage = 255;
-        bool Clear() const { return stage > 9; }
+        bool Clear() const {
+            return stage > 9;
+        }
     };
     inline bool ReadBreakAnimation(Reader& in, BlockBreakAnimation& out) {
         out.entity = in.Var();
@@ -57,7 +59,9 @@ namespace perlin::java {
         int x = 0, y = 0, z = 0;
         uint8_t action = 0, value = 0;
         uint32_t block = 0;
-        bool ChestLid() const { return action == 1 && (block == 54 || block == 130 || block == 146); }
+        bool ChestLid() const {
+            return action == 1 && (block == 54 || block == 130 || block == 146);
+        }
     };
     inline bool ReadBlockAction(Reader& in, BlockAction& out) {
         in.Position(out.x, out.y, out.z);
@@ -89,11 +93,15 @@ namespace perlin::java {
         float speed = 0;
         uint32_t count = 0;
         std::array<uint32_t, 2> extra{};
-        size_t ExtraCount() const { return id == 36 ? 2 : (id == 37 || id == 38 || id == 46 ? 1 : 0); }
+        size_t ExtraCount() const {
+            return id == 36 ? 2 : (id == 37 || id == 38 || id == 46 ? 1 : 0);
+        }
         uint16_t BlockState() const {
             return static_cast<uint16_t>(((extra[0] & 0xfff) << 4) | ((extra[0] >> 12) & 15));
         }
-        bool IsBlock() const { return id == 37 || id == 38 || id == 46; }
+        bool IsBlock() const {
+            return id == 37 || id == 38 || id == 46;
+        }
         // S2A reads a signed int: zero spawns one particle, a negative count spawns none.
         uint32_t SpawnCount() const {
             const auto n = static_cast<int32_t>(count);
@@ -200,7 +208,8 @@ namespace perlin::java {
         out += '"';
         return out;
     }
-    inline std::optional<Writer> SignEditPacket(int x, int y, int z, std::string_view text, bool modern = false) {
+    inline std::optional<Writer> SignEditPacket(int x, int y, int z, std::string_view text,
+                                                bool modern = false) {
         if (y < 0 || y >= 256 || x < -33554432 || x >= 33554432 || z < -33554432 || z >= 33554432)
             return std::nullopt;
         Writer p;

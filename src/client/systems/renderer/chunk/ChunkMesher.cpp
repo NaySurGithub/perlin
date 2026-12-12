@@ -1,6 +1,6 @@
 #include "client/systems/renderer/chunk/mesh/BlockMesher.hpp"
 namespace perlin {
-using namespace mesh_detail;
+    using namespace mesh_detail;
     std::atomic<bool> mesh_detail::gCullInnerLeaves{false};
     static std::mutex gRemapMutex;
     static std::shared_ptr<const BlockRemapTable> gRemap;
@@ -83,7 +83,7 @@ using namespace mesh_detail;
                 if (c < n)
                     c = map[c];
         }
-ResetBlockMemo(library);
+        ResetBlockMemo(library);
         if (library)
             cache.Classify(library);
         else
@@ -110,8 +110,9 @@ ResetBlockMemo(library);
             // The light kept for the chunk and its neighbours, brought up to date where they changed (see
             // LightStore); the same values ChunkLighting::Compute would work out for this window.
             std::lock_guard<std::mutex> lk(level.mutex);
-            LightStore::For(level, lights).Extract(level, pos, std::max(cache.yBase, lowAir - 3), cache.yBase + cache.yRows - 1,
-                                           lighting);
+            LightStore::For(level, lights)
+                .Extract(level, pos, std::max(cache.yBase, lowAir - 3), cache.yBase + cache.yRows - 1,
+                         lighting);
         }
         const uint64_t t3 = NowUs();
         // Room for the whole mesh up front: the last mesh of this chunk when there is one, else what this thread's
@@ -168,8 +169,8 @@ ResetBlockMemo(library);
                 }
             if (blendGrass)
                 for (int sy = yLo >> 4; sy <= yHi >> 4; ++sy) {
-                    const size_t start = cache.GrassBiomeIndex(kGrassBiomeMin, sy * 16 + kGrassBiomeMin,
-                                                               kGrassBiomeMin);
+                    const size_t start =
+                        cache.GrassBiomeIndex(kGrassBiomeMin, sy * 16 + kGrassBiomeMin, kGrassBiomeMin);
                     if (std::memcmp(cache.grassBiomes.data() + start, reuse->grassBiomes.data() + start,
                                     kGrassBiomeSection) != 0)
                         keep[sy - sectionBase] |= 2;

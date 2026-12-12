@@ -33,8 +33,8 @@
 #include "util/Platform.hpp"
 
 namespace perlin {
-using abi::Status;
-namespace {
+    using abi::Status;
+    namespace {
         constexpr uint8_t kMapWaterFlag = 2, kMapLavaFlag = 4, kMapLeavesFlag = 8, kMapSnowFlag = 16,
                           kMapRockFlag = 32;
         abi::Entity ToEntity(const entity::Entity& e) {
@@ -118,7 +118,7 @@ namespace {
             return std::isfinite(v) && std::fabs(v) < 1.0e7;
         }
 
-}
+    }
     void ModHost::RegisterBlockOps() {
         auto* blockPalette = &BlockPalette::Instance();
 #if PERLIN_API_REVISION >= 9
@@ -576,7 +576,10 @@ namespace {
             const double reach = std::clamp(maxDistance, 0.0, 256.0);
             const AimHit hit = Raycast(
                 *modLevel, &deps.levelRenderer->Blocks(), {},
-                [](const entity::Entity&) { return glm::vec2(0.6f, 1.8f); }, origin, dir, reach);
+                [](const entity::Entity&) {
+                    return glm::vec2(0.6f, 1.8f);
+                },
+                origin, dir, reach);
             abi::RayHit out;
             double blockDistance = reach;
             if (hit.kind == AimHit::Kind::Block) {
@@ -711,8 +714,9 @@ namespace {
                 const double dx = b.x - cx, dy = b.y - cy, dz = b.z - cz;
                 return dx * dx + dy * dy + dz * dz;
             };
-            std::ranges::sort(
-                found, [&](const abi::FoundBlock& a, const abi::FoundBlock& b) { return dist(a) < dist(b); });
+            std::ranges::sort(found, [&](const abi::FoundBlock& a, const abi::FoundBlock& b) {
+                return dist(a) < dist(b);
+            });
             if (found.size() > static_cast<size_t>(limit))
                 found.resize(static_cast<size_t>(limit));
             w.put<uint32_t>(static_cast<uint32_t>(found.size()));

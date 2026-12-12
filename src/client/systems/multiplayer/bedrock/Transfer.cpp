@@ -64,10 +64,13 @@ namespace perlin {
         };
     }
 
-    bool GameSession::IsTransferWorker() const { return transferOwner == this; }
+    bool GameSession::IsTransferWorker() const {
+        return transferOwner == this;
+    }
 
     bool GameSession::RequestReconnect() {
-        if (IsJava() || lastHost.empty() || transferring || (bedrockSession.net && bedrockSession.net->IsLocalLoopback()))
+        if (IsJava() || lastHost.empty() || transferring ||
+            (bedrockSession.net && bedrockSession.net->IsLocalLoopback()))
             return false;
         transferHost = lastHost;
         transferPort = lastPort;
@@ -81,7 +84,8 @@ namespace perlin {
 
     void GameSession::BeginTransfer() {
         transferRequested = false;
-        if (Cancelled()) return;
+        if (Cancelled())
+            return;
         if (transferThread.joinable())
             transferThread.join();
         transferring = true;
@@ -93,7 +97,8 @@ namespace perlin {
                 TransferScope scope(this, transferring);
                 try {
                     Log("bedrock", "transferring to {}:{}", host, port);
-                    if (Cancelled()) return;
+                    if (Cancelled())
+                        return;
                     ResetForTransfer();
                     const bool connected = ConnectWithRetry(host, port, true);
                     if (!connected)
@@ -114,7 +119,10 @@ namespace perlin {
 
     void GameSession::ResetForTransfer() {
         StopBatchPipeline();
-        { std::lock_guard<std::mutex> lk(scriptMutex); scriptMessages.Clear(); }
+        {
+            std::lock_guard<std::mutex> lk(scriptMutex);
+            scriptMessages.Clear();
+        }
         grantedRadius.store(0);
         viewRadiusChunks = 0;
         bedrockSession.Disconnect();

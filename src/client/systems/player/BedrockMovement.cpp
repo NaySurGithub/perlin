@@ -25,8 +25,8 @@
 #include "util/Log.hpp"
 
 namespace perlin {
-using namespace player_movement;
-namespace {
+    using namespace player_movement;
+    namespace {
         float BedrockYaw(float cameraYaw) {
             float yaw = std::fmod(cameraYaw - 90.0f, 360.0f);
             if (yaw >= 180.0f)
@@ -36,7 +36,7 @@ namespace {
             return yaw;
         }
 
-}
+    }
     void LocalPlayer::Tick(GameSession& session, const InputManager& input, const Camera& cameraIn,
                            const physics::World& world, const BeforeTick& beforeTick) {
         if (session.IsJava()) {
@@ -408,7 +408,9 @@ namespace {
             physics::bds::CollisionBox{static_cast<float>(contactBox.x0), static_cast<float>(contactBox.y0),
                                        static_cast<float>(contactBox.z0), static_cast<float>(contactBox.x1),
                                        static_cast<float>(contactBox.y1), static_cast<float>(contactBox.z1)},
-            [&](int32_t x, int32_t y, int32_t z) { return world.ClimberCell(x, y, z); },
+            [&](int32_t x, int32_t y, int32_t z) {
+                return world.ClimberCell(x, y, z);
+            },
             in.canStandOnPowderSnow);
         in.gravity.inScaffolding = scaffold.inside;
         in.gravity.overScaffolding = scaffold.over;
@@ -503,12 +505,14 @@ namespace {
         }
         const auto frozenBox =
             physics::BoundingBox(state, state.collisionHeight == static_cast<float>(physics::kSneakHeight));
-        rec.freezeRising = !leatherArmor && !spectatorMode &&
-                           physics::bds::TouchesPowderSnow(
-                               static_cast<float>(frozenBox.x0), static_cast<float>(frozenBox.y0),
-                               static_cast<float>(frozenBox.z0), static_cast<float>(frozenBox.x1),
-                               static_cast<float>(frozenBox.y1), static_cast<float>(frozenBox.z1),
-                               [&](int x, int y, int z) { return world.Query(x, y, z).powderSnow; });
+        rec.freezeRising =
+            !leatherArmor && !spectatorMode &&
+            physics::bds::TouchesPowderSnow(
+                static_cast<float>(frozenBox.x0), static_cast<float>(frozenBox.y0),
+                static_cast<float>(frozenBox.z0), static_cast<float>(frozenBox.x1),
+                static_cast<float>(frozenBox.y1), static_cast<float>(frozenBox.z1), [&](int x, int y, int z) {
+                    return world.Query(x, y, z).powderSnow;
+                });
         freezeStrength = physics::bds::FreezeStep(freezeStrength, rec.freezeRising);
         const double horizontalTravel = std::hypot(state.x - before.x, state.z - before.z);
         const double verticalTravel = state.y - before.y;

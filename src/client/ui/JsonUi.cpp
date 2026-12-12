@@ -252,9 +252,9 @@ namespace perlin::ui {
 
         void ApplyFormatColors(const Vars& globals) {
             static const std::pair<const char*, char> kMaterials[] = {
-                {"minecoin_gold", 'g'}, {"quartz", 'h'}, {"iron", 'i'},      {"netherite", 'j'},
-                {"redstone", 'm'},      {"copper", 'n'}, {"gold", 'p'},      {"emerald", 'q'},
-                {"diamond", 's'},       {"lapis", 't'},  {"amethyst", 'u'},  {"resin", 'v'}};
+                {"minecoin_gold", 'g'}, {"quartz", 'h'}, {"iron", 'i'},     {"netherite", 'j'},
+                {"redstone", 'm'},      {"copper", 'n'}, {"gold", 'p'},     {"emerald", 'q'},
+                {"diamond", 's'},       {"lapis", 't'},  {"amethyst", 'u'}, {"resin", 'v'}};
             const auto rgbOf = [](const json::Value& v, uint32_t& out) {
                 if (!v.IsArray() || v.array.size() < 3)
                     return false;
@@ -312,14 +312,16 @@ namespace perlin::ui {
                         globals[name] = member.second;
                     }
             }
-            if (!deferFormatColors) ApplyFormatColors(globals);
+            if (!deferFormatColors)
+                ApplyFormatColors(globals);
         }
         return globals;
     }
 
     void UiLibrary::PublishFormatColors() {
         // GlobalVariables has already been prepared on the worker.
-        if (!globalsLoaded) GlobalVariables();
+        if (!globalsLoaded)
+            GlobalVariables();
         deferFormatColors = false;
         ApplyFormatColors(globals);
     }
@@ -347,14 +349,16 @@ namespace perlin::ui {
                 // Native server factories may inherit the vanilla title definition.
                 // Do not replace that template with the Java title on custom HUDs.
                 if (preservePackHud && nsName == "hud" && file.rel == "_perlin_java.json" &&
-                    name == "hud_title_text") continue;
+                    name == "hud_title_text")
+                    continue;
 
                 if (name.contains('/')) {
                     const size_t slash = name.find('/');
                     auto& list = ns.nested[name.substr(0, slash)];
                     const std::string rest = name.substr(slash + 1);
-                    auto existing =
-                        std::ranges::find_if(list, [&](const auto& e) { return e.first == rest; });
+                    auto existing = std::ranges::find_if(list, [&](const auto& e) {
+                        return e.first == rest;
+                    });
                     if (existing != list.end())
                         existing->second = &member.second;
                     else
@@ -458,7 +462,7 @@ namespace perlin::ui {
         };
 
         json::Value SubstituteImpl(const json::Value& value, const VarScope& vars,
-                            std::unordered_set<std::string>* unresolved, int depth) {
+                                   std::unordered_set<std::string>* unresolved, int depth) {
             if (depth > 16)
                 return value;
             switch (value.type) {
@@ -466,8 +470,9 @@ namespace perlin::ui {
                 const std::string& s = value.string;
                 if (!s.contains('$'))
                     return value;
-                if (s.size() > 1 && s[0] == '$' &&
-                    std::all_of(s.begin() + 1, s.end(), [](char c) { return IsNameChar(c); })) {
+                if (s.size() > 1 && s[0] == '$' && std::all_of(s.begin() + 1, s.end(), [](char c) {
+                        return IsNameChar(c);
+                    })) {
                     const json::Value* found = vars.Find(s);
                     if (!found) {
                         if (unresolved)
@@ -524,7 +529,8 @@ namespace perlin::ui {
         }
     }
 
-    json::Value Substitute(const json::Value& value, const Vars& vars, std::unordered_set<std::string>* unresolved) {
+    json::Value Substitute(const json::Value& value, const Vars& vars,
+                           std::unordered_set<std::string>* unresolved) {
         return SubstituteImpl(value, VarScope{vars}, unresolved, 0);
     }
 
@@ -558,12 +564,14 @@ namespace perlin::ui {
                 std::string resolvedKey = key;
                 if (key.contains('$')) {
                     const auto value = Sub(json::Value(key), parentVars, &report.unresolvedVariables);
-                    if (value.IsString() && !value.string.empty()) resolvedKey = value.string;
+                    if (value.IsString() && !value.string.empty())
+                        resolvedKey = value.string;
                 }
                 std::string ref;
                 std::string name = SplitName(resolvedKey, &ref);
                 if (!ref.empty() && ref.contains('$')) {
-                    const json::Value resolved = Sub(json::Value(ref), parentVars, &report.unresolvedVariables);
+                    const json::Value resolved =
+                        Sub(json::Value(ref), parentVars, &report.unresolvedVariables);
                     ref = resolved.StringOr("");
                 }
                 if (!ref.empty() && ref[0] == '@')
@@ -642,7 +650,7 @@ namespace perlin::ui {
                             bool apply = true;
                             if (const json::Value* requiresJson = entry.Find("requires")) {
                                 json::Value condition = Sub(*requiresJson, ownVars ? *ownVars : parentVars,
-                                                     &report.unresolvedVariables);
+                                                            &report.unresolvedVariables);
                                 if (condition.IsString() && UsesBindings(condition.string)) {
                                     // The native factory supplies these variables only when it creates
                                     // an instance. Preserve the conditional instead of folding nulls.
@@ -650,7 +658,8 @@ namespace perlin::ui {
                                     deferred.Set("requires", condition);
                                     for (const auto& [key, value] : entry.object)
                                         if (key.starts_with('$'))
-                                            deferred.Set(key, Sub(value, ownVars ? *ownVars : parentVars, nullptr));
+                                            deferred.Set(
+                                                key, Sub(value, ownVars ? *ownVars : parentVars, nullptr));
                                     runtimeConditions.push_back(std::move(deferred));
                                     continue;
                                 }
@@ -708,8 +717,9 @@ namespace perlin::ui {
                                 for (const json::Value& b : list->array)
                                     bindingList.push_back(&b);
                         } else {
-                            auto existing =
-                                std::ranges::find_if(propRefs, [&](const auto& p) { return *p.first == k; });
+                            auto existing = std::ranges::find_if(propRefs, [&](const auto& p) {
+                                return *p.first == k;
+                            });
                             if (existing != propRefs.end())
                                 existing->second = &member.second;
                             else
@@ -719,7 +729,8 @@ namespace perlin::ui {
                 }
 
                 if (name.size() > 1 && name[0] == '$') {
-                    const json::Value resolved = Sub(json::Value(name), ownVars ? *ownVars : parentVars, nullptr);
+                    const json::Value resolved =
+                        Sub(json::Value(name), ownVars ? *ownVars : parentVars, nullptr);
                     if (resolved.IsString() && !resolved.string.empty() && !resolved.string.contains('$'))
                         name = resolved.string;
                 }
@@ -771,8 +782,9 @@ namespace perlin::ui {
                 }
 
                 for (const auto& entry : childPatches) {
-                    const bool listed = std::ranges::any_of(
-                        childList, [&](const ChildEntry& e) { return SplitName(e.key) == entry.first; });
+                    const bool listed = std::ranges::any_of(childList, [&](const ChildEntry& e) {
+                        return SplitName(e.key) == entry.first;
+                    });
                     if (listed || entry.second.front().second == nullptr)
                         continue;
                     auto child = Build(entry.first, *entry.second.front().second, ns, vars, node->path,
@@ -789,8 +801,8 @@ namespace perlin::ui {
                             base.erase(0, 1);
                         const size_t dot = base.find('.');
                         const std::string simple = dot == std::string::npos ? base : base.substr(dot + 1);
-                        node->gridTemplate =
-                            Build(simple + "@" + base, json::Value::MakeObject(), ns, vars, node->path, depth + 1);
+                        node->gridTemplate = Build(simple + "@" + base, json::Value::MakeObject(), ns, vars,
+                                                   node->path, depth + 1);
                     }
                 }
                 // Many packs give several factory ids to the exact same template.
@@ -806,7 +818,8 @@ namespace perlin::ui {
                             descriptor->key = key;
                             descriptor->ns = ns;
                             descriptor->parentPath = node->path;
-                            if (!deferredScope) deferredScope = std::make_shared<const Vars>(vars);
+                            if (!deferredScope)
+                                deferredScope = std::make_shared<const Vars>(vars);
                             descriptor->vars = deferredScope;
                             descriptor->depth = depth + 1;
                         }
@@ -815,16 +828,18 @@ namespace perlin::ui {
                     }
                     auto it = templates.find(key);
                     if (it == templates.end()) {
-                        std::shared_ptr<Node> value = Build(key, json::Value::MakeObject(), ns, vars,
-                                                            node->path, depth + 1);
+                        std::shared_ptr<Node> value =
+                            Build(key, json::Value::MakeObject(), ns, vars, node->path, depth + 1);
                         it = templates.emplace(key, std::move(value)).first;
                     }
-                    if (it->second) node->factoryControls.emplace_back(id, it->second);
+                    if (it->second)
+                        node->factoryControls.emplace_back(id, it->second);
                 };
                 const auto parseFactory = [&](const json::Value& factory) {
                     if (const auto* ids = factory.Find("control_ids"); ids && ids->IsObject()) {
                         for (const auto& [id, value] : ids->object) {
-                            if (!value.IsString() || value.string.empty()) continue;
+                            if (!value.IsString() || value.string.empty())
+                                continue;
                             std::string ref;
                             std::string name = SplitName(value.string, &ref);
                             if (ref.empty() && !name.empty()) {
@@ -832,28 +847,34 @@ namespace perlin::ui {
                                 if (const auto dot = name.find('.'); dot != std::string::npos)
                                     name = name.substr(dot + 1);
                             }
-                            if (name.empty()) name = id;
+                            if (name.empty())
+                                name = id;
                             addTemplate(id, name + "@" + ref);
                         }
                     }
-                    if (const auto* n = factory.Find("control_name"); n && n->IsString() && !n->string.empty()) {
+                    if (const auto* n = factory.Find("control_name");
+                        n && n->IsString() && !n->string.empty()) {
                         std::string ref = n->string;
-                        if (ref[0] == '@') ref.erase(0, 1);
+                        if (ref[0] == '@')
+                            ref.erase(0, 1);
                         const auto dot = ref.find('.');
                         const auto name = dot == std::string::npos ? ref : ref.substr(dot + 1);
                         addTemplate(name, name + "@" + ref);
                     }
                 };
-                if (node->type == "factory") parseFactory(node->props);
+                if (node->type == "factory")
+                    parseFactory(node->props);
                 if (const auto* factory = node->props.Find("factory"); factory && factory->IsObject())
                     parseFactory(*factory);
 
                 // Preserve custom chat factories (kill feeds, cards and toasts).
                 // Only the canonical vanilla HUD chat panel is a native renderer.
                 for (const auto& child : node->children) {
-                    if (node->ns != "hud" || node->name != "chat_panel") break;
+                    if (node->ns != "hud" || node->name != "chat_panel")
+                        break;
                     const json::Value* factory = child->props.Find("factory");
-                    const json::Value* name = factory && factory->IsObject() ? factory->Find("name") : nullptr;
+                    const json::Value* name =
+                        factory && factory->IsObject() ? factory->Find("name") : nullptr;
                     if (!name || !name->IsString() || name->string != "chat_item_factory")
                         continue;
                     node->type = "custom";
@@ -875,7 +896,8 @@ namespace perlin::ui {
             const Vars& globals;
             bool deferFactories;
 
-            json::Value Sub(const json::Value& value, const Vars& vars, std::unordered_set<std::string>* unresolved) const {
+            json::Value Sub(const json::Value& value, const Vars& vars,
+                            std::unordered_set<std::string>* unresolved) const {
                 return SubstituteImpl(value, VarScope{vars, &globals}, unresolved, 0);
             }
 
@@ -912,7 +934,8 @@ namespace perlin::ui {
                 vars[name] = value;
             }
 
-            void MergeChildren(std::vector<ChildEntry>& list, const json::Value& controls, const std::string& ns) {
+            void MergeChildren(std::vector<ChildEntry>& list, const json::Value& controls,
+                               const std::string& ns) {
                 if (!controls.IsArray())
                     return;
                 for (const json::Value& element : controls.array) {
@@ -970,8 +993,9 @@ namespace perlin::ui {
         if (!factory.attempted) {
             factory.attempted = true;
             Builder builder(library, report, library.GlobalVariables(), true);
-            factory.compiled = builder.Build(factory.key, json::Value::MakeObject(), factory.ns,
-                                             factory.vars ? *factory.vars : Vars{}, factory.parentPath, factory.depth);
+            factory.compiled =
+                builder.Build(factory.key, json::Value::MakeObject(), factory.ns,
+                              factory.vars ? *factory.vars : Vars{}, factory.parentPath, factory.depth);
             factory.vars.reset();
         }
         return factory.compiled;

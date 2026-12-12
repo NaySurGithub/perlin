@@ -176,7 +176,8 @@ namespace perlin::screen {
         if (down && optionsUi.scrollDrag && probe.scrolling)
             optionsUi.scroll =
                 ui::OptionsScrollbar(probe, optionsUi.scroll, guiW).ScrollFor(gy, optionsUi.scrollGrab);
-        const ui::OptionsLayout layout = ui::ComputeOptionsLayout(view, guiW, guiH, optionsUi.scroll, m.columns);
+        const ui::OptionsLayout layout =
+            ui::ComputeOptionsLayout(view, guiW, guiH, optionsUi.scroll, m.columns);
         int hoverRow = -1;
         for (int i = 0; i < layout.count; i++)
             if (layout.visible[static_cast<size_t>(i)] && !view[static_cast<size_t>(i)].header &&
@@ -202,8 +203,8 @@ namespace perlin::screen {
             optionsUi.signature = signature;
             std::string error;
             if (!hud.Overlay().SetOverlay(
-                    ui::BuildOptionsScreen(view, m.title, i18n::TrOr("gui.done", "Done"),
-                                              optionsUi.scroll, guiW, guiH, showTip ? hoverRow : -1, m.columns),
+                    ui::BuildOptionsScreen(view, m.title, i18n::TrOr("gui.done", "Done"), optionsUi.scroll,
+                                           guiW, guiH, showTip ? hoverRow : -1, m.columns),
                     error))
                 Log("ui", "options screen: {}", error);
         }
@@ -289,7 +290,8 @@ namespace perlin::screen {
                 if (layout.visible[static_cast<size_t>(i)] && !m.rows[static_cast<size_t>(i)].header &&
                     inside(layout.x[i], layout.y[i], layout.rowW[static_cast<size_t>(i)], layout.h)) {
                     const OptRow& row = m.rows[static_cast<size_t>(i)];
-                    if (row.locked) break;
+                    if (row.locked)
+                        break;
                     if (row.fraction >= 0.0f) {
                         optionsUi.drag = i;
                         optionsUi.dragLabel = row.label;
@@ -369,7 +371,9 @@ namespace perlin::screen {
             optionsUi.worldOverride[k] = {v, nowSec};
             run("gamerule " + k + " " + (boolean ? (v != 0 ? "true" : "false") : std::to_string(v)));
         };
-        const auto head = [&](const std::string& text) { m.Header(text); };
+        const auto head = [&](const std::string& text) {
+            m.Header(text);
+        };
         const auto cyc = [&](const std::string& label, const std::vector<std::string>& names, int at,
                              bool enabled, std::function<void(int)> pick) {
             const int safe = std::clamp(at, 0, static_cast<int>(names.size()) - 1);
@@ -402,13 +406,18 @@ namespace perlin::screen {
         head("Game");
         static const char* const kDiff[] = {"peaceful", "easy", "normal", "hard"};
         cyc(i18n::TrOr("options.difficulty", "Difficulty"), {"Peaceful", "Easy", "Normal", "Hard"},
-            ws.difficulty, isOp, [=](int i) { run(std::string("difficulty ") + kDiff[i]); });
+            ws.difficulty, isOp, [=](int i) {
+                run(std::string("difficulty ") + kDiff[i]);
+            });
         static const char* const kModes[] = {"survival", "creative", "adventure"};
-        cyc("Default Mode", {"Survival", "Creative", "Adventure"}, ws.worldGameMode, isOp,
-            [=](int i) { run(std::string("defaultgamemode ") + kModes[i]); });
+        cyc("Default Mode", {"Survival", "Creative", "Adventure"}, ws.worldGameMode, isOp, [=](int i) {
+            run(std::string("defaultgamemode ") + kModes[i]);
+        });
         static const char* const kPersonal[] = {"survival", "creative", "adventure", "spectator"};
         cyc("Your Game Mode", {"Survival", "Creative", "Adventure", "Spectator"}, live ? live->GameType() : 0,
-            isOp, [=](int i) { run(std::string("gamemode ") + kPersonal[i]); });
+            isOp, [=](int i) {
+                run(std::string("gamemode ") + kPersonal[i]);
+            });
         head("World");
         rule("Friendly Fire", "pvp", isOp);
         rule("Show Coordinates", "showcoordinates", isOp);
@@ -479,7 +488,8 @@ namespace perlin::screen {
         m.Toggle("Hot Reload On Save", services.options.hotReload);
         const auto infos = mm.List();
         if (infos.empty())
-            m.rows.push_back({"No mods (folders or .zip files) in", mm.Directory(), -1.0f, [](float, bool) {}});
+            m.rows.push_back(
+                {"No mods (folders or .zip files) in", mm.Directory(), -1.0f, [](float, bool) {}});
         for (const mods::ModInfo& info : infos) {
             const std::string name = info.name;
             std::string state = info.enabled ? info.state : std::string("disabled");
@@ -497,8 +507,10 @@ namespace perlin::screen {
         [[maybe_unused]] auto& [hud, live, fbW, fbH, now, preview, scale, guiW, guiH, mx, my, down,
                                 clickReady] = f;
         m.Slider(i18n::TrOr("options.fov", "FOV"),
-                 std::to_string(static_cast<int>(std::lround(services.options.fov))), (services.options.fov - 30.0f) / 80.0f,
-                 [this](float f) { services.options.fov = std::round(30.0f + std::clamp(f, 0.0f, 1.0f) * 80.0f); });
+                 std::to_string(static_cast<int>(std::lround(services.options.fov))),
+                 (services.options.fov - 30.0f) / 80.0f, [this](float f) {
+                     services.options.fov = std::round(30.0f + std::clamp(f, 0.0f, 1.0f) * 80.0f);
+                 });
         m.rows.back().wide = true;
         m.Nav(i18n::TrOr("perlin.wardrobe.skinCustomization", "Skin Customization..."), 9);
         m.Nav(i18n::TrOr("options.sounds.title", "Music & Sounds..."), 2);
@@ -516,29 +528,36 @@ namespace perlin::screen {
         m.title = i18n::TrOr("options.chat.title", "Chat Settings");
         auto& c = services.options.chat;
         const auto fraction = [&m](const char* key, const char* fallback, float& ref, std::string shown) {
-            m.Slider(i18n::TrOr(key, fallback), std::move(shown), ref,
-                     [&ref](float f) { ref = Snap(f, 100.0f); });
+            m.Slider(i18n::TrOr(key, fallback), std::move(shown), ref, [&ref](float f) {
+                ref = Snap(f, 100.0f);
+            });
         };
         const auto px = [](float v, float range, float min) {
             return std::to_string(static_cast<int>(std::floor(v * range + min))) + "px";
         };
-        fraction("options.chat.opacity", "Chat Text Opacity", c.textOpacity, Percent(c.textOpacity * 0.9f + 0.1f));
-        fraction("options.accessibility.text_background_opacity", "Text Background Opacity", c.backgroundOpacity,
-                 Percent(c.backgroundOpacity));
+        fraction("options.chat.opacity", "Chat Text Opacity", c.textOpacity,
+                 Percent(c.textOpacity * 0.9f + 0.1f));
+        fraction("options.accessibility.text_background_opacity", "Text Background Opacity",
+                 c.backgroundOpacity, Percent(c.backgroundOpacity));
         m.Slider(i18n::TrOr("options.chat.scale", "Chat Text Size"), Percent(std::max(0.1f, c.scale)),
-                 (c.scale - 0.1f) / (kChatMaxScale - 0.1f),
-                 [&c](float f) { c.scale = 0.1f + Snap(f, (kChatMaxScale - 0.1f) * 100.0f) * (kChatMaxScale - 0.1f); });
+                 (c.scale - 0.1f) / (kChatMaxScale - 0.1f), [&c](float f) {
+                     c.scale = 0.1f + Snap(f, (kChatMaxScale - 0.1f) * 100.0f) * (kChatMaxScale - 0.1f);
+                 });
         fraction("options.chat.line_spacing", "Line Spacing", c.lineSpacing, Percent(c.lineSpacing));
         const auto pixels = [&](const char* key, const char* fallback, float& ref, float range, float min,
                                 float maxFraction) {
-            m.Slider(i18n::TrOr(key, fallback), px(ref, range, min), ref / maxFraction, [&ref, range, min, maxFraction](float f) {
-                const float pxValue = std::round(std::clamp(f, 0.0f, 1.0f) * maxFraction * range + min);
-                ref = (pxValue - min) / range;
-            });
+            m.Slider(i18n::TrOr(key, fallback), px(ref, range, min), ref / maxFraction,
+                     [&ref, range, min, maxFraction](float f) {
+                         const float pxValue =
+                             std::round(std::clamp(f, 0.0f, 1.0f) * maxFraction * range + min);
+                         ref = (pxValue - min) / range;
+                     });
         };
         pixels("options.chat.width", "Width", c.width, 280.0f, 40.0f, kChatMaxWidth);
-        pixels("options.chat.height.focused", "Focused Height", c.focusedHeight, 160.0f, 20.0f, kChatMaxHeight);
-        pixels("options.chat.height.unfocused", "Unfocused Height", c.unfocusedHeight, 160.0f, 20.0f, kChatMaxHeight);
+        pixels("options.chat.height.focused", "Focused Height", c.focusedHeight, 160.0f, 20.0f,
+               kChatMaxHeight);
+        pixels("options.chat.height.unfocused", "Unfocused Height", c.unfocusedHeight, 160.0f, 20.0f,
+               kChatMaxHeight);
         m.Toggle(i18n::TrOr("perlin.options.chat.bottom", "Bottom Chat"), c.bottom);
         OptRow reset{i18n::TrOr("controls.reset", "Reset"), "", -1.0f, [this](float, bool click) {
                          if (click)
@@ -566,12 +585,14 @@ namespace perlin::screen {
                     at = i;
             const size_t last = apis.size() - 1;
             const std::string label =
-                apis[at].second + (services.options.renderer != services.runningRenderer ? " (restart to apply)" : "");
+                apis[at].second +
+                (services.options.renderer != services.runningRenderer ? " (restart to apply)" : "");
             m.Slider("Renderer", label, last ? static_cast<float>(at) / static_cast<float>(last) : 0.0f,
                      [this, apis, last](float f) {
-                         services.options.renderer = apis[static_cast<size_t>(std::lround(std::clamp(f, 0.0f, 1.0f) *
-                                                                                 static_cast<float>(last)))]
-                                                .first;
+                         services.options.renderer =
+                             apis[static_cast<size_t>(
+                                      std::lround(std::clamp(f, 0.0f, 1.0f) * static_cast<float>(last)))]
+                                 .first;
                      });
             m.rows.back().wide = true;
         }
@@ -579,7 +600,8 @@ namespace perlin::screen {
         m.rows.push_back({i18n::TrOr("perlin.options.versionMismatchAsk", "Ask On Version Mismatch"),
                           OnOff(!services.options.versionMismatchNoAsk), -1.0f, [this](float, bool click) {
                               if (click) {
-                                  services.options.versionMismatchNoAsk = !services.options.versionMismatchNoAsk;
+                                  services.options.versionMismatchNoAsk =
+                                      !services.options.versionMismatchNoAsk;
                                   services.setVersionMismatchNoAsk(services.options.versionMismatchNoAsk);
                               }
                           }});

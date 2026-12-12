@@ -32,7 +32,7 @@
 #endif
 
 namespace perlin::xbox {
-using namespace detail;
+    using namespace detail;
     namespace {
         constexpr const char* kMsaClientId = "0000000048183522";
         constexpr const char* kMsaScope = "service::user.auth.xboxlive.com::MBI_SSL";
@@ -114,11 +114,16 @@ using namespace detail;
             return {auth::TokenStore::Scope::Account, persist, &cancelled};
         }
         auth::TokenStore::EnsureOptions Local(bool persist = true) const {
-            return {persist ? auth::TokenStore::Scope::Key : auth::TokenStore::Scope::Process, persist, &cancelled};
+            return {persist ? auth::TokenStore::Scope::Key : auth::TokenStore::Scope::Process, persist,
+                    &cancelled};
         }
 
-        int64_t ServerNow() const { return store->ServerNow(); }
-        int64_t ServerNanos() const { return store->ServerNanos(); }
+        int64_t ServerNow() const {
+            return store->ServerNow();
+        }
+        int64_t ServerNanos() const {
+            return store->ServerNanos();
+        }
         void NoteDate(const http::Response& r) {
             const auto it = r.headers.find("date");
             if (it == r.headers.end())
@@ -199,12 +204,15 @@ using namespace detail;
                             ep.path = e["Path"].str();
                             ep.relyingParty = e["RelyingParty"].str();
                             ep.port = e["Port"].integer(0);
-                            ep.policy = e.contains("SignaturePolicyIndex") ? e["SignaturePolicyIndex"].integer(-1) : -1;
+                            ep.policy = e.contains("SignaturePolicyIndex")
+                                            ? e["SignaturePolicyIndex"].integer(-1)
+                                            : -1;
                             fetched->endpoints.push_back(std::move(ep));
                         }
                     }
                     const int64_t now = store->LocalNow();
-                    const int64_t stamp = loaded ? now : now - auth::policy::kNsalTtlSec + auth::policy::kNsalRetrySec;
+                    const int64_t stamp =
+                        loaded ? now : now - auth::policy::kNsalTtlSec + auth::policy::kNsalRetrySec;
                     commit = [fetched, stamp](auth::State& s) {
                         s.nsal = fetched;
                         s.nsalAt = stamp;
@@ -305,7 +313,9 @@ using namespace detail;
         bool RefreshMsa(std::string& error) {
             return store->Ensure(
                 "msa", Cross(),
-                [this](const auth::State& s) { return auth::policy::MsaUsable(s, store->LocalNow()); },
+                [this](const auth::State& s) {
+                    return auth::policy::MsaUsable(s, store->LocalNow());
+                },
                 [this](const auth::State& snap, auth::Mutator& commit, std::string& why) {
                     if (snap.data.refreshToken.empty()) {
                         why = "no saved login";
@@ -412,7 +422,9 @@ using namespace detail;
         bool EnsureProofKey(std::string& error) {
             const bool ok = store->Ensure(
                 "proofkey", Cross(),
-                [](const auth::State& s) { return !s.data.proofKeyPem.empty() && KeyFromPemValid(s.data.proofKeyPem); },
+                [](const auth::State& s) {
+                    return !s.data.proofKeyPem.empty() && KeyFromPemValid(s.data.proofKeyPem);
+                },
                 [](const auth::State&, auth::Mutator& commit, std::string& why) {
                     EC_KEY* fresh = NewProofKey();
                     if (!fresh) {
@@ -440,7 +452,9 @@ using namespace detail;
                 return false;
             return store->Ensure(
                 "device", Cross(),
-                [this](const auth::State& s) { return auth::policy::DeviceUsable(s.data, ServerNow()); },
+                [this](const auth::State& s) {
+                    return auth::policy::DeviceUsable(s.data, ServerNow());
+                },
                 [this](const auth::State& snap, auth::Mutator& commit, std::string& why) {
                     const std::string deviceId =
                         snap.data.deviceId.empty() ? "{" + RandomUuid() + "}" : snap.data.deviceId;
@@ -501,13 +515,14 @@ using namespace detail;
                     }
                     Url u;
                     ParseUrl("https://sisu.xboxlive.com/authorize", u);
-                    const std::string body = "{\"AccessToken\":" + json::Quote("t=" + snap->msaAccess) +
-                                             ",\"AppId\":" + json::Quote(kMsaClientId) +
-                                             ",\"DeviceToken\":" + json::Quote(snap->data.deviceToken) +
-                                             ",\"Sandbox\":\"RETAIL\",\"UseModernGamertag\":true,"
-                                             "\"SiteName\":\"user.auth.xboxlive.com\",\"RelyingParty\":\"http://"
-                                             "xboxlive.com\",\"ProofKey\":" +
-                                             JwkJson(key.get()) + "}";
+                    const std::string body =
+                        "{\"AccessToken\":" + json::Quote("t=" + snap->msaAccess) +
+                        ",\"AppId\":" + json::Quote(kMsaClientId) +
+                        ",\"DeviceToken\":" + json::Quote(snap->data.deviceToken) +
+                        ",\"Sandbox\":\"RETAIL\",\"UseModernGamertag\":true,"
+                        "\"SiteName\":\"user.auth.xboxlive.com\",\"RelyingParty\":\"http://"
+                        "xboxlive.com\",\"ProofKey\":" +
+                        JwkJson(key.get()) + "}";
                     const http::Response r = PostSigned(u, body, {}, PolicyFor(u));
                     if (r.status != 200) {
                         const auto xerr = r.headers.find("x-err");
@@ -537,7 +552,9 @@ using namespace detail;
                 error);
         }
 
-        bool RefreshMsaIfNeeded(std::string& error) { return RefreshMsa(error); }
+        bool RefreshMsaIfNeeded(std::string& error) {
+            return RefreshMsa(error);
+        }
 
         void InvalidateSisu(const std::string& rejectedTitle) {
             store->Publish([rejectedTitle](auth::State& s) {
@@ -549,7 +566,9 @@ using namespace detail;
         }
 
         void InvalidateXsts(const std::string& relyingParty) {
-            store->Publish([relyingParty](auth::State& s) { s.data.xsts.erase(relyingParty); });
+            store->Publish([relyingParty](auth::State& s) {
+                s.data.xsts.erase(relyingParty);
+            });
         }
 
         bool Xsts(const std::string& relyingParty, Tok& out, std::string& error) {
@@ -561,8 +580,8 @@ using namespace detail;
                     [this, &relyingParty](const auth::State& s) {
                         return auth::policy::XstsUsable(s.data, relyingParty, ServerNow());
                     },
-                    [this, &relyingParty, &sisuRejected, &rejectedTitle](const auth::State&, auth::Mutator& commit,
-                                                         std::string& why) {
+                    [this, &relyingParty, &sisuRejected,
+                     &rejectedTitle](const auth::State&, auth::Mutator& commit, std::string& why) {
                         if (!EnsureDevice(why) || !EnsureSisu(why))
                             return false;
                         const auto snap = store->Current();
@@ -571,7 +590,8 @@ using namespace detail;
                             "{\"RelyingParty\":" + json::Quote(relyingParty) +
                             ",\"TokenType\":\"JWT\",\"Properties\":{\"SandboxId\":\"RETAIL\","
                             "\"DeviceToken\":" +
-                            json::Quote(snap->data.deviceToken) + ",\"TitleToken\":" + json::Quote(snap->data.sisu.title.token) +
+                            json::Quote(snap->data.deviceToken) +
+                            ",\"TitleToken\":" + json::Quote(snap->data.sisu.title.token) +
                             ",\"UserTokens\":[" + json::Quote(snap->data.sisu.user.token) + "]}}";
                         Url u;
                         ParseUrl("https://xsts.auth.xboxlive.com/xsts/authorize", u);
@@ -588,14 +608,17 @@ using namespace detail;
                             sisuRejected = r.status == 401 && !hasXErr;
                             return false;
                         }
-                        commit = [relyingParty, issued](auth::State& s) { s.data.xsts[relyingParty] = issued; };
+                        commit = [relyingParty, issued](auth::State& s) {
+                            s.data.xsts[relyingParty] = issued;
+                        };
                         return true;
                     },
                     error);
                 if (ok) {
                     const auto snap = store->Current();
                     const auto it = snap->data.xsts.find(relyingParty);
-                    if (it != snap->data.xsts.end() && auth::policy::XstsUsable(snap->data, relyingParty, ServerNow())) {
+                    if (it != snap->data.xsts.end() &&
+                        auth::policy::XstsUsable(snap->data, relyingParty, ServerNow())) {
                         out = it->second;
                         return true;
                     }
@@ -615,17 +638,24 @@ using namespace detail;
         std::string MinecraftDeviceId() {
             std::string error;
             store->Ensure(
-                "mcdevice", Cross(), [](const auth::State& s) { return !s.data.minecraftDeviceId.empty(); },
+                "mcdevice", Cross(),
+                [](const auth::State& s) {
+                    return !s.data.minecraftDeviceId.empty();
+                },
                 [](const auth::State&, auth::Mutator& commit, std::string&) {
                     const std::string id = RandomUuid();
-                    commit = [id](auth::State& s) { s.data.minecraftDeviceId = id; };
+                    commit = [id](auth::State& s) {
+                        s.data.minecraftDeviceId = id;
+                    };
                     return true;
                 },
                 error);
             return store->Current()->data.minecraftDeviceId;
         }
 
-        static std::string XblHeader(const Tok& t) { return "XBL3.0 x=" + t.uhs + ";" + t.token; }
+        static std::string XblHeader(const Tok& t) {
+            return "XBL3.0 x=" + t.uhs + ";" + t.token;
+        }
 
         struct ServiceEnv {
             std::string serviceUri = kFallbackServiceUri;
@@ -808,8 +838,10 @@ using namespace detail;
         }
     };
 
-    Account::Account(std::string cachePath) : impl(std::make_unique<Impl>(auth::TokenStore::Open(cachePath))) {}
-    Account::Account(std::shared_ptr<auth::TokenStore> store) : impl(std::make_unique<Impl>(std::move(store))) {}
+    Account::Account(std::string cachePath)
+        : impl(std::make_unique<Impl>(auth::TokenStore::Open(cachePath))) {}
+    Account::Account(std::shared_ptr<auth::TokenStore> store)
+        : impl(std::make_unique<Impl>(std::move(store))) {}
     Account::~Account() = default;
 
     bool Account::HasSavedLogin() const {
@@ -902,8 +934,9 @@ using namespace detail;
         out = {};
         Impl& s = *impl;
         Log("auth", "contacting Xbox Live...");
-        auto discovery =
-            std::async(std::launch::async, [&s, &gameVersion] { return s.Discover(gameVersion); });
+        auto discovery = std::async(std::launch::async, [&s, &gameVersion] {
+            return s.Discover(gameVersion);
+        });
         std::string ensureError;
         const bool tokensReady = s.EnsureSisu(ensureError);
         struct Chain {

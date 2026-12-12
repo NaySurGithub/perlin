@@ -65,7 +65,9 @@ namespace perlin {
         void Quit() override;
 
     private:
-        services::AccountService& Service() { return *appServices.accounts; }
+        services::AccountService& Service() {
+            return *appServices.accounts;
+        }
 
         servers::ServerBrowser& serverBrowser;
         AppServices& appServices;

@@ -27,7 +27,7 @@ namespace perlin {
             return (c & 0xFF00FF00u) | ((c >> 16) & 0xFFu) | ((c & 0xFFu) << 16);
         }
 
-}
+    }
     void ModHost::ApplyModDebugLines(std::vector<std::string>& left, std::vector<std::string>& right) {
         std::lock_guard lock(modHooks.mutex);
         for (const auto& [plugin, d] : modHooks.debug) {
@@ -150,7 +150,9 @@ namespace perlin {
             e.skin = cached;
         }
         if (composedModSkins.size() > 256)
-            std::erase_if(composedModSkins, [](const auto& pair) { return pair.second.use_count() == 1; });
+            std::erase_if(composedModSkins, [](const auto& pair) {
+                return pair.second.use_count() == 1;
+            });
     }
 
     void ModHost::PrepareModRender(entity::EntityRenderer::FrameIn& in) {
@@ -161,7 +163,9 @@ namespace perlin {
         modFrameTypeStyles.clear();
         std::lock_guard lock(modHooks.mutex);
         for (auto& [plugin, rules] : modHooks.entities) {
-            std::erase_if(rules, [&](const auto& r) { return now >= r.second.until; });
+            std::erase_if(rules, [&](const auto& r) {
+                return now >= r.second.until;
+            });
             for (const auto& [key, rule] : rules) {
                 const abi::EntityOverride& o = rule.rule;
                 entity::EntityRenderer::FrameIn::ModStyle style;
@@ -177,7 +181,9 @@ namespace perlin {
                     modFrameTypeStyles[o.type] = std::move(style);
             }
         }
-        std::erase_if(modHooks.entities, [](const auto& p) { return p.second.empty(); });
+        std::erase_if(modHooks.entities, [](const auto& p) {
+            return p.second.empty();
+        });
         PrepareModBones(in);
         if (!modFrameStyles.empty() || !modFrameTypeStyles.empty())
             in.modStyle =
@@ -189,7 +195,9 @@ namespace perlin {
                 return nullptr;
             };
 
-        std::erase_if(modHooks.meshes, [&](const auto& m) { return now >= m.second.until; });
+        std::erase_if(modHooks.meshes, [&](const auto& m) {
+            return now >= m.second.until;
+        });
         for (const auto& [key, mesh] : modHooks.meshes) {
             const abi::WorldMeshData& m = mesh.data;
             if (m.triangles.empty())
@@ -212,7 +220,9 @@ namespace perlin {
         if (!modFrameMeshes.empty())
             in.modMeshes = &modFrameMeshes;
 
-        std::erase_if(modHooks.attachedMeshes, [&](const auto& m) { return now >= m.second.until; });
+        std::erase_if(modHooks.attachedMeshes, [&](const auto& m) {
+            return now >= m.second.until;
+        });
         for (const auto& [key, mesh] : modHooks.attachedMeshes) {
             const abi::EntityMeshData& m = mesh.data;
             if (m.triangles.empty())
@@ -494,8 +504,9 @@ namespace perlin {
             if (modHooks.customOpen && modHooks.customOwner == owner) {
                 const bool tab = deps.input.IsKeyDown(Key::Tab),
                            action = deps.input.IsKeyDown(Key::Enter) || deps.input.IsKeyDown(Key::Space);
-                auto it = std::find_if(buttons.begin(), buttons.end(),
-                                       [&](const auto& b) { return b.def.id == modHooks.customFocus; });
+                auto it = std::find_if(buttons.begin(), buttons.end(), [&](const auto& b) {
+                    return b.def.id == modHooks.customFocus;
+                });
                 if (tab && !modHooks.customTabDown && !buttons.empty()) {
                     if (deps.input.IsKeyDown(Key::Shift))
                         it = it == buttons.begin() || it == buttons.end() ? std::prev(buttons.end())

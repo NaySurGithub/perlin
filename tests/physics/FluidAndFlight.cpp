@@ -105,7 +105,9 @@ void CheckFluidAndFlight() {
 
     {
         TestWorld empty;
-        empty.fn = [](int, int, int) { return BlockShape{}; };
+        empty.fn = [](int, int, int) {
+            return BlockShape{};
+        };
         Input input;
         input.jump = true;
         input.gravity.hasGravity = false;
@@ -149,7 +151,9 @@ void CheckFluidAndFlight() {
 
     {
         TestWorld empty;
-        empty.fn = [](int, int, int) { return BlockShape{}; };
+        empty.fn = [](int, int, int) {
+            return BlockShape{};
+        };
         State state;
         state.vx = 1;
         state.stuckX = std::bit_cast<float>(uint32_t{1});
@@ -203,7 +207,9 @@ void CheckFluidAndFlight() {
         state = {};
         Step(state, input, attr, web);
         CHECK(state.stuckX == 0 && state.stuckY == 0 && state.stuckZ == 0);
-        web.ready = [](int, int) { return false; };
+        web.ready = [](int, int) {
+            return false;
+        };
         state = {};
         input.flying = false;
         input.creativeFlight = false;
@@ -213,7 +219,9 @@ void CheckFluidAndFlight() {
 
     {
         TestWorld empty;
-        empty.fn = [](int, int, int) { return BlockShape{}; };
+        empty.fn = [](int, int, int) {
+            return BlockShape{};
+        };
         State state;
         Attributes effects;
         effects.levitation = 1;
@@ -250,7 +258,9 @@ void CheckFluidAndFlight() {
         // Slow Falling therefore does not replace gravity during upward jump travel, or
         // after a floor/ceiling collision has resolved the vertical velocity to zero.
         TestWorld ground;
-        ground.fn = [](int, int y, int) { return y == 0 ? Full() : BlockShape{}; };
+        ground.fn = [](int, int y, int) {
+            return y == 0 ? Full() : BlockShape{};
+        };
         State normal;
         normal.x = normal.z = 0.5;
         normal.y = 1;
@@ -286,7 +296,9 @@ void CheckFluidAndFlight() {
         CHECK(landing.fallDistance == 0);
 
         TestWorld ceiling;
-        ceiling.fn = [](int, int y, int) { return y == 0 || y == 3 ? Full() : BlockShape{}; };
+        ceiling.fn = [](int, int y, int) {
+            return y == 0 || y == 3 ? Full() : BlockShape{};
+        };
         State blocked = landing;
         CHECK(Step(blocked, jump, slowAttributes, ceiling));
         CHECK(blocked.verticalCollision && !blocked.onGround && Near(blocked.y, 1.2, 0.000001));
@@ -332,7 +344,9 @@ void CheckFluidAndFlight() {
 
     {
         TestWorld empty;
-        empty.fn = [](int, int, int) { return BlockShape{}; };
+        empty.fn = [](int, int, int) {
+            return BlockShape{};
+        };
         State state;
         state.vx = 100;
         Step(state, Input{}, attr, empty);
@@ -349,7 +363,9 @@ void CheckFluidAndFlight() {
 
     {
         TestWorld wall;
-        wall.fn = [](int x, int, int) { return x == 1 ? Full() : BlockShape{}; };
+        wall.fn = [](int x, int, int) {
+            return x == 1 ? Full() : BlockShape{};
+        };
         State blocked;
         blocked.x = 0.5;
         blocked.vx = 1;
@@ -358,7 +374,9 @@ void CheckFluidAndFlight() {
         Input input;
         input.gravity.hasGravity = false;
         Step(blocked, input, attr, wall);
-        wall.ready = [](int x, int) { return x >= 0; };
+        wall.ready = [](int x, int) {
+            return x >= 0;
+        };
         Step(preserved, input, attr, wall);
         CHECK(blocked.vx == 0);
         CHECK(preserved.vx == static_cast<double>(0.91f));
@@ -387,7 +405,9 @@ void CheckFluidAndFlight() {
 
     {
         TestWorld empty;
-        empty.fn = [](int, int, int) { return BlockShape{}; };
+        empty.fn = [](int, int, int) {
+            return BlockShape{};
+        };
         State state;
         state.fallDistance = 11.25f;
         Input gliding;
@@ -422,7 +442,9 @@ void CheckFluidAndFlight() {
         // Glide applies its own drag before collision; the later levitation system
         // acts on the resolved vertical velocity without ordinary vertical drag.
         TestWorld ceiling;
-        ceiling.fn = [](int, int y, int) { return y == 65 ? Full() : BlockShape{}; };
+        ceiling.fn = [](int, int y, int) {
+            return y == 65 ? Full() : BlockShape{};
+        };
         State state;
         state.x = state.z = 0.5;
         state.y = 64.25;
@@ -439,8 +461,12 @@ void CheckFluidAndFlight() {
 
     {
         TestWorld loaded;
-        loaded.fn = [](int, int, int) { return BlockShape{}; };
-        loaded.ready = [](int x, int) { return x == 0; };
+        loaded.fn = [](int, int, int) {
+            return BlockShape{};
+        };
+        loaded.ready = [](int x, int) {
+            return x == 0;
+        };
         State state;
         state.x = 15.5;
         state.z = 8;
@@ -452,7 +478,9 @@ void CheckFluidAndFlight() {
         CHECK(state.x < 16);
         CHECK(state.horizontalCollision);
         CHECK(state.vx == static_cast<double>(0.91f));
-        loaded.ready = [](int, int) { return true; };
+        loaded.ready = [](int, int) {
+            return true;
+        };
         Step(state, input, attr, loaded);
         CHECK(state.x > 16);
         CHECK(!state.horizontalCollision);
@@ -460,7 +488,9 @@ void CheckFluidAndFlight() {
 
     {
         TestWorld bounded;
-        bounded.fn = [](int, int, int) { return BlockShape{}; };
+        bounded.fn = [](int, int, int) {
+            return BlockShape{};
+        };
         bounded.limits = {-64, 320};
         State state;
         state.x = state.z = 8;
@@ -518,5 +548,4 @@ void CheckFluidAndFlight() {
         CHECK(state.x < 0.5);
         CHECK(state.vx == 0);
     }
-
 }

@@ -35,7 +35,9 @@ int main(int argc, char** argv) {
             std::string extra;
             if (row >> extra)
                 return 1;
-            const auto f = [&](int index) { return std::bit_cast<float>(words[index]); };
+            const auto f = [&](int index) {
+                return std::bit_cast<float>(words[index]);
+            };
             const auto check = [&](float actual, int expected) {
                 const auto got = std::bit_cast<uint32_t>(actual);
                 if (got != words[expected]) {

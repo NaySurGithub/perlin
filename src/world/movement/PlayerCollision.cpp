@@ -38,96 +38,99 @@ namespace perlin::physics {
             return Cell::Water;
         return shape.isAir && shape.Empty() ? Cell::Air : Cell::Other;
     }
-namespace collision {
-namespace {
-        constexpr float kFloatEps = 1.1920929e-7f;
-        struct ShapeMetadata {
-            uint8_t surface;
-            bool preserveHorizontalMotion;
-            bool hasBlock;
-            bds::BlockPosition position;
-        };
+    namespace collision {
+        namespace {
+            constexpr float kFloatEps = 1.1920929e-7f;
+            struct ShapeMetadata {
+                uint8_t surface;
+                bool preserveHorizontalMotion;
+                bool hasBlock;
+                bds::BlockPosition position;
+            };
 
-        void Gather(const World& world, const Box& region, std::vector<Box>& out,
-                    std::vector<ShapeMetadata>* metadata = nullptr, const Box* actorBox = nullptr,
-                    bool fallThrough = false, float fallDistance = 0, bool canStandOnSnow = false) {
-            out.clear();
-            if (metadata)
-                metadata->clear();
-            const auto nativeRegion = CollisionBox(region);
-            bds::CollectUnavailableChunkBarriers(
-                nativeRegion,
-                [&](int32_t x, int32_t z) {
-                    return bds::ChunkCollisionState{world.CollisionChunkReady(x, z)};
-                },
-                [&](const bds::CollisionBox& box) {
-                    out.push_back({box[0], box[1], box[2], box[3], box[4], box[5]});
-                    if (metadata)
-                        metadata->push_back({0, true, false, {}});
-                });
-            bds::CollectTerrainCells(
-                nativeRegion, world.CollisionHeightLimits(),
-                [&](int32_t x, int32_t z) { return world.CollisionColumnPresent(x, z); },
-                [&](int32_t x, int32_t y, int32_t z) {
-                    BlockShape shape = world.CollisionQuery(x, y, z);
-                    const bds::BlockPosition position{x, y, z};
-                    if (shape.scaffoldingStability >= 0 && actorBox &&
-                        bds::ScaffoldingSupports(CollisionBox(*actorBox), position,
-                                                 shape.scaffoldingStability, fallThrough)) {
-                        shape.boxes.push_back({0, 0, 0, 1, 1, 1});
-                    }
-                    if (shape.powderSnow && actorBox) {
-                        const float height = bds::PowderSnowSupportHeight(
-                            static_cast<float>(actorBox->y0), static_cast<float>(y) + 1.0f, fallThrough,
-                            fallDistance, canStandOnSnow);
-                        if (height > 0)
-                            shape.boxes.push_back({0, 0, 0, 1, height, 1});
-                    }
-                    const auto offset = shape.randomOffset
-                                            ? bds::GenerateBlockOffset(*shape.randomOffset, position)
-                                            : bds::Float3{};
-                    const auto origin = bds::BlockCollisionOrigin(offset, position);
-                    for (const auto& local : shape.boxes) {
-                        const auto box = bds::TranslateBlockCollisionShape(CollisionBox(local), origin);
-                        if (bds::AcceptBlockCollisionShape(box, &nativeRegion)) {
-                            out.push_back({box[0], box[1], box[2], box[3], box[4], box[5]});
-                            if (metadata)
-                                metadata->push_back({shape.surface, false, true, {x, y, z}});
+            void Gather(const World& world, const Box& region, std::vector<Box>& out,
+                        std::vector<ShapeMetadata>* metadata = nullptr, const Box* actorBox = nullptr,
+                        bool fallThrough = false, float fallDistance = 0, bool canStandOnSnow = false) {
+                out.clear();
+                if (metadata)
+                    metadata->clear();
+                const auto nativeRegion = CollisionBox(region);
+                bds::CollectUnavailableChunkBarriers(
+                    nativeRegion,
+                    [&](int32_t x, int32_t z) {
+                        return bds::ChunkCollisionState{world.CollisionChunkReady(x, z)};
+                    },
+                    [&](const bds::CollisionBox& box) {
+                        out.push_back({box[0], box[1], box[2], box[3], box[4], box[5]});
+                        if (metadata)
+                            metadata->push_back({0, true, false, {}});
+                    });
+                bds::CollectTerrainCells(
+                    nativeRegion, world.CollisionHeightLimits(),
+                    [&](int32_t x, int32_t z) {
+                        return world.CollisionColumnPresent(x, z);
+                    },
+                    [&](int32_t x, int32_t y, int32_t z) {
+                        BlockShape shape = world.CollisionQuery(x, y, z);
+                        const bds::BlockPosition position{x, y, z};
+                        if (shape.scaffoldingStability >= 0 && actorBox &&
+                            bds::ScaffoldingSupports(CollisionBox(*actorBox), position,
+                                                     shape.scaffoldingStability, fallThrough)) {
+                            shape.boxes.push_back({0, 0, 0, 1, 1, 1});
                         }
-                    }
-                },
-                [&](const bds::CollisionBox& box) {
-                    out.push_back({box[0], box[1], box[2], box[3], box[4], box[5]});
-                    if (metadata)
-                        metadata->push_back({0, false, false, {}});
-                });
-        }
-
-        template <class Emit>
-        void CollectEntityBoxes(const World& world, const bds::CollisionBox& region, Emit&& emit) {
-            const auto* entities = world.CollisionEntityBoxes();
-            if (!entities)
-                return;
-            bds::CollisionBox grown;
-            for (int axis = 0; axis < 3; ++axis) {
-                const float low = bds::detail::Round(region[axis] + -0.25f);
-                const float high = bds::detail::Round(region[axis + 3] + 0.25f);
-                grown[axis] = low < high ? low : high;
-                grown[axis + 3] = low > high ? low : high;
+                        if (shape.powderSnow && actorBox) {
+                            const float height = bds::PowderSnowSupportHeight(
+                                static_cast<float>(actorBox->y0), static_cast<float>(y) + 1.0f, fallThrough,
+                                fallDistance, canStandOnSnow);
+                            if (height > 0)
+                                shape.boxes.push_back({0, 0, 0, 1, height, 1});
+                        }
+                        const auto offset = shape.randomOffset
+                                                ? bds::GenerateBlockOffset(*shape.randomOffset, position)
+                                                : bds::Float3{};
+                        const auto origin = bds::BlockCollisionOrigin(offset, position);
+                        for (const auto& local : shape.boxes) {
+                            const auto box = bds::TranslateBlockCollisionShape(CollisionBox(local), origin);
+                            if (bds::AcceptBlockCollisionShape(box, &nativeRegion)) {
+                                out.push_back({box[0], box[1], box[2], box[3], box[4], box[5]});
+                                if (metadata)
+                                    metadata->push_back({shape.surface, false, true, {x, y, z}});
+                            }
+                        }
+                    },
+                    [&](const bds::CollisionBox& box) {
+                        out.push_back({box[0], box[1], box[2], box[3], box[4], box[5]});
+                        if (metadata)
+                            metadata->push_back({0, false, false, {}});
+                    });
             }
-            for (const Box& entity : *entities) {
-                const auto box = CollisionBox(entity);
-                if (box[0] < grown[3] && grown[0] < box[3] && box[1] < grown[4] && grown[1] < box[4] &&
-                    box[2] < grown[5] && grown[2] < box[5])
-                    emit(box);
-            }
-        }
 
-}
+            template <class Emit>
+            void CollectEntityBoxes(const World& world, const bds::CollisionBox& region, Emit&& emit) {
+                const auto* entities = world.CollisionEntityBoxes();
+                if (!entities)
+                    return;
+                bds::CollisionBox grown;
+                for (int axis = 0; axis < 3; ++axis) {
+                    const float low = bds::detail::Round(region[axis] + -0.25f);
+                    const float high = bds::detail::Round(region[axis + 3] + 0.25f);
+                    grown[axis] = low < high ? low : high;
+                    grown[axis + 3] = low > high ? low : high;
+                }
+                for (const Box& entity : *entities) {
+                    const auto box = CollisionBox(entity);
+                    if (box[0] < grown[3] && grown[0] < box[3] && box[1] < grown[4] && grown[1] < box[4] &&
+                        box[2] < grown[5] && grown[2] < box[5])
+                        emit(box);
+                }
+            }
+
+        }
         bool NoCollision(const World& world, const Box& box, std::vector<Box>& scratch) {
             Gather(world, box, scratch);
-            CollectEntityBoxes(world, CollisionBox(box),
-                               [&](const bds::CollisionBox& b) { scratch.push_back(PhysicsBox(b)); });
+            CollectEntityBoxes(world, CollisionBox(box), [&](const bds::CollisionBox& b) {
+                scratch.push_back(PhysicsBox(b));
+            });
             for (const Box& b : scratch)
                 if (b.Intersects(box))
                     return false;
@@ -263,8 +266,8 @@ namespace {
             return {motion.x, motion.y, motion.z};
         }
 
-}
-using namespace collision;
+    }
+    using namespace collision;
     Box Box::Expand(double dx, double dy, double dz) const {
         Box b = *this;
         (dx < 0 ? b.x0 : b.x1) += dx;

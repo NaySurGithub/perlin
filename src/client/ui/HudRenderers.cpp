@@ -809,13 +809,15 @@ namespace perlin::ui {
     }
 
     void AppendJavaAttackIndicator(const HudState& s, SceneDoc& doc) {
-        if (!s.visible || s.javaAttackIndicator < 0) return;
+        if (!s.visible || s.javaAttackIndicator < 0)
+            return;
         SceneWriter w;
         const float x = std::floor(s.guiW * .5f) - 8, y = std::floor(s.guiH * .5f) + 9;
         w.Rect(x, y, 16, 4, 99, .12f, .12f, .12f, .8f);
         if (s.javaAttackIndicator > 0)
             w.Rect(x, y, static_cast<float>(s.javaAttackIndicator), 4, 99, 1, 1, 1, .9f);
-        for (auto& node : w.Nodes()) doc.scene.nodes.push_back(std::move(node));
+        for (auto& node : w.Nodes())
+            doc.scene.nodes.push_back(std::move(node));
     }
 
     void AppendScreenAnimation(const HudState& s, SceneDoc& doc) {
@@ -866,21 +868,49 @@ namespace perlin::ui {
                 moved.ay -= dy;
             });
         };
-        Reg("heart_renderer", [s](const LNode& n, SceneWriter& w) { Hearts(*s, n, w); });
-        Reg("armor_renderer", [s](const LNode& n, SceneWriter& w) { Armor(*s, n, w); });
-        Reg("hunger_renderer", [s](const LNode& n, SceneWriter& w) { Hunger(*s, n, w); });
-        Reg("bubbles_renderer", [s](const LNode& n, SceneWriter& w) { Bubbles(*s, n, w); });
-        Reg("hotbar_renderer", [s](const LNode& n, SceneWriter& w) { Hotbar(*s, n, w); });
-        Reg("hotbar_slots_renderer", [s](const LNode& n, SceneWriter& w) { HotbarSlots(*s, n, w); });
-        Reg("inventory_item_renderer", [s](const LNode& n, SceneWriter& w) { InventoryItem(*s, n, w); });
-        Reg("debug_renderer", [s](const LNode& n, SceneWriter& w) { Debug(*s, n, w); });
-        Reg("chat_renderer", [s](const LNode& n, SceneWriter& w) { Chat(*s, n, w); });
-        Reg("java_sidebar_renderer", [s](const LNode& n, SceneWriter& w) { JavaSidebar(*s, n, w); });
-        Reg("subtitle_renderer", [s](const LNode& n, SceneWriter& w) { Subtitles(*s, n, w); });
+        Reg("heart_renderer", [s](const LNode& n, SceneWriter& w) {
+            Hearts(*s, n, w);
+        });
+        Reg("armor_renderer", [s](const LNode& n, SceneWriter& w) {
+            Armor(*s, n, w);
+        });
+        Reg("hunger_renderer", [s](const LNode& n, SceneWriter& w) {
+            Hunger(*s, n, w);
+        });
+        Reg("bubbles_renderer", [s](const LNode& n, SceneWriter& w) {
+            Bubbles(*s, n, w);
+        });
+        Reg("hotbar_renderer", [s](const LNode& n, SceneWriter& w) {
+            Hotbar(*s, n, w);
+        });
+        Reg("hotbar_slots_renderer", [s](const LNode& n, SceneWriter& w) {
+            HotbarSlots(*s, n, w);
+        });
+        Reg("inventory_item_renderer", [s](const LNode& n, SceneWriter& w) {
+            InventoryItem(*s, n, w);
+        });
+        Reg("debug_renderer", [s](const LNode& n, SceneWriter& w) {
+            Debug(*s, n, w);
+        });
+        Reg("chat_renderer", [s](const LNode& n, SceneWriter& w) {
+            Chat(*s, n, w);
+        });
+        Reg("java_sidebar_renderer", [s](const LNode& n, SceneWriter& w) {
+            JavaSidebar(*s, n, w);
+        });
+        Reg("subtitle_renderer", [s](const LNode& n, SceneWriter& w) {
+            Subtitles(*s, n, w);
+        });
         emitter.Register("fire_renderer", [](const LNode&, SceneWriter&) {});
-        Reg("progress_bar_renderer", [s](const LNode& n, SceneWriter& w) { ProgressBar(*s, n, w); });
-        Reg("locator_bar", [s](const LNode& n, SceneWriter& w) { LocatorBar(*s, n, w); });
-        Reg("mob_effects_renderer", [s](const LNode& n, SceneWriter& w) { MobEffects(*s, n, w); });
+        Reg("progress_bar_renderer", [s](const LNode& n, SceneWriter& w) {
+            ProgressBar(*s, n, w);
+        });
+        Reg("locator_bar", [s](const LNode& n, SceneWriter& w) {
+            LocatorBar(*s, n, w);
+        });
+        Reg("mob_effects_renderer", [s](const LNode& n, SceneWriter& w) {
+            MobEffects(*s, n, w);
+        });
         emitter.Register("hud_player_renderer", [](const LNode& n, SceneWriter&) {
             HudPlayerRect() = {n.ax, n.ay, n.w, n.h, true};
         });

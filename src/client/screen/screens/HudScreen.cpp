@@ -137,8 +137,9 @@ namespace perlin::screen {
         }
 
         std::string LowerAscii(std::string v) {
-            std::ranges::transform(v, v.begin(),
-                                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            std::ranges::transform(v, v.begin(), [](unsigned char c) {
+                return static_cast<char>(std::tolower(c));
+            });
             return v;
         }
     }
@@ -364,8 +365,9 @@ namespace perlin::screen {
             s.tabHeader = std::move(decoration.first);
             s.tabFooter = std::move(decoration.second);
         } else {
-            std::ranges::stable_sort(players, {},
-                                     [](const GameSession::TabPlayer& p) { return LowerAscii(p.name); });
+            std::ranges::stable_sort(players, {}, [](const GameSession::TabPlayer& p) {
+                return LowerAscii(p.name);
+            });
         }
         for (const GameSession::TabPlayer& p : players) {
             std::string key = "default";

@@ -55,7 +55,7 @@ namespace perlin::entity {
     using attachable::Pose;
     using molang::Value;
 
-namespace {
+    namespace {
         void StyleFromMaterial(UiDraw& draw, const char* name) {
             const std::string_view materialName(name);
             if (materialName.starts_with("particles_"))
@@ -192,7 +192,9 @@ namespace {
             ParticleBatchPool& pool;
             std::vector<ParticleQuadInstance> quads;
             explicit Batch(ParticleBatchPool& p) : pool(p), quads(p.Acquire()) {}
-            ~Batch() { pool.Release(std::move(quads)); }
+            ~Batch() {
+                pool.Release(std::move(quads));
+            }
             Batch(const Batch&) = delete;
             Batch& operator=(const Batch&) = delete;
         };
@@ -493,7 +495,9 @@ namespace {
             bgI.clear();
             textI.clear();
             glyphI.clear();
-            const auto corner = [&](float x, float y) { return right * (x * kScale) + up * (-y * kScale); };
+            const auto corner = [&](float x, float y) {
+                return right * (x * kScale) + up * (-y * kScale);
+            };
 
             const auto quad = [&](std::vector<UiVertex>& vv, std::vector<uint32_t>& ii, float x0, float y0,
                                   float x1, float y1, float u0, float v0, float u1, float v1, uint32_t color,

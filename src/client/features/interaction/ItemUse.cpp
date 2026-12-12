@@ -88,7 +88,7 @@ namespace perlin::interaction {
         const bool holdsBlock = holdsItem && held.blockRuntimeId != 0;
         const int32_t placeRuntime =
             !holdsBlock ? 0
-            : java      ? static_cast<int32_t>(held.blockRuntimeId)
+            : java ? static_cast<int32_t>(held.blockRuntimeId)
                    : blockPalette.PlacementRuntimeId(held.name, static_cast<int32_t>(held.blockRuntimeId));
         blockuse::Use use = blockuse::Use::Nothing;
         int dest[3] = {0, 0, 0};
@@ -371,8 +371,7 @@ namespace perlin::interaction {
             aimInteracts = !loaded || (blockuse::IsInteractive(blockPalette.Name(id)) && !player.Sneaking());
         } else if (aimHit.kind == AimHit::Kind::Entity) {
             entity::Entity target;
-            aimInteracts = !live.Entities().Find(aimHit.entity, target) ||
-                           frame::TakesItemUse(target.type);
+            aimInteracts = !live.Entities().Find(aimHit.entity, target) || frame::TakesItemUse(target.type);
         }
         // An unobstructed bow draw starts before the first movement tick, like
         // eating. Block and entity interactions retain their existing precedence.
@@ -380,8 +379,7 @@ namespace perlin::interaction {
                              name == "minecraft:bow" && aimHit.kind == AimHit::Kind::None &&
                              !useRestartBlocked && detail::HasAmmo(hudState, &live, name) &&
                              live.CanStartUsingHeldItem(false) && !live.HeldItemUseOnCooldown();
-        if (use && !usingItem && (eating || bowDraw) && !aimInteracts &&
-            inputManager.Pressed(Action::Use) &&
+        if (use && !usingItem && (eating || bowDraw) && !aimInteracts && inputManager.Pressed(Action::Use) &&
             !dispatchModInteract(abi::InteractKind::UseItem, 0, 0, 0, 0, 0)) {
             const float eye[3] = {static_cast<float>(camera.x), static_cast<float>(camera.y),
                                   static_cast<float>(camera.z)};
@@ -433,7 +431,8 @@ namespace perlin::interaction {
     }
 
     void Player::UpdateHeldItemMovement(bool active, const std::string& name, GameSession& live) {
-        const bool shieldSlow = (live.IsJava1122() || (OffhandExperiment() && live.previewOffhand)) && name == "minecraft:shield";
+        const bool shieldSlow =
+            (live.IsJava1122() || (OffhandExperiment() && live.previewOffhand)) && name == "minecraft:shield";
         CustomItemDef custom;
         const bool customUse = serverBlocks.Item(name, custom) && custom.useTicks > 0;
         player.SetFovItemUse(active && name == "minecraft:bow", active && name == "minecraft:spyglass");
@@ -454,7 +453,8 @@ namespace perlin::interaction {
             if (held.name == "minecraft:splash_potion")
                 return 0;
             return (ui::IsFood(held.name) || held.name == "minecraft:milk_bucket" ||
-                    held.name == "minecraft:potion" || (live.IsJava1122() && held.name == "minecraft:chorus_fruit"))
+                    held.name == "minecraft:potion" ||
+                    (live.IsJava1122() && held.name == "minecraft:chorus_fruit"))
                        ? 32
                        : 0;
         }

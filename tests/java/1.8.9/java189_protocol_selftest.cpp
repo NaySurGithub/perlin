@@ -80,7 +80,9 @@ int main() {
                 sections++;
                 Check(cells[0] == (y == 0 ? 0x12 : y == 2 ? 0x32 : 0));
             },
-            [&](auto b) { biome = b.size() == 256 && b.back() == 42; }));
+            [&](auto b) {
+                biome = b.size() == 256 && b.back() == 42;
+            }));
         Check(sections == 16 && biome && r.Remaining() == 0);
         col.pop_back();
         Reader bad{col};

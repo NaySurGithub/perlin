@@ -62,15 +62,19 @@ namespace perlin {
             FinishLoadingIfReady();
         if (initializedSent && spawnPlacementPending && (!spawnPlacementNeedsPose || spawnPoseConfirmed)) {
             const auto current = GetPose();
-            if (current.known && session::TerrainFootprintReady(current.x, current.z, 0.5,
-                    [&](int cx, int cz) { return ColumnSettled(cx, cz) && netLevel.ColumnReady(cx, cz); })) {
+            if (current.known &&
+                session::TerrainFootprintReady(current.x, current.z, 0.5, [&](int cx, int cz) {
+                    return ColumnSettled(cx, cz) && netLevel.ColumnReady(cx, cz);
+                })) {
                 spawnPlacementPending = false;
                 Log("bedrock", "spawn terrain ready at ({},{},{})", current.x, current.y, current.z);
             }
         }
         if (!IsReplay() && state == State::InGame && startGameSeen &&
-            lastRequestedChunkRadius.load() != session::RequestedStreamingRadius(
-                chunkRadius, bedrockSession.net && bedrockSession.net->IsLocalLoopback(), initializedSent.load()))
+            lastRequestedChunkRadius.load() !=
+                session::RequestedStreamingRadius(chunkRadius,
+                                                  bedrockSession.net && bedrockSession.net->IsLocalLoopback(),
+                                                  initializedSent.load()))
             SendRequestChunkRadius();
         if (dimAckPending) {
             const auto destination = GetPose();
@@ -78,15 +82,16 @@ namespace perlin {
             // Perlite resumes interactions after the ack. Wait for the
             // destination columns intersecting the player's collision footprint.
             const bool ready = destination.known &&
-                session::TerrainFootprintReady(destination.x, destination.z, local ? 0.5 : 16.0,
-                    [&](int cx, int cz) {
-                        return ColumnSettled(cx, cz) && (!local || netLevel.HasChunk(cx, cz));
-                    });
+                               session::TerrainFootprintReady(
+                                   destination.x, destination.z, local ? 0.5 : 16.0, [&](int cx, int cz) {
+                                       return ColumnSettled(cx, cz) && (!local || netLevel.HasChunk(cx, cz));
+                                   });
             if (ready || std::chrono::steady_clock::now() - dimAckSince > std::chrono::seconds(4))
                 FinishDimensionChange();
         }
-        if (!replayMode && state == State::InGame && !transferring && !transferRequested && !networkStats.diagLostLogged &&
-            networkStats.lastPacketMs.load() != 0 && bedrockSession.net && !bedrockSession.net->HasLivenessTimeout()) {
+        if (!replayMode && state == State::InGame && !transferring && !transferRequested &&
+            !networkStats.diagLostLogged && networkStats.lastPacketMs.load() != 0 && bedrockSession.net &&
+            !bedrockSession.net->HasLivenessTimeout()) {
             const int64_t nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
                                       std::chrono::steady_clock::now().time_since_epoch())
                                       .count();
@@ -123,12 +128,16 @@ namespace perlin {
                 if (state == State::Failed)
                     return;
             }
-            if (ChunkReceiveBackpressured()) return;
+            if (ChunkReceiveBackpressured())
+                return;
             // The decoder may still be preparing the final DisconnectPacket.
-            if (bedrockSession.batchPipeline.Active() && !bedrockSession.batchPipeline.Drained()) return;
+            if (bedrockSession.batchPipeline.Active() && !bedrockSession.batchPipeline.Drained())
+                return;
             if (!networkStats.diagLostLogged) {
                 networkStats.diagLostLogged = true;
-                const std::string why = bedrockSession.net->LastError().empty() ? "transport closed" : bedrockSession.net->LastError();
+                const std::string why = bedrockSession.net->LastError().empty()
+                                            ? "transport closed"
+                                            : bedrockSession.net->LastError();
                 Log("net", "CONNECTION LOST (transport closed) state={} lastError='{}' transport='{}'",
                     static_cast<int>(state.load()), lastError, why);
                 // During a normal transfer, the old connection may close. A
@@ -154,24 +163,34 @@ namespace perlin {
                     known = timeTotal >= 0;
                 }
                 Log("net", "5s: {} packets (last id {} {}), state={}, time {}, chunks={}",
-                    (n - networkStats.diagPrevPackets), networkStats.diagLastId.load(), PacketName(networkStats.diagLastId),
-                    static_cast<int>(state.load()), (known ? "known" : "UNKNOWN"), chunksReceived.load());
+                    (n - networkStats.diagPrevPackets), networkStats.diagLastId.load(),
+                    PacketName(networkStats.diagLastId), static_cast<int>(state.load()),
+                    (known ? "known" : "UNKNOWN"), chunksReceived.load());
                 const auto stats = bedrockSession.net->Stats();
-                const auto queue = receiveLatency.Read(), codec = codecLatency.Read(), dispatch = dispatchLatency.Read();
+                const auto queue = receiveLatency.Read(), codec = codecLatency.Read(),
+                           dispatch = dispatchLatency.Read();
                 LatencySamples txSnapshot;
-                { std::unique_lock lock(bedrockSession.txMutex, std::try_to_lock);
-                  if (lock.owns_lock()) txSnapshot = transmitLatency; }
+                {
+                    std::unique_lock lock(bedrockSession.txMutex, std::try_to_lock);
+                    if (lock.owns_lock())
+                        txSnapshot = transmitLatency;
+                }
                 const auto tx = txSnapshot.Read();
-                Log("net-latency", "rtt={}ms jitter={}ms route={} mtu={} retransmits={} sendQueued={} receiveQueued={} preparedQueued={} async={}",
+                Log("net-latency",
+                    "rtt={}ms jitter={}ms route={} mtu={} retransmits={} sendQueued={} receiveQueued={} preparedQueued={} async={}",
                     stats.rttMs, stats.jitterMs, stats.route, stats.mtu, stats.retransmits,
-                    stats.bufferedSendBytes, stats.bufferedReceiveBytes, bedrockSession.batchPipeline.PendingBytes(), bedrockSession.batchPipeline.Active() && !bedrockSession.batchPipeline.Drained());
-                Log("net-latency", "arrival-to-dispatch p50/p95/p99={}/{}/{}ms n={} codec={}/{}/{}ms dispatch={}/{}/{}ms tx={}/{}/{}ms",
+                    stats.bufferedSendBytes, stats.bufferedReceiveBytes,
+                    bedrockSession.batchPipeline.PendingBytes(),
+                    bedrockSession.batchPipeline.Active() && !bedrockSession.batchPipeline.Drained());
+                Log("net-latency",
+                    "arrival-to-dispatch p50/p95/p99={}/{}/{}ms n={} codec={}/{}/{}ms dispatch={}/{}/{}ms tx={}/{}/{}ms",
                     queue.p50, queue.p95, queue.p99, queue.count, codec.p50, codec.p95, codec.p99,
                     dispatch.p50, dispatch.p95, dispatch.p99, tx.p50, tx.p95, tx.p99);
                 networkStats.diagPrevPackets = n;
                 const uint64_t other = networkStats.otherSubClientPackets.load(std::memory_order_relaxed);
                 if (other != networkStats.diagPrevOtherSubClientPackets) {
-                    Log("net", "sub-client routing: ignored {} packets for unsupported sub-clients ({} total)",
+                    Log("net",
+                        "sub-client routing: ignored {} packets for unsupported sub-clients ({} total)",
                         other - networkStats.diagPrevOtherSubClientPackets, other);
                     networkStats.diagPrevOtherSubClientPackets = other;
                 }
@@ -185,15 +204,20 @@ namespace perlin {
                     line += " " + std::string(PacketName(pid)) + "=" + std::to_string(c);
                 Log("net", "totals by packet:{}", line);
                 Log("net", "latency requests={} replies={} failed={} txPackets={} initialized={}",
-                    networkStats.latencyRequests.load(), networkStats.latencyReplies.load(), networkStats.latencyReplyFailures.load(),
-                    networkStats.txPackets.load(), initializedSent.load());
+                    networkStats.latencyRequests.load(), networkStats.latencyReplies.load(),
+                    networkStats.latencyReplyFailures.load(), networkStats.txPackets.load(),
+                    initializedSent.load());
             }
         }
         PreparedBatch msg;
         const auto receiveStart = std::chrono::steady_clock::now();
         int handled = 0;
         const auto receiveBudget = std::chrono::milliseconds(
-            !Initialized() ? 12 : (bedrockSession.batchPipeline.PendingCount() >= 32 || bedrockSession.batchPipeline.PendingBytes() >= 1024 * 1024 ? 8 : 4));
+            !Initialized() ? 12
+                           : (bedrockSession.batchPipeline.PendingCount() >= 32 ||
+                                      bedrockSession.batchPipeline.PendingBytes() >= 1024 * 1024
+                                  ? 8
+                                  : 4));
         while (!Cancelled() && !ChunkReceiveBackpressured() && NextBatch(msg)) {
             HandleBatch(std::move(msg));
             if (state == State::Failed)
@@ -212,7 +236,8 @@ namespace perlin {
                 state = State::Failed;
             } else if (again.step == PackDownloader::Step::RequestChunk) {
                 for (const uint32_t index : again.chunks)
-                    if (!Send(proto::ResourcePackChunkRequestPacket{.packId = again.packId, .chunkIndex = index}))
+                    if (!Send(proto::ResourcePackChunkRequestPacket{.packId = again.packId,
+                                                                    .chunkIndex = index}))
                         Log("packs", "could not send retry for chunk {} of {}", index, again.packId);
             }
         }

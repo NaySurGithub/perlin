@@ -28,7 +28,9 @@ struct CarpetWorld : physics::World {
 struct FixtureWorld : physics::World {
     int kind = 0;
     std::vector<physics::Box> entities;
-    const std::vector<physics::Box>* CollisionEntityBoxes() const override { return &entities; }
+    const std::vector<physics::Box>* CollisionEntityBoxes() const override {
+        return &entities;
+    }
     physics::BlockShape Query(int x, int y, int z) const override {
         physics::BlockShape b;
         if (y == 0 && (kind != 3 || x == 0 && z == 0)) {
@@ -100,11 +102,15 @@ int main() {
               [&](int y, const auto& raw) {
                   if (y == 0) {
                       std::array<uint16_t, 4096> map{};
-                      ReorderSection(raw, map, [](auto x) { return x; });
+                      ReorderSection(raw, map, [](auto x) {
+                          return x;
+                      });
                       section = map[q] == 0x131;
                   }
               },
-              [&](auto raw) { biome = ExpandBiomes(raw)[q] == 42; },
+              [&](auto raw) {
+                  biome = ExpandBiomes(raw)[q] == 42;
+              },
               [&](int y, const auto& data) {
                   if (y == 0)
                       light = data[j] == ((j & 1) ? 0xca : 0x75);

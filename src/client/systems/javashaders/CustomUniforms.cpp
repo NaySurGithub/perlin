@@ -12,11 +12,11 @@
 #include <set>
 
 namespace perlin::jshader {
-        double Fract(double v) {
-            return v - std::floor(v);
-        }
+    double Fract(double v) {
+        return v - std::floor(v);
+    }
 
-namespace {
+    namespace {
         struct Value {
             double v[4] = {0, 0, 0, 0};
             int n = 1;
@@ -37,7 +37,9 @@ namespace {
 
         class Parser {
         public:
-            explicit Parser(const std::string& s) : src(s) { Next(); }
+            explicit Parser(const std::string& s) : src(s) {
+                Next();
+            }
             std::vector<Node> pool;
             int Parse() {
                 const int root = Expr();
@@ -116,9 +118,13 @@ namespace {
                 pos++;
             }
 
-            bool IsOp(const char* o) const { return cur.type == Lexer::T::Op && cur.text == o; }
+            bool IsOp(const char* o) const {
+                return cur.type == Lexer::T::Op && cur.text == o;
+            }
 
-            int Expr() { return Or(); }
+            int Expr() {
+                return Or();
+            }
             int Or() {
                 int l = And();
                 while (IsOp("||")) {
@@ -326,8 +332,8 @@ namespace {
             }
             return c.value;
         }
-        if (const size_t dot = name.find('.'); dot != std::string::npos && dot + 2 == name.size() &&
-                                               byName.contains(name.substr(0, dot))) {
+        if (const size_t dot = name.find('.');
+            dot != std::string::npos && dot + 2 == name.size() && byName.contains(name.substr(0, dot))) {
             const Value whole = Resolve(name.substr(0, dot));
             const char c = name[dot + 1];
             const int idx = (c == 'x' || c == 'r' || c == 's')   ? 0
@@ -392,7 +398,9 @@ namespace {
     Value CustomUniforms::Impl::Eval(Compiled& unit, int idx) {
         const Node& n = unit.pool[static_cast<size_t>(idx)];
         Value r;
-        auto num = [&](int child) { return Eval(unit, child).v[0]; };
+        auto num = [&](int child) {
+            return Eval(unit, child).v[0];
+        };
         switch (n.kind) {
         case Node::Kind::Number:
             r.v[0] = n.number;
@@ -463,7 +471,9 @@ namespace {
             a.reserve(n.children.size());
             for (int c : n.children)
                 a.push_back(num(c));
-            auto arg = [&](size_t i) { return i < a.size() ? a[i] : 0.0; };
+            auto arg = [&](size_t i) {
+                return i < a.size() ? a[i] : 0.0;
+            };
             if (f == "in") {
                 r.v[0] = 0;
                 for (size_t i = 1; i < a.size(); i++)
@@ -611,6 +621,5 @@ namespace {
             out[0] = out[0] != 0.0f ? 1.0f : 0.0f;
         return true;
     }
-
 
 }

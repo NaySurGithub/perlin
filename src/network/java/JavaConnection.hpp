@@ -28,15 +28,33 @@ namespace perlin::java {
         void Poll(const Receive& receive);
         bool Send(uint32_t id, std::span<const uint8_t> body = {});
         void Close();
-        State GetState() const { return state.load(); }
-        Version ProtocolVersion() const { return version; }
-        const std::string& Error() const { return error; }
-        const std::string& UUID() const { return uuid; }
-        const std::string& Username() const { return username; }
-        uint64_t TxBytes() const { return txBytes; }
-        uint64_t RxBytes() const { return rxBytes; }
-        uint64_t TxPackets() const { return txPackets; }
-        uint64_t RxPackets() const { return rxPackets; }
+        State GetState() const {
+            return state.load();
+        }
+        Version ProtocolVersion() const {
+            return version;
+        }
+        const std::string& Error() const {
+            return error;
+        }
+        const std::string& UUID() const {
+            return uuid;
+        }
+        const std::string& Username() const {
+            return username;
+        }
+        uint64_t TxBytes() const {
+            return txBytes;
+        }
+        uint64_t RxBytes() const {
+            return rxBytes;
+        }
+        uint64_t TxPackets() const {
+            return txPackets;
+        }
+        uint64_t RxPackets() const {
+            return rxPackets;
+        }
 
     private:
         struct Cipher;

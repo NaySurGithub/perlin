@@ -44,7 +44,9 @@ int main(int argc, char** argv) {
                     ++failures;
                 }
             };
-            const auto f = [&](int index) { return std::bit_cast<float>(words[index]); };
+            const auto f = [&](int index) {
+                return std::bit_cast<float>(words[index]);
+            };
             const float angle = f(0);
             if (kind == 'S') {
                 const float actual = Sine(angle);

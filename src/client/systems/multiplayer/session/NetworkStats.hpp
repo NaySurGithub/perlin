@@ -15,7 +15,7 @@
 #include <vector>
 
 namespace perlin::session {
-struct NetworkStats {
+    struct NetworkStats {
         std::atomic<uint64_t> diagPackets{0};
         std::atomic<uint64_t> otherSubClientPackets{0};
         std::atomic<int64_t> lastPacketMs{0};
@@ -32,5 +32,5 @@ struct NetworkStats {
         uint64_t diagPrevPackets = 0;
         uint64_t diagPrevOtherSubClientPackets = 0;
         bool diagLostLogged = false;
-};
+    };
 }

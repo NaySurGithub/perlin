@@ -7,8 +7,10 @@ namespace perlin::java {
     inline constexpr std::string_view kScheme1122 = "java+340://";
     inline TargetProtocol ProtocolForTarget(std::string_view s) {
         s = str::TrimView(s);
-        if (s.starts_with(kScheme1122)) return TargetProtocol::Java1122;
-        if (s.starts_with(kScheme)) return TargetProtocol::Java189;
+        if (s.starts_with(kScheme1122))
+            return TargetProtocol::Java1122;
+        if (s.starts_with(kScheme))
+            return TargetProtocol::Java189;
         return TargetProtocol::Bedrock;
     }
     inline bool IsTarget(std::string_view s) {
@@ -19,9 +21,12 @@ namespace perlin::java {
     }
     inline std::string_view Scheme(TargetProtocol protocol) {
         switch (protocol) {
-        case TargetProtocol::Java189: return kScheme;
-        case TargetProtocol::Java1122: return kScheme1122;
-        default: return {};
+        case TargetProtocol::Java189:
+            return kScheme;
+        case TargetProtocol::Java1122:
+            return kScheme1122;
+        default:
+            return {};
         }
     }
     inline std::string Address(std::string_view s) {

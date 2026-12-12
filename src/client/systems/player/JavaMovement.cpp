@@ -25,7 +25,7 @@
 #include "util/Log.hpp"
 
 namespace perlin {
-using namespace player_movement;
+    using namespace player_movement;
     void LocalPlayer::SyncJavaRotation(const Camera& camera) {
         // Another system (a mod, a server camera or the S08 path) moved the camera.
         if (camera.yaw != javaCameraYaw || camera.pitch != javaCameraPitch) {
@@ -109,9 +109,9 @@ using namespace player_movement;
         }
         const float sprintForward = physics::java189::InputForward(forward, sneak, usingItem);
         const auto updateSprint = modern ? physics::java1122::UpdateSprint : physics::java189::UpdateSprint;
-        if (updateSprint(
-                sprinting, javaSprintTicks, sprintTapTicks, prevSneakInput, prevForwardHigh, sprintForward,
-                state.onGround, state.horizontalCollision, sprint, !tooHungryToSprint, usingItem, blind))
+        if (updateSprint(sprinting, javaSprintTicks, sprintTapTicks, prevSneakInput, prevForwardHigh,
+                         sprintForward, state.onGround, state.horizontalCollision, sprint, !tooHungryToSprint,
+                         usingItem, blind))
             session.SetJavaSprintingAttribute(sprinting);
         bool flyChanged = sendStartFlying || sendStopFlying;
         if (session.MayFly() && !session.Spectator() && jump && !jumpHeld) {
@@ -152,8 +152,8 @@ using namespace player_movement;
             horseJumpPower = 0.0f;
         if (modern && !riding && !session.Spectator()) {
             const auto chest = session.JavaInventoryStack(6);
-            if (physics::java1122::CanStartElytra(jump, javaJumpInput, state.onGround, state.vy,
-                                                  flying, session.ServerGliding(), chest.id == 443 && chest.count > 0,
+            if (physics::java1122::CanStartElytra(jump, javaJumpInput, state.onGround, state.vy, flying,
+                                                  session.ServerGliding(), chest.id == 443 && chest.count > 0,
                                                   chest.damage))
                 session.SendJavaStartElytra();
         }
@@ -182,11 +182,15 @@ using namespace player_movement;
 
         std::optional<movement::MoveInput::JavaVehiclePose> vehiclePose;
         entity::Entity mount;
-        const bool javaBoatMounted = modern && riding && session.Entities().FindUnique(session.RidingUid(), mount) &&
+        const bool javaBoatMounted = modern && riding &&
+                                     session.Entities().FindUnique(session.RidingUid(), mount) &&
                                      mount.type == "minecraft:boat";
-        const bool driveBoat = javaBoatMounted && session.RidingAsDriver() && !asleep && !session.JavaCameraEntity();
-        if (!driveBoat) javaBoatRuntime = 0;
-        if (modern) rideSeatKnown = javaBoatMounted;
+        const bool driveBoat =
+            javaBoatMounted && session.RidingAsDriver() && !asleep && !session.JavaCameraEntity();
+        if (!driveBoat)
+            javaBoatRuntime = 0;
+        if (modern)
+            rideSeatKnown = javaBoatMounted;
         if (asleep || session.JavaCameraEntity()) {
             state.vx = state.vy = state.vz = 0;
             sprinting = false;
@@ -194,7 +198,8 @@ using namespace player_movement;
                 physics::java1122::ResizePose(state, world, false, true, false);
         } else if (javaBoatMounted) {
             if (driveBoat) {
-                const bool newMount = javaBoatRuntime != mount.runtimeId || javaBoatSpawn != mount.spawnSerial;
+                const bool newMount =
+                    javaBoatRuntime != mount.runtimeId || javaBoatSpawn != mount.spawnSerial;
                 if (newMount) {
                     javaBoat = {};
                     javaBoatRuntime = mount.runtimeId;
@@ -204,8 +209,11 @@ using namespace player_movement;
                     javaBoat.vz = mount.vel.z;
                 }
                 if (newMount || javaBoatCorrection != mount.javaVehicleCorrectionSerial) {
-                    javaBoat.x = mount.pos.x; javaBoat.y = mount.pos.y; javaBoat.z = mount.pos.z;
-                    javaBoat.yaw = mount.yaw; javaBoat.pitch = mount.pitch;
+                    javaBoat.x = mount.pos.x;
+                    javaBoat.y = mount.pos.y;
+                    javaBoat.z = mount.pos.z;
+                    javaBoat.yaw = mount.yaw;
+                    javaBoat.pitch = mount.pitch;
                     javaBoat.onGround = mount.onGround;
                     javaBoatCorrection = mount.javaVehicleCorrectionSerial;
                     javaBoat.medium = physics::java1122::SenseBoat(javaBoat, world).medium;
@@ -218,21 +226,32 @@ using namespace player_movement;
                     input.IsDown(Action::Forward) || forward > 0, input.IsDown(Action::Back) || forward < 0};
                 physics::java1122::TickBoat(javaBoat, rowing, bounded);
                 if (session.Entities().PredictJavaVehicle(mount.runtimeId, javaBoatCorrection,
-                        {javaBoat.x, javaBoat.y, javaBoat.z}, {javaBoat.vx, javaBoat.vy, javaBoat.vz},
-                        javaBoat.yaw, javaBoat.pitch, javaBoat.onGround)) {
+                                                          {javaBoat.x, javaBoat.y, javaBoat.z},
+                                                          {javaBoat.vx, javaBoat.vy, javaBoat.vz},
+                                                          javaBoat.yaw, javaBoat.pitch, javaBoat.onGround)) {
                     vehiclePose = movement::MoveInput::JavaVehiclePose{mount.runtimeId,
-                        {javaBoat.x, javaBoat.y, javaBoat.z}, javaBoat.yaw, javaBoat.pitch, rowing.Paddles()};
+                                                                       {javaBoat.x, javaBoat.y, javaBoat.z},
+                                                                       javaBoat.yaw,
+                                                                       javaBoat.pitch,
+                                                                       rowing.Paddles()};
                 } else {
                     javaBoatRuntime = 0;
-                    javaBoat.x = mount.pos.x; javaBoat.y = mount.pos.y; javaBoat.z = mount.pos.z;
+                    javaBoat.x = mount.pos.x;
+                    javaBoat.y = mount.pos.y;
+                    javaBoat.z = mount.pos.z;
                     javaBoat.yaw = mount.yaw;
                 }
             } else {
-                javaBoat.x = mount.pos.x; javaBoat.y = mount.pos.y; javaBoat.z = mount.pos.z;
+                javaBoat.x = mount.pos.x;
+                javaBoat.y = mount.pos.y;
+                javaBoat.z = mount.pos.z;
                 javaBoat.yaw = mount.yaw;
             }
-            const auto seat = physics::java1122::BoatSeat(javaBoat, session.JavaPassengerIndex(), session.JavaPassengerCount());
-            state.x = seat[0]; state.y = seat[1]; state.z = seat[2];
+            const auto seat = physics::java1122::BoatSeat(javaBoat, session.JavaPassengerIndex(),
+                                                          session.JavaPassengerCount());
+            state.x = seat[0];
+            state.y = seat[1];
+            state.z = seat[2];
             state.vx = state.vy = state.vz = 0;
             state.hasBox = false;
         } else if (rideLock) {
@@ -286,7 +305,8 @@ using namespace player_movement;
         packet.moveX = -strafe;
         packet.moveZ = forward;
         packet.eyeHeight = modern ? physics::java1122::EyeHeight(state, sneaking, asleep, gliding)
-                                  : static_cast<float>(sneaking ? physics::java189::kSneakEyeHeight : physics::java189::kEyeHeight);
+                                  : static_cast<float>(sneaking ? physics::java189::kSneakEyeHeight
+                                                                : physics::java189::kEyeHeight);
         packet.delta[0] = static_cast<float>(state.vx);
         packet.delta[1] = static_cast<float>(state.vy);
         packet.delta[2] = static_cast<float>(state.vz);

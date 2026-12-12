@@ -130,9 +130,10 @@ namespace perlin {
         // A single worker pool is shared by every bounded batch of this load.
         // Submit mip uploads on the render thread in the original tile order.
         // Do not retain the generated mip chains of the entire resource pack.
-        template<class Consume>
+        template <class Consume>
         void BuildMipsBounded(const uint8_t* rgba, int tilePx, int first, int count, Consume&& consume) {
-            if (count <= 0) return;
+            if (count <= 0)
+                return;
             const size_t stride = static_cast<size_t>(tilePx) * 4;
             const size_t tileBytes = static_cast<size_t>(tilePx) * tilePx * 4;
             size_t budget = 8u << 20;
@@ -150,7 +151,8 @@ namespace perlin {
             std::unique_ptr<ThreadPool> pool;
 #if !defined(__EMSCRIPTEN__) || defined(__EMSCRIPTEN_PTHREADS__)
             if (workers > 1 && count > 64 && batch > 1)
-                pool = std::make_unique<ThreadPool>(std::min<size_t>(workers - 1, batch - 1), false, "perlin-atlas");
+                pool = std::make_unique<ThreadPool>(std::min<size_t>(workers - 1, batch - 1), false,
+                                                    "perlin-atlas");
 #else
             (void)workers;
 #endif
@@ -159,10 +161,14 @@ namespace perlin {
                 const size_t n = std::min(batch, static_cast<size_t>(count) - offset);
                 built.resize(n);
                 const auto build = [&](size_t i) {
-                    built[i] = BuildTileMips(tilePx, rgba + tileBytes * (static_cast<size_t>(first) + offset + i), stride);
+                    built[i] = BuildTileMips(
+                        tilePx, rgba + tileBytes * (static_cast<size_t>(first) + offset + i), stride);
                 };
-                if (pool) pool->ParallelFor(n, build);
-                else for (size_t i = 0; i < n; ++i) build(i);
+                if (pool)
+                    pool->ParallelFor(n, build);
+                else
+                    for (size_t i = 0; i < n; ++i)
+                        build(i);
                 for (size_t i = 0; i < n; ++i) {
                     consume(first + static_cast<int>(offset + i), built[i]);
                     // Release each chain as soon as WriteTexture has copied it.
@@ -175,9 +181,10 @@ namespace perlin {
 
     int RenderContext_rhi::MaxAtlasLayers(int tilePx) const {
         const int limit =
-            initialized ? std::max<int>(
-                              1, static_cast<int>(const_cast<gpu::Gpu&>(gpu).Caps().limits.max_texture_layers))
-                        : kAtlasPageLayers;
+            initialized
+                ? std::max<int>(1,
+                                static_cast<int>(const_cast<gpu::Gpu&>(gpu).Caps().limits.max_texture_layers))
+                : kAtlasPageLayers;
         const double perLayer =
             static_cast<double>(std::max(1, tilePx)) * std::max(1, tilePx) * 4.0 * 4.0 / 3.0;
         const double budget = 1.3e9;
@@ -204,13 +211,15 @@ namespace perlin {
                          gpu.ScatterUsage()))
             return false;
         if (have > 0 && atlasSource.size() >= static_cast<size_t>(first + have) * tileSize * tileSize * 4) {
-            BuildMipsBounded(atlasSource.data(), tileSize, first, have, [&](int tile, const gpu::TileMips& mips) {
-                for (size_t l = 0; l < mips.size(); ++l) {
-                    const uint32_t w = static_cast<uint32_t>(std::max(1, tileSize >> static_cast<int>(l)));
-                    gpu.WriteTexture(grown.handle, static_cast<uint32_t>(tile - first), 0, 0, w, w,
-                                     mips[l].data(), 0, static_cast<uint32_t>(l));
-                }
-            });
+            BuildMipsBounded(atlasSource.data(), tileSize, first, have,
+                             [&](int tile, const gpu::TileMips& mips) {
+                                 for (size_t l = 0; l < mips.size(); ++l) {
+                                     const uint32_t w =
+                                         static_cast<uint32_t>(std::max(1, tileSize >> static_cast<int>(l)));
+                                     gpu.WriteTexture(grown.handle, static_cast<uint32_t>(tile - first), 0, 0,
+                                                      w, w, mips[l].data(), 0, static_cast<uint32_t>(l));
+                                 }
+                             });
         }
         AtlasPage(page) = std::move(grown);
         uploadedAnimationKeys.clear();
@@ -243,14 +252,15 @@ namespace perlin {
     void RenderContext_rhi::BindAtlas() {
         const auto tile = static_cast<unsigned>(std::max(1, tileSize));
         uni.Vec4("u_textureInfo", 1.0f / static_cast<float>(tile), frame.rgss ? 1.0f : 0.0f,
-                 atlas.used && std::has_single_bit(tile) ? static_cast<float>(std::bit_width(tile)) : 0.0f, 0.0f);
+                 atlas.used && std::has_single_bit(tile) ? static_cast<float>(std::bit_width(tile)) : 0.0f,
+                 0.0f);
         static constexpr const char* names[kAtlasMaxPages] = {"s_atlas", "s_atlas2", "s_atlas3", "s_atlas4"};
         for (int page = 0; page < kAtlasMaxPages; page++) {
             const TexRec& rec = AtlasPage(page);
-            BindTexture(names[page], rec.used ? rec.handle : gpu.WhiteArray(), gpu::SamplerKind::PointMipRepeat);
+            BindTexture(names[page], rec.used ? rec.handle : gpu.WhiteArray(),
+                        gpu::SamplerKind::PointMipRepeat);
         }
     }
-
 
     void RenderContext_rhi::UploadAtlas(const uint8_t* rgba, int tilePx, int tiles) {
         if (!initialized || !rgba || tilePx <= 0 || tiles <= 0)
@@ -276,8 +286,8 @@ namespace perlin {
             BuildMipsBounded(rgba, tilePx, first, end - first, [&](int tile, const gpu::TileMips& mips) {
                 for (size_t l = 0; l < mips.size(); l++) {
                     const uint32_t w = static_cast<uint32_t>(std::max(1, tilePx >> static_cast<int>(l)));
-                    gpu.WriteTexture(rec.handle, static_cast<uint32_t>(tile - first), 0, 0, w, w, mips[l].data(),
-                                     0, static_cast<uint32_t>(l));
+                    gpu.WriteTexture(rec.handle, static_cast<uint32_t>(tile - first), 0, 0, w, w,
+                                     mips[l].data(), 0, static_cast<uint32_t>(l));
                 }
             });
             atlasTiles = end;
@@ -290,9 +300,10 @@ namespace perlin {
     }
 
     bool RenderContext_rhi::AppendAtlasTiles(const uint8_t* rgba, int tilePx, int first, int tiles) {
-        const int capacity = atlasPageCap >= kAtlasPageLayers ? kAtlasPageLayers * kAtlasMaxPages : atlasPageCap;
-        if (!initialized || !atlas.used || !rgba || tilePx != tileSize || first != atlasTiles || tiles <= first ||
-            tiles > capacity)
+        const int capacity =
+            atlasPageCap >= kAtlasPageLayers ? kAtlasPageLayers * kAtlasMaxPages : atlasPageCap;
+        if (!initialized || !atlas.used || !rgba || tilePx != tileSize || first != atlasTiles ||
+            tiles <= first || tiles > capacity)
             return false;
 
         ++atlasShadowRevision;
@@ -335,12 +346,14 @@ namespace perlin {
             return;
         const size_t tileBytes = static_cast<size_t>(tileSize) * tileSize * 4;
         const uint64_t key = gpu::TileMipKey(rgba, tileBytes, static_cast<uint32_t>(tileSize));
-        const auto& mips = animatedTiles.Get(key, [&] { return BuildTileMips(tileSize, rgba, static_cast<size_t>(tileSize) * 4); });
+        const auto& mips = animatedTiles.Get(key, [&] {
+            return BuildTileMips(tileSize, rgba, static_cast<size_t>(tileSize) * 4);
+        });
         if (mips.empty() || mips[0].size() != tileBytes)
             return;
         const size_t offset = static_cast<size_t>(tile) * tileBytes;
-        const bool backed = tile < atlasTiles && offset <= atlasSource.size() &&
-                            tileBytes <= atlasSource.size() - offset;
+        const bool backed =
+            tile < atlasTiles && offset <= atlasSource.size() && tileBytes <= atlasSource.size() - offset;
         const gpu::TileMips* previous = nullptr;
         if (backed) {
             if (const auto it = uploadedAnimationKeys.find(tile); it != uploadedAnimationKeys.end()) {
@@ -364,8 +377,10 @@ namespace perlin {
         for (size_t l = 0; l < mips.size(); l++) {
             const uint32_t w = static_cast<uint32_t>(std::max(1, tileSize >> static_cast<int>(l)));
             const gpu::MipRect rect = previous && l < previous->size()
-                ? gpu::ChangedRgbaRect((*previous)[l], mips[l], w, w) : gpu::MipRect{0, 0, w, w};
-            if (!rect) continue;
+                                          ? gpu::ChangedRgbaRect((*previous)[l], mips[l], w, w)
+                                          : gpu::MipRect{0, 0, w, w};
+            if (!rect)
+                continue;
             const auto* pixels = mips[l].data() + (size_t{rect.y} * w + rect.x) * 4;
             // One compute dispatch per mip for all animated tiles of a tick, instead
             // of one copy per mip and layer. Falls back to a copy when unsupported.
@@ -373,6 +388,5 @@ namespace perlin {
                                rect.width, rect.height, pixels, w * 4, static_cast<uint32_t>(l));
         }
     }
-
 
 }

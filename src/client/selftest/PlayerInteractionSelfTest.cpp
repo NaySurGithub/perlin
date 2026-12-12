@@ -13,69 +13,105 @@
 #include <variant>
 
 namespace perlin::interaction {
-void InteractionTestAccess::Hotbar(Player& player, FrameContext& frame) {
-            player.UpdateHotbar(frame);
-        }
+    void InteractionTestAccess::Hotbar(Player& player, FrameContext& frame) {
+        player.UpdateHotbar(frame);
+    }
 
-void InteractionTestAccess::BlockUse(Player& player, FrameContext& frame, const View& view,
-                             const ui::HudItem& held) {
-            player.view = view;
-            player.mining.useClock += frame.dt;
-            player.UpdateBlockUse(frame, held, false);
-        }
+    void InteractionTestAccess::BlockUse(Player& player, FrameContext& frame, const View& view,
+                                         const ui::HudItem& held) {
+        player.view = view;
+        player.mining.useClock += frame.dt;
+        player.UpdateBlockUse(frame, held, false);
+    }
 
-void InteractionTestAccess::BreakTick(Player& player, FrameContext& frame, const ui::HudItem& held) {
-            player.mining.breakClock += 0.05;
-            player.UpdateBlockBreaking(frame, held, false);
-        }
+    void InteractionTestAccess::BreakTick(Player& player, FrameContext& frame, const ui::HudItem& held) {
+        player.mining.breakClock += 0.05;
+        player.UpdateBlockBreaking(frame, held, false);
+    }
 
-void InteractionTestAccess::ReadyUseRepeat(Player& player) {
-            player.mining.useClock = 0.2;
-            player.lastUseSent = {};
-        }
+    void InteractionTestAccess::ReadyUseRepeat(Player& player) {
+        player.mining.useClock = 0.2;
+        player.lastUseSent = {};
+    }
 }
 namespace perlin::selftest {
-InteractionRig::InteractionRig() : director{audio::AudioDirector::Deps{
-            options, sounds, engine, camera, player, hudState, selftest::G().blockPalette,
-            [](const GameSession::SoundRequest&) {}, [] { return std::string(); },
-            [] { return std::vector<std::string>{}; }, [] { return 0; }, {}}}, interactionPlayer{interaction::Player::Deps{
-            options, selftest::G().blockPalette, selftest::G().serverBlocks, input, inputManager, camera, player,
-            hudState, entityRenderer, handRenderer, sounds, director, particles, levelRenderer, weather, rain,
-            previousRain, previewSlot, [this] { return replaying; },
-            [this](abi::InteractKind kind, int, int, int, int, uint64_t) {
-                modInteractions.push_back(kind);
-                return modConsumes;
-            },
-            [this] { vibrations++; }}} {}
-interaction::View InteractionRig::View(bool preview) {
-            interaction::View v;
-            v.previewLevel = &previewLevel;
-            v.entities = &entities;
-            v.preview = preview;
-            return v;
-        }
+    InteractionRig::InteractionRig()
+        : director{audio::AudioDirector::Deps{options,
+                                              sounds,
+                                              engine,
+                                              camera,
+                                              player,
+                                              hudState,
+                                              selftest::G().blockPalette,
+                                              [](const GameSession::SoundRequest&) {},
+                                              [] {
+                                                  return std::string();
+                                              },
+                                              [] {
+                                                  return std::vector<std::string>{};
+                                              },
+                                              [] {
+                                                  return 0;
+                                              },
+                                              {}}},
+          interactionPlayer{
+              interaction::Player::Deps{options,
+                                        selftest::G().blockPalette,
+                                        selftest::G().serverBlocks,
+                                        input,
+                                        inputManager,
+                                        camera,
+                                        player,
+                                        hudState,
+                                        entityRenderer,
+                                        handRenderer,
+                                        sounds,
+                                        director,
+                                        particles,
+                                        levelRenderer,
+                                        weather,
+                                        rain,
+                                        previousRain,
+                                        previewSlot,
+                                        [this] {
+                                            return replaying;
+                                        },
+                                        [this](abi::InteractKind kind, int, int, int, int, uint64_t) {
+                                            modInteractions.push_back(kind);
+                                            return modConsumes;
+                                        },
+                                        [this] {
+                                            vibrations++;
+                                        }}} {}
+    interaction::View InteractionRig::View(bool preview) {
+        interaction::View v;
+        v.previewLevel = &previewLevel;
+        v.entities = &entities;
+        v.preview = preview;
+        return v;
+    }
 
-void InteractionRig::Press(Action action) {
-            std::bitset<kActionCount> bits;
-            bits.set(static_cast<size_t>(action));
-            tick += 2;
-            inputManager.SetControlTick(tick);
-            inputManager.SetControlActions(bits, tick + 1);
-            inputManager.Poll();
-        }
+    void InteractionRig::Press(Action action) {
+        std::bitset<kActionCount> bits;
+        bits.set(static_cast<size_t>(action));
+        tick += 2;
+        inputManager.SetControlTick(tick);
+        inputManager.SetControlActions(bits, tick + 1);
+        inputManager.Poll();
+    }
 
-void InteractionRig::Idle() {
-            tick += 2;
-            inputManager.SetControlTick(tick);
-            inputManager.SetControlActions({}, tick);
-            inputManager.Poll();
-        }
+    void InteractionRig::Idle() {
+        tick += 2;
+        inputManager.SetControlTick(tick);
+        inputManager.SetControlActions({}, tick);
+        inputManager.Poll();
+    }
 
-void InteractionRig::Update(GameSession* live, bool preview) {
-            FrameContext f;
-            f.live = live;
-            interactionPlayer.UpdateGameInput(f, View(preview));
-        }
+    void InteractionRig::Update(GameSession* live, bool preview) {
+        FrameContext f;
+        f.live = live;
+        interactionPlayer.UpdateGameInput(f, View(preview));
+    }
     int PlayerInteraction() {
         Checker t("player_interaction_test");
 
@@ -103,7 +139,8 @@ void InteractionRig::Update(GameSession* live, bool preview) {
             r.interactionPlayer.aimHit.kind = AimHit::Kind::Block;
             r.Press(Action::Hotbar1);
             r.Update(nullptr, true);
-            t.Check(r.interactionPlayer.aimHit.kind == AimHit::Kind::None, "replay playback suppresses gameplay input");
+            t.Check(r.interactionPlayer.aimHit.kind == AimHit::Kind::None,
+                    "replay playback suppresses gameplay input");
         }
         {
             InteractionRig r;
@@ -144,24 +181,29 @@ void InteractionRig::Update(GameSession* live, bool preview) {
             InteractionRig r;
             r.input.SetCaptured(true);
             r.input.OnMouseWheel(0.75f);
-            r.Idle(); r.Update(nullptr, true);
+            r.Idle();
+            r.Update(nullptr, true);
             r.options.mouseWheelHotbar = false;
             r.input.OnMouseWheel(-3.0f);
-            r.Idle(); r.Update(nullptr, true);
+            r.Idle();
+            r.Update(nullptr, true);
             t.Equal(r.hudState.selectedSlot, 0, "disabled physical wheel does not select hotbar");
             t.Check(r.inputManager.Scroll() == -3.0f, "menu scroll remains available");
             r.input.OnMouseWheel(-1.0f, false);
-            r.Idle(); r.Update(nullptr, true);
+            r.Idle();
+            r.Update(nullptr, true);
             t.Equal(r.hudState.selectedSlot, 1, "controller and touch wheel still select hotbar");
             r.Press(static_cast<Action>(static_cast<int>(Action::Hotbar1) + 3));
             r.Update(nullptr, true);
             t.Equal(r.hudState.selectedSlot, 3, "number key works with mouse wheel disabled");
             r.options.mouseWheelHotbar = true;
             r.input.OnMouseWheel(-0.5f);
-            r.Idle(); r.Update(nullptr, true);
+            r.Idle();
+            r.Update(nullptr, true);
             t.Equal(r.hudState.selectedSlot, 3, "reenabling does not replay old fractional wheel");
             r.input.OnMouseWheel(-0.5f);
-            r.Idle(); r.Update(nullptr, true);
+            r.Idle();
+            r.Update(nullptr, true);
             t.Equal(r.hudState.selectedSlot, 4, "reenabled wheel accumulates new fractional notches");
         }
         {
@@ -256,7 +298,8 @@ void InteractionRig::Update(GameSession* live, bool preview) {
             f.live = &session;
             r.interactionPlayer.UpdateEatingAndDrinking(f, session);
             t.Check(!f.blockedFoodUse, "food can be eaten in survival mode");
-            t.Check(!f.earlyItemUse && !r.interactionPlayer.usingItem, "nothing is used while the use key is up");
+            t.Check(!f.earlyItemUse && !r.interactionPlayer.usingItem,
+                    "nothing is used while the use key is up");
             t.Check(r.modInteractions.empty(), "mods are not asked about an idle use key");
 
             r.hudState.hotbar[0].name = "minecraft:stone";
@@ -279,13 +322,14 @@ void InteractionRig::Update(GameSession* live, bool preview) {
                     sent.push_back(std::move(p));
             });
             const auto use = [&](size_t i) {
-                return i < sent.size() ? std::get_if<proto::TransactionUseItem>(&sent[i].transaction.transactionData)
-                                       : nullptr;
+                return i < sent.size()
+                           ? std::get_if<proto::TransactionUseItem>(&sent[i].transaction.transactionData)
+                           : nullptr;
             };
             const auto release = [&](size_t i) {
-                return i < sent.size()
-                           ? std::get_if<proto::TransactionTransactionDataCase2>(&sent[i].transaction.transactionData)
-                           : nullptr;
+                return i < sent.size() ? std::get_if<proto::TransactionTransactionDataCase2>(
+                                             &sent[i].transaction.transactionData)
+                                       : nullptr;
             };
             r.input.SetCaptured(true);
             r.hudState.mode = ui::GameMode::Survival;
@@ -340,12 +384,14 @@ void InteractionRig::Update(GameSession* live, bool preview) {
             session.SetUseOffhand(true);
             session.SendUseItemInAir(eye, true);
             session.SendReleaseItem(eye);
-            t.Check(use(0) && use(0)->hotbarSlot == 0 && use(0)->hand == proto::TransactionUseItemHand::OffHand,
+            t.Check(use(0) && use(0)->hotbarSlot == 0 &&
+                        use(0)->hand == proto::TransactionUseItemHand::OffHand,
                     "an off-hand click in the air reports hotbar slot 0");
             t.Check(release(1) && release(1)->hotbarSlot == 0 && release(1)->hand == 1 &&
                         release(1)->actionType == proto::TransactionTransactionDataCase2ActionType::Release,
                     "an off-hand release reports hotbar slot 0 and never consumes");
-            t.Check(use(0) && use(0)->playerPos.x == 1 && use(0)->playerPos.y == 2 && use(0)->playerPos.z == 3,
+            t.Check(use(0) && use(0)->playerPos.x == 1 && use(0)->playerPos.y == 2 &&
+                        use(0)->playerPos.z == 3,
                     "before any movement input the given position is used");
             session.SetSentTap({});
         }
@@ -425,7 +471,9 @@ void InteractionRig::Update(GameSession* live, bool preview) {
             r.input.SetCaptured(true);
             r.input.OnMouseDown(Mouse::Right);
             struct Air final : physics::World {
-                physics::BlockShape Query(int, int, int) const override { return {}; }
+                physics::BlockShape Query(int, int, int) const override {
+                    return {};
+                }
             } air;
             int airUses = 0, releases = 0, legacyConsumes = 0;
             session.SetSentTap([&](uint32_t id, const std::vector<uint8_t>& body) {
@@ -435,13 +483,15 @@ void InteractionRig::Update(GameSession* live, bool preview) {
                 proto::InventoryTransactionPacket packet;
                 if (!proto::Read(stream, packet))
                     return;
-                if (const auto* use = std::get_if<proto::TransactionUseItem>(
-                        &packet.transaction.transactionData))
+                if (const auto* use =
+                        std::get_if<proto::TransactionUseItem>(&packet.transaction.transactionData))
                     airUses += use->actionType == proto::TransactionUseItemActionType::ClickAir;
                 if (const auto* release = std::get_if<proto::TransactionTransactionDataCase2>(
                         &packet.transaction.transactionData)) {
-                    releases += release->actionType == proto::TransactionTransactionDataCase2ActionType::Release;
-                    legacyConsumes += release->actionType == proto::TransactionTransactionDataCase2ActionType::Consume;
+                    releases +=
+                        release->actionType == proto::TransactionTransactionDataCase2ActionType::Release;
+                    legacyConsumes +=
+                        release->actionType == proto::TransactionTransactionDataCase2ActionType::Consume;
                 }
             });
             const auto frame = [&] {
@@ -451,13 +501,14 @@ void InteractionRig::Update(GameSession* live, bool preview) {
                 context.dt = 0.05f;
                 r.interactionPlayer.UpdateEatingAndDrinking(context, session);
                 MovementProtocolTestAccess::Tick(r.player, session, r.inputManager, r.camera, air);
-                interaction::InteractionTestAccess::BlockUse(
-                    r.interactionPlayer, context, r.View(false), r.hudState.hotbar[0]);
+                interaction::InteractionTestAccess::BlockUse(r.interactionPlayer, context, r.View(false),
+                                                             r.hudState.hotbar[0]);
             };
             for (int tick = 0; tick < 32; ++tick)
                 frame();
-            t.Check(airUses == 1 && releases == 0 && r.interactionPlayer.usingItem,
-                    "held golden apple at full hunger starts once without repeated air-use attempts during eating");
+            t.Check(
+                airUses == 1 && releases == 0 && r.interactionPlayer.usingItem,
+                "held golden apple at full hunger starts once without repeated air-use attempts during eating");
             frame();
             t.Check(airUses == 2 || !r.interactionPlayer.usingItem,
                     "a golden apple finishes after exactly 32 ticks of use, not 33");
@@ -476,7 +527,7 @@ void InteractionRig::Update(GameSession* live, bool preview) {
                     "an idle frame cannot restart eating or duplicate its release");
             session.SetSentTap({});
         }
-    CheckHeldItemUse(t);
+        CheckHeldItemUse(t);
         {
             // The backend can repeat a button-down notification while that
             // button is already held. It must not become a second press or a
@@ -516,8 +567,8 @@ void InteractionRig::Update(GameSession* live, bool preview) {
                 net::ReadStream stream(body.data(), body.size());
                 proto::InventoryTransactionPacket packet;
                 if (proto::Read(stream, packet))
-                    if (const auto* use = std::get_if<proto::TransactionUseItem>(
-                            &packet.transaction.transactionData))
+                    if (const auto* use =
+                            std::get_if<proto::TransactionUseItem>(&packet.transaction.transactionData))
                         placements.push_back(*use);
             });
             const auto frame = [&](int x) {
@@ -530,8 +581,8 @@ void InteractionRig::Update(GameSession* live, bool preview) {
                 r.interactionPlayer.aimHit.point = {x + 0.5, 65, 2.5};
                 FrameContext context;
                 context.live = &session;
-                interaction::InteractionTestAccess::BlockUse(
-                    r.interactionPlayer, context, r.View(false), r.hudState.hotbar[0]);
+                interaction::InteractionTestAccess::BlockUse(r.interactionPlayer, context, r.View(false),
+                                                             r.hudState.hotbar[0]);
             };
             r.input.SetCaptured(true);
             r.input.OnMouseDown(Mouse::Right);
@@ -573,7 +624,8 @@ void InteractionRig::Update(GameSession* live, bool preview) {
             r.input.OnMouseDown(Mouse::Right);
             frame(8);
             t.Check(placements.size() == 3 && placements.back().blockPosition.x == 8 &&
-                        placements.back().clientPrediction == proto::TransactionUseItemClientPrediction::Success,
+                        placements.back().clientPrediction ==
+                            proto::TransactionUseItemClientPrediction::Success,
                     "an empty bow can still interact with a chest before its own item-use checks");
             session.SetSentTap({});
             palette.SetSequential(sequential);

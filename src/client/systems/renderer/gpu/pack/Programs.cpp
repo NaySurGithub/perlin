@@ -39,7 +39,7 @@
 
 namespace perlin::gpu {
     using namespace pack_detail;
-namespace pack_detail {
+    namespace pack_detail {
         bool IdentChar(char c) {
             return std::isalnum(static_cast<unsigned char>(c)) || c == '_';
         }
@@ -64,8 +64,8 @@ namespace pack_detail {
                     eq++;
                 const size_t semi = text.find(';', eq);
                 const size_t newline = text.find('\n', eq);
-                if (constAt == std::string_view::npos || intAt == std::string_view::npos || eq >= text.size() ||
-                    text[eq] != '=' || semi == std::string::npos ||
+                if (constAt == std::string_view::npos || intAt == std::string_view::npos ||
+                    eq >= text.size() || text[eq] != '=' || semi == std::string::npos ||
                     (newline != std::string::npos && newline < semi)) {
                     at = end;
                     continue;
@@ -86,7 +86,7 @@ namespace pack_detail {
             return n;
         }
 
-}
+    }
     void JavaPack::FillProgramResources(Program& p, const std::string& progName,
                                         const std::vector<jshader::RhiSampler>& samplerList,
                                         const std::vector<std::string>& imageNames,
@@ -126,12 +126,12 @@ namespace pack_detail {
             UniformSlot slot;
             slot.decl = d;
             slot.known = table.Known(d.name);
-            static const std::set<std::string> perDraw = {"entityColor",   "entityId",
-                                                          "blockEntityId", "currentRenderedItemId",
-                                                          "renderStage",   "alphaTestRef",
-                                                          "modelViewMatrix", "modelViewMatrixInverse",
+            static const std::set<std::string> perDraw = {"entityColor",      "entityId",
+                                                          "blockEntityId",    "currentRenderedItemId",
+                                                          "renderStage",      "alphaTestRef",
+                                                          "modelViewMatrix",  "modelViewMatrixInverse",
                                                           "projectionMatrix", "projectionMatrixInverse",
-                                                          "normalMatrix",  "textureMatrix"};
+                                                          "normalMatrix",     "textureMatrix"};
             slot.perDraw = d.name.starts_with("iris_") || perDraw.contains(d.name);
             if (!slot.known && loggedMissing.insert(progName + ":" + d.name).second)
                 Log("jshader", "{}: unknown uniform '{}' (left at 0)", progName.c_str(), d.name.c_str());
@@ -147,11 +147,12 @@ namespace pack_detail {
         auto p = std::make_unique<Program>();
         p->source = std::move(source);
         const jshader::RhiProgram& rp = c.program;
-        const conduit::shader_format format = rp.kind == jshader::RhiShaderKind::SpirV  ? conduit::shader_format::spirv
-                                         : rp.kind == jshader::RhiShaderKind::Dxbc ? conduit::shader_format::dxbc
-                                         : rp.kind == jshader::RhiShaderKind::Wgsl ? conduit::shader_format::wgsl
-                                         : rp.kind == jshader::RhiShaderKind::Msl  ? conduit::shader_format::msl
-                                                                                   : conduit::shader_format::hlsl;
+        const conduit::shader_format format =
+            rp.kind == jshader::RhiShaderKind::SpirV  ? conduit::shader_format::spirv
+            : rp.kind == jshader::RhiShaderKind::Dxbc ? conduit::shader_format::dxbc
+            : rp.kind == jshader::RhiShaderKind::Wgsl ? conduit::shader_format::wgsl
+            : rp.kind == jshader::RhiShaderKind::Msl  ? conduit::shader_format::msl
+                                                      : conduit::shader_format::hlsl;
         conduit::shader_desc sd;
         sd.format = format;
         sd.name = progName.c_str();
@@ -160,7 +161,8 @@ namespace pack_detail {
         std::vector<uint8_t> vsCode = rp.vertex, fsCode = rp.fragment;
 
         static const char* viaHlsl = std::getenv("JSHADER_VIA_HLSL");
-        const bool d3d11Samplers = gpu.Api() == conduit::api::d3d11 || (viaHlsl && std::string(viaHlsl) == "11");
+        const bool d3d11Samplers =
+            gpu.Api() == conduit::api::d3d11 || (viaHlsl && std::string(viaHlsl) == "11");
         if (format == conduit::shader_format::hlsl && d3d11Samplers) {
             const std::vector<SamplerBind> binds = ResolveAll(progName, rp.samplers);
             for (std::vector<uint8_t>* code : {&vsCode, &fsCode}) {
@@ -286,13 +288,15 @@ namespace pack_detail {
             opts.macros = instance->EngineMacros();
             opts.preprocess = jshader::PreprocessGlsl;
 
-            opts.availableAttribs = IsFullscreenPass(progName) ? jshader::AttribBit(jshader::kAttribPosition) |
-                                                                     jshader::AttribBit(jshader::kAttribTexCoord0)
-                                                               : AttribMask();
+            opts.availableAttribs = IsFullscreenPass(progName)
+                                        ? jshader::AttribBit(jshader::kAttribPosition) |
+                                              jshader::AttribBit(jshader::kAttribTexCoord0)
+                                        : AttribMask();
             opts.zeroToOneDepth = true;
             opts.splitSamplers = true;
             opts.alphaTest = alpha;
-            opts.dynamicLights = progName.starts_with("gbuffers") && !progName.starts_with("gbuffers_sky") && !progName.starts_with("gbuffers_hand");
+            opts.dynamicLights = progName.starts_with("gbuffers") && !progName.starts_with("gbuffers_sky") &&
+                                 !progName.starts_with("gbuffers_hand");
             opts.explicitLod = !progName.starts_with("gbuffers") && !progName.starts_with("shadow") &&
                                !progName.starts_with("hand") && !progName.starts_with("entity");
 
@@ -306,14 +310,17 @@ namespace pack_detail {
                     jshader::ImageFormatQualifier(images[static_cast<size_t>(slot)].info.internalFormat);
             }
             const conduit::api api = gpu.Api();
-            const jshader::RhiShaderKind kind = (api == conduit::api::vulkan || api == conduit::api::gles) ? jshader::RhiShaderKind::SpirV
-                                                : api == conduit::api::d3d12 ? jshader::RhiShaderKind::Dxbc
+            const jshader::RhiShaderKind kind = (api == conduit::api::vulkan || api == conduit::api::gles)
+                                                    ? jshader::RhiShaderKind::SpirV
+                                                : api == conduit::api::d3d12  ? jshader::RhiShaderKind::Dxbc
                                                 : api == conduit::api::webgpu ? jshader::RhiShaderKind::Wgsl
-                                                : api == conduit::api::metal ? jshader::RhiShaderKind::Msl
-                                                                         : jshader::RhiShaderKind::Hlsl;
-            const jshader::RhiShaderKind kindUsed = api != conduit::api::webgpu && (std::getenv("JSHADER_FORCE_HLSL") || std::getenv("JSHADER_VIA_HLSL"))
-                                                        ? jshader::RhiShaderKind::Hlsl
-                                                        : kind;
+                                                : api == conduit::api::metal  ? jshader::RhiShaderKind::Msl
+                                                                              : jshader::RhiShaderKind::Hlsl;
+            const jshader::RhiShaderKind kindUsed =
+                api != conduit::api::webgpu &&
+                        (std::getenv("JSHADER_FORCE_HLSL") || std::getenv("JSHADER_VIA_HLSL"))
+                    ? jshader::RhiShaderKind::Hlsl
+                    : kind;
             const jshader::DxbcCompiler dxbc = jshader::SystemDxbcCompiler();
             const std::filesystem::path cacheFile =
                 program_cache::PathFor(vertex, fragment, opts, static_cast<int>(kindUsed));
@@ -333,10 +340,12 @@ namespace pack_detail {
                 };
                 for (int i = 0; i < 16; i++)
                     add("colortex" + std::to_string(i));
-                for (const char* n : {"gcolor", "gdepth", "gnormal", "composite", "gaux1", "gaux2", "gaux3", "gaux4",
-                                      "depthtex0", "depthtex1", "depthtex2", "gdepthtex", "shadowtex0", "shadowtex1",
-                                      "shadow", "watershadow", "shadowcolor", "shadowcolor0", "shadowcolor1",
-                                      "noisetex", "tex", "texture", "gtexture", "lightmap", "normals", "specular"})
+                for (const char* n :
+                     {"gcolor",       "gdepth",     "gnormal",   "composite",   "gaux1",       "gaux2",
+                      "gaux3",        "gaux4",      "depthtex0", "depthtex1",   "depthtex2",   "gdepthtex",
+                      "shadowtex0",   "shadowtex1", "shadow",    "watershadow", "shadowcolor", "shadowcolor0",
+                      "shadowcolor1", "noisetex",   "tex",       "texture",     "gtexture",    "lightmap",
+                      "normals",      "specular"})
                     add(n);
                 for (const auto& [k, v] : customTextures)
                     add(k.substr(k.find(':') + 1));
@@ -378,10 +387,11 @@ namespace pack_detail {
                                                std::pair{&c->program.fragment, jshader::Stage::Fragment}}) {
                         std::string text(code->begin(), code->end());
                         if (!viaKeys.empty()) {
-                            const std::string plain = jshader::MergeHlslSamplers(text, [&](const std::string& t, bool cmp) {
-                                const auto it = viaKeys.find((cmp ? "S:" : "P:") + t);
-                                return it != viaKeys.end() ? it->second : std::string();
-                            });
+                            const std::string plain =
+                                jshader::MergeHlslSamplers(text, [&](const std::string& t, bool cmp) {
+                                    const auto it = viaKeys.find((cmp ? "S:" : "P:") + t);
+                                    return it != viaKeys.end() ? it->second : std::string();
+                                });
                             text = plain;
                         }
                         std::vector<uint32_t> spirv;
@@ -449,7 +459,8 @@ namespace pack_detail {
         if (const size_t sp = alpha.find(' '); sp != std::string::npos)
             p->alphaRef = static_cast<float>(std::atof(alpha.c_str() + sp + 1));
         if (!p->valid) {
-            if (gpu.Api() == conduit::api::webgpu) lastError = progName + ": could not create WGSL shader modules";
+            if (gpu.Api() == conduit::api::webgpu)
+                lastError = progName + ": could not create WGSL shader modules";
             Log("jshader", "program {} could not be created on this device", progName.c_str());
             return nullptr;
         }
@@ -544,8 +555,13 @@ namespace pack_detail {
                 ++total;
                 const auto fs = MakeSource(text);
                 GetProgram(name, true, &vs, &fs);
-                if (programs.contains(KeyFor(name, true))) ++done;
-                else { ++remaining; if (current.empty()) current = name; }
+                if (programs.contains(KeyFor(name, true)))
+                    ++done;
+                else {
+                    ++remaining;
+                    if (current.empty())
+                        current = name;
+                }
             }
         }
         {
@@ -579,7 +595,8 @@ namespace pack_detail {
         *b++ = static_cast<uint8_t>(st.colorCount);
         *b++ = static_cast<uint8_t>(st.depth);
         *b++ = static_cast<uint8_t>((st.depthTest ? 1 : 0) | (st.depthWrite ? 2 : 0) | (st.blend ? 4 : 0) |
-                                    (st.cull ? 8 : 0) | (st.firstTargetOnly ? 16 : 0) | (st.glintFallback ? 32 : 0));
+                                    (st.cull ? 8 : 0) | (st.firstTargetOnly ? 16 : 0) |
+                                    (st.glintFallback ? 32 : 0));
         *b++ = static_cast<uint8_t>(st.depthOp);
         *b++ = static_cast<uint8_t>(st.src);
         *b++ = static_cast<uint8_t>(st.dst);
@@ -590,7 +607,8 @@ namespace pack_detail {
             *b++ = static_cast<uint8_t>(st.colors[i]);
         *b++ = fragmentOverride ? 1 : 0;
         conduit::pipeline_handle recent;
-        if (recentPipelines.get(k, recent)) return recent;
+        if (recentPipelines.get(k, recent))
+            return recent;
         const auto it = pipelines.find(k);
         if (it != pipelines.end()) {
             recentPipelines.put(k, it->second);
@@ -633,7 +651,8 @@ namespace pack_detail {
             uint32_t bytes = 0;
             if (st.colorCount <= conduit::max_color_targets)
                 for (uint32_t i = 0; i < st.colorCount; ++i)
-                    bytes += std::max(8u, static_cast<uint32_t>(conduit::get_format_info(st.colors[i]).bytes_per_block));
+                    bytes += std::max(
+                        8u, static_cast<uint32_t>(conduit::get_format_info(st.colors[i]).bytes_per_block));
             if (st.colorCount > gpu.Caps().limits.max_color_targets ||
                 st.colorCount > conduit::max_color_targets ||
                 bytes > gpu.Caps().limits.max_color_attachment_bytes_per_sample) {
@@ -650,10 +669,12 @@ namespace pack_detail {
             bt.dst_color = st.dst;
             bt.src_alpha = st.srcA;
             bt.dst_alpha = st.dstA;
-            const bool protectedGlintTarget = st.glintFallback &&
+            const bool protectedGlintTarget =
+                st.glintFallback &&
                 (i >= p.attachments.size() || !PackGlintWritesAttachment(false, p.attachments[i]));
             bt.write_mask = (p.silentMask >> i) & 1u || (st.firstTargetOnly && i > 0) || protectedGlintTarget
-                                ? conduit::color_mask::none : st.mask;
+                                ? conduit::color_mask::none
+                                : st.mask;
         }
 
         if (p.source && !st.glintFallback) {
@@ -677,11 +698,11 @@ namespace pack_detail {
         gd.depth_format = st.depth;
         gd.name = "java pack";
         const conduit::pipeline_handle h = gpu.Dev().create_graphics_pipeline(gd);
-        if (!h && gpu.Api() == conduit::api::webgpu) lastError = "WebGPU shader pack pipeline could not be created";
+        if (!h && gpu.Api() == conduit::api::webgpu)
+            lastError = "WebGPU shader pack pipeline could not be created";
         pipelines.emplace(k, h);
         recentPipelines.put(k, h);
         return h;
     }
-
 
 }

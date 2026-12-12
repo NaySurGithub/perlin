@@ -48,27 +48,33 @@ namespace perlin::gpu {
     bool ChunkMeshStore::EnsurePattern(uint32_t quads) {
         if (quads <= patternQuads && pattern.Buffer())
             return true;
-        if (quads > UINT32_MAX - 4095u) return false;
+        if (quads > UINT32_MAX - 4095u)
+            return false;
         // Grow with occupied ranges rather than the full reserved vertex page.
         // Geometric growth prevents a fresh index upload on every chunk.
         const uint64_t limit = UINT32_MAX / 6u;
         const uint64_t rounded = (uint64_t{quads} + 4095u) & ~uint64_t{4095u};
-        if (rounded > limit) return false;
+        if (rounded > limit)
+            return false;
         uint64_t reserved = rounded;
         for (const Page& page : pages)
-            if (page.live) reserved = std::max(reserved, (uint64_t{page.vb.Capacity()} / 4 + 4095u) & ~uint64_t{4095u});
-        const uint32_t want = static_cast<uint32_t>(std::min({limit, reserved,
-            std::max({rounded, uint64_t{16384}, uint64_t{patternQuads} * 2})}));
+            if (page.live)
+                reserved = std::max(reserved, (uint64_t{page.vb.Capacity()} / 4 + 4095u) & ~uint64_t{4095u});
+        const uint32_t want = static_cast<uint32_t>(
+            std::min({limit, reserved, std::max({rounded, uint64_t{16384}, uint64_t{patternQuads} * 2})}));
         conduit::device& dev = gpu->Dev();
         // Build directly into upload staging, keeping the previous index pattern
         // valid until the replacement is successfully allocated.
         Arena next;
-        const auto usage = gpu->SeparateIndexBuffers() ? conduit::buffer_usage::index
-            : conduit::buffer_usage::index | conduit::buffer_usage::storage;
-        if (want > UINT32_MAX / 6 || !next.Create(dev, want * 6, sizeof(uint32_t), usage, "terrain quad indices"))
+        const auto usage = gpu->SeparateIndexBuffers()
+                               ? conduit::buffer_usage::index
+                               : conduit::buffer_usage::index | conduit::buffer_usage::storage;
+        if (want > UINT32_MAX / 6 ||
+            !next.Create(dev, want * 6, sizeof(uint32_t), usage, "terrain quad indices"))
             return false;
         gpu->MarkFreshBuffer(next.Buffer());
-        auto* data = static_cast<uint8_t*>(gpu->StageBuffer(next, 0, static_cast<uint64_t>(want) * 6 * sizeof(uint32_t)));
+        auto* data = static_cast<uint8_t*>(
+            gpu->StageBuffer(next, 0, static_cast<uint64_t>(want) * 6 * sizeof(uint32_t)));
         if (!data) {
             gpu->ForgetBuffer(next.Buffer());
             next.Destroy(dev);
@@ -84,13 +90,15 @@ namespace perlin::gpu {
     }
 
     bool ChunkMeshStore::EnsureLocalPattern() {
-        if (localPattern.Buffer()) return true;
+        if (localPattern.Buffer())
+            return true;
         Arena next;
         const auto usage = conduit::buffer_usage::index;
         if (!next.Create(gpu->Dev(), kLocalIndexCount, sizeof(uint16_t), usage, "local terrain quad indices"))
             return false;
         gpu->MarkFreshBuffer(next.Buffer());
-        auto* dst = static_cast<uint8_t*>(gpu->StageBuffer(next, 0, uint64_t{kLocalIndexCount} * sizeof(uint16_t)));
+        auto* dst =
+            static_cast<uint8_t*>(gpu->StageBuffer(next, 0, uint64_t{kLocalIndexCount} * sizeof(uint16_t)));
         if (!dst) {
             gpu->ForgetBuffer(next.Buffer());
             next.Destroy(gpu->Dev());
@@ -98,7 +106,8 @@ namespace perlin::gpu {
         }
         for (uint32_t q = 0; q < kLocalQuadCount; ++q) {
             const uint16_t b = static_cast<uint16_t>(q * 4);
-            const uint16_t indices[6] = {b, uint16_t(b+1), uint16_t(b+2), b, uint16_t(b+2), uint16_t(b+3)};
+            const uint16_t indices[6] = {b, uint16_t(b + 1), uint16_t(b + 2),
+                                         b, uint16_t(b + 2), uint16_t(b + 3)};
             std::memcpy(dst + size_t{q} * sizeof(indices), indices, sizeof(indices));
         }
         localPattern = std::move(next);
@@ -115,11 +124,13 @@ namespace perlin::gpu {
     void ChunkMeshStore::SetHalfUvPacking(bool enabled, bool positions) {
         positions &= enabled;
         if (std::ranges::any_of(pages, [&](const Page& page) {
-                if (!page.live) return false;
+                if (!page.live)
+                    return false;
                 const auto stride = page.vb.ElementBytes();
                 return (!enabled && stride == kHalfUvVertexBytes) ||
                        (!positions && stride == kHalfPositionVertexBytes);
-            })) DropPages();
+            }))
+            DropPages();
         halfUvPacking = enabled;
         halfPositionPacking = positions;
     }
@@ -278,7 +289,9 @@ namespace perlin::gpu {
                 block = std::min<uint64_t>(block, 64ull << 20);
             const conduit::memory_budget budget = dev.query_memory_budget();
             if (budget.valid && budget.device_budget) {
-                const uint64_t free = budget.device_budget > budget.device_usage ? budget.device_budget - budget.device_usage : 0;
+                const uint64_t free = budget.device_budget > budget.device_usage
+                                          ? budget.device_budget - budget.device_usage
+                                          : 0;
                 while (block > kMinBlockBytes && block * 3 > free)
                     block /= 2;
             }
@@ -286,7 +299,8 @@ namespace perlin::gpu {
         Page p;
         for (;;) {
             const uint64_t perVertex = stride + extBytes;
-            const uint32_t verts = static_cast<uint32_t>(std::min<uint64_t>(block / perVertex, 0x7ffffffcu)) & ~3u;
+            const uint32_t verts =
+                static_cast<uint32_t>(std::min<uint64_t>(block / perVertex, 0x7ffffffcu)) & ~3u;
             const uint32_t vCap = std::max(verts, (minVerts + 3u) & ~3u);
             if (BuildPage(gpu->Dev(), vCap, extBytes, stride, p))
                 break;
@@ -324,23 +338,28 @@ namespace perlin::gpu {
         // prefer occupied pages so newly built meshes do not keep empty arenas alive.
         if (!trimFrames) {
             for (size_t pi = 0; pi < pages.size(); pi++)
-                if (tryPage(pages[pi], static_cast<int>(pi))) return true;
+                if (tryPage(pages[pi], static_cast<int>(pi)))
+                    return true;
         } else {
             size_t best = pages.size();
             uint32_t bestFit = UINT32_MAX;
             bool bestEmpty = true;
             for (size_t pi = 0; pi < pages.size(); ++pi) {
                 auto& page = pages[pi];
-                if (!page.live || page.retiring || page.vb.ElementBytes() != stride) continue;
+                if (!page.live || page.retiring || page.vb.ElementBytes() != stride)
+                    continue;
                 const uint32_t fit = page.vb.BestFitSize(v);
-                if (!fit) continue;
+                if (!fit)
+                    continue;
                 const bool empty = page.vb.Unused();
-                if (best == pages.size() || (bestEmpty && !empty) ||
-                    (bestEmpty == empty && fit < bestFit)) {
-                    best = pi; bestFit = fit; bestEmpty = empty;
+                if (best == pages.size() || (bestEmpty && !empty) || (bestEmpty == empty && fit < bestFit)) {
+                    best = pi;
+                    bestFit = fit;
+                    bestEmpty = empty;
                 }
             }
-            if (best != pages.size() && tryPage(pages[best], static_cast<int>(best))) return true;
+            if (best != pages.size() && tryPage(pages[best], static_cast<int>(best)))
+                return true;
         }
         const int created = CreatePage(v, stride);
         return created >= 0 && tryPage(pages[static_cast<size_t>(created)], created);
@@ -362,13 +381,19 @@ namespace perlin::gpu {
         // per attempt. External extension streams and LOD are excluded.
         if (!gpu || extBytes || !lods.empty() || pages.size() < 2 ||
             PERLIN_ENV("PERLIN_NO_TERRAIN_EVACUATION") ||
-            (gpu->Api() != conduit::api::vulkan && gpu->Api() != conduit::api::d3d12)) return;
+            (gpu->Api() != conduit::api::vulkan && gpu->Api() != conduit::api::d3d12))
+            return;
         // Ordinary streaming can leave sparse pages even without a distance
         // contraction. Amortize probes and cap routine copies more tightly.
         const bool explicitTrim = trimFrames != 0;
-        if (!explicitTrim && (++residencyTick % (memoryPressure ? 60u : 120u)) != 0) return;
-        if (!explicitTrim) trimCopyDelay = 0;
-        if (trimCopyDelay) { --trimCopyDelay; return; }
+        if (!explicitTrim && (++residencyTick % (memoryPressure ? 60u : 120u)) != 0)
+            return;
+        if (!explicitTrim)
+            trimCopyDelay = 0;
+        if (trimCopyDelay) {
+            --trimCopyDelay;
+            return;
+        }
         trimCopyDelay = explicitTrim ? 7u : 0u;
         const uint64_t budget = (explicitTrim ? 8ull : memoryPressure ? 4ull : 2ull) << 20;
         size_t source = pages.size();
@@ -383,32 +408,42 @@ namespace perlin::gpu {
                 freeByStride[p.vb.ElementBytes()] += p.vb.FreeTotal();
         for (size_t i = pages.size(); i-- > 0;) {
             const auto& p = pages[i];
-            if (!p.live || p.retiring || p.vb.Unused() || hasBlend[i]) continue;
+            if (!p.live || p.retiring || p.vb.Unused() || hasBlend[i])
+                continue;
             const uint32_t live = p.vb.Capacity() - p.vb.FreeTotal();
             const uint64_t bytes = uint64_t{live} * p.vb.ElementBytes();
-            if (live > p.vb.Capacity() / 4 || bytes > budget || bytes >= smallest) continue;
+            if (live > p.vb.Capacity() / 4 || bytes > budget || bytes >= smallest)
+                continue;
             const uint64_t free = freeByStride[p.vb.ElementBytes()] - p.vb.FreeTotal();
-            if (free >= live) { source = i; smallest = bytes; }
+            if (free >= live) {
+                source = i;
+                smallest = bytes;
+            }
         }
-        if (source == pages.size()) return;
+        if (source == pages.size())
+            return;
         Page& old = pages[source];
         const uint32_t stride = old.vb.ElementBytes();
         std::vector<Chunk*> live;
         uint64_t total = 0;
         for (auto& [key, g] : chunks) {
-            if (g.page != static_cast<int>(source)) continue;
+            if (g.page != static_cast<int>(source))
+                continue;
             // Do not alter translucent draw ordering or sort cache locations.
-            if (g.sort) return;
+            if (g.sort)
+                return;
             live.push_back(&g);
             total += g.vCount;
         }
-        if (live.empty() || total != old.vb.Capacity() - old.vb.FreeTotal()) return;
+        if (live.empty() || total != old.vb.Capacity() - old.vb.FreeTotal())
+            return;
         std::sort(live.begin(), live.end(), [](const Chunk* a, const Chunk* b) {
             return a->vCount != b->vCount ? a->vCount > b->vCount : a->vOff < b->vOff;
         });
         std::vector<ArenaAllocation> allocations;
         allocations.reserve(live.size());
-        for (const Chunk* g : live) allocations.push_back({g->vOff, g->vCount});
+        for (const Chunk* g : live)
+            allocations.push_back({g->vOff, g->vCount});
         std::vector<size_t> destinations;
         for (size_t j = 0; j < pages.size(); ++j) {
             const auto& q = pages[j];
@@ -417,17 +452,27 @@ namespace perlin::gpu {
         }
         std::vector<ArenaMove> moves;
         moves.reserve(live.size());
-        const auto release = [&](size_t page, uint32_t off, uint32_t n) { pages[page].vb.Free(off, n); };
-        if (!PlanArenaEvacuation(allocations, destinations, patternQuads * 4, moves,
-                [&](size_t page, uint32_t n) { return pages[page].vb.BestFitSize(n); },
-                [&](size_t page, uint32_t n, uint32_t& off) { return pages[page].vb.Alloc(n, off); }, release)) return;
+        const auto release = [&](size_t page, uint32_t off, uint32_t n) {
+            pages[page].vb.Free(off, n);
+        };
+        if (!PlanArenaEvacuation(
+                allocations, destinations, patternQuads * 4, moves,
+                [&](size_t page, uint32_t n) {
+                    return pages[page].vb.BestFitSize(n);
+                },
+                [&](size_t page, uint32_t n, uint32_t& off) {
+                    return pages[page].vb.Alloc(n, off);
+                },
+                release))
+            return;
         std::vector<Gpu::ArenaCopy> copies;
         copies.reserve(moves.size());
         for (const auto& m : moves)
-            copies.push_back({pages[m.page].vb.Buffer(), uint64_t{m.to} * stride,
-                              uint64_t{m.from} * stride, uint64_t{m.count} * stride});
+            copies.push_back({pages[m.page].vb.Buffer(), uint64_t{m.to} * stride, uint64_t{m.from} * stride,
+                              uint64_t{m.count} * stride});
         if (!gpu->RecordArenaCopies(list, old.vb.Buffer(), copies)) {
-            for (const auto& m : moves) release(m.page, m.to, m.count);
+            for (const auto& m : moves)
+                release(m.page, m.to, m.count);
             return;
         }
         // The queued copies execute after the old draws and before subsequent
@@ -435,7 +480,8 @@ namespace perlin::gpu {
         for (size_t i = 0; i < moves.size(); ++i) {
             const auto& m = moves[i];
             Chunk& g = *live[i];
-            for (auto& offset : g.iOff) offset = RelocatedIndex(offset, m.from, m.to);
+            for (auto& offset : g.iOff)
+                offset = RelocatedIndex(offset, m.from, m.to);
             g.vOff = m.to;
             g.page = static_cast<int>(m.page);
             pages[m.page].emptyFrames = 0;
@@ -448,7 +494,8 @@ namespace perlin::gpu {
         ++meshEpoch;
         if (PERLIN_ENV("PERLIN_STATS"))
             std::printf("[gpu] evacuated terrain page %zu: %llu copied / %llu reclaimed bytes\n", source,
-                        static_cast<unsigned long long>(smallest), static_cast<unsigned long long>(old.vb.Bytes()));
+                        static_cast<unsigned long long>(smallest),
+                        static_cast<unsigned long long>(old.vb.Bytes()));
     }
 
     void ChunkMeshStore::ReleaseEmptyPages() {
@@ -462,7 +509,8 @@ namespace perlin::gpu {
             retiredPatterns.erase(retiredPatterns.begin() + static_cast<std::ptrdiff_t>(i));
         }
         const bool trimming = trimFrames != 0;
-        if (trimFrames) --trimFrames;
+        if (trimFrames)
+            --trimFrames;
         if ((memoryProbeTick++ % 120u) == 0 &&
             (gpu->Api() == conduit::api::vulkan || gpu->Api() == conduit::api::d3d12)) {
             const auto b = gpu->Dev().query_memory_budget();
@@ -479,7 +527,8 @@ namespace perlin::gpu {
                 p.emptyFrames = 0;
                 continue;
             }
-            if (++p.emptyFrames < (p.retiring ? static_cast<int>(std::max(8u, gpu->Frames() + 2u)) : idleFrames))
+            if (++p.emptyFrames <
+                (p.retiring ? static_cast<int>(std::max(8u, gpu->Frames() + 2u)) : idleFrames))
                 continue;
             gpu->ForgetBuffer(p.vb.Buffer());
             gpu->ForgetBuffer(p.ext.Buffer());
@@ -490,7 +539,8 @@ namespace perlin::gpu {
             meshEpoch++;
         }
         // Page IDs of live allocations remain unchanged.
-        while (!pages.empty() && !pages.back().live) pages.pop_back();
+        while (!pages.empty() && !pages.back().live)
+            pages.pop_back();
     }
 
     void ChunkMeshStore::Free(Chunk& c) {

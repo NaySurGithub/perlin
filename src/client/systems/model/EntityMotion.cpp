@@ -11,13 +11,13 @@
 
 #include "client/systems/model/EntityMotion.hpp"
 namespace perlin::entity {
-namespace motion {
+    namespace motion {
         float SignedPitch(float degrees) {
             if (!std::isfinite(degrees))
                 return 0.0f;
             return std::clamp(math::WrapDegrees(degrees), -90.0f, 90.0f);
         }
-}
+    }
     namespace {
         void ItemServerUpdate(Entity& e, const glm::dvec3& target, bool onGround) {
             const auto now = SimClock::Now();
@@ -62,8 +62,8 @@ namespace motion {
                                                 : 0.98;
         }
 
-}
-namespace motion {
+    }
+    namespace motion {
         // A contact packet can arrive between two client ticks. Resolve its
         // penetration before the renderer can interpolate a sunken TNT frame.
         bool RepairTntContact(Entity& e, const EntityTracker::ItemCollider& hit) {
@@ -85,8 +85,8 @@ namespace motion {
             return true;
         }
 
-}
-namespace {
+    }
+    namespace {
         // A server position for a falling block or primed TNT: the simulated path is pulled onto it
         // over a few ticks instead of jumping, and a large miss (a teleport, a missed motion packet) snaps.
         bool ReceiveBallistic(Entity& e, const glm::dvec3& next, bool onGround) {
@@ -296,7 +296,8 @@ namespace {
     void EntityTracker::CorrectJavaVehicle(uint64_t rid, glm::dvec3 pos, float yaw, float pitch) {
         std::lock_guard lock(mutex);
         auto it = entities.find(rid);
-        if (it == entities.end()) return;
+        if (it == entities.end())
+            return;
         auto& e = it->second;
         e.pos = e.prevPos = e.netPos = pos;
         e.yaw = e.prevYaw = e.netYaw = yaw;
@@ -308,10 +309,11 @@ namespace {
         ++e.moveSerial;
     }
     bool EntityTracker::PredictJavaVehicle(uint64_t rid, uint32_t correctionSerial, glm::dvec3 pos,
-                                          glm::dvec3 velocity, float yaw, float pitch, bool ground) {
+                                           glm::dvec3 velocity, float yaw, float pitch, bool ground) {
         std::lock_guard lock(mutex);
         auto it = entities.find(rid);
-        if (it == entities.end() || it->second.javaVehicleCorrectionSerial != correctionSerial) return false;
+        if (it == entities.end() || it->second.javaVehicleCorrectionSerial != correctionSerial)
+            return false;
         auto& e = it->second;
         e.pos = pos;
         e.vel = velocity;
@@ -399,8 +401,7 @@ namespace {
         const bool keepContactY = !y && onGround && BallisticKind(e) == kPrimedTnt;
         const double lastWireY = e.netPos.y;
         const glm::dvec3 next(x ? *x : e.netPos.x,
-                              y ? (e.isPlayer ? *y - kPlayerEye : *y) :
-                                  (keepContactY ? e.pos.y : lastWireY),
+                              y ? (e.isPlayer ? *y - kPlayerEye : *y) : (keepContactY ? e.pos.y : lastWireY),
                               z ? *z : e.netPos.z);
         Receive(e, next, pitch ? motion::SignedPitch(*pitch) : e.netPitch, yaw ? *yaw : e.netYaw,
                 headYaw ? *headYaw : e.netHeadYaw, teleport ? MoveKind::Teleport : MoveKind::Lerp, ticks,
@@ -766,4 +767,3 @@ namespace perlin::entity {
         }
     }
 }
-

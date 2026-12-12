@@ -15,15 +15,15 @@
 #include <unordered_set>
 
 namespace perlin::jshader {
-using namespace transform;
+    using namespace transform;
     const std::vector<UniformDecl>& BuiltinUniformDecls() {
         static const std::vector<UniformDecl> decls = {
-            {"iris_ModelViewMat", "mat4", "", 0}, {"iris_ModelViewMatInverse", "mat4", "", 0},
-            {"iris_ProjMat", "mat4", "", 0},      {"iris_ProjMatInverse", "mat4", "", 0},
-            {"iris_NormalMat", "mat3", "", 0},    {"iris_TextureMat", "mat4", "2", 2},
-            {"iris_FogColor", "vec4", "", 0},     {"iris_FogDensity", "float", "", 0},
-            {"iris_FogStart", "float", "", 0},    {"iris_FogEnd", "float", "", 0},
-            {"iris_FogScale", "float", "", 0},    {"iris_ViewHeight", "float", "", 0},
+            {"iris_ModelViewMat", "mat4", "", 0},   {"iris_ModelViewMatInverse", "mat4", "", 0},
+            {"iris_ProjMat", "mat4", "", 0},        {"iris_ProjMatInverse", "mat4", "", 0},
+            {"iris_NormalMat", "mat3", "", 0},      {"iris_TextureMat", "mat4", "2", 2},
+            {"iris_FogColor", "vec4", "", 0},       {"iris_FogDensity", "float", "", 0},
+            {"iris_FogStart", "float", "", 0},      {"iris_FogEnd", "float", "", 0},
+            {"iris_FogScale", "float", "", 0},      {"iris_ViewHeight", "float", "", 0},
             {"iris_ColorModulator", "vec4", "", 0},
         };
         return decls;
@@ -40,7 +40,8 @@ using namespace transform;
             "texcoord;\nvoid main(){ gl_FragData[0] = texture2D(iris_texture_default, texcoord) * color; }\n";
         std::string vs = vertexSource.text.empty() ? kDefaultVertex : vertexSource.text;
         {
-            static const std::regex instanceUniform(R"(uniform\s+(?:highp\s+|mediump\s+|lowp\s+)?int\s+instanceId\s*;)");
+            static const std::regex instanceUniform(
+                R"(uniform\s+(?:highp\s+|mediump\s+|lowp\s+)?int\s+instanceId\s*;)");
             if (vs.contains("instanceId"))
                 vs = std::regex_replace(vs, instanceUniform, "#define instanceId gl_InstanceID\n");
         }
@@ -51,12 +52,15 @@ using namespace transform;
             return program;
 
         const bool dynamicLights = options.dynamicLights && program.vertex.vertexInputs.uv2 &&
-            (options.availableAttribs & AttribBit(kAttribPosition)) && (options.availableAttribs & AttribBit(kAttribTexCoord5));
+                                   (options.availableAttribs & AttribBit(kAttribPosition)) &&
+                                   (options.availableAttribs & AttribBit(kAttribTexCoord5));
         if (dynamicLights) {
             program.vertex.vertexInputs.position = true;
             auto& uniforms = program.vertex.uniforms;
             auto add = [&](UniformDecl d) {
-                if (std::none_of(uniforms.begin(), uniforms.end(), [&](const auto& u) { return u.name == d.name; }))
+                if (std::none_of(uniforms.begin(), uniforms.end(), [&](const auto& u) {
+                        return u.name == d.name;
+                    }))
                     uniforms.push_back(std::move(d));
             };
             add({"iris_ModelViewMat", "mat4", "", 0});
@@ -196,8 +200,8 @@ using namespace transform;
             next += slots;
         }
 
-        auto varyingDecl = [&](const std::string& name, const Link& l, bool out,
-                               std::string* copy = nullptr, bool zero = false) {
+        auto varyingDecl = [&](const std::string& name, const Link& l, bool out, std::string* copy = nullptr,
+                               bool zero = false) {
             if (const auto pieces = piecesOf(l); !pieces.empty()) {
                 std::string s = l.type + " " + name + ";\n";
                 for (size_t i = 0; i < pieces.size(); i++) {
@@ -208,10 +212,11 @@ using namespace transform;
                     s += std::string(out ? "out " : "in ") + pieces[i].type + " " + piece + ";\n";
                     if (copy) {
                         const bool real = pieces[i].type == "float" || pieces[i].type.starts_with("vec");
-                        const std::string zeroValue = real ? pieces[i].type + "(0.0)" : pieces[i].type + "(0)";
+                        const std::string zeroValue =
+                            real ? pieces[i].type + "(0.0)" : pieces[i].type + "(0)";
                         if (out)
-                            *copy += "    " + piece + " = " +
-                                     (zero ? zeroValue : name + pieces[i].access) + ";\n";
+                            *copy +=
+                                "    " + piece + " = " + (zero ? zeroValue : name + pieces[i].access) + ";\n";
                         else
                             *copy += "    " + name + pieces[i].access + " = " + piece + ";\n";
                     }
@@ -233,7 +238,8 @@ using namespace transform;
                         s += std::string(out ? "out " : "in ") + colType + " " + piece + ";\n";
                         if (copy) {
                             if (out)
-                                *copy += "    " + piece + " = " + (zero ? colType + "(0.0)" : name + access) + ";\n";
+                                *copy += "    " + piece + " = " + (zero ? colType + "(0.0)" : name + access) +
+                                         ";\n";
                             else
                                 *copy += "    " + name + access + " = " + piece + ";\n";
                         }
@@ -262,7 +268,9 @@ using namespace transform;
             std::string samplerText = text.substr(0, sep), body = text.substr(sep + 1);
             std::string attrs;
             const VertexInputs& vi = r.vertexInputs;
-            auto have = [&](int loc) { return (options.availableAttribs >> loc) & 1u; };
+            auto have = [&](int loc) {
+                return (options.availableAttribs >> loc) & 1u;
+            };
             auto emitAttr = [&](int loc, const std::string& type, const std::string& name,
                                 const std::string& fallback) {
                 if (have(loc))
@@ -282,7 +290,8 @@ using namespace transform;
                 emitAttr(kAttribNormal, "vec3", "iris_Normal", "vec3(0.0, 1.0, 0.0)");
             if (vi.uv2) {
                 emitAttr(kAttribTexCoord5, "vec2", dynamicLights ? "iris_UV2Raw" : "iris_UV2", "vec2(240.0)");
-                if (dynamicLights) attrs += "vec2 iris_UV2;\n";
+                if (dynamicLights)
+                    attrs += "vec2 iris_UV2;\n";
             }
             int userAttrib = 0;
             for (const InterfaceVar& v : r.inputs) {
@@ -353,7 +362,8 @@ using namespace transform;
             if (body.contains("mc_chunkFade") && !attrs.contains("mc_chunkFade"))
                 prelude += "const float mc_chunkFade = 1.0;\n";
             std::string lightInit;
-            if (dynamicLights) lightInit = R"glsl(
+            if (dynamicLights)
+                lightInit = R"glsl(
     iris_UV2 = iris_UV2Raw;
     if (perlinDynamicCount > 0.0) {
         vec3 relative = (gbufferModelViewInverse * iris_ModelViewMat * vec4(iris_Position, 1.0)).xyz;
@@ -365,10 +375,12 @@ using namespace transform;
         iris_UV2.x = clamp(level * 16.0, 0.0, 240.0);
     }
 )glsl";
-            std::string footer = "\nvoid main() {\n" + zeroFill + lightInit + "    iris_user_main();\n" + flatCopy;
+            std::string footer =
+                "\nvoid main() {\n" + zeroFill + lightInit + "    iris_user_main();\n" + flatCopy;
             if (frontColor)
                 footer += std::string("    iris_FrontColorIn = ") +
-                          (body.contains("iris_FrontColorSink") ? "iris_FrontColorSink" : "vec4(1.0)") + ";\n";
+                          (body.contains("iris_FrontColorSink") ? "iris_FrontColorSink" : "vec4(1.0)") +
+                          ";\n";
             if (options.flipVertexY)
                 footer += "    gl_Position.y = -gl_Position.y;\n";
             if (options.zeroToOneDepth)
@@ -437,7 +449,9 @@ using namespace transform;
             }
             for (int i = 0; i < fragData; i++) {
                 r.drawBuffers.push_back(i);
-                if (!usedLoc.contains(i) || std::ranges::any_of(placed, [&](const auto& p) { return p.first == i; }))
+                if (!usedLoc.contains(i) || std::ranges::any_of(placed, [&](const auto& p) {
+                        return p.first == i;
+                    }))
                     continue;
                 if (!UsesWord(body, "iris_FragData" + std::to_string(i)) && !body.contains("iris_FragData["))
                     r.silentOutputs.push_back(i);
@@ -488,7 +502,9 @@ using namespace transform;
                                     size_t skipFrom, size_t skipTo, int depth) {
             if (depth > 8)
                 return text;
-            const auto word = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
+            const auto word = [](char c) {
+                return std::isalnum(static_cast<unsigned char>(c)) || c == '_';
+            };
             std::string out;
             size_t i = 0;
             while (i < text.size()) {
@@ -523,12 +539,14 @@ using namespace transform;
                     }
                     if (close >= text.size())
                         break;
-                    const std::string inner = ClampSubscripts(text.substr(open + 1, close - open - 1), arrays,
-                                                              std::string::npos, std::string::npos, depth + 1);
+                    const std::string inner =
+                        ClampSubscripts(text.substr(open + 1, close - open - 1), arrays, std::string::npos,
+                                        std::string::npos, depth + 1);
                     std::string len = name;
                     for (int k = 0; k < dim; k++)
                         len += "[0]";
-                    out += text.substr(at, open - at) + "[clamp(int(" + inner + "), 0, " + len + ".length() - 1)]";
+                    out += text.substr(at, open - at) + "[clamp(int(" + inner + "), 0, " + len +
+                           ".length() - 1)]";
                     at = close + 1;
                 }
                 i = at;
@@ -539,10 +557,12 @@ using namespace transform;
         std::string ClampSharedIndices(const std::string& body) {
             if (!body.contains("shared"))
                 return body;
-            static const std::regex decl(R"(\bshared\s+(?:(?:highp|mediump|lowp|precise)\s+)*\w+\s+(\w+)\s*((?:\[[^\]\[;]*\]\s*)+);)");
+            static const std::regex decl(
+                R"(\bshared\s+(?:(?:highp|mediump|lowp|precise)\s+)*\w+\s+(\w+)\s*((?:\[[^\]\[;]*\]\s*)+);)");
             std::map<std::string, int> arrays;
             std::vector<std::pair<size_t, size_t>> decls;
-            for (auto it = std::sregex_iterator(body.begin(), body.end(), decl); it != std::sregex_iterator(); ++it) {
+            for (auto it = std::sregex_iterator(body.begin(), body.end(), decl); it != std::sregex_iterator();
+                 ++it) {
                 const std::string dims = (*it)[2].str();
                 arrays[(*it)[1].str()] = static_cast<int>(std::ranges::count(dims, '['));
                 decls.emplace_back(static_cast<size_t>(it->position(0)),
@@ -553,7 +573,8 @@ using namespace transform;
             std::string out;
             size_t last = 0;
             for (const auto& [from, to] : decls) {
-                out += ClampSubscripts(body.substr(last, from - last), arrays, std::string::npos, std::string::npos, 0);
+                out += ClampSubscripts(body.substr(last, from - last), arrays, std::string::npos,
+                                       std::string::npos, 0);
                 out += body.substr(from, to - from);
                 last = to;
             }
@@ -621,8 +642,8 @@ using namespace transform;
             shadowPrelude += "#define iris_shadow2DLod(s, c, l) vec4(textureLod(s, c, l))\n";
         if (HasFlag(text, "SHADOW2DPROJ"))
             shadowPrelude += "#define iris_shadow2DProj(s, c) vec4(textureProj(s, c))\n";
-        r.glsl = "#version 450\n#define PERLIN_VULKAN_GLSL 1\n" + structs + samplerText + shadowPrelude + body +
-                 "\nvoid main() {\n    iris_user_main();\n}\n";
+        r.glsl = "#version 450\n#define PERLIN_VULKAN_GLSL 1\n" + structs + samplerText + shadowPrelude +
+                 body + "\nvoid main() {\n    iris_user_main();\n}\n";
         return out;
     }
 }

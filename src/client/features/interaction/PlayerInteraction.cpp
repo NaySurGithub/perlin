@@ -178,8 +178,9 @@ namespace perlin::interaction {
                 for (int depth = 0; vehicle != 0 && depth < 8; depth++) {
                     if (vehicle == selfUid || (live && vehicle == live->RidingUid()))
                         return true;
-                    const auto it = std::ranges::find_if(
-                        frameEntities, [&](const entity::Entity& o) { return o.uniqueId == vehicle; });
+                    const auto it = std::ranges::find_if(frameEntities, [&](const entity::Entity& o) {
+                        return o.uniqueId == vehicle;
+                    });
                     if (it == frameEntities.end())
                         return false;
                     vehicle = it->vehicleUid;
@@ -213,8 +214,10 @@ namespace perlin::interaction {
                 const std::vector<entity::Entity> noEntities;
                 AimHit below = Raycast(
                     live ? live->NetLevel() : *previewLevel, &levelRenderer->Blocks(), noEntities,
-                    [](const entity::Entity&) { return glm::vec2(0.0f); }, eye, glm::dvec3(0.0, -1.0, 0.0),
-                    2.0, 0.0);
+                    [](const entity::Entity&) {
+                        return glm::vec2(0.0f);
+                    },
+                    eye, glm::dvec3(0.0, -1.0, 0.0), 2.0, 0.0);
                 if (below.kind == AimHit::Kind::Block) {
                     below.face = std::fabs(look.x) > std::fabs(look.z) ? (look.x < 0.0 ? 4 : 5)
                                                                        : (look.z < 0.0 ? 2 : 3);
@@ -262,8 +265,7 @@ namespace perlin::interaction {
             return;
         }
         if (mining.breaking && live) {
-            live->SendPlayerAuthInputBlockAction(1, mining.x, mining.y, mining.z,
-                                                 mining.face);
+            live->SendPlayerAuthInputBlockAction(1, mining.x, mining.y, mining.z, mining.face);
             live->ClearCrack(mining.x, mining.y, mining.z);
         }
         mining.breaking = false;
@@ -354,8 +356,9 @@ namespace perlin::interaction {
             heldDestroy.Reset();
             return;
         }
-        if (heldDestroy.Tick(player.TickCount() + 1,
-                             [&](helddestroy::Target target) { return BreakCreativeTarget(live, target); }))
+        if (heldDestroy.Tick(player.TickCount() + 1, [&](helddestroy::Target target) {
+                return BreakCreativeTarget(live, target);
+            }))
             live.EndBlockActionTick();
     }
 

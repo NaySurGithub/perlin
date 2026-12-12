@@ -55,7 +55,8 @@ namespace perlin::screen {
             host.inputManager.TakeTyped();
             host.input.SetTextMode(true);
         } else if (!this->IsOpen() && canOpen &&
-                   (focusPause || host.inputManager.Pressed(Action::Pause) || (preview && !this->previewOpened))) {
+                   (focusPause || host.inputManager.Pressed(Action::Pause) ||
+                    (preview && !this->previewOpened))) {
             this->previewOpened = true;
             host.screens.Open(*this);
             this->view = PERLIN_ENV("PERLIN_PREVIEW_OPTIONS")
@@ -130,7 +131,8 @@ namespace perlin::screen {
                         optionsUi.signature.clear();
                         hud.Overlay().ClearOverlay();
                     } else if (this->view != 0) {
-                        if (this->view == 7 && live) live->JavaSelectAdvancementTab(std::nullopt);
+                        if (this->view == 7 && live)
+                            live->JavaSelectAdvancementTab(std::nullopt);
                         services.options.Save();
                         this->view = 0;
                         optionsUi.signature.clear();
@@ -144,7 +146,8 @@ namespace perlin::screen {
         if ((services.title.options || services.replay.Playing()) && this->IsOpen() && this->view == 0)
             resume = true;
         if (resume) {
-            if (this->view == 7 && live) live->JavaSelectAdvancementTab(std::nullopt);
+            if (this->view == 7 && live)
+                live->JavaSelectAdvancementTab(std::nullopt);
             if (services.title.options) {
                 services.title.options = false;
                 services.title.signature.clear();
@@ -265,9 +268,12 @@ namespace perlin::screen {
             panelSig += r.name + ":" + std::to_string(r.perm) + ",";
         const std::string signature =
             std::to_string(guiW) + "x" + std::to_string(guiH) + (t.showPanel ? "P" : "p") + panelSig +
-            (t.showAdvancements ? "A" : t.showJavaStats ? "J" : "B") + std::string(t.showReplay ? (t.replayRecording ? "R" : "r") : "") +
-            t.replayStart + t.replayStop + t.title + t.back + t.options + t.quit + t.advancements + t.stats +
-            t.feedback + t.bugs + t.lan + t.players + t.world + t.mods;
+            (t.showAdvancements ? "A"
+             : t.showJavaStats  ? "J"
+                                : "B") +
+            std::string(t.showReplay ? (t.replayRecording ? "R" : "r") : "") + t.replayStart + t.replayStop +
+            t.title + t.back + t.options + t.quit + t.advancements + t.stats + t.feedback + t.bugs + t.lan +
+            t.players + t.world + t.mods;
         if (signature != this->signature || !hud.Overlay().HasOverlay()) {
             this->signature = signature;
             std::string error;
@@ -391,9 +397,11 @@ namespace perlin::screen {
         const auto state = live->JavaAdvancements();
         std::vector<std::string> roots;
         for (const auto& [id, def] : state.definitions)
-            if (def.parent.empty() && def.display) roots.push_back(id);
+            if (def.parent.empty() && def.display)
+                roots.push_back(id);
         if (!roots.empty() && std::find(roots.begin(), roots.end(), advancementTab) == roots.end()) {
-            if (live->JavaSelectAdvancementTab(roots.front())) advancementTab = roots.front();
+            if (live->JavaSelectAdvancementTab(roots.front()))
+                advancementTab = roots.front();
         }
         std::vector<ui::ListRow> rows;
         for (const auto& id : roots) {
@@ -408,10 +416,12 @@ namespace perlin::screen {
         // Filter by selected root; do not expose hidden unearned advancements.
         std::multimap<std::string, std::string> children;
         for (const auto& [id, def] : state.definitions)
-            if (!def.parent.empty()) children.emplace(def.parent, id);
+            if (!def.parent.empty())
+                children.emplace(def.parent, id);
         std::vector<std::string> pending;
         std::set<std::string> visited;
-        if (std::find(roots.begin(), roots.end(), advancementTab) != roots.end()) pending.push_back(advancementTab);
+        if (std::find(roots.begin(), roots.end(), advancementTab) != roots.end())
+            pending.push_back(advancementTab);
         if (!pending.empty()) {
             ui::ListRow heading;
             heading.header = true;
@@ -420,7 +430,8 @@ namespace perlin::screen {
         }
         for (size_t i = 0; i < pending.size(); ++i) {
             const auto id = pending[i];
-            if (!visited.insert(id).second) continue;
+            if (!visited.insert(id).second)
+                continue;
             const auto& def = state.definitions.at(id);
             const bool complete = state.Completed(id);
             if (def.display && (!(def.display->flags & 4) || complete)) {
@@ -431,7 +442,8 @@ namespace perlin::screen {
                 rows.push_back(std::move(row));
             }
             const auto [begin, end] = children.equal_range(id);
-            for (auto it = begin; it != end; ++it) pending.push_back(it->second);
+            for (auto it = begin; it != end; ++it)
+                pending.push_back(it->second);
         }
         if (rows.empty()) {
             ui::ListRow row;
@@ -439,18 +451,24 @@ namespace perlin::screen {
             rows.push_back(std::move(row));
         }
         const auto layout = ui::ComputeListLayout(static_cast<int>(rows.size()), guiW, guiH);
-        advancementScroll = std::clamp(advancementScroll - host.inputManager.Scroll() * layout.pitch, 0.f, layout.maxScroll);
-        const auto bar = ui::MakeScrollbar(float(guiW / 2 + 160), layout.listTop, layout.listBottom - layout.listTop,
-                                           layout.contentH, advancementScroll, layout.maxScroll);
+        advancementScroll =
+            std::clamp(advancementScroll - host.inputManager.Scroll() * layout.pitch, 0.f, layout.maxScroll);
+        const auto bar =
+            ui::MakeScrollbar(float(guiW / 2 + 160), layout.listTop, layout.listBottom - layout.listTop,
+                              layout.contentH, advancementScroll, layout.maxScroll);
         const bool dragged = advancementDrag.Update(bar, mx / float(scale), my / float(scale),
                                                     down && !leftDown && clickReady, down, advancementScroll);
-        std::string sig = std::to_string(guiW) + "x" + std::to_string(guiH) + ":" + std::to_string(advancementScroll) + advancementTab;
-        for (const auto& r : rows) sig += r.label + "=" + r.sub + ";";
+        std::string sig = std::to_string(guiW) + "x" + std::to_string(guiH) + ":" +
+                          std::to_string(advancementScroll) + advancementTab;
+        for (const auto& r : rows)
+            sig += r.label + "=" + r.sub + ";";
         if (sig != signature || !hud.Overlay().HasOverlay()) {
             signature = std::move(sig);
             std::string error;
             hud.Overlay().SetOverlay(ui::BuildListScreen(rows, i18n::TrOr("gui.advancements", "Advancements"),
-                i18n::TrOr("gui.done", "Done"), advancementScroll, guiW, guiH), error);
+                                                         i18n::TrOr("gui.done", "Done"), advancementScroll,
+                                                         guiW, guiH),
+                                     error);
         }
         hud.Overlay().MouseMove(mx / float(scale), my / float(scale));
         hud.UpdateOverlay(fbW, fbH, services.options.guiScale);
@@ -463,7 +481,8 @@ namespace perlin::screen {
                 hud.Overlay().ClearOverlay();
             } else {
                 for (size_t i = 0; i < roots.size(); ++i) {
-                    if (hover == "lb0_" + std::to_string(i) && roots[i] != advancementTab && live->JavaSelectAdvancementTab(roots[i])) {
+                    if (hover == "lb0_" + std::to_string(i) && roots[i] != advancementTab &&
+                        live->JavaSelectAdvancementTab(roots[i])) {
                         advancementTab = roots[i];
                         advancementScroll = 0;
                         signature.clear();
@@ -619,9 +638,10 @@ namespace perlin::screen {
         for (const ui::KeybindRow& r : rows)
             signature += "|" + r.value + (r.canReset ? "r" : "");
         const auto undoable = [&] {
-            return std::any_of(
-                optionsUi.bindUndo.begin(), optionsUi.bindUndo.end(),
-                [&](const OptionsMenu::BindUndo& u) { return u.device == optionsUi.bindDevice; });
+            return std::any_of(optionsUi.bindUndo.begin(), optionsUi.bindUndo.end(),
+                               [&](const OptionsMenu::BindUndo& u) {
+                                   return u.device == optionsUi.bindDevice;
+                               });
         };
         signature += undoable() ? "|u" : "|n";
         const auto setPlugin = [&](size_t k, const Binding& b) {

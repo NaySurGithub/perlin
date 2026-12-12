@@ -23,18 +23,22 @@ namespace perlin::ui {
         SceneBuilder b(doc.scene.nodes);
         const float w = static_cast<float>(guiW), h = static_cast<float>(guiH);
         kit::Backdrop(b, w, h, t.panorama);
-        kit::Label(b, 0, static_cast<float>(msgY - 16), w, "ctr nowrap", ParseFormatRuns(t.title, "#ffffff"), "3");
-        kit::Label(b, 0, static_cast<float>(msgY), w, "ctr nowrap", ParseFormatRuns(t.message, "#c6c6c6"), "3");
+        kit::Label(b, 0, static_cast<float>(msgY - 16), w, "ctr nowrap", ParseFormatRuns(t.title, "#ffffff"),
+                   "3");
+        kit::Label(b, 0, static_cast<float>(msgY), w, "ctr nowrap", ParseFormatRuns(t.message, "#c6c6c6"),
+                   "3");
         if (bar) {
             const float bx = static_cast<float>((guiW - barW) / 2);
             const float by = static_cast<float>(barY);
             kit::Rect(b, bx, by, static_cast<float>(barW + 2), 6, "#000000", "3");
             kit::Rect(b, bx + 1, by + 1, static_cast<float>(barW), 4, "#1e1e1e", "3");
-            const int fill = static_cast<int>(std::clamp(t.progress, 0.0f, 1.0f) * static_cast<float>(barW - 2));
+            const int fill =
+                static_cast<int>(std::clamp(t.progress, 0.0f, 1.0f) * static_cast<float>(barW - 2));
             kit::Rect(b, bx + 2, by + 2, static_cast<float>(fill), 2, "#5ed15e", "3");
         }
         kit::Label(b, static_cast<float>(std::max(10, (guiW - 300) / 2)), static_cast<float>(detailY),
-                   static_cast<float>(std::min(300, guiW - 20)), "ctr", ParseFormatRuns(t.detail, "#8a8a8a"), "3");
+                   static_cast<float>(std::min(300, guiW - 20)), "ctr", ParseFormatRuns(t.detail, "#8a8a8a"),
+                   "3");
         kit::Button(b, kLoadingCancelId, static_cast<float>(guiW / 2 - 102), static_cast<float>(btnY), 204,
                     kit::Plain(t.cancel.empty() ? std::string("Cancel") : t.cancel));
         if (!t.warning.empty())
@@ -71,8 +75,8 @@ namespace perlin::ui {
             }
             const float fx = static_cast<float>(x), bw = static_cast<float>(barW);
             kit::Label(b, fx, static_cast<float>(y), bw, "nowrap", kit::Plain(r.label), "3");
-            kit::Label(b, fx, static_cast<float>(y + 20), bw, r.failed ? "right bad nowrap" : "right dim nowrap",
-                       kit::Plain(r.status), "3");
+            kit::Label(b, fx, static_cast<float>(y + 20), bw,
+                       r.failed ? "right bad nowrap" : "right dim nowrap", kit::Plain(r.status), "3");
             kit::Rect(b, fx, static_cast<float>(by), bw, 5, "#05060a", "3", "track");
             kit::Rect(b, static_cast<float>(fillX), static_cast<float>(by + 1), static_cast<float>(fillW), 3,
                       r.failed ? "#c84a4a" : "#62d26a", "3", r.failed ? "fill bad" : "fill");

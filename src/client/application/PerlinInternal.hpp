@@ -105,6 +105,5 @@
 #undef PlaySound
 #endif
 
-
 #include "client/systems/player/AmmoRules.hpp"
 #include "util/Clock.hpp"

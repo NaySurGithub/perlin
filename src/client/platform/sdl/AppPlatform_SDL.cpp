@@ -156,7 +156,8 @@ void AppPlatform_SDL::GetFramebufferSize(int& width, int& height) {
 }
 
 void AppPlatform_SDL::SetTitle(const std::string& title) {
-    if (args.headless) return;
+    if (args.headless)
+        return;
     std::lock_guard lock(titleMutex);
     pendingTitle = title;
     titleDirty = true;
@@ -185,7 +186,8 @@ bool AppPlatform_SDL::WindowMinimized() const {
 }
 
 double AppPlatform_SDL::DisplayRefreshHz() {
-    if (args.headless) return 0;
+    if (args.headless)
+        return 0;
 #ifdef PERLIN_UWP
     return uwpRefreshHz.load(std::memory_order_relaxed);
 #else
@@ -223,8 +225,10 @@ bool AppPlatform_SDL::Initialize() {
         perlin::Log("sdl", "headless: no native window; using an offscreen render target");
         native = {};
         game = createApplication(args);
-        if (!game || !game->Initialize(this)) return false;
-        if (args.controlPort) SetCursorCaptured(true);
+        if (!game || !game->Initialize(this))
+            return false;
+        if (args.controlPort)
+            SetCursorCaptured(true);
         return true;
     }
 #ifdef __EMSCRIPTEN__
@@ -285,7 +289,8 @@ bool AppPlatform_SDL::Initialize() {
     touchMode = false;
 #endif
     SDL_PropertiesID props = SDL_CreateProperties();
-    const std::string windowTitle = perlin::build::WindowTitle(PERLIN_VERSION, PERLIN_BUILD_CHANNEL, PERLIN_TITLE_COMMIT);
+    const std::string windowTitle =
+        perlin::build::WindowTitle(PERLIN_VERSION, PERLIN_BUILD_CHANNEL, PERLIN_TITLE_COMMIT);
     SDL_SetStringProperty(props, SDL_PROP_WINDOW_CREATE_TITLE_STRING, windowTitle.c_str());
     int startW = 1280, startH = 720;
     if (const char* size = PERLIN_ENV("PERLIN_WINDOW_SIZE"))
@@ -338,11 +343,12 @@ bool AppPlatform_SDL::Initialize() {
             nullptr);
     };
 #if defined(SDL_PLATFORM_WIN32) && !defined(PERLIN_UWP)
-    if (HWND hwnd = static_cast<HWND>(
-            SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr))) {
+    if (HWND hwnd = static_cast<HWND>(SDL_GetPointerProperty(SDL_GetWindowProperties(window),
+                                                             SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr))) {
         using SetAttribute = HRESULT(WINAPI*)(HWND, DWORD, LPCVOID, DWORD);
         if (HMODULE dwm = LoadLibraryW(L"dwmapi.dll")) {
-            if (auto set = reinterpret_cast<SetAttribute>(reinterpret_cast<void*>(GetProcAddress(dwm, "DwmSetWindowAttribute")))) {
+            if (auto set = reinterpret_cast<SetAttribute>(
+                    reinterpret_cast<void*>(GetProcAddress(dwm, "DwmSetWindowAttribute")))) {
                 const BOOL dark = TRUE;
                 if (FAILED(set(hwnd, 20, &dark, sizeof dark)))
                     set(hwnd, 19, &dark, sizeof dark);
@@ -409,8 +415,7 @@ bool AppPlatform_SDL::Initialize() {
     SyncUwpRefresh();
     SyncWindowMetrics(true);
     const auto pixels = FramebufferExtent();
-    perlin::Log("uwp", "window ready: {}x{} flags={} native={}",
-                pixels.width, pixels.height,
+    perlin::Log("uwp", "window ready: {}x{} flags={} native={}", pixels.width, pixels.height,
                 static_cast<uint64_t>(SDL_GetWindowFlags(window)), native.window);
 #else
     SyncWindowMetrics(true);
@@ -437,12 +442,14 @@ bool AppPlatform_SDL::Initialize() {
 }
 
 void AppPlatform_SDL::SyncWindowMetrics(bool force) {
-    if (!window || !SDL_IsMainThread()) return;
+    if (!window || !SDL_IsMainThread())
+        return;
     const auto now = std::chrono::steady_clock::now();
     // Window events handle normal resizing immediately; poll for DPI-only
     // changes, delayed native surface resizes and mobile resume as a fallback.
 #ifndef __EMSCRIPTEN__
-    if (!force && now - metricsChecked < std::chrono::milliseconds(100)) return;
+    if (!force && now - metricsChecked < std::chrono::milliseconds(100))
+        return;
 #endif
     metricsChecked = now;
     perlin::display::Metrics next;
@@ -456,20 +463,25 @@ void AppPlatform_SDL::SyncWindowMetrics(bool force) {
 #ifdef __EMSCRIPTEN__
     int viewport[4]{};
     perlin_js_viewport(viewport);
-    if (viewport[0] <= 0 || viewport[1] <= 0 || viewport[2] <= 0 || viewport[3] <= 0) return;
+    if (viewport[0] <= 0 || viewport[1] <= 0 || viewport[2] <= 0 || viewport[3] <= 0)
+        return;
     // SDL logical size is needed for input. The canvas backing size, not
     // SDL's possibly stale pixel-size event, is the authority for rendering.
     if (next.logical.width != viewport[0] || next.logical.height != viewport[1])
         SDL_SetWindowSize(window, viewport[0], viewport[1]);
     int canvasW = 0, canvasH = 0;
-    if (emscripten_get_canvas_element_size("#canvas", &canvasW, &canvasH) != EMSCRIPTEN_RESULT_SUCCESS) return;
+    if (emscripten_get_canvas_element_size("#canvas", &canvasW, &canvasH) != EMSCRIPTEN_RESULT_SUCCESS)
+        return;
     if (canvasW != viewport[2] || canvasH != viewport[3]) {
         // Even an equal-size canvas assignment clears its contents. Only
         // resize when needed, before the renderer acquires the next image.
-        if (emscripten_set_canvas_element_size("#canvas", viewport[2], viewport[3]) != EMSCRIPTEN_RESULT_SUCCESS ||
-            emscripten_get_canvas_element_size("#canvas", &canvasW, &canvasH) != EMSCRIPTEN_RESULT_SUCCESS) return;
+        if (emscripten_set_canvas_element_size("#canvas", viewport[2], viewport[3]) !=
+                EMSCRIPTEN_RESULT_SUCCESS ||
+            emscripten_get_canvas_element_size("#canvas", &canvasW, &canvasH) != EMSCRIPTEN_RESULT_SUCCESS)
+            return;
     }
-    if (canvasW <= 0 || canvasH <= 0) return;
+    if (canvasW <= 0 || canvasH <= 0)
+        return;
     next.logical = {viewport[0], viewport[1]};
     next.pixels = {canvasW, canvasH};
     next.contentScale = float(canvasH) / float(viewport[1]);
@@ -510,11 +522,14 @@ void AppPlatform_SDL::SyncWindowMetrics(bool force) {
     windowMetrics = next;
     framebuffer.store(perlin::display::Pack(next.pixels), std::memory_order_release);
     if (next.pixels != old.pixels && pointerShown) {
-        pointerX = std::clamp(perlin::display::PixelCoordinate(pointerX.load(), old.pixels.width, next.pixels.width),
-                              0.0f, static_cast<float>(next.pixels.width - 1));
-        pointerY = std::clamp(perlin::display::PixelCoordinate(pointerY.load(), old.pixels.height, next.pixels.height),
-                              0.0f, static_cast<float>(next.pixels.height - 1));
-        if (game) game->GetInput().OnMouseMove(pointerX, pointerY);
+        pointerX =
+            std::clamp(perlin::display::PixelCoordinate(pointerX.load(), old.pixels.width, next.pixels.width),
+                       0.0f, static_cast<float>(next.pixels.width - 1));
+        pointerY = std::clamp(
+            perlin::display::PixelCoordinate(pointerY.load(), old.pixels.height, next.pixels.height), 0.0f,
+            static_cast<float>(next.pixels.height - 1));
+        if (game)
+            game->GetInput().OnMouseMove(pointerX, pointerY);
     }
     if (next != old || !game)
         perlin::Log("display", "logical {}x{}, framebuffer {}x{}, content scale {}, pixel scale {}x{}",
@@ -559,7 +574,8 @@ void AppPlatform_SDL::PumpFrame() {
         return;
     }
 #endif
-    if (args.headless) return;
+    if (args.headless)
+        return;
 #if !defined(PERLIN_UWP) && !defined(PERLIN_MOBILE) && !defined(__EMSCRIPTEN__)
     SyncDesktopFullscreen();
 #endif
@@ -596,15 +612,15 @@ void AppPlatform_SDL::PumpFrame() {
         SyncUwpRefresh();
 #endif
         PumpGamepad();
-    }
-    else
+    } else
         padLast = {};
 #else
     PumpGamepad();
 #endif
 
 #if defined(SDL_PLATFORM_WIN32) && !defined(PERLIN_UWP)
-    if (renderSurface) ResizeRenderSurface();
+    if (renderSurface)
+        ResizeRenderSurface();
 #endif
 
     {

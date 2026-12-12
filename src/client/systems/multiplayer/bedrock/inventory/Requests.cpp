@@ -12,10 +12,10 @@
 #include "client/systems/multiplayer/bedrock/inventory/Actions.hpp"
 
 namespace perlin {
-using namespace proto;
-using namespace bedrock::actions;
-using inventory::SameRaw;
-using inventory::SameStack;
+    using namespace proto;
+    using namespace bedrock::actions;
+    using inventory::SameRaw;
+    using inventory::SameStack;
     GameSession::ItemStackInfo& GameSession::InvInfoLocked(int a) {
         if (a < 9)
             return inventory.hotbar[a];
@@ -148,7 +148,7 @@ using inventory::SameStack;
         legacyDrops.clear();
     }
 
-bool GameSession::BedrockInvBusy() const {
+    bool GameSession::BedrockInvBusy() const {
         std::lock_guard lock(statusMutex);
         return !invInFlight.empty() || !invQueue.empty();
     }
@@ -165,14 +165,16 @@ bool GameSession::BedrockInvBusy() const {
         InvPump();
     }
 
-void GameSession::BedrockInvPump() {
+    void GameSession::BedrockInvPump() {
         // The outer pump processes synchronous acknowledgements after Send
         // returns. Reentrant or concurrent dispatch must not send recursively.
         if (invPumping.test_and_set(std::memory_order_acquire))
             return;
         struct PumpGuard {
             std::atomic_flag& active;
-            ~PumpGuard() { active.clear(std::memory_order_release); }
+            ~PumpGuard() {
+                active.clear(std::memory_order_release);
+            }
         } guard{invPumping};
         while (!IsEmbeddedPaused()) {
             ItemStackRequestPacket pkt;

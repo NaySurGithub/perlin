@@ -2,7 +2,9 @@
 void CheckWorldMovement() {
     Attributes attr;
     TestWorld flat;
-    flat.fn = [](int, int y, int) { return y < 0 ? Full() : BlockShape{}; };
+    flat.fn = [](int, int y, int) {
+        return y < 0 ? Full() : BlockShape{};
+    };
 
     {
         TestWorld slime;
@@ -244,7 +246,9 @@ void CheckWorldMovement() {
 
     {
         TestWorld edge;
-        edge.fn = [](int, int y, int z) { return (y < 0 && z < 1) ? Full() : BlockShape{}; };
+        edge.fn = [](int, int y, int z) {
+            return (y < 0 && z < 1) ? Full() : BlockShape{};
+        };
         State s;
         s.x = 0.5;
         s.z = 0.5;
@@ -495,5 +499,4 @@ void CheckWorldMovement() {
         Step(original, flight, flightAttr, flat);
         CHECK(original.z == 0 && original.y == 20);
     }
-
 }

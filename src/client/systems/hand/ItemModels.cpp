@@ -24,25 +24,25 @@
 #include <cstdlib>
 
 namespace perlin {
-using hand::ShortName;
-namespace hand {
+    using hand::ShortName;
+    namespace hand {
         std::string ShortName(const std::string& name) {
             return name.starts_with("minecraft:") ? name.substr(10) : name;
         }
 
-}
-namespace {
+    }
+    namespace {
         bool SameItem(const ui::HudItem& a, const ui::HudItem& b) {
             if (a.Empty() || b.Empty())
                 return a.Empty() && b.Empty();
             return a.name == b.name && (a.maxDamage > 0 || a.aux == b.aux);
         }
 
-}
+    }
     HandRenderer::HandRenderer()
         : uiAssets(ui::UiAssets::Instance()), attachables([this](const std::string& path, Texture& texture) {
-            return uiAssets.Image(path, texture);
-        }) {}
+              return uiAssets.Image(path, texture);
+          }) {}
 
     void HandRenderer::Initialize(RenderContext& r) {
         renderer = &r;
@@ -70,11 +70,15 @@ namespace {
     void HandRenderer::UnloadLevelResources() {
         ClearItems();
         if (renderer) {
-            if (skinFallback && skinTexture) renderer->UiDestroyTexture(skinTexture);
-            if (glintTexture) renderer->UiDestroyTexture(glintTexture);
-            if (scopeTexture) renderer->UiDestroyTexture(scopeTexture);
+            if (skinFallback && skinTexture)
+                renderer->UiDestroyTexture(skinTexture);
+            if (glintTexture)
+                renderer->UiDestroyTexture(glintTexture);
+            if (scopeTexture)
+                renderer->UiDestroyTexture(scopeTexture);
         }
-        if (skinFallback) skinTexture = 0;
+        if (skinFallback)
+            skinTexture = 0;
         glintTexture = scopeTexture = 0;
         sleeve3dSerial = ~0ull;
         sleeve3dValid = false;
@@ -141,9 +145,10 @@ namespace {
     }
 
     void HandRenderer::Tick(const TickIn& in, const HandSettings& s) {
-        const int swingTicks = s.swingSpeed == 1.0f ? in.swingTicks
-                                                    : static_cast<int>(std::lround(static_cast<float>(in.swingTicks) /
-                                                                                   std::max(0.1f, s.swingSpeed)));
+        const int swingTicks = s.swingSpeed == 1.0f
+                                   ? in.swingTicks
+                                   : static_cast<int>(std::lround(static_cast<float>(in.swingTicks) /
+                                                                  std::max(0.1f, s.swingSpeed)));
         armSwing.Tick(swingTicks);
         offSwing.Tick(swingTicks);
         showSwing = s.swing;
@@ -160,15 +165,18 @@ namespace {
             eatTicks = 0;
         }
         {
-            const auto is = [](const ui::HudItem& i, const char* n) { return i.name == n; };
+            const auto is = [](const ui::HudItem& i, const char* n) {
+                return i.name == n;
+            };
             const ui::HudItem& user = in.useOff ? in.off : in.main;
-            const bool sameUse = useOffhandAnim == in.useOff && usedItemName == user.name && usedItemSlot == (in.useOff ? 45 : in.slot);
+            const bool sameUse = useOffhandAnim == in.useOff && usedItemName == user.name &&
+                                 usedItemSlot == (in.useOff ? 45 : in.slot);
             useOffhandAnim = in.useOff;
             modernJavaHands = in.java1122;
             usedItemName = user.name;
             usedItemSlot = in.useOff ? 45 : in.slot;
-            const bool drawable = is(user, "minecraft:bow") || is(user, "minecraft:crossbow") ||
-                                  is(user, "minecraft:trident");
+            const bool drawable =
+                is(user, "minecraft:bow") || is(user, "minecraft:crossbow") || is(user, "minecraft:trident");
             const bool shield = is(in.main, "minecraft:shield") || is(in.off, "minecraft:shield");
             useHeld = in.useHeld && drawable;
             swordBlocking = in.useHeld && !in.useOff && in.javaEdition && !in.java1122 &&
@@ -176,7 +184,8 @@ namespace {
             usedTicks = useHeld ? (sameUse ? usedTicks + 1 : 1) : 0;
             blocking = OffhandExperiment()
                            ? shield && (in.sneaking || (in.useHeld && is(user, "minecraft:shield")))
-                           : shield && (in.sneaking || (in.useHeld && (is(in.main, "minecraft:shield") || !drawable)));
+                           : shield && (in.sneaking ||
+                                        (in.useHeld && (is(in.main, "minecraft:shield") || !drawable)));
             if (in.java1122)
                 blocking = in.useHeld && is(user, "minecraft:shield");
             scoping = in.useHeld && is(user, "minecraft:spyglass");
@@ -224,7 +233,9 @@ namespace {
         template <typename Q>
         void AddBox(std::vector<Q>& out, glm::vec3 mn, glm::vec3 mx, float u0, float v0, float w, float h,
                     float d, float texW, float texH) {
-            auto uv = [&](float u, float v) { return glm::vec2(u / texW, v / texH); };
+            auto uv = [&](float u, float v) {
+                return glm::vec2(u / texW, v / texH);
+            };
             auto push = [&](glm::vec3 a, glm::vec2 ta, glm::vec3 b, glm::vec2 tb, glm::vec3 c, glm::vec2 tc,
                             glm::vec3 e, glm::vec2 te, glm::vec3 n) {
                 Q q;
@@ -304,8 +315,8 @@ namespace {
 
         const LoadedSkin* skin = in.skin;
         bool usable = skin && skin->hasSkin() && skin->skinWidth >= 64 && skin->skinHeight >= 64 &&
-            skin->skinWidth <= 128 && skin->skinHeight <= 128 &&
-            skin->skinRgba.size() == static_cast<size_t>(skin->skinWidth) * skin->skinHeight * 4;
+                      skin->skinWidth <= 128 && skin->skinHeight <= 128 &&
+                      skin->skinRgba.size() == static_cast<size_t>(skin->skinWidth) * skin->skinHeight * 4;
         if (usable) {
             size_t opaque = 0;
             for (size_t i = 3; i < skin->skinRgba.size(); i += 4)
@@ -322,12 +333,12 @@ namespace {
         }
         {
             Texture tex;
-            if (uiAssets.Image(
-                    in.slimArm ? "textures/entity/alex.png" : "textures/entity/steve.png", tex) &&
+            if (uiAssets.Image(in.slimArm ? "textures/entity/alex.png" : "textures/entity/steve.png", tex) &&
                 tex.width >= 64 && tex.height >= 64) {
                 skinTexture = renderer->UiCreateTexture(tex.width, tex.height, tex.pixels.data(), false);
                 skinFallback = true;
-                if (skinTexture) return;
+                if (skinTexture)
+                    return;
             }
         }
         std::vector<uint8_t> px(64 * 64 * 4);
@@ -384,13 +395,15 @@ namespace {
         return model.special ? itemdisplay::Pose(t, leftHand) : itemdisplay::ModelPose(display, t, leftHand);
     }
 
-    void HandRenderer::DrawItemModel(const Model& model, const glm::mat4& m, const glm::vec3& light, bool glint, float whiteFlash) {
+    void HandRenderer::DrawItemModel(const Model& model, const glm::mat4& m, const glm::vec3& light,
+                                     bool glint, float whiteFlash) {
         DrawModel(model.quads, model.texture, m, light * model.tint, 0.1f, glint, 0.0f, &model, whiteFlash);
         for (const Model& part : model.parts)
             DrawModel(part.quads, part.texture, m, light * part.tint, 0.1f, glint, 0.0f, &part, whiteFlash);
     }
 
-    const HandRenderer::Model& HandRenderer::ItemModel(const ui::HudItem& item, itemdisplay::Context context) {
+    const HandRenderer::Model& HandRenderer::ItemModel(const ui::HudItem& item,
+                                                       itemdisplay::Context context) {
         auto& assets = ui::UiAssets::Instance();
         if (assets.Generation() != itemGeneration) {
             UnloadLevelResources();
@@ -422,12 +435,14 @@ namespace {
         // and states with no Java model, but should not override a real mesh.
         // Flat items such as doors and signs skip the block mesh.
         const std::string_view itemId = item.name;
-        const bool flatBedrock = itemId.starts_with("minecraft:") && ui::FlatBlockItemTexture(itemId.substr(10));
-        const bool flatKind = flatBed || flatBedrock || (display.found && display.kind == itemdisplay::Entry::Kind::Flat);
+        const bool flatBedrock =
+            itemId.starts_with("minecraft:") && ui::FlatBlockItemTexture(itemId.substr(10));
+        const bool flatKind =
+            flatBed || flatBedrock || (display.found && display.kind == itemdisplay::Entry::Kind::Flat);
         Texture itemAtlas;
         if (!flatKind && assets.ItemMesh(item.name, model.quads, itemAtlas)) {
-            model.texture = renderer->UiCreateTexture(itemAtlas.width, itemAtlas.height,
-                                                      itemAtlas.pixels.data(), false);
+            model.texture =
+                renderer->UiCreateTexture(itemAtlas.width, itemAtlas.height, itemAtlas.pixels.data(), false);
             if (model.texture) {
                 model.valid = true;
                 model.block = true;
@@ -487,7 +502,9 @@ namespace {
                 };
                 std::vector<Box> boxes;
                 const std::string& nm = item.name;
-                auto has = [&](const char* k) { return nm.contains(k); };
+                auto has = [&](const char* k) {
+                    return nm.contains(k);
+                };
                 if (has("_stairs"))
                     boxes = {{{0, 0, 0}, {1, 0.5f, 1}}, {{0, 0.5f, 0.5f}, {1, 1, 1}}};
                 else if (has("_slab") && !has("double"))
@@ -641,7 +658,9 @@ namespace {
         auto box = [&](glm::vec3 from, glm::vec3 to, bool down, glm::vec2 s0, float v0, float v1,
                        glm::vec2 up, glm::vec2 dn) {
             const glm::vec3 l = from / 16.0f, h = to / 16.0f;
-            auto uv = [](float u, float v) { return glm::vec2(u / 16.0f, v / 16.0f); };
+            auto uv = [](float u, float v) {
+                return glm::vec2(u / 16.0f, v / 16.0f);
+            };
             auto face = [&](glm::vec3 a, glm::vec3 b, glm::vec3 c, glm::vec3 d, glm::vec3 n, glm::vec2 lo,
                             glm::vec2 hi) {
                 Quad q;
@@ -741,6 +760,5 @@ namespace {
             }
         }
     }
-
 
 }

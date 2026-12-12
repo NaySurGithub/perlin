@@ -19,7 +19,8 @@
 #include <limits>
 #if defined(__EMSCRIPTEN__) && defined(CONDUIT_HAS_GLES)
 #if !defined(CONDUIT_WEBGL_INDEX_BUFFER_ABI) || CONDUIT_WEBGL_INDEX_BUFFER_ABI < 2
-#error "WebGL needs the corrected Conduit index-buffer backend. Set PERLIN_CONDUIT_DIR to the updated Conduit checkout."
+#error                                                                                                       \
+    "WebGL needs the corrected Conduit index-buffer backend. Set PERLIN_CONDUIT_DIR to the updated Conduit checkout."
 #endif
 #endif
 
@@ -27,7 +28,7 @@ namespace perlin::gpu {
     using namespace conduit;
 
     namespace {
-        template<class Options> void ApplyPipelineWorkers(Options& options, uint32_t count) {
+        template <class Options> void ApplyPipelineWorkers(Options& options, uint32_t count) {
             // Newer Conduit versions accept an explicit worker budget; retain
             // compatibility with older separate checkouts.
             if constexpr (requires { options.pipeline_threads = count; })
@@ -53,7 +54,9 @@ namespace perlin::gpu {
             {16, {{{0, 0, format::rgb32_float, 0}, {2, 0, format::rgba8_unorm, 12}}}, 2},
             {20, {{{0, 0, format::rgb32_float, 0}, {4, 0, format::rg32_float, 12}}}, 2},
             {24,
-             {{{0, 0, format::rgb32_float, 0}, {2, 0, format::rgba8_unorm, 12}, {4, 0, format::rg32_float, 16}}},
+             {{{0, 0, format::rgb32_float, 0},
+               {2, 0, format::rgba8_unorm, 12},
+               {4, 0, format::rg32_float, 16}}},
              3},
             {24,
              {{{0, 0, format::rgb32_float, 0},
@@ -81,11 +84,16 @@ namespace perlin::gpu {
                {4, 0, format::rg16_float, 16},
                {5, 0, format::rgba8_unorm, 20}}},
              4},
-            {12, {{{0, 0, format::rgb32_float, 0},
-                   {2, 1, format::rgba8_unorm, 48}, {4, 1, format::rgba32_float, 52},
-                   {8, 1, format::rgb32_float, 0}, {9, 1, format::rgb32_float, 12},
-                   {10, 1, format::rgb32_float, 24}, {11, 1, format::rgb32_float, 36}}},
-             7, sizeof(ParticleInstance)},
+            {12,
+             {{{0, 0, format::rgb32_float, 0},
+               {2, 1, format::rgba8_unorm, 48},
+               {4, 1, format::rgba32_float, 52},
+               {8, 1, format::rgb32_float, 0},
+               {9, 1, format::rgb32_float, 12},
+               {10, 1, format::rgb32_float, 24},
+               {11, 1, format::rgb32_float, 36}}},
+             7,
+             sizeof(ParticleInstance)},
             {kHalfPositionVertexBytes,
              {{{0, 0, format::rgba16_float, 0},
                {2, 0, format::rgba8_unorm, 8},
@@ -94,7 +102,7 @@ namespace perlin::gpu {
              4},
         };
     }
-using namespace upload;
+    using namespace upload;
     const VertexLayoutInfo& LayoutInfo(VertexLayout layout) {
         return kLayouts[static_cast<size_t>(layout)];
     }
@@ -104,7 +112,9 @@ using namespace upload;
     }
 
     std::array<uint64_t, 4> PipelineKey::Pack() const {
-        const auto u = [](auto v) { return static_cast<uint64_t>(static_cast<uint32_t>(v)); };
+        const auto u = [](auto v) {
+            return static_cast<uint64_t>(static_cast<uint32_t>(v));
+        };
         std::array<uint64_t, 4> out{};
         out[0] = u(program) | (u(layout) << 16) | (u(cull) << 24) | (u(front) << 28) | (u(depthTest) << 32) |
                  (u(depthWrite) << 33) | (u(blend) << 34) | (u(alphaToCoverage) << 35) | (u(depthOp) << 36) |
@@ -127,7 +137,8 @@ using namespace upload;
     size_t TextureSetHash::operator()(const TextureSet& s) const {
         size_t h = s.indexedAtlas ? 1 : 0;
         for (size_t i = 0; i < kTextureSlots; i++) {
-            if (!s.texture[i] && s.sampler[i] == SamplerKind{}) continue;
+            if (!s.texture[i] && s.sampler[i] == SamplerKind{})
+                continue;
             Mix(h, i);
             Mix(h, s.texture[i].value);
             Mix(h, static_cast<uint64_t>(s.sampler[i]));
@@ -185,7 +196,8 @@ using namespace upload;
         indexedAtlasEnabled = false;
         ringStorage = !SeparateIndexBuffers();
 #ifdef __EMSCRIPTEN__
-        if (SeparateIndexBuffers()) Log("gpu", "WebGL index-buffer contract v2: dedicated transient index ring");
+        if (SeparateIndexBuffers())
+            Log("gpu", "WebGL index-buffer contract v2: dedicated transient index ring");
 #endif
         instance_options io;
         io.app_name = "Perlin";
@@ -207,9 +219,10 @@ using namespace upload;
         pipelineCacheKey = "perlin-pipeline-v2/" + std::to_string(submission::Digest(shaderPack));
         savedCacheDigest = 0;
         savedCacheSize = 0;
-        if (!s.pipelineCachePath.empty() && s.adapterIndex < instance->adapters().size() && !gfxdebug::Attached()) {
-            persisted = conduit::load_pipeline_cache(s.pipelineCachePath, instance->adapters()[s.adapterIndex],
-                                                      pipelineCacheKey);
+        if (!s.pipelineCachePath.empty() && s.adapterIndex < instance->adapters().size() &&
+            !gfxdebug::Attached()) {
+            persisted = conduit::load_pipeline_cache(s.pipelineCachePath,
+                                                     instance->adapters()[s.adapterIndex], pipelineCacheKey);
             savedCacheSize = persisted.size();
             savedCacheDigest = submission::Digest(persisted);
         }
@@ -231,13 +244,14 @@ using namespace upload;
         settings.pipelineCache = {};
         const auto& caps = device->caps();
         const bool queueSafe = !s.validation && !gfxdebug::Attached() && SafeModeLevel().load() == 0 &&
-            (s.api == api::none || caps.adapter.type != adapter_type::cpu);
+                               (s.api == api::none || caps.adapter.type != adapter_type::cpu);
         settings.asyncFreshUploads = (s.asyncFreshUploads || s.asyncLiveUploads) && queueSafe &&
-            caps.features.dedicated_copy_queue && caps.features.gpu_queue_waits &&
-            (s.api == api::vulkan || s.api == api::d3d12 || s.api == api::none);
-        settings.parallelUploads = s.parallelUploads && settings.asyncFreshUploads &&
-            (s.api == api::vulkan || s.api == api::none);
-        settings.parallelSceneRecording = s.parallelSceneRecording && queueSafe && (s.api == api::vulkan || s.api == api::d3d12);
+                                     caps.features.dedicated_copy_queue && caps.features.gpu_queue_waits &&
+                                     (s.api == api::vulkan || s.api == api::d3d12 || s.api == api::none);
+        settings.parallelUploads =
+            s.parallelUploads && settings.asyncFreshUploads && (s.api == api::vulkan || s.api == api::none);
+        settings.parallelSceneRecording =
+            s.parallelSceneRecording && queueSafe && (s.api == api::vulkan || s.api == api::d3d12);
         if (settings.asyncFreshUploads) {
             transferFence = device->create_fence();
             settings.asyncFreshUploads = static_cast<bool>(transferFence);
@@ -253,7 +267,8 @@ using namespace upload;
         // Vulkan uses concurrent sharing. DX12 uses explicit intra-list barriers
         // and queue fences for cross_queue buffers, without shared CPU state tracking.
         settings.asyncTerrainCompute = s.asyncTerrainCompute && s.allowAsyncCompute && queueSafe &&
-            (s.api == api::vulkan || s.api == api::d3d12 || s.api == api::none) && computeChain.init(*device);
+                                       (s.api == api::vulkan || s.api == api::d3d12 || s.api == api::none) &&
+                                       computeChain.init(*device);
 
         packBytes.assign(shaderPack.begin(), shaderPack.end());
         std::string packError;
@@ -264,7 +279,8 @@ using namespace upload;
             const auto& all = library.programs();
             const auto has = [&](shader_target t) {
                 for (const auto& p : all)
-                    for (shader_stage st : {shader_stage::vertex, shader_stage::fragment, shader_stage::compute})
+                    for (shader_stage st :
+                         {shader_stage::vertex, shader_stage::fragment, shader_stage::compute})
                         if (!library.code(p, st, t).empty())
                             return true;
                 return false;
@@ -277,12 +293,14 @@ using namespace upload;
                     }
         }
 
-        const bool indexedSupported = IndexedAtlasSupported(Api(), Caps(), library.texture_slots().size(), settings.indexedAtlas);
+        const bool indexedSupported =
+            IndexedAtlasSupported(Api(), Caps(), library.texture_slots().size(), settings.indexedAtlas);
         const auto& programs = library.programs();
         vertexShaders.assign(programs.size(), {});
         fragmentShaders.assign(programs.size(), {});
         for (size_t i = 0; i < programs.size(); i++) {
-            if (programs[i].name.ends_with(kAtlasVariantSuffix) && !indexedSupported) continue;
+            if (programs[i].name.ends_with(kAtlasVariantSuffix) && !indexedSupported)
+                continue;
             uniformRangeBytes =
                 std::max(uniformRangeBytes, static_cast<uint32_t>(AlignUp(programs[i].uniform_bytes, 256)));
             for (shader_stage stage : {shader_stage::vertex, shader_stage::fragment}) {
@@ -300,7 +318,9 @@ using namespace upload;
             }
         }
         if (library.texture_slots().size() > kTextureSlots ||
-            std::ranges::any_of(library.texture_slots(), [](const auto& slot) { return slot.slot >= kTextureSlots; }))
+            std::ranges::any_of(library.texture_slots(), [](const auto& slot) {
+                return slot.slot >= kTextureSlots;
+            }))
             return fail("shader pack has more texture slots than the renderer binds");
         if (!BuildLayouts())
             return fail("could not create the bind layouts");
@@ -321,7 +341,9 @@ using namespace upload;
             whiteArray = CreateSampled(td);
             WriteTexture(whiteArray, 0, 0, 0, 1, 1, pixel);
             WriteTexture(whiteArray, 1, 0, 0, 1, 1, pixel);
-            if (indexedPipelineLayout && std::ranges::any_of(indexedVariants, [](int id) { return id >= 0; })) {
+            if (indexedPipelineLayout && std::ranges::any_of(indexedVariants, [](int id) {
+                    return id >= 0;
+                })) {
                 indexedAtlasTable = std::make_unique<IndexedAtlasTable>();
                 if (!indexedAtlasTable->Init(whiteArray)) {
                     indexedAtlasTable.reset();
@@ -329,7 +351,8 @@ using namespace upload;
                 }
             }
             SetIndexedAtlasEnabled(settings.indexedAtlas);
-            Log("gpu", "terrain atlas: {}", indexedAtlasEnabled ? "indexed descriptors (automatic)" : "compatibility bindings");
+            Log("gpu", "terrain atlas: {}",
+                indexedAtlasEnabled ? "indexed descriptors (automatic)" : "compatibility bindings");
         }
 
         rings.assign(settings.framesInFlight, {});
@@ -363,7 +386,8 @@ using namespace upload;
             if (!swapchain)
                 return fail("could not create the swapchain");
             RefreshSurfaceExtent();
-            Log("display", "swapchain requested {}x{}, actual {}x{}", sc.width, sc.height, targetWidth, targetHeight);
+            Log("display", "swapchain requested {}x{}, actual {}x{}", sc.width, sc.height, targetWidth,
+                targetHeight);
         }
         surfaceResize.Complete({std::max(1u, s.width), std::max(1u, s.height)}, true);
         return true;
@@ -383,7 +407,8 @@ using namespace upload;
         const auto parent = std::filesystem::path(settings.pipelineCachePath).parent_path();
         if (!parent.empty())
             std::filesystem::create_directories(parent, ec);
-        if (conduit::save_pipeline_cache_blob(settings.pipelineCachePath, device->caps().adapter, pipelineCacheKey, blob)) {
+        if (conduit::save_pipeline_cache_blob(settings.pipelineCachePath, device->caps().adapter,
+                                              pipelineCacheKey, blob)) {
             savedCacheSize = blob.size();
             savedCacheDigest = digest;
         }
@@ -399,10 +424,13 @@ using namespace upload;
         computeChain.shutdown();
         uploadRecorder.reset();
         for (auto& slot : transferSlots)
-            if (slot.buffer) device->destroy(slot.buffer);
+            if (slot.buffer)
+                device->destroy(slot.buffer);
         transferSlots.clear();
-        if (transferFence) device->destroy(transferFence);
-        if (transferReleaseFence) device->destroy(transferReleaseFence);
+        if (transferFence)
+            device->destroy(transferFence);
+        if (transferReleaseFence)
+            device->destroy(transferReleaseFence);
         transferFence = {};
         transferReleaseFence = {};
         transferValue = transferReleaseValue = 0;
@@ -432,8 +460,10 @@ using namespace upload;
                 device->destroy(*t);
                 *t = {};
             }
-        if (indexedPipelineLayout) device->destroy(indexedPipelineLayout);
-        if (indexedTextureLayout) device->destroy(indexedTextureLayout);
+        if (indexedPipelineLayout)
+            device->destroy(indexedPipelineLayout);
+        if (indexedTextureLayout)
+            device->destroy(indexedTextureLayout);
         indexedPipelineLayout = {};
         indexedTextureLayout = {};
         indexedVariants.clear();
@@ -473,9 +503,9 @@ using namespace upload;
             {0, binding_type::uniform_buffer_dynamic, shader_stage::all, 1, texture_dim::tex2d}};
         std::vector<bind_layout_entry> textureEntries;
         for (const texture_slot& s : library.texture_slots()) {
-            textureEntries.push_back({s.slot * 2, binding_type::sampled_texture,
-                                      shader_stage::fragment | shader_stage::vertex, 1,
-                                      s.array ? texture_dim::tex2d_array : texture_dim::tex2d, !s.unfilterable});
+            textureEntries.push_back(
+                {s.slot * 2, binding_type::sampled_texture, shader_stage::fragment | shader_stage::vertex, 1,
+                 s.array ? texture_dim::tex2d_array : texture_dim::tex2d, !s.unfilterable});
             textureEntries.push_back({s.slot * 2 + 1, binding_type::sampler,
                                       shader_stage::fragment | shader_stage::vertex, 1, texture_dim::tex2d,
                                       !s.unfilterable});
@@ -493,36 +523,45 @@ using namespace upload;
         pld.sets[1] = textureLayout;
         pld.name = "standard";
         pipelineLayout = device->create_pipeline_layout(pld);
-        if (!uniformLayout || !textureLayout || !pipelineLayout) return false;
-        if (!IndexedAtlasSupported(Api(), Caps(), library.texture_slots().size(), settings.indexedAtlas)) return true;
+        if (!uniformLayout || !textureLayout || !pipelineLayout)
+            return false;
+        if (!IndexedAtlasSupported(Api(), Caps(), library.texture_slots().size(), settings.indexedAtlas))
+            return true;
         if (!std::ranges::any_of(library.programs(), [&](const auto& program) {
                 const size_t i = &program - library.programs().data();
                 return program.name.ends_with(kAtlasVariantSuffix) && vertexShaders[i] && fragmentShaders[i];
-            })) return true;
+            }))
+            return true;
         // A separate layout avoids adding descriptors or changing compatibility
         // for non-terrain programs and legacy/custom shader packs.
         for (size_t i = 0; i < kAtlasSlots.size(); ++i) {
             const auto* slot = library.find_texture(kAtlasNames[i]);
-            if (!slot || slot->slot != kAtlasSlots[i] || !slot->array || slot->unfilterable) return true;
+            if (!slot || slot->slot != kAtlasSlots[i] || !slot->array || slot->unfilterable)
+                return true;
         }
         auto indexedEntries = textureEntries;
         std::erase_if(indexedEntries, [](const auto& e) {
             return IsAtlasSlot(e.binding / 2) && e.binding != 1;
         });
         indexedEntries.push_back({kAtlasTableBinding, binding_type::sampled_texture,
-                                  shader_stage::fragment | shader_stage::vertex, kAtlasTableCount, texture_dim::tex2d_array});
+                                  shader_stage::fragment | shader_stage::vertex, kAtlasTableCount,
+                                  texture_dim::tex2d_array});
         indexedTextureLayout = device->create_bind_layout({indexedEntries, "indexed terrain textures"});
-        if (!indexedTextureLayout) return true;
+        if (!indexedTextureLayout)
+            return true;
         pld.sets[1] = indexedTextureLayout;
         pld.name = "indexed terrain";
         indexedPipelineLayout = device->create_pipeline_layout(pld);
-        if (!indexedPipelineLayout) return true;
+        if (!indexedPipelineLayout)
+            return true;
         indexedVariants.assign(library.programs().size(), -1);
         for (size_t i = 0; i < library.programs().size(); ++i) {
             const auto& name = library.programs()[i].name;
-            if (name.ends_with(kAtlasVariantSuffix)) continue;
+            if (name.ends_with(kAtlasVariantSuffix))
+                continue;
             const int variant = Program(name + std::string(kAtlasVariantSuffix));
-            if (variant >= 0 && vertexShaders[variant] && fragmentShaders[variant]) indexedVariants[i] = variant;
+            if (variant >= 0 && vertexShaders[variant] && fragmentShaders[variant])
+                indexedVariants[i] = variant;
         }
         return true;
     }
@@ -579,7 +618,8 @@ using namespace upload;
 
     pipeline_handle Gpu::Pipeline(const PipelineKey& key) {
         const auto packed = key.Pack();
-        if (lastPipelineValid && lastPipelineKey == packed) return lastPipeline;
+        if (lastPipelineValid && lastPipelineKey == packed)
+            return lastPipeline;
         lastPipelineKey = packed;
         lastPipelineValid = true;
         lastPipeline = {};
@@ -591,8 +631,11 @@ using namespace upload;
             graphics_pipeline_desc gd;
             gd.vertex = vertexShaders[program];
             gd.fragment = fragmentShaders[program];
-            gd.layout = library.programs()[program].name.ends_with(kAtlasVariantSuffix) ? indexedPipelineLayout : pipelineLayout;
-            if (!gd.layout) return {};
+            gd.layout = library.programs()[program].name.ends_with(kAtlasVariantSuffix)
+                            ? indexedPipelineLayout
+                            : pipelineLayout;
+            if (!gd.layout)
+                return {};
             const VertexLayoutInfo& layout = LayoutInfo(key.layout);
             gd.streams[0] = {layout.stride, vertex_step::vertex};
             gd.stream_count = 1;
@@ -658,6 +701,5 @@ using namespace upload;
         lastPipelineValid = false;
         lastPipeline = {};
     }
-
 
 }

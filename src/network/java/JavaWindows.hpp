@@ -582,7 +582,9 @@ namespace perlin::java {
         bool hasSecond = false, disabled = false;
         int uses = 0, maxUses = 0;
         // MerchantRecipe.isRecipeDisabled.
-        bool Disabled() const { return uses >= maxUses; }
+        bool Disabled() const {
+            return uses >= maxUses;
+        }
     };
     // MerchantRecipeList.readFromBuf.
     inline bool ReadTrades(Reader& in, std::vector<Trade>& out) {

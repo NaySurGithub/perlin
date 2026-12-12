@@ -32,7 +32,9 @@ int main(int argc, char** argv) {
                 words.push_back(word);
             if (!stream.eof())
                 return 1;
-            const auto f = [&](size_t index) { return std::bit_cast<float>(words.at(index)); };
+            const auto f = [&](size_t index) {
+                return std::bit_cast<float>(words.at(index));
+            };
             const auto box = [&](size_t index) -> CollisionBox {
                 return {f(index), f(index + 1), f(index + 2), f(index + 3), f(index + 4), f(index + 5)};
             };

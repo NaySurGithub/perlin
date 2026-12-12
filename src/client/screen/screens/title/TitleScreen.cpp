@@ -19,12 +19,11 @@
 #include <utility>
 
 namespace perlin::ui {
-using namespace title_layout;
+    using namespace title_layout;
     namespace {
         std::string N(int v) {
             return std::to_string(v);
         }
-
 
         using Sb = SceneBuilder;
 
@@ -33,8 +32,9 @@ using namespace title_layout;
                              static_cast<float>(h), color, N(z));
         }
 
-        SceneNode& Sprite(Sb& b, int x, int y, int w, int h, const std::string& src, const std::string& nine = {},
-                          const std::string& cls = {}, const std::string& z = "auto") {
+        SceneNode& Sprite(Sb& b, int x, int y, int w, int h, const std::string& src,
+                          const std::string& nine = {}, const std::string& cls = {},
+                          const std::string& z = "auto") {
             SceneNode& n = kit::Image(b, static_cast<float>(x), static_cast<float>(y), static_cast<float>(w),
                                       static_cast<float>(h), src, z);
             n.nine = nine;
@@ -42,11 +42,12 @@ using namespace title_layout;
             return n;
         }
 
-        void Txt(Sb& b, int x, int y, int w, std::vector<SceneRun> runs, const std::string& cls = {}, int z = 4,
-                 bool clip = false) {
-            SceneNode& node = kit::Label(b, static_cast<float>(x), static_cast<float>(y), static_cast<float>(w),
-                                         std::string("txt") + (cls.empty() ? "" : " " + cls) + (clip ? " clip" : ""),
-                                         std::move(runs), N(z));
+        void Txt(Sb& b, int x, int y, int w, std::vector<SceneRun> runs, const std::string& cls = {},
+                 int z = 4, bool clip = false) {
+            SceneNode& node =
+                kit::Label(b, static_cast<float>(x), static_cast<float>(y), static_cast<float>(w),
+                           std::string("txt") + (cls.empty() ? "" : " " + cls) + (clip ? " clip" : ""),
+                           std::move(runs), N(z));
             if (clip)
                 node.h = 10;
         }
@@ -73,8 +74,8 @@ using namespace title_layout;
                 lines.push_back(line);
             const int th = static_cast<int>(lines.size()) * 10 + 5;
             const int tw = buttonW;
-            kit::Begin(b, 0, static_cast<float>(-th - 3), static_cast<float>(tw), static_cast<float>(th), "tip", {},
-                       "60");
+            kit::Begin(b, 0, static_cast<float>(-th - 3), static_cast<float>(tw), static_cast<float>(th),
+                       "tip", {}, "60");
             Fill(b, 0, 0, tw, th, "#2d0a63", 0);
             Fill(b, 1, 1, tw - 2, th - 2, "#100010", 0);
             for (size_t i = 0; i < lines.size(); i++)
@@ -82,8 +83,8 @@ using namespace title_layout;
             b.End();
         }
 
-        void Btn(Sb& b, const std::string& id, int x, int y, int w, const std::string& label, bool off = false,
-                 const std::string& tip = {}) {
+        void Btn(Sb& b, const std::string& id, int x, int y, int w, const std::string& label,
+                 bool off = false, const std::string& tip = {}) {
             kit::Begin(b, static_cast<float>(x), static_cast<float>(y), static_cast<float>(w), 20,
                        off ? "btn off" : "btn", off ? std::string() : id, "5");
             Sprite(b, 0, 0, w, 20, off ? "mcres:ui_menu_btn_off.png" : "mcres:ui_menu_btn.png", "3 3 3 3");
@@ -102,7 +103,8 @@ using namespace title_layout;
 
         void HeadBtn(Sb& b, const std::string& id, int x, int y, int w, const std::string& label,
                      const std::string& head) {
-            kit::Begin(b, static_cast<float>(x), static_cast<float>(y), static_cast<float>(w), 20, "btn", id, "5");
+            kit::Begin(b, static_cast<float>(x), static_cast<float>(y), static_cast<float>(w), 20, "btn", id,
+                       "5");
             Sprite(b, 0, 0, w, 20, "mcres:ui_menu_btn.png", "3 3 3 3");
             Sprite(b, 0, 0, w, 20, "mcres:ui_menu_btn_hi.png", "3 3 3 3", "h");
             const int textX = head.empty() ? 6 : 20;
@@ -204,7 +206,8 @@ using namespace title_layout;
             Txt(b, x, y, w, kit::Formatted(text), cls);
         }
 
-        void Plain(Sb& b, int x, int y, int w, const std::string& text, const std::string& cls = "", int z = 4) {
+        void Plain(Sb& b, int x, int y, int w, const std::string& text, const std::string& cls = "",
+                   int z = 4) {
             Txt(b, x, y, w, kit::Plain(text), cls, z);
         }
 
@@ -242,8 +245,10 @@ using namespace title_layout;
 
         void Field(Sb& b, const std::string& id, int x, int y, int w, const std::string& value, bool focused,
                    bool caret) {
-            kit::Begin(b, static_cast<float>(x), static_cast<float>(y), static_cast<float>(w), 20, "field", id, "5");
-            Sprite(b, 0, 0, w, 20, focused ? "mcres:ui_menu_field_hi.png" : "mcres:ui_menu_field.png", "1 1 1 1");
+            kit::Begin(b, static_cast<float>(x), static_cast<float>(y), static_cast<float>(w), 20, "field",
+                       id, "5");
+            Sprite(b, 0, 0, w, 20, focused ? "mcres:ui_menu_field_hi.png" : "mcres:ui_menu_field.png",
+                   "1 1 1 1");
             Txt(b, 4, 6, w - 8, focused ? TextFieldRuns(value, caret) : kit::Plain(value), "val", 4, true);
             b.End();
         }
@@ -262,8 +267,8 @@ using namespace title_layout;
             const int face = std::max(h * 5 / 4, 64);
             const int top = -(face - h) / 2;
             kit::Begin(b, 0, 0, static_cast<float>(w), static_cast<float>(h), "clip panoclip");
-            kit::Begin(b, 0, static_cast<float>(top), static_cast<float>(face * 5), static_cast<float>(face), {},
-                       "pano");
+            kit::Begin(b, 0, static_cast<float>(top), static_cast<float>(face * 5), static_cast<float>(face),
+                       {}, "pano");
             for (int i = 0; i < 5; i++)
                 Sprite(b, i * face, 0, face, face, "textures/ui/panorama_" + N(i % 4));
             b.End();
@@ -276,7 +281,8 @@ using namespace title_layout;
         }
 
         void SmallBtn(Sb& b, const std::string& id, int x, int y, int w, const std::string& label) {
-            kit::Begin(b, static_cast<float>(x), static_cast<float>(y), static_cast<float>(w), 20, "sbtn", id, "15");
+            kit::Begin(b, static_cast<float>(x), static_cast<float>(y), static_cast<float>(w), 20, "sbtn", id,
+                       "15");
             Sprite(b, 0, 0, w, 20, "mcres:ui_menu_btn.png", "3 3 3 3");
             Sprite(b, 0, 0, w, 20, "mcres:ui_menu_btn_hi.png", "3 3 3 3", "h");
             Txt(b, 0, 6, w, kit::Plain(label), "ctr blab", 0);
@@ -302,18 +308,22 @@ using namespace title_layout;
             if (!m.accountHead.empty())
                 Head(b, m.accountHead, px + 10, py + 11, 14, "13");
             Plain(b, px + labelX, py + 14, pw - labelX - 10, m.accountLabel, "dim", 13);
-            Plain(b, px + 10, py + 24, pw - 20, "Select an account, then Link on the other edition.", "gray", 13);
+            Plain(b, px + 10, py + 24, pw - 20, "Select an account, then Link on the other edition.", "gray",
+                  13);
             Fill(b, px + 2, py + 35, pw - 4, 1, "#555555", 12);
             int y = py + 41;
-            const auto selected = std::ranges::find_if(m.accounts, [](const auto& a) { return a.active; });
+            const auto selected = std::ranges::find_if(m.accounts, [](const auto& a) {
+                return a.active;
+            });
             if (m.accounts.empty())
                 Plain(b, px, y + 6, pw, "No accounts yet", "ctr gray", 13);
             for (int i = scroll; i < count && i < scroll + rows; i++, y += rowH) {
                 const AccountRow& a = m.accounts[static_cast<size_t>(i)];
                 const bool linked = !a.linkedId.empty();
                 const bool canLink = !linked && a.microsoft && !a.name.empty() &&
-                    selected != m.accounts.end() && selected->microsoft && !selected->name.empty() &&
-                    selected->linkedId.empty() && selected->java != a.java;
+                                     selected != m.accounts.end() && selected->microsoft &&
+                                     !selected->name.empty() && selected->linkedId.empty() &&
+                                     selected->java != a.java;
                 const int rowWidth = pw - 36 - ((linked || canLink) ? 48 : 0);
                 kit::Begin(b, static_cast<float>(px + 6), static_cast<float>(y), static_cast<float>(rowWidth),
                            static_cast<float>(rowH - 2), "acc", std::string(kAccountRowPrefix) + N(i), "13");
@@ -332,15 +342,23 @@ using namespace title_layout;
                     Plain(b, 5, 7, 16, initial, "ctr");
                 }
                 Txt(b, 26, 2, rowWidth - 30,
-                    kit::Plain(a.name.empty() ? (a.java ? "(profile not loaded)" : a.microsoft ? "(gamertag not known yet)" : "?") : a.name), "", 4,
-                    true);
-                const std::string kind = std::string(linked ? "Bedrock/Java Account" : a.java ? "Java Account" : (a.microsoft ? "Bedrock Account" : "Offline Account")) +
-                                         (a.active ? " - in use" : "");
+                    kit::Plain(a.name.empty() ? (a.java        ? "(profile not loaded)"
+                                                 : a.microsoft ? "(gamertag not known yet)"
+                                                               : "?")
+                                              : a.name),
+                    "", 4, true);
+                const std::string kind =
+                    std::string(linked   ? "Bedrock/Java Account"
+                                : a.java ? "Java Account"
+                                         : (a.microsoft ? "Bedrock Account" : "Offline Account")) +
+                    (a.active ? " - in use" : "");
                 Plain(b, 26, 12, rowWidth - 30, kind, a.active ? "green" : "gray");
                 b.End();
-                if (linked || canLink) SmallBtn(b, std::string(linked ? kAccountUnlinkPrefix : kAccountLinkPrefix) + N(i),
-                    px + pw - 76, y + 1, 44, linked ? "Unlink" : "Link");
-                if (!linked) SmallBtn(b, std::string(kAccountRemovePrefix) + N(i), px + pw - 28, y + 1, 20, "x");
+                if (linked || canLink)
+                    SmallBtn(b, std::string(linked ? kAccountUnlinkPrefix : kAccountLinkPrefix) + N(i),
+                             px + pw - 76, y + 1, 44, linked ? "Unlink" : "Link");
+                if (!linked)
+                    SmallBtn(b, std::string(kAccountRemovePrefix) + N(i), px + pw - 28, y + 1, 20, "x");
             }
             const int by = py + ph - 74;
             Fill(b, px + 2, by - 6, pw - 4, 1, "#555555", 12);
@@ -409,11 +427,13 @@ using namespace title_layout;
             Btn(b, kTitleQuit, cx + 2, j + 102, 98, "Quit Game");
             if (!m.accountUser.empty()) {
                 const int textX = m.accountHead.empty() ? 6 : 20;
-                const int bw = std::clamp(textX + text::DefaultTextWidth(m.accountUser) + 7, 40, std::max(40, w - 8));
+                const int bw =
+                    std::clamp(textX + text::DefaultTextWidth(m.accountUser) + 7, 40, std::max(40, w - 8));
                 HeadBtn(b, kTitleAccounts, 4, 4, bw, m.accountUser, m.accountHead);
             }
             if (m.updateAction)
-                Btn(b, kTitleUpdate, 2, h - 34, std::clamp(text::DefaultTextWidth(m.updateText) + 12, 120, w / 2), m.updateText);
+                Btn(b, kTitleUpdate, 2, h - 34,
+                    std::clamp(text::DefaultTextWidth(m.updateText) + 12, 120, w / 2), m.updateText);
             else if (!m.updateText.empty())
                 Text(b, 2, h - 20, w / 2, m.updateText);
             Text(b, 2, h - 10, w / 2, m.version);
@@ -463,7 +483,8 @@ using namespace title_layout;
                     SelectionFrame(b, rowX, y);
                 const std::string rowZ = N(6 + rows - (i - m.scroll));
                 const std::string rowId = std::string(kServerRowPrefix) + N(i);
-                kit::Begin(b, static_cast<float>(rowX), static_cast<float>(y), kRowW, kRowH - 4, "row", rowId, rowZ);
+                kit::Begin(b, static_cast<float>(rowX), static_cast<float>(y), kRowW, kRowH - 4, "row", rowId,
+                           rowZ);
                 if (s.kind == ServerEntry::Kind::Header) {
                     const bool open = m.friendsOpen[std::clamp<long long>(s.realmId, 0, 3)];
                     Sprite(b, 4, 11, 8, 8,
@@ -495,7 +516,8 @@ using namespace title_layout;
                           std::string("right ") + (s.offline ? "dark" : "green"));
                     if (s.pingable)
                         PingBars(b, kRowW - 15, 1, s.status, s.pingMs, m.spinner);
-                    RowText(b, 35, 12, kRowW - 40, s.motd.empty() ? " " : s.motd, s.offline ? "dark" : "gray");
+                    RowText(b, 35, 12, kRowW - 40, s.motd.empty() ? " " : s.motd,
+                            s.offline ? "dark" : "gray");
                     RowText(b, 35, 23, kRowW - 40, s.note, "dark");
                     b.End();
                     continue;
@@ -505,7 +527,8 @@ using namespace title_layout;
                 PingBars(b, kRowW - 15, 1, s.status, s.pingMs, m.spinner);
                 if (s.status == St::Online) {
                     RowText(b, 35, 12, kRowW - 40, s.motd.empty() ? "A Minecraft Server" : s.motd, "gray");
-                    RowText(b, 35, 23, kRowW - 40, java::Address(s.address) + (s.version.empty() ? "" : "  -  " + s.version),
+                    RowText(b, 35, 23, kRowW - 40,
+                            java::Address(s.address) + (s.version.empty() ? "" : "  -  " + s.version),
                             "dark");
                 } else if (s.status == St::Offline) {
                     RowText(b, 35, 12, kRowW - 40, "Can't connect to server", "red");
@@ -526,7 +549,8 @@ using namespace title_layout;
                 Plain(b, 0, listTop + 28, w, msg, "ctr");
             } else if (list.empty()) {
                 Plain(b, 0, listTop + 28, w,
-                      "Scanning for games on your local network" + std::string(static_cast<size_t>(m.spinner & 3), '.'),
+                      "Scanning for games on your local network" +
+                          std::string(static_cast<size_t>(m.spinner & 3), '.'),
                       "ctr");
                 static const char* const kSpin[] = {"O o o", "o O o", "o o O", "o O o"};
                 Plain(b, 0, listTop + 40, w, kSpin[m.spinner & 3], "ctr gray");
@@ -557,28 +581,32 @@ using namespace title_layout;
         void Edit(Sb& b, const TitleModel& m, int w, int h) {
             Backdrop(b, m, w, h);
             Plain(b, 0, 17, w, m.adding ? "Add Server" : "Edit Server Info", "ctr");
-            const auto l=ServerProtocolLayout(w,h,true);
-            Text(b,l.x,l.nameLabel,l.width,"Server Name","dim");
-            Field(b,kEditName,l.x,l.nameLabel+12,l.width,m.name,m.focus==0&&!m.protocolOpen,m.caret);
-            Text(b,l.x,l.addressLabel,l.width,"Server Address","dim");
-            Field(b,kEditAddress,l.x,l.addressLabel+12,l.width,m.address,m.focus==1&&!m.protocolOpen,m.caret);
-            Text(b,l.x,l.protocolLabel,l.width,"Protocol","dim");
-            Btn(b,kEditDone,l.x,l.action,l.width,"Done");
-            Btn(b,kEditCancel,l.x,l.cancel,l.width,"Cancel");
-            BuildProtocolPicker(b,m,l);
+            const auto l = ServerProtocolLayout(w, h, true);
+            Text(b, l.x, l.nameLabel, l.width, "Server Name", "dim");
+            Field(b, kEditName, l.x, l.nameLabel + 12, l.width, m.name, m.focus == 0 && !m.protocolOpen,
+                  m.caret);
+            Text(b, l.x, l.addressLabel, l.width, "Server Address", "dim");
+            Field(b, kEditAddress, l.x, l.addressLabel + 12, l.width, m.address,
+                  m.focus == 1 && !m.protocolOpen, m.caret);
+            Text(b, l.x, l.protocolLabel, l.width, "Protocol", "dim");
+            Btn(b, kEditDone, l.x, l.action, l.width, "Done");
+            Btn(b, kEditCancel, l.x, l.cancel, l.width, "Cancel");
+            BuildProtocolPicker(b, m, l);
         }
 
         void Direct(Sb& b, const TitleModel& m, int w, int h) {
             Backdrop(b, m, w, h);
             Plain(b, 0, 20, w, "Direct Connection", "ctr");
-            const auto l=ServerProtocolLayout(w,h,false);
-            if (!m.joinMessage.empty()) Plain(b, 4, std::max(32, l.addressLabel-16), w-8, m.joinMessage, "ctr yellow");
-            Text(b,l.x,l.addressLabel,l.width,"Server Address","dim");
-            Field(b,kEditAddress,l.x,l.addressLabel+12,l.width,m.address,m.focus!=2&&!m.protocolOpen,m.caret);
-            Text(b,l.x,l.protocolLabel,l.width,"Protocol","dim");
-            Btn(b,kEditDone,l.x,l.action,l.width,"Join Server");
-            Btn(b,kEditCancel,l.x,l.cancel,l.width,"Cancel");
-            BuildProtocolPicker(b,m,l);
+            const auto l = ServerProtocolLayout(w, h, false);
+            if (!m.joinMessage.empty())
+                Plain(b, 4, std::max(32, l.addressLabel - 16), w - 8, m.joinMessage, "ctr yellow");
+            Text(b, l.x, l.addressLabel, l.width, "Server Address", "dim");
+            Field(b, kEditAddress, l.x, l.addressLabel + 12, l.width, m.address,
+                  m.focus != 2 && !m.protocolOpen, m.caret);
+            Text(b, l.x, l.protocolLabel, l.width, "Protocol", "dim");
+            Btn(b, kEditDone, l.x, l.action, l.width, "Join Server");
+            Btn(b, kEditCancel, l.x, l.cancel, l.width, "Cancel");
+            BuildProtocolPicker(b, m, l);
         }
 
         void AddRealm(Sb& b, const TitleModel& m, int w, int h) {
@@ -626,9 +654,10 @@ using namespace title_layout;
             }
             if (m.replays.empty()) {
                 Plain(b, 0, listTop + 28, w, "No replays yet", "ctr");
-                Plain(b, 0, listTop + 42, w,
-                      "Use Start Replay in the pause menu while playing, or drop a .perlinreplay file on this window",
-                      "ctr gray");
+                Plain(
+                    b, 0, listTop + 42, w,
+                    "Use Start Replay in the pause menu while playing, or drop a .perlinreplay file on this window",
+                    "ctr gray");
             }
             if (!m.replayMessage.empty())
                 Plain(b, 0, h - 62, w, m.replayMessage, "ctr yellow");
@@ -638,7 +667,8 @@ using namespace title_layout;
             const int r1 = h - 52, r2 = h - 28;
             Btn(b, playable ? kReplayPlay : "", cx - 154, r1, 100, "Open Replay", !playable);
             Btn(b, kReplayFolder, cx - 50, r1, 100, "Open Folder");
-            Btn(b, kReplaySort, cx + 54, r1, 100, std::string("Sort: ") + kSort[std::clamp(m.replaySort, 0, 4)]);
+            Btn(b, kReplaySort, cx + 54, r1, 100,
+                std::string("Sort: ") + kSort[std::clamp(m.replaySort, 0, 4)]);
             Btn(b, has ? kReplayRename : "", cx - 154, r2, 72, "Rename", !has);
             Btn(b, has ? kReplayDelete : "", cx - 74, r2, 72, "Delete", !has);
             Btn(b, kReplayDirection, cx + 4, r2, 72, m.replaySortDesc ? "Newest" : "Oldest");
@@ -671,8 +701,8 @@ using namespace title_layout;
         // ---- Singleplayer worlds, laid out as Java Edition's Select World / Create New World / Edit World ----
         constexpr const char* kWorldGray = "#808080";
 
-        void HintField(Sb& b, const std::string& id, int x, int y, int w, const std::string& value, bool focused,
-                       bool caret, const std::string& hint) {
+        void HintField(Sb& b, const std::string& id, int x, int y, int w, const std::string& value,
+                       bool focused, bool caret, const std::string& hint) {
             Field(b, id, x, y, w, value, focused, caret);
             if (value.empty() && !focused)
                 Txt(b, x + 4, y + 6, w - 8, kit::Plain(hint, "#707070"), "", 6, true);
@@ -681,8 +711,8 @@ using namespace title_layout;
         void Separator(Sb& b, int w, int y, bool header) {
             Fill(b, 0, y, w, 1, header ? "#000000bf" : "#ffffff33", 3);
             Fill(b, 0, y + 1, w, 1, header ? "#ffffff33" : "#000000bf", 3);
-            SceneNode& art = Sprite(b, 0, y, w, 2, header ? "mcres:ui_menu_header.png" : "mcres:ui_menu_footer.png", {},
-                                    {}, "3");
+            SceneNode& art = Sprite(
+                b, 0, y, w, 2, header ? "mcres:ui_menu_header.png" : "mcres:ui_menu_footer.png", {}, {}, "3");
             art.tiled = "1";
         }
 
@@ -692,7 +722,8 @@ using namespace title_layout;
             const int listTop = TitleWorldListTop(), listBottom = TitleWorldListBottom(h);
             ListBand(b, m, w, listTop, listBottom);
             Plain(b, 0, 8, w, "Select World", "ctr");
-            HintField(b, kWorldSearch, cx - 100, 22, 200, m.worldSearch, m.worldSearchFocus, m.caret, "Search...");
+            HintField(b, kWorldSearch, cx - 100, 22, 200, m.worldSearch, m.worldSearchFocus, m.caret,
+                      "Search...");
             const int rows = TitleWorldRows(h);
             const int rowX = cx - kWorldRowW / 2;
             const int count = static_cast<int>(m.worlds.size());
@@ -706,14 +737,17 @@ using namespace title_layout;
                 kit::Begin(b, static_cast<float>(rowX), static_cast<float>(y), kWorldRowW, kRowH - 4, "row",
                            std::string(kWorldRowPrefix) + N(i), N(6 + rows - (i - m.worldScroll)));
                 Fill(b, 0, 0, 32, 32, "#3a2f26", 0);
-                Sprite(b, 0, 0, 32, 32, e.icon.empty() ? std::string("mcres:ui_menu_unknown_world.png") : e.icon);
+                Sprite(b, 0, 0, 32, 32,
+                       e.icon.empty() ? std::string("mcres:ui_menu_unknown_world.png") : e.icon);
                 kit::Begin(b, 0, 0, 32, 32, "go", std::string(kWorldPlayPrefix) + N(i));
                 Fill(b, 0, 0, 32, 32, "#90909090", 0);
                 Sprite(b, 0, 0, 32, 32, "mcres:ui_menu_join_hi.png");
                 b.End();
                 Txt(b, 35, 1, kWorldRowW - 37, kit::Plain(Fit(e.name, kWorldRowW - 37)), "", 4, true);
-                Txt(b, 35, 12, kWorldRowW - 37, kit::Plain(Fit(e.line2, kWorldRowW - 37), kWorldGray), "", 4, true);
-                Txt(b, 35, 23, kWorldRowW - 37, kit::Plain(Fit(e.line3, kWorldRowW - 37), kWorldGray), "", 4, true);
+                Txt(b, 35, 12, kWorldRowW - 37, kit::Plain(Fit(e.line2, kWorldRowW - 37), kWorldGray), "", 4,
+                    true);
+                Txt(b, 35, 23, kWorldRowW - 37, kit::Plain(Fit(e.line3, kWorldRowW - 37), kWorldGray), "", 4,
+                    true);
                 b.End();
             }
             if (!m.worldMessage.empty())
@@ -728,8 +762,8 @@ using namespace title_layout;
             Btn(b, kWorldBack, cx + 83, r2, 71, "Back");
         }
 
-        void Cycle(Sb& b, const std::string& id, int x, int y, int w, const std::string& label, const std::string& value,
-                   const std::string& tip = {}, bool off = false) {
+        void Cycle(Sb& b, const std::string& id, int x, int y, int w, const std::string& label,
+                   const std::string& value, const std::string& tip = {}, bool off = false) {
             Btn(b, off ? std::string() : id, x, y, w, label + ": " + value, off, tip);
         }
 
@@ -745,15 +779,16 @@ using namespace title_layout;
             for (int t = 0; t < 3; t++) {
                 const bool on = m.createTab == t;
                 const int tx = tabsX + t * tabW;
-                kit::Begin(b, static_cast<float>(tx), on ? 0.0f : 2.0f, static_cast<float>(tabW), on ? 24.0f : 22.0f,
-                           "btn", std::string(kCreateTabPrefix) + N(t), "5");
+                kit::Begin(b, static_cast<float>(tx), on ? 0.0f : 2.0f, static_cast<float>(tabW),
+                           on ? 24.0f : 22.0f, "btn", std::string(kCreateTabPrefix) + N(t), "5");
                 Fill(b, 0, 0, tabW, on ? 24 : 22, "#000000", 0);
                 Fill(b, 1, 1, tabW - 2, on ? 23 : 21, on ? "#4a4a4a" : "#2c2c2c", 0);
                 Fill(b, 1, 1, tabW - 2, 1, on ? "#8a8a8a" : "#4c4c4c", 0);
                 // the game's tab art where it is available, over the drawn fallback
-                Sprite(b, 0, on ? 0 : -2, tabW, 24, on ? "mcres:ui_menu_tab_sel.png" : "mcres:ui_menu_tab.png", "2 2 2 0");
-                Sprite(b, 0, on ? 0 : -2, tabW, 24, on ? "mcres:ui_menu_tab_sel_hi.png" : "mcres:ui_menu_tab_hi.png",
-                       "2 2 2 0", "h");
+                Sprite(b, 0, on ? 0 : -2, tabW, 24,
+                       on ? "mcres:ui_menu_tab_sel.png" : "mcres:ui_menu_tab.png", "2 2 2 0");
+                Sprite(b, 0, on ? 0 : -2, tabW, 24,
+                       on ? "mcres:ui_menu_tab_sel_hi.png" : "mcres:ui_menu_tab_hi.png", "2 2 2 0", "h");
                 Txt(b, 0, on ? 8 : 7, tabW, kit::Plain(kTabs[t], on ? "#ffffff" : "#a0a0a0"), "ctr", 0);
                 if (on)
                     Fill(b, tabW / 2 - text::DefaultTextWidth(kTabs[t]) / 2 - 1, 18,
@@ -769,7 +804,8 @@ using namespace title_layout;
                 Plain(b, cx - 104, y, 208, "World Name", "");
                 Field(b, kCreateName, cx - 104, y + 13, 208, m.createName, m.createFocus == 0, m.caret);
                 // the save folder shows while the pointer is over the name, as the game's tooltip does
-                kit::Begin(b, static_cast<float>(cx - 104), static_cast<float>(y + 13), 208, 20, "btn", kCreateName, "7");
+                kit::Begin(b, static_cast<float>(cx - 104), static_cast<float>(y + 13), 208, 20, "btn",
+                           kCreateName, "7");
                 Tip(b, 208, "Save folder: " + m.createFolder);
                 b.End();
                 y += 13 + 20 + 8;
@@ -791,14 +827,17 @@ using namespace title_layout;
                 const int diff = std::clamp(m.createDifficulty, 0, 3);
                 (void)kDiffInfo;
                 // Hardcore is played on Hard without cheats, as the game sets it.
-                Cycle(b, kCreateDifficulty, cx - 105, y + 28, 210, "Difficulty", hardcore ? "Hard" : kDiff[diff], {}, hardcore);
-                Cycle(b, kCreateCheats, cx - 105, y + 56, 210, "Allow Cheats", hardcore ? "OFF" : (m.createCheats ? "ON" : "OFF"), {},
-                      hardcore);
+                Cycle(b, kCreateDifficulty, cx - 105, y + 28, 210, "Difficulty",
+                      hardcore ? "Hard" : kDiff[diff], {}, hardcore);
+                Cycle(b, kCreateCheats, cx - 105, y + 56, 210, "Allow Cheats",
+                      hardcore ? "OFF" : (m.createCheats ? "ON" : "OFF"), {}, hardcore);
             } else if (m.createTab == 1) {
                 const int contentH = 20 + 8 + 13 + 20 + 8 + 2 * 24;
                 const int y = top + 2 + (area - contentH) / 6;
-                Cycle(b, kCreateType, cx - 155, y, 150, "World Type", m.createType == 1 ? "Superflat" : "Default");
-                Btn(b, m.createType == 1 ? kCreateCustomize : "", cx + 5, y, 150, "Customize", m.createType != 1);
+                Cycle(b, kCreateType, cx - 155, y, 150, "World Type",
+                      m.createType == 1 ? "Superflat" : "Default");
+                Btn(b, m.createType == 1 ? kCreateCustomize : "", cx + 5, y, 150, "Customize",
+                    m.createType != 1);
                 Plain(b, cx - 154, y + 28, 308, "Seed for the world generator", "");
                 HintField(b, kCreateSeed, cx - 154, y + 41, 308, m.createSeed, m.createFocus == 1, m.caret,
                           "Leave blank for a random seed");
@@ -809,7 +848,8 @@ using namespace title_layout;
                     (void)info;
                     Btn(b, id, cx + 111, ry, 44, on ? "ON" : "OFF");
                 };
-                toggle(0, kCreateStructures, "Generate Structures", m.createStructures, "Villages, Shipwrecks, etc.");
+                toggle(0, kCreateStructures, "Generate Structures", m.createStructures,
+                       "Villages, Shipwrecks, etc.");
                 toggle(1, kCreateBonus, "Bonus Chest", m.createBonus, "");
             } else {
                 const int y = top + 2 + (area - 48) / 6;
@@ -867,17 +907,22 @@ using namespace title_layout;
                 if (!name.empty())
                     name[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(name[0])));
                 Plain(b, cx - 150, y, 150, name, "");
-                Plain(b, cx, y, 150, std::to_string(it->count) + (shown == 0 ? " - Top" : (std::next(it) == layers.rend() ? " - Bottom" : "")), "");
+                Plain(b, cx, y, 150,
+                      std::to_string(it->count) +
+                          (shown == 0 ? " - Top" : (std::next(it) == layers.rend() ? " - Bottom" : "")),
+                      "");
                 y += 12;
             }
             if (layers.empty())
-                Plain(b, 0, top + 20, w, "Invalid layers: use block or count*block, separated by commas", "ctr yellow");
+                Plain(b, 0, top + 20, w, "Invalid layers: use block or count*block, separated by commas",
+                      "ctr yellow");
             else
                 Plain(b, 0, bottom + 2, w, "Total height: " + std::to_string(height) + " of 384", "ctr");
             Field(b, kFlatField, cx - 155, h - 70, 310, m.flatEdit, true, m.caret);
             const int presets = static_cast<int>(std::size(screen::kFlatPresets));
             const int preset = std::clamp(m.flatPreset, 0, presets - 1);
-            Btn(b, kFlatPreset, cx - 155, h - 46, 310, std::string("Preset: ") + screen::kFlatPresets[preset].name);
+            Btn(b, kFlatPreset, cx - 155, h - 46, 310,
+                std::string("Preset: ") + screen::kFlatPresets[preset].name);
             Btn(b, layers.empty() ? "" : kFlatDone, cx - 155, h - 22, 150, "Done", layers.empty());
             Btn(b, kFlatCancel, cx + 5, h - 22, 150, "Cancel");
         }

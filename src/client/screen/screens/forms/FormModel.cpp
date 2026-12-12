@@ -45,14 +45,14 @@
 #include "util/TaskGroup.hpp"
 
 namespace perlin::ui {
-        std::string FormatFormNumber(double v) {
-            char buf[48];
-            if (v == std::floor(v) && std::fabs(v) < 1e12)
-                std::snprintf(buf, sizeof(buf), "%.1f", v);
-            else
-                std::snprintf(buf, sizeof(buf), "%.6g", v);
-            return buf;
-        }
+    std::string FormatFormNumber(double v) {
+        char buf[48];
+        if (v == std::floor(v) && std::fabs(v) < 1e12)
+            std::snprintf(buf, sizeof(buf), "%.1f", v);
+        else
+            std::snprintf(buf, sizeof(buf), "%.6g", v);
+        return buf;
+    }
 
     namespace {
         std::string Str(const json::Value* j) {
@@ -77,7 +77,6 @@ namespace perlin::ui {
             }
             return lines;
         }
-
 
         void NormalizeFormText(std::string& text) {
             for (char& c : text)
@@ -286,131 +285,189 @@ namespace perlin::ui {
             return v && v->IsNumber() && std::isfinite(v->number) ? v->number : fallback;
         }
         std::string DduiText(const json::Value* v, unsigned depth = 0) {
-            if (!v || depth > 16) return {};
-            if (v->IsString()) return v->string;
-            if (const auto* t = v->Find("text")) return DduiText(t, depth + 1);
+            if (!v || depth > 16)
+                return {};
+            if (v->IsString())
+                return v->string;
+            if (const auto* t = v->Find("text"))
+                return DduiText(t, depth + 1);
             if (const auto* t = v->Find("translate"); t && t->IsString()) {
                 std::vector<std::string> args;
                 if (const auto* with = v->Find("with")) {
-                    for (const auto& item : with->array) args.push_back(DduiText(&item, depth + 1));
-                    for (const auto& item : with->object) args.push_back(DduiText(&item.second, depth + 1));
+                    for (const auto& item : with->array)
+                        args.push_back(DduiText(&item, depth + 1));
+                    for (const auto& item : with->object)
+                        args.push_back(DduiText(&item.second, depth + 1));
                 }
                 return i18n::Tr(t->string, args);
             }
             const auto* parts = v->Find("rawtext");
-            if (!parts) parts = v;
+            if (!parts)
+                parts = v;
             std::string result;
-            for (const auto& item : parts->array) result += DduiText(&item, depth + 1);
+            for (const auto& item : parts->array)
+                result += DduiText(&item, depth + 1);
             if (parts != v)
-                for (const auto& item : parts->object) result += DduiText(&item.second, depth + 1);
+                for (const auto& item : parts->object)
+                    result += DduiText(&item.second, depth + 1);
             return result;
         }
         std::string FieldPath(const json::Value& root, const std::string& base, const char* key) {
             const std::string path = base.empty() ? key : base + "." + key;
             return DduiState::At(root, path) ? path : std::string{};
         }
-}
-        // Decode the built-in modalForm data contract, not arbitrary Ore UI compositions.
-        bool ParseDdui(const DduiScreen& screen, const json::Value& root, FormModel& model) {
-            if (screen.StoreName().empty() || !root.IsObject()) return false;
-            FormModel out;
-            out.id = screen.formId; out.ddui = true; out.type = FormModel::Type::Custom;
-            out.title = DduiText(root.Find("title"));
-            out.showClose = Flag(root.Find("closeButton"), true);
-            auto addButton = [&](const json::Value& row, const std::string& base) {
+    }
+    // Decode the built-in modalForm data contract, not arbitrary Ore UI compositions.
+    bool ParseDdui(const DduiScreen& screen, const json::Value& root, FormModel& model) {
+        if (screen.StoreName().empty() || !root.IsObject())
+            return false;
+        FormModel out;
+        out.id = screen.formId;
+        out.ddui = true;
+        out.type = FormModel::Type::Custom;
+        out.title = DduiText(root.Find("title"));
+        out.showClose = Flag(root.Find("closeButton"), true);
+        auto addButton = [&](const json::Value& row, const std::string& base) {
+            FormElement e;
+            e.kind = FormElement::Kind::Button;
+            e.text = DduiText(row.Find("label"));
+            if (e.text.empty())
+                e.text = DduiText(row.Find("text"));
+            e.visible = Flag(row.Find("visible"), true);
+            e.description = DduiText(row.Find("description"));
+            e.wirePath = FieldPath(root, base, "onClick");
+            const auto* click = DduiState::At(root, e.wirePath);
+            e.disabled = Flag(row.Find("disabled")) || e.wirePath.empty() || !click || !click->IsBool();
+            out.elements.push_back(std::move(e));
+        };
+        if (screen.screenId == "minecraft:message_box") {
+            FormElement body;
+            body.text = DduiText(root.Find("body"));
+            out.elements.push_back(std::move(body));
+            for (const char* key : {"button1", "button2", "button3"})
+                if (const auto* row = root.Find(key); row && row->IsObject())
+                    addButton(*row, key);
+        } else {
+            const auto* layout = root.Find("layout");
+            int count = static_cast<int>(
+                std::clamp(Number(root.Find("length"),
+                                  layout ? static_cast<double>(layout->IsArray() ? layout->array.size()
+                                                                                 : layout->object.size())
+                                         : 0),
+                           0.0, 2048.0));
+            for (int i = 0; i < count; ++i) {
+                const std::string base = "layout[" + std::to_string(i) + "]";
+                const auto* row = DduiState::At(root, base);
+                if (!row || !row->IsObject())
+                    continue;
                 FormElement e;
-                e.kind = FormElement::Kind::Button;
-                e.text = DduiText(row.Find("label"));
-                if (e.text.empty()) e.text = DduiText(row.Find("text"));
-                e.visible = Flag(row.Find("visible"), true);
-                e.description = DduiText(row.Find("description"));
-                e.wirePath = FieldPath(root, base, "onClick");
-                const auto* click = DduiState::At(root, e.wirePath);
-                e.disabled = Flag(row.Find("disabled")) || e.wirePath.empty() || !click || !click->IsBool();
-                out.elements.push_back(std::move(e));
-            };
-            if (screen.screenId == "minecraft:message_box") {
-                FormElement body; body.text = DduiText(root.Find("body")); out.elements.push_back(std::move(body));
-                for (const char* key : {"button1", "button2", "button3"})
-                    if (const auto* row = root.Find(key); row && row->IsObject()) addButton(*row, key);
-            } else {
-                const auto* layout = root.Find("layout");
-                int count = static_cast<int>(std::clamp(Number(root.Find("length"), layout ?
-                    static_cast<double>(layout->IsArray() ? layout->array.size() : layout->object.size()) : 0), 0.0, 2048.0));
-                for (int i = 0; i < count; ++i) {
-                    const std::string base = "layout[" + std::to_string(i) + "]";
-                    const auto* row = DduiState::At(root, base);
-                    if (!row || !row->IsObject()) continue;
-                    FormElement e;
-                    e.text = DduiText(row->Find("label"));
-                    if (e.text.empty()) e.text = DduiText(row->Find("text"));
-                    e.visible = Flag(row->Find("visible"), true);
-                    e.disabled = Flag(row->Find("disabled"));
-                    e.description = DduiText(row->Find("description"));
-                    const char* field = nullptr;
-                    if (Flag(row->Find("toggle_visible"))) {
-                        e.kind = FormElement::Kind::Toggle; field = "toggled"; e.flag = Flag(row->Find(field));
-                    } else if (Flag(row->Find("slider_visible"))) {
-                        e.kind = FormElement::Kind::Slider; field = "value";
-                        e.min = Number(row->Find("minValue"), 0); e.max = std::max(e.min, Number(row->Find("maxValue"), 1));
-                        e.step = Number(row->Find("step"), 1); if (e.step <= 0) e.step = 1;
-                        e.number = std::clamp(Number(row->Find(field), e.min), e.min, e.max);
-                    } else if (Flag(row->Find("textfield_visible"))) {
-                        e.kind = FormElement::Kind::Input; field = "value";
-                        if (!row->Find(field) || !row->Find(field)->IsString()) field = "text";
-                        e.value = Str(row->Find(field)); e.placeholder = DduiText(row->Find("placeholder"));
-                    } else if (Flag(row->Find("dropdown_visible"))) {
-                        e.kind = FormElement::Kind::Dropdown; field = "value";
-                        if (const auto* items = row->Find("items")) {
-                            for (const auto& option : ReadDduiOptions(*items)) {
-                                e.options.push_back(DduiText(&option.label));
-                                e.optionValues.push_back(option.value);
-                            }
+                e.text = DduiText(row->Find("label"));
+                if (e.text.empty())
+                    e.text = DduiText(row->Find("text"));
+                e.visible = Flag(row->Find("visible"), true);
+                e.disabled = Flag(row->Find("disabled"));
+                e.description = DduiText(row->Find("description"));
+                const char* field = nullptr;
+                if (Flag(row->Find("toggle_visible"))) {
+                    e.kind = FormElement::Kind::Toggle;
+                    field = "toggled";
+                    e.flag = Flag(row->Find(field));
+                } else if (Flag(row->Find("slider_visible"))) {
+                    e.kind = FormElement::Kind::Slider;
+                    field = "value";
+                    e.min = Number(row->Find("minValue"), 0);
+                    e.max = std::max(e.min, Number(row->Find("maxValue"), 1));
+                    e.step = Number(row->Find("step"), 1);
+                    if (e.step <= 0)
+                        e.step = 1;
+                    e.number = std::clamp(Number(row->Find(field), e.min), e.min, e.max);
+                } else if (Flag(row->Find("textfield_visible"))) {
+                    e.kind = FormElement::Kind::Input;
+                    field = "value";
+                    if (!row->Find(field) || !row->Find(field)->IsString())
+                        field = "text";
+                    e.value = Str(row->Find(field));
+                    e.placeholder = DduiText(row->Find("placeholder"));
+                } else if (Flag(row->Find("dropdown_visible"))) {
+                    e.kind = FormElement::Kind::Dropdown;
+                    field = "value";
+                    if (const auto* items = row->Find("items")) {
+                        for (const auto& option : ReadDduiOptions(*items)) {
+                            e.options.push_back(DduiText(&option.label));
+                            e.optionValues.push_back(option.value);
                         }
-                        if (e.options.empty()) { e.options.push_back(""); e.optionValues.push_back(0); e.disabled = true; }
-                        e.number = Number(row->Find(field), e.optionValues.front());
-                        e.index = DduiOptionIndex(e.optionValues, e.number);
-                        if (e.index < 0) { e.index = 0; e.disabled = true; }
-                    } else if (Flag(row->Find("header_visible"))) e.kind = FormElement::Kind::Header;
-                    else if (Flag(row->Find("divider_visible"))) e.kind = FormElement::Kind::Divider;
-                    else if (Flag(row->Find("spacer_visible"))) e.kind = FormElement::Kind::Spacer;
-                    else if (Flag(row->Find("row_visible")) && row->Find("onClick")) { addButton(*row, base); continue; }
-                    else if (Flag(row->Find("label_visible"))) e.kind = FormElement::Kind::Label;
-                    else { e.visible = false; }
-                    if (field) {
-                        e.wirePath = FieldPath(root, base, field);
-                        const auto* value = DduiState::At(root, e.wirePath);
-                        const bool compatible = value && (e.kind == FormElement::Kind::Toggle ? value->IsBool() :
-                            e.kind == FormElement::Kind::Input ? value->IsString() : value->IsNumber());
-                        e.disabled = e.disabled || e.wirePath.empty() || !compatible;
                     }
-                    out.elements.push_back(std::move(e));
+                    if (e.options.empty()) {
+                        e.options.push_back("");
+                        e.optionValues.push_back(0);
+                        e.disabled = true;
+                    }
+                    e.number = Number(row->Find(field), e.optionValues.front());
+                    e.index = DduiOptionIndex(e.optionValues, e.number);
+                    if (e.index < 0) {
+                        e.index = 0;
+                        e.disabled = true;
+                    }
+                } else if (Flag(row->Find("header_visible")))
+                    e.kind = FormElement::Kind::Header;
+                else if (Flag(row->Find("divider_visible")))
+                    e.kind = FormElement::Kind::Divider;
+                else if (Flag(row->Find("spacer_visible")))
+                    e.kind = FormElement::Kind::Spacer;
+                else if (Flag(row->Find("row_visible")) && row->Find("onClick")) {
+                    addButton(*row, base);
+                    continue;
+                } else if (Flag(row->Find("label_visible")))
+                    e.kind = FormElement::Kind::Label;
+                else {
+                    e.visible = false;
                 }
+                if (field) {
+                    e.wirePath = FieldPath(root, base, field);
+                    const auto* value = DduiState::At(root, e.wirePath);
+                    const bool compatible =
+                        value && (e.kind == FormElement::Kind::Toggle  ? value->IsBool()
+                                  : e.kind == FormElement::Kind::Input ? value->IsString()
+                                                                       : value->IsNumber());
+                    e.disabled = e.disabled || e.wirePath.empty() || !compatible;
+                }
+                out.elements.push_back(std::move(e));
             }
-            // Preserve edit focus only if the same writable control still exists.
-            auto remap = [&](int old) {
-                if (old < 0 || static_cast<size_t>(old) >= model.elements.size()) return -1;
-                const auto& key = model.elements[old].wirePath;
-                if (key.empty()) return -1;
-                for (size_t i = 0; i < out.elements.size(); ++i)
-                    if (out.elements[i].wirePath == key && out.elements[i].visible && !out.elements[i].disabled) return static_cast<int>(i);
+        }
+        // Preserve edit focus only if the same writable control still exists.
+        auto remap = [&](int old) {
+            if (old < 0 || static_cast<size_t>(old) >= model.elements.size())
                 return -1;
-            };
-            out.focus = remap(model.focus); out.openDropdown = remap(model.openDropdown);
-            model = std::move(out);
-            return true;
+            const auto& key = model.elements[old].wirePath;
+            if (key.empty())
+                return -1;
+            for (size_t i = 0; i < out.elements.size(); ++i)
+                if (out.elements[i].wirePath == key && out.elements[i].visible && !out.elements[i].disabled)
+                    return static_cast<int>(i);
+            return -1;
+        };
+        out.focus = remap(model.focus);
+        out.openDropdown = remap(model.openDropdown);
+        model = std::move(out);
+        return true;
+    }
+    json::Value DduiControlValue(const FormElement& e) {
+        switch (e.kind) {
+        case FormElement::Kind::Input:
+            return json::Value(e.value);
+        case FormElement::Kind::Toggle:
+            return json::Value(e.flag);
+        case FormElement::Kind::Slider:
+            return json::Value(e.number);
+        case FormElement::Kind::Dropdown:
+            return json::Value(e.index >= 0 && static_cast<size_t>(e.index) < e.optionValues.size() &&
+                                       !e.disabled
+                                   ? e.optionValues[e.index]
+                                   : e.number);
+        default:
+            return {};
         }
-        json::Value DduiControlValue(const FormElement& e) {
-            switch (e.kind) {
-                case FormElement::Kind::Input: return json::Value(e.value);
-                case FormElement::Kind::Toggle: return json::Value(e.flag);
-                case FormElement::Kind::Slider: return json::Value(e.number);
-                case FormElement::Kind::Dropdown:
-                    return json::Value(e.index >= 0 && static_cast<size_t>(e.index) < e.optionValues.size() && !e.disabled
-                        ? e.optionValues[e.index] : e.number);
-                default: return {};
-            }
-        }
+    }
 
     Scrollbar FallbackFormScrollbar(int guiW, float contentHeight, float viewHeight, float scroll) {
         const float panelW = static_cast<float>(std::min(guiW - 16, 260));
@@ -469,14 +526,20 @@ namespace perlin::ui {
         } else {
             for (size_t i = 0; i < form.elements.size(); i++) {
                 const FormElement& e = form.elements[i];
-                if (!e.visible) continue;
+                if (!e.visible)
+                    continue;
                 const std::string n = std::to_string(i);
-                const auto action = [&](const std::string& id) { return e.disabled ? std::string{} : id; };
+                const auto action = [&](const std::string& id) {
+                    return e.disabled ? std::string{} : id;
+                };
                 switch (e.kind) {
                 case FormElement::Kind::Button:
-                    Button(b, action("a:" + n), e.text, 10, y, inner, 20); y += 24; break;
+                    Button(b, action("a:" + n), e.text, 10, y, inner, 20);
+                    y += 24;
+                    break;
                 case FormElement::Kind::Spacer:
-                    y += 8; break;
+                    y += 8;
+                    break;
                 case FormElement::Kind::Label:
                     text(e.text, false);
                     break;
@@ -494,8 +557,8 @@ namespace perlin::ui {
                     const std::string shown = e.value.empty() && !focus ? "\xC2\xA7"
                                                                           "8" +
                                                                               e.placeholder
-                                              : focus ? TextFieldPlain(e.value, true)
-                                                      : e.value;
+                                              : focus                   ? TextFieldPlain(e.value, true)
+                                                                        : e.value;
                     kit::Begin(b, 10, y, inner, 20, focus ? "field focus" : "field", action("i:" + n), "5");
                     kit::Box(b, 1, 1, inner - 2, 18, "in");
                     SceneNode& txt = kit::Label(b, 4, 5, inner - 8, "txt", ParseFormatLines(shown, ""));
@@ -515,7 +578,8 @@ namespace perlin::ui {
                     y += 24.0f;
                     break;
                 case FormElement::Kind::Dropdown:
-                    Button(b, action("d:" + n), e.text + ": " + e.options[static_cast<size_t>(e.index)], 10, y, inner, 20);
+                    Button(b, action("d:" + n), e.text + ": " + e.options[static_cast<size_t>(e.index)], 10,
+                           y, inner, 20);
                     y += 24.0f;
                     if (!e.disabled && form.openDropdown == static_cast<int>(i)) {
                         for (size_t j = 0; j < e.options.size(); ++j) {
@@ -539,8 +603,9 @@ namespace perlin::ui {
                     e.trackW = inner - 8.0f;
                     const float knobX = 10.0f + 1.0f + static_cast<float>(frac) * (inner - 10.0f);
                     Button(b, action("k:" + n),
-                           e.text + ": " + (plain ? FormatFormNumber(e.number) : e.options[static_cast<size_t>(e.index)]), 10, y,
-                           inner, 20, [&] {
+                           e.text + ": " +
+                               (plain ? FormatFormNumber(e.number) : e.options[static_cast<size_t>(e.index)]),
+                           10, y, inner, 20, [&] {
                                kit::Begin(b, knobX - 10.0f, 0, 8, 20, "knob", {}, "7");
                                kit::Rect(b, 0, 0, 8, 20, "#000000");
                                kit::Rect(b, 1, 1, 6, 18, "#c6c6c6");
@@ -552,7 +617,8 @@ namespace perlin::ui {
                     break;
                 }
                 }
-                if (form.ddui && !e.description.empty()) text(e.description, false);
+                if (form.ddui && !e.description.empty())
+                    text(e.description, false);
             }
             if (!form.ddui) {
                 Button(b, "submit", form.submit.empty() ? "Submit" : form.submit, 10, y, inner, 20);
@@ -569,9 +635,11 @@ namespace perlin::ui {
         SceneBuilder top(doc.scene.nodes);
         kit::Box(top, 0, 0, static_cast<float>(guiW), static_cast<float>(guiH), "bg", "bg", "1");
         kit::Box(top, panelX, viewTop - 18, panelW, visible + 24, "panel", "panel", "2");
-        SceneNode& title = kit::Label(top, panelX, viewTop - 13, panelW, "t c", ParseFormatLines(form.title, ""), "4");
+        SceneNode& title =
+            kit::Label(top, panelX, viewTop - 13, panelW, "t c", ParseFormatLines(form.title, ""), "4");
         title.h = 9;
-        if (form.showClose) Button(top, kFormCloseId, "x", panelX + panelW - 14, viewTop - 16, 12, 12);
+        if (form.showClose)
+            Button(top, kFormCloseId, "x", panelX + panelW - 14, viewTop - 16, 12, 12);
         SceneNode& clip = kit::Begin(top, panelX, viewTop, panelW, visible, "clip", "clip", "3");
         SceneNode& content = kit::Box(top, 0, -s, panelW, contentHeight);
         content.children = std::move(body);
@@ -627,14 +695,17 @@ namespace perlin::ui {
         if (id.starts_with("fb:") || id.starts_with("b:")) {
             const bool authored = id.starts_with("fb:");
             const auto index = ParseFormIndex(std::string_view(id).substr(authored ? 3 : 2));
-            if (!index) return false;
+            if (!index)
+                return false;
             if (authored && form.type == FormModel::Type::Modal && *index <= 1) {
                 response = *index == 0 ? "true" : "false";
                 return true;
             }
-            if (form.type != FormModel::Type::Simple) return false;
+            if (form.type != FormModel::Type::Simple)
+                return false;
             const auto button = FormButtonResponse(form.buttons, *index);
-            if (!button) return false;
+            if (!button)
+                return false;
             response = std::to_string(*button);
             return true;
         }
@@ -648,10 +719,12 @@ namespace perlin::ui {
         const std::string rest = id.substr(2);
         const size_t colon = rest.find(':');
         const auto parsedIndex = ParseFormIndex(std::string_view(rest).substr(0, colon));
-        if (!parsedIndex) return false;
+        if (!parsedIndex)
+            return false;
         const int index = *parsedIndex;
         if (kind == 'm') {
-            if (form.type != FormModel::Type::Modal || (index != 1 && index != 2)) return false;
+            if (form.type != FormModel::Type::Modal || (index != 1 && index != 2))
+                return false;
             response = index == 1 ? "true" : "false";
             return true;
         }
@@ -667,7 +740,8 @@ namespace perlin::ui {
         if (index < 0 || static_cast<size_t>(index) >= form.elements.size())
             return false;
         FormElement& e = form.elements[static_cast<size_t>(index)];
-        if (e.disabled || !e.visible) return false;
+        if (e.disabled || !e.visible)
+            return false;
         if (kind == 'i') {
             form.focus = index;
         } else if (kind == 't') {

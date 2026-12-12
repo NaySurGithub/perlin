@@ -118,7 +118,8 @@ namespace perlin {
                 c[0] = {};
                 c[1] = {};
                 javaPlay.inventory.property[0] = 0;
-            } else if (javaPlay.inventory.kind == java::WindowKind::Villager && slot == 2 && javaPlay.tradeUsed >= 0 &&
+            } else if (javaPlay.inventory.kind == java::WindowKind::Villager && slot == 2 &&
+                       javaPlay.tradeUsed >= 0 &&
                        javaPlay.tradeUsed < static_cast<int>(javaPlay.trades.size())) {
                 auto& r = javaPlay.trades[static_cast<size_t>(javaPlay.tradeUsed)];
                 if (java::DoTrade(r, c[0], c[1]) || java::DoTrade(r, c[1], c[0]))
@@ -138,7 +139,8 @@ namespace perlin {
         switch (javaPlay.inventory.kind) {
         case java::WindowKind::Villager:
             if (inputs && !serverResult && c.size() >= 3)
-                c[2] = java::MerchantResult(javaPlay.trades, c[0], c[1], javaPlay.tradeIndex, javaPlay.tradeUsed);
+                c[2] = java::MerchantResult(javaPlay.trades, c[0], c[1], javaPlay.tradeIndex,
+                                            javaPlay.tradeUsed);
             else if (inputs) {
                 int used = -1;
                 java::MerchantResult(javaPlay.trades, c[0], c[1], javaPlay.tradeIndex, used);
@@ -155,9 +157,9 @@ namespace perlin {
                 const bool has = !java::Empty(c[0]);
                 const auto details = has ? java::DescribeSlot(c[0]) : java::SlotDetails{};
                 javaPlay.anvil.customName = has && !details.name.empty();
-                javaPlay.anvil.shown = !has                   ? std::string()
-                                  : javaPlay.anvil.customName ? details.name
-                                                         : JavaDisplayName(c[0]);
+                javaPlay.anvil.shown = !has                        ? std::string()
+                                       : javaPlay.anvil.customName ? details.name
+                                                                   : JavaDisplayName(c[0]);
                 javaPlay.anvil.text = javaPlay.anvil.shown;
                 javaPlay.anvil.enabled = has;
                 if (has)
@@ -174,8 +176,9 @@ namespace perlin {
         java::Writer p;
         p.String("MC|ItemName");
         java::Writer body;
-        body.String(java::AnvilPayloadName(javaPlay.anvil, javaPlay.inventory.container.size() > 0 &&
-                                                          !java::Empty(javaPlay.inventory.container[0])));
+        body.String(
+            java::AnvilPayloadName(javaPlay.anvil, javaPlay.inventory.container.size() > 0 &&
+                                                       !java::Empty(javaPlay.inventory.container[0])));
         p.Raw(body.bytes);
         SendJava(0x17, p);
     }
@@ -262,8 +265,9 @@ namespace perlin {
         std::lock_guard lock(statusMutex);
         if (javaPlay.inventory.kind != java::WindowKind::Beacon)
             return;
-        for (const auto& b : java::BeaconButtons(javaPlay.inventory.property[0], javaPlay.inventory.property[1],
-                                                 javaPlay.inventory.property[2])) {
+        for (const auto& b :
+             java::BeaconButtons(javaPlay.inventory.property[0], javaPlay.inventory.property[1],
+                                 javaPlay.inventory.property[2])) {
             if (b.id != id || !b.enabled || b.selected)
                 continue;
             if (b.tier < 3)
@@ -508,13 +512,15 @@ namespace perlin {
             javaPlay.creativeDrag = {menu.dragEvent, menu.dragMode};
             javaPlay.creativeDragSlots = menu.dragSlots;
             for (int k = 0; k < 9; ++k)
-                javaPlay.inventory.player[static_cast<size_t>(36 + k)] = menu.player[static_cast<size_t>(36 + k)];
+                javaPlay.inventory.player[static_cast<size_t>(36 + k)] =
+                    menu.player[static_cast<size_t>(36 + k)];
             cursor = menu.cursor;
             if (clickType == 5 && (button & 3) == 2) {
                 for (int j = 0; j < 9; ++j)
                     SendJavaCreativeSlotRaw(36 + j, javaPlay.inventory.player[static_cast<size_t>(36 + j)]);
             } else if (target == 3) {
-                SendJavaCreativeSlotRaw(36 + index, javaPlay.inventory.player[static_cast<size_t>(36 + index)]);
+                SendJavaCreativeSlotRaw(36 + index,
+                                        javaPlay.inventory.player[static_cast<size_t>(36 + index)]);
             }
         }
         SyncJavaInventoryLocked();
@@ -653,7 +659,9 @@ namespace perlin {
         for (const auto& id : HashMapOrder(ids)) {
             auto& list = members[id];
             std::erase_if(list, [&](const std::string& n) {
-                return std::ranges::none_of(online, [&](const TabPlayer& p) { return p.name == n; });
+                return std::ranges::none_of(online, [&](const TabPlayer& p) {
+                    return p.name == n;
+                });
             });
             if (list.empty())
                 continue; // TeamSelectionObject without players is disabled
@@ -823,7 +831,8 @@ namespace perlin {
     }
     bool GameSession::TakeJavaPackApply(std::string& path) {
         std::lock_guard lock(javaPlay.packMutex);
-        if (!javaPlay.packJob || !javaPlay.packJob->done || javaPlay.packJob->taken || javaPlay.packJob->cancel)
+        if (!javaPlay.packJob || !javaPlay.packJob->done || javaPlay.packJob->taken ||
+            javaPlay.packJob->cancel)
             return false;
         javaPlay.packJob->taken = true;
         path = javaPlay.packJob->path;

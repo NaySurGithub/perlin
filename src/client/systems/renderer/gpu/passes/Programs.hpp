@@ -89,5 +89,4 @@ namespace perlin {
     };
     const char* ViewName(View v);
 
-
 }

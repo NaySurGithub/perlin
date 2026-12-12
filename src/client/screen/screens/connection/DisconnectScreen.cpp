@@ -12,8 +12,9 @@
 namespace perlin::ui {
     bool LooksLikeBan(const std::string& text) {
         std::string lower = text;
-        std::transform(lower.begin(), lower.end(), lower.begin(),
-                       [](unsigned char c) { return std::tolower(c); });
+        std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) {
+            return std::tolower(c);
+        });
         return lower.contains("ban");
     }
 
@@ -46,9 +47,11 @@ namespace perlin::ui {
         SceneBuilder b(doc.scene.nodes);
         const float w = static_cast<float>(guiW), h = static_cast<float>(guiH);
         kit::Backdrop(b, w, h, t.panorama);
-        kit::Label(b, 0, static_cast<float>(titleY), w, "ctr nowrap", ParseFormatRuns(t.title, "#ffffff"), "3");
-        kit::Label(b, static_cast<float>((guiW - textW) / 2), static_cast<float>(textY), static_cast<float>(textW),
-                   "ctr", ParseFormatLines(t.reason, "#ffffff"), "3").h = static_cast<float>(textH);
+        kit::Label(b, 0, static_cast<float>(titleY), w, "ctr nowrap", ParseFormatRuns(t.title, "#ffffff"),
+                   "3");
+        kit::Label(b, static_cast<float>((guiW - textW) / 2), static_cast<float>(textY),
+                   static_cast<float>(textW), "ctr", ParseFormatLines(t.reason, "#ffffff"), "3")
+            .h = static_cast<float>(textH);
         kit::Label(b, 0, static_cast<float>(codeY), w, "ctr nowrap", kit::Plain(t.code, "#8a8a8a"), "3");
         const float bx = static_cast<float>(guiW / 2 - 102);
         kit::Button(b, kDisconnectRejoinId, bx, static_cast<float>(y1), 204, kit::Plain(t.rejoin),

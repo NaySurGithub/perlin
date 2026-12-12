@@ -25,8 +25,8 @@
 #include "util/Log.hpp"
 
 namespace perlin {
-using namespace player_movement;
-namespace player_movement {
+    using namespace player_movement;
+    namespace player_movement {
         float CameraYaw(float bedrockYaw) {
             return bedrockYaw + 90.0f;
         }
@@ -57,8 +57,9 @@ namespace player_movement {
 
         std::optional<GameSession::EffectState>
         FindEffect(const std::vector<GameSession::EffectState>& effects, int id) {
-            const auto found = std::find_if(effects.begin(), effects.end(),
-                                            [id](const auto& effect) { return effect.id == id; });
+            const auto found = std::find_if(effects.begin(), effects.end(), [id](const auto& effect) {
+                return effect.id == id;
+            });
             return found == effects.end() ? std::nullopt : std::optional{*found};
         }
 
@@ -93,8 +94,9 @@ namespace player_movement {
 
         void StoreEffect(std::vector<GameSession::EffectState>& effects, int id,
                          const std::optional<GameSession::EffectState>& value) {
-            const auto found = std::find_if(effects.begin(), effects.end(),
-                                            [id](const auto& effect) { return effect.id == id; });
+            const auto found = std::find_if(effects.begin(), effects.end(), [id](const auto& effect) {
+                return effect.id == id;
+            });
             if (value) {
                 if (found == effects.end())
                     effects.push_back(*value);
@@ -174,13 +176,14 @@ namespace player_movement {
             }
         }
 
-}
+    }
     void LocalPlayer::ApplyAttributeUpdates(GameSession& session) {
         size_t first = history.size();
         bool pendingCorrection = false;
         for (auto update : session.TakeAttributeUpdates()) {
-            std::erase_if(update.attributes,
-                          [](const auto& entry) { return MovementAttributeIndex(entry.name) >= 4; });
+            std::erase_if(update.attributes, [](const auto& entry) {
+                return MovementAttributeIndex(entry.name) >= 4;
+            });
             if (update.attributes.empty())
                 continue;
 
@@ -189,8 +192,9 @@ namespace player_movement {
             size_t boundary = history.size();
             bool retained = false;
             if (update.tick != 0 && update.tick != std::numeric_limits<uint64_t>::max()) {
-                retained = std::ranges::any_of(
-                    history, [&](const Record& record) { return record.tick == update.tick; });
+                retained = std::ranges::any_of(history, [&](const Record& record) {
+                    return record.tick == update.tick;
+                });
                 if (retained)
                     for (size_t i = 0; i < history.size(); ++i)
                         if (history[i].tick == update.tick + 1) {
@@ -431,8 +435,9 @@ namespace player_movement {
     void LocalPlayer::ApplyServerMotion(GameSession& session, Camera& camera,
                                         GameSession::ServerMotion motion) {
         if (session.IsJava() && motion.hasVelocity && !motion.teleport) {
-            physics::java189::ApplyVelocity(state, {motion.javaVelocity[0], motion.javaVelocity[1],
-                                                   motion.javaVelocity[2]}, motion.javaAddVelocity);
+            physics::java189::ApplyVelocity(
+                state, {motion.javaVelocity[0], motion.javaVelocity[1], motion.javaVelocity[2]},
+                motion.javaAddVelocity);
             return;
         }
         if (session.IsJava() && motion.teleport) {
@@ -473,7 +478,9 @@ namespace player_movement {
             const float dz = static_cast<float>(motion.pos[2]) - static_cast<float>(state.z);
             if (std::sqrt(dx * dx + dy * dy + dz * dz) < 16.0f) {
                 teleportMotionBoundary = motion.tick;
-                std::erase_if(futureMotion, [&](const auto& v) { return v.tick <= motion.tick; });
+                std::erase_if(futureMotion, [&](const auto& v) {
+                    return v.tick <= motion.tick;
+                });
                 size_t first = history.size();
                 for (size_t i = 0; i < history.size(); ++i) {
                     if (history[i].tick <= motion.tick)

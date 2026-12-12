@@ -41,7 +41,9 @@ int main(int argc, char** argv) {
         std::string extra;
         if (row >> extra)
             return 1;
-        auto f = [&](int i) { return std::bit_cast<float>(w[i]); };
+        auto f = [&](int i) {
+            return std::bit_cast<float>(w[i]);
+        };
         CollisionBox body{f(6), f(7), f(8), f(9), f(10), f(11)};
         SneakMovement result{{f(12), f(13), f(14)}, {f(15), f(16), f(17)}};
         std::optional<bool> control;

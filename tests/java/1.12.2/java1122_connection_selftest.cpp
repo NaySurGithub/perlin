@@ -28,12 +28,14 @@ int main(int argc, char** argv) {
                 return alive = reply && c.Send(static_cast<uint32_t>(reply->id), reply->body.bytes);
             }
             case v::Clientbound::SpawnPosition: {
-                int x,y,z; in.Position(x,y,z);
+                int x, y, z;
+                in.Position(x, y, z);
                 return spawn = in.ok && x == -10 && y == 64 && z == 30;
             }
             case v::Clientbound::PositionLook: {
                 perlin::java::session::Correction correction;
-                if (!session->ReadCorrection(in, {}, correction)) return false;
+                if (!session->ReadCorrection(in, {}, correction))
+                    return false;
                 return teleported = session->SendCorrection(correction);
             }
             default:
@@ -47,5 +49,6 @@ int main(int argc, char** argv) {
         return 4;
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(150));
-    std::cout << "Protocol 340 login, compression, spawn position, 64-bit keepalive and teleport replies passed\n";
+    std::cout
+        << "Protocol 340 login, compression, spawn position, 64-bit keepalive and teleport replies passed\n";
 }

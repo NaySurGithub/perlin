@@ -61,13 +61,13 @@ namespace perlin {
         endSkySource = endSky;
         if (endSky.width <= 0 || endSky.height <= 0)
             return;
-        if (MakeTexture(endSkyTex, static_cast<uint32_t>(endSky.width), static_cast<uint32_t>(endSky.height), 1, 1,
-                        conduit::format::rgba8_unorm, gpu::SamplerKind::PointRepeat, "end sky"))
+        if (MakeTexture(endSkyTex, static_cast<uint32_t>(endSky.width), static_cast<uint32_t>(endSky.height),
+                        1, 1, conduit::format::rgba8_unorm, gpu::SamplerKind::PointRepeat, "end sky"))
             gpu.WriteTexture(endSkyTex.handle, 0, 0, 0, endSkyTex.w, endSkyTex.h, endSky.pixels.data());
     }
 
-namespace {
-constexpr float kHalfPi = 1.57079632679489661923f;
+    namespace {
+        constexpr float kHalfPi = 1.57079632679489661923f;
         constexpr conduit::color_mask kRgbA = conduit::color_mask::all;
     }
     namespace {
@@ -82,10 +82,12 @@ constexpr float kHalfPi = 1.57079632679489661923f;
                         int sum = 0;
                         for (int dy = 0; dy < 2; dy++)
                             for (int dx = 0; dx < 2; dx++) {
-                                const int sx = std::min(in.width - 1, x * 2 + dx), sy = std::min(in.height - 1, y * 2 + dy);
+                                const int sx = std::min(in.width - 1, x * 2 + dx),
+                                          sy = std::min(in.height - 1, y * 2 + dy);
                                 sum += in.pixels[(static_cast<size_t>(sy) * in.width + sx) * 4 + c];
                             }
-                        out.pixels[(static_cast<size_t>(y) * out.width + x) * 4 + c] = static_cast<uint8_t>((sum + 2) / 4);
+                        out.pixels[(static_cast<size_t>(y) * out.width + x) * 4 + c] =
+                            static_cast<uint8_t>((sum + 2) / 4);
                     }
             return out;
         }
@@ -95,7 +97,8 @@ constexpr float kHalfPi = 1.57079632679489661923f;
             std::vector<TextureVertex> box = BuildCustomSkyBox();
             for (size_t i = 0; i < box.size(); i++) {
                 const int side = static_cast<int>(i / 4);
-                const float u0 = static_cast<float>(side % 3) / 3.0f, v0 = static_cast<float>(side / 3) / 2.0f;
+                const float u0 = static_cast<float>(side % 3) / 3.0f,
+                            v0 = static_cast<float>(side / 3) / 2.0f;
                 const float u1 = u0 + 1.0f / 3.0f, v1 = v0 + 0.5f;
                 box[i].u = box[i].u <= u0 + 1e-6f ? u0 + cu : u1 - cu;
                 box[i].v = box[i].v <= v0 + 1e-6f ? v0 + cv : v1 - cv;
@@ -122,7 +125,8 @@ constexpr float kHalfPi = 1.57079632679489661923f;
         customSkyVb.resize(textures.size());
         for (size_t i = 0; i < textures.size(); i++) {
             const Texture& t = textures[i];
-            if (t.width <= 0 || t.height <= 0 || t.pixels.size() < static_cast<size_t>(t.width) * t.height * 4)
+            if (t.width <= 0 || t.height <= 0 ||
+                t.pixels.size() < static_cast<size_t>(t.width) * t.height * 4)
                 continue;
             std::vector<Texture> chain;
             chain.push_back(t);
@@ -133,10 +137,11 @@ constexpr float kHalfPi = 1.57079632679489661923f;
                     break;
                 chain.push_back(HalfSize(last));
             }
-            if (!MakeTexture(customSkyTex[i], static_cast<uint32_t>(t.width), static_cast<uint32_t>(t.height), 1,
-                             static_cast<uint32_t>(chain.size()), conduit::format::rgba8_unorm,
+            if (!MakeTexture(customSkyTex[i], static_cast<uint32_t>(t.width), static_cast<uint32_t>(t.height),
+                             1, static_cast<uint32_t>(chain.size()), conduit::format::rgba8_unorm,
                              gpu::SamplerKind::LinearMipClamp, "custom sky")) {
-                Log("sky", "texture {}: {}x{} with {} mip(s) could not be created", i, t.width, t.height, chain.size());
+                Log("sky", "texture {}: {}x{} with {} mip(s) could not be created", i, t.width, t.height,
+                    chain.size());
                 continue;
             }
             Log("sky", "texture {}: {}x{}, {} mip(s) uploaded", i, t.width, t.height, chain.size());
@@ -151,48 +156,48 @@ constexpr float kHalfPi = 1.57079632679489661923f;
     }
 
     void RenderContext_rhi::ApplySkyBlend(DrawState& s, uint8_t blend, float b, float mod[4]) {
-            using F = conduit::blend_factor;
-            s.blend = true;
-            s.mask = conduit::color_mask::rgb;
-            s.srcAlpha = F::zero;
-            s.dstAlpha = F::one;
-            mod[0] = mod[1] = mod[2] = 1.0f;
-            mod[3] = b;
-            switch (static_cast<sky::Blend>(blend)) {
-            case sky::Blend::Alpha:
-                s.srcColor = F::src_alpha, s.dstColor = F::inv_src_alpha;
-                break;
-            case sky::Blend::Add:
-                s.srcColor = F::src_alpha, s.dstColor = F::one;
-                break;
-            case sky::Blend::Subtract:
-                s.srcColor = F::inv_dst_color, s.dstColor = F::zero;
-                mod[0] = mod[1] = mod[2] = b, mod[3] = 1.0f;
-                break;
-            case sky::Blend::Multiply:
-                s.srcColor = F::dst_color, s.dstColor = F::inv_src_alpha;
-                mod[0] = mod[1] = mod[2] = b;
-                break;
-            case sky::Blend::Dodge:
-                s.srcColor = F::one, s.dstColor = F::one;
-                mod[0] = mod[1] = mod[2] = b, mod[3] = 1.0f;
-                break;
-            case sky::Blend::Burn:
-                s.srcColor = F::zero, s.dstColor = F::inv_src_color;
-                mod[0] = mod[1] = mod[2] = b, mod[3] = 1.0f;
-                break;
-            case sky::Blend::Screen:
-                s.srcColor = F::one, s.dstColor = F::inv_src_color;
-                mod[0] = mod[1] = mod[2] = b, mod[3] = 1.0f;
-                break;
-            case sky::Blend::Overlay:
-                s.srcColor = F::dst_color, s.dstColor = F::src_color;
-                mod[0] = mod[1] = mod[2] = b, mod[3] = 1.0f;
-                break;
-            case sky::Blend::Replace:
-                s.blend = false;
-                break;
-            }
+        using F = conduit::blend_factor;
+        s.blend = true;
+        s.mask = conduit::color_mask::rgb;
+        s.srcAlpha = F::zero;
+        s.dstAlpha = F::one;
+        mod[0] = mod[1] = mod[2] = 1.0f;
+        mod[3] = b;
+        switch (static_cast<sky::Blend>(blend)) {
+        case sky::Blend::Alpha:
+            s.srcColor = F::src_alpha, s.dstColor = F::inv_src_alpha;
+            break;
+        case sky::Blend::Add:
+            s.srcColor = F::src_alpha, s.dstColor = F::one;
+            break;
+        case sky::Blend::Subtract:
+            s.srcColor = F::inv_dst_color, s.dstColor = F::zero;
+            mod[0] = mod[1] = mod[2] = b, mod[3] = 1.0f;
+            break;
+        case sky::Blend::Multiply:
+            s.srcColor = F::dst_color, s.dstColor = F::inv_src_alpha;
+            mod[0] = mod[1] = mod[2] = b;
+            break;
+        case sky::Blend::Dodge:
+            s.srcColor = F::one, s.dstColor = F::one;
+            mod[0] = mod[1] = mod[2] = b, mod[3] = 1.0f;
+            break;
+        case sky::Blend::Burn:
+            s.srcColor = F::zero, s.dstColor = F::inv_src_color;
+            mod[0] = mod[1] = mod[2] = b, mod[3] = 1.0f;
+            break;
+        case sky::Blend::Screen:
+            s.srcColor = F::one, s.dstColor = F::inv_src_color;
+            mod[0] = mod[1] = mod[2] = b, mod[3] = 1.0f;
+            break;
+        case sky::Blend::Overlay:
+            s.srcColor = F::dst_color, s.dstColor = F::src_color;
+            mod[0] = mod[1] = mod[2] = b, mod[3] = 1.0f;
+            break;
+        case sky::Blend::Replace:
+            s.blend = false;
+            break;
+        }
     }
 
     void RenderContext_rhi::DrawCustomSky(const glm::mat4& view, const glm::mat4& celestial) {
@@ -253,11 +258,11 @@ constexpr float kHalfPi = 1.57079632679489661923f;
             s.dstAlpha = conduit::blend_factor::zero;
             const Source quad{quadIdx, 0};
             for (int face = 0; face < 6; face++)
-                Submit(View::World, s, {endSkyBox, static_cast<uint64_t>(face) * 4 * sizeof(TextureVertex)}, &quad,
-                       conduit::index_type::u16, 0, 6);
+                Submit(View::World, s, {endSkyBox, static_cast<uint64_t>(face) * 4 * sizeof(TextureVertex)},
+                       &quad, conduit::index_type::u16, 0, 6);
         }
         if (frame.sky.customCount > 0) {
-            
+
             DrawCustomSky(view, glm::rotate(view, -kHalfPi, glm::vec3(0.0f, 1.0f, 0.0f)));
         }
         SetMatrix(mvp);
@@ -279,8 +284,10 @@ constexpr float kHalfPi = 1.57079632679489661923f;
             return;
         }
         const glm::mat4 view = FromArray(frame.skyViewProjection);
-        
-        const auto matrix = [&](const glm::mat4& m) { SetMatrix(glm::value_ptr(m)); };
+
+        const auto matrix = [&](const glm::mat4& m) {
+            SetMatrix(glm::value_ptr(m));
+        };
         uni.Vec4("u_skyDepth", afterTerrain ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
         const auto drawState = [&](Program program, gpu::VertexLayout layout) {
             DrawState s = Base(program, afterTerrain, false,
@@ -361,9 +368,8 @@ constexpr float kHalfPi = 1.57079632679489661923f;
                 BindTexture("s_sky", moonTex.handle, gpu::SamplerKind::PointClamp);
                 ApplyMaterial(s, "sun_moon");
             }
-            Submit(skyView, s,
-                   {moonVerts, static_cast<uint64_t>(sky.moonPhase) * 4 * sizeof(TextureVertex)}, &quad,
-                   conduit::index_type::u16, 0, 6);
+            Submit(skyView, s, {moonVerts, static_cast<uint64_t>(sky.moonPhase) * 4 * sizeof(TextureVertex)},
+                   &quad, conduit::index_type::u16, 0, 6);
         }
         if (!javaActive && sky.starBrightness > 0.0f) {
             matrix(glm::rotate(celestial, sky.starAngle, glm::vec3(1.0f, 0.0f, 0.0f)));
@@ -507,9 +513,12 @@ constexpr float kHalfPi = 1.57079632679489661923f;
             const float local[3] = {frame.cameraPosition[0] - offset[0], frame.cameraPosition[1] - offset[1],
                                     frame.cameraPosition[2] - offset[2]};
             const std::array<int, 3> side = {static_cast<int>(std::floor(local[0] / kCloudCellSize)),
-                                             local[1] < cloudMinY ? 0 : local[1] <= cloudMaxY ? 1 : 2,
+                                             local[1] < cloudMinY    ? 0
+                                             : local[1] <= cloudMaxY ? 1
+                                                                     : 2,
                                              static_cast<int>(std::floor(local[2] / kCloudCellSize))};
-            const std::array<float, 4> color = {clouds.color[0], clouds.color[1], clouds.color[2], clouds.color[3]};
+            const std::array<float, 4> color = {clouds.color[0], clouds.color[1], clouds.color[2],
+                                                clouds.color[3]};
             if (cloudPackSerial != cloudSerial || cloudPackSide != side || cloudPackColor != color ||
                 !cloudPackVb.Buffer()) {
                 static thread_local std::vector<UiVertex> verts;
@@ -521,11 +530,13 @@ constexpr float kHalfPi = 1.57079632679489661923f;
                     const auto ch = [&](int i) {
                         return static_cast<uint32_t>(std::clamp(color[i] * v.u, 0.0f, 1.0f) * 255.0f + 0.5f);
                     };
-                    verts.push_back({v.x, v.y, v.z, ch(0) | (ch(1) << 8) | (ch(2) << 16) | (a << 24), 0.0f, 0.0f});
+                    verts.push_back(
+                        {v.x, v.y, v.z, ch(0) | (ch(1) << 8) | (ch(2) << 16) | (a << 24), 0.0f, 0.0f});
                 }
                 const float identity[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
                 gpu::JavaPack::BuildVertices(verts.data(), verts.size(), cloudCpu.indices.data(),
-                                             cloudCpu.indices.size(), identity, 0, 15, packed, nullptr, local);
+                                             cloudCpu.indices.size(), identity, 0, 15, packed, nullptr,
+                                             local);
                 cloudPackCount = static_cast<uint32_t>(packed.size() / gpu::kPackVertexBytes);
                 if (cloudPackCount > cloudPackCapacity || !cloudPackVb.Buffer()) {
                     cloudPackVb.Destroy(gpu.Dev());
@@ -644,7 +655,7 @@ constexpr float kHalfPi = 1.57079632679489661923f;
         if (clouds.fancy)
             s.cull = cullMode == conduit::cull_mode::back    ? conduit::cull_mode::front
                      : cullMode == conduit::cull_mode::front ? conduit::cull_mode::back
-                                                        : conduit::cull_mode::none;
+                                                             : conduit::cull_mode::none;
         Submit(View::Late, s, {cloudVb.Buffer(), 0}, &indices, conduit::index_type::u32, 0, indexCount);
         SetMatrix(mvp);
     }

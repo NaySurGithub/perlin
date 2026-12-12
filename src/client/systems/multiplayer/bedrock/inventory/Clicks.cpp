@@ -12,11 +12,11 @@
 #include "client/systems/multiplayer/bedrock/inventory/Actions.hpp"
 
 namespace perlin {
-using namespace proto;
-using namespace bedrock::actions;
-using inventory::SameRaw;
-using inventory::SameStack;
-void GameSession::BedrockInvClick(int addr, bool right) {
+    using namespace proto;
+    using namespace bedrock::actions;
+    using inventory::SameRaw;
+    using inventory::SameStack;
+    void GameSession::BedrockInvClick(int addr, bool right) {
         if (addr < 0 || addr >= kInvTotal || addr == kInvCursor)
             return;
         InvEnqueue([this, addr, right](ItemStackRequest& r) {
@@ -39,7 +39,7 @@ void GameSession::BedrockInvClick(int addr, bool right) {
                 const ItemStackInfo outInfo = S;
                 const ItemV4 outRaw = sRaw;
                 mover.CraftPrelude(outInfo, outRaw, recipes[static_cast<size_t>(craftedRecipe)].netId,
-                             workbenchOpen);
+                                   workbenchOpen);
                 inventory.output = outInfo;
                 extraRaw[kInvOutput - 36] = outRaw;
                 extraRaw[kInvOutput - 36].stackId = r.requestId;
@@ -99,7 +99,7 @@ void GameSession::BedrockInvClick(int addr, bool right) {
         });
     }
 
-void GameSession::BedrockInvShiftClick(int addr) {
+    void GameSession::BedrockInvShiftClick(int addr) {
         if (addr < 0 || addr >= kInvTotal || addr == kInvCursor)
             return;
         InvEnqueue([this, addr](ItemStackRequest& r) {
@@ -144,7 +144,7 @@ void GameSession::BedrockInvShiftClick(int addr) {
                 if (crafts == 0)
                     return false;
                 mover.CraftPrelude(outInfo, outRaw, recipes[static_cast<size_t>(craftedRecipe)].netId,
-                             workbenchOpen, static_cast<uint8_t>(crafts));
+                                   workbenchOpen, static_cast<uint8_t>(crafts));
                 outInfo.count *= crafts;
                 outRaw.count = static_cast<uint16_t>(outInfo.count);
                 inventory.output = outInfo;
@@ -183,9 +183,8 @@ void GameSession::BedrockInvShiftClick(int addr) {
                 if (slot >= 0 && InvInfoLocked(kInvArmor0 + slot).Empty())
                     ok = mover.QuickMove(addr, {{kInvArmor0 + slot, kInvArmor0 + slot}});
                 if (!ok)
-                    ok = mover.QuickMove(addr,
-                                   addr < 9 ? std::vector<std::pair<int, int>>{{9, 35}}
-                                            : std::vector<std::pair<int, int>>{{0, 8}});
+                    ok = mover.QuickMove(addr, addr < 9 ? std::vector<std::pair<int, int>>{{9, 35}}
+                                                        : std::vector<std::pair<int, int>>{{0, 8}});
             } else {
                 ok = mover.QuickMove(addr, mainThenHotbar);
             }
@@ -195,7 +194,7 @@ void GameSession::BedrockInvShiftClick(int addr) {
         });
     }
 
-void GameSession::BedrockInvHotbarKey(int addr, int hotbar) {
+    void GameSession::BedrockInvHotbarKey(int addr, int hotbar) {
         if (addr < 0 || addr >= kInvTotal || addr == kInvCursor || hotbar < 0 || hotbar > 8 || addr == hotbar)
             return;
         InvEnqueue([this, addr, hotbar](ItemStackRequest& r) {
@@ -219,7 +218,7 @@ void GameSession::BedrockInvHotbarKey(int addr, int hotbar) {
                 const ItemStackInfo outInfo = A;
                 ItemV4 outRaw = InvRawLocked(addr);
                 mover.CraftPrelude(outInfo, outRaw, recipes[static_cast<size_t>(craftedRecipe)].netId,
-                             workbenchOpen);
+                                   workbenchOpen);
                 inventory.output = outInfo;
                 extraRaw[kInvOutput - 36] = outRaw;
                 extraRaw[kInvOutput - 36].stackId = r.requestId;
@@ -259,7 +258,7 @@ void GameSession::BedrockInvHotbarKey(int addr, int hotbar) {
         });
     }
 
-void GameSession::BedrockInvSwapOffhand(int addr) {
+    void GameSession::BedrockInvSwapOffhand(int addr) {
         if (addr < 0 || addr >= kInvTotal || addr == kInvOffhand || addr == kInvCursor || addr == kInvOutput)
             return;
         InvEnqueue([this, addr](ItemStackRequest& r) {
@@ -286,7 +285,7 @@ void GameSession::BedrockInvSwapOffhand(int addr) {
         });
     }
 
-void GameSession::BedrockSwapOffhand() {
+    void GameSession::BedrockSwapOffhand() {
         int slot = 0;
         {
             std::lock_guard lock(statusMutex);
@@ -305,7 +304,7 @@ void GameSession::BedrockSwapOffhand() {
         return creative.version;
     }
 
-void GameSession::BedrockInvSpread(const std::vector<int>& slots, int mode) {
+    void GameSession::BedrockInvSpread(const std::vector<int>& slots, int mode) {
         if (slots.empty())
             return;
         InvEnqueue([this, slots, mode](ItemStackRequest& r) {

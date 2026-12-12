@@ -81,7 +81,6 @@
 #undef PlaySound
 #endif
 
-
 namespace perlin::detail {
     using Clock = std::chrono::steady_clock;
 
@@ -104,7 +103,9 @@ namespace perlin::detail {
     inline bool HasAmmo(const ui::HudState& st, GameSession* live, const std::string& weapon) {
         if ((weapon != "minecraft:bow" && weapon != "minecraft:crossbow") || !st.Survival())
             return true;
-        const auto ammo = [&](const auto& stack) { return !stack.Empty() && IsAmmoFor(weapon, stack.name); };
+        const auto ammo = [&](const auto& stack) {
+            return !stack.Empty() && IsAmmoFor(weapon, stack.name);
+        };
         if (ammo(st.offhand))
             return true;
         if (!live)
@@ -116,12 +117,18 @@ namespace perlin::detail {
     class ShaderPackCache {
     public:
         const std::vector<ShaderSetting>& Settings(const std::string& key) {
-            return Refresh(settings, key, [] { return ShaderPack::Instance().Settings(); });
+            return Refresh(settings, key, [] {
+                return ShaderPack::Instance().Settings();
+            });
         }
         const std::vector<ShaderPreset>& Presets(const std::string& key) {
-            return Refresh(presets, key, [] { return ShaderPack::Instance().Presets(); });
+            return Refresh(presets, key, [] {
+                return ShaderPack::Instance().Presets();
+            });
         }
-        void Invalidate() { settings.key = presets.key = kStale; }
+        void Invalidate() {
+            settings.key = presets.key = kStale;
+        }
 
     private:
         static constexpr const char* kStale = "\x01";

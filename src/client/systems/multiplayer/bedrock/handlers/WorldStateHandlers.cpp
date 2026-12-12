@@ -54,7 +54,9 @@ namespace perlin {
             {
                 std::lock_guard lock(statusMutex);
                 if (hasVanilla)
-                    std::erase_if(itemNames, [](const auto& entry) { return entry.second == "minecraft:shield"; });
+                    std::erase_if(itemNames, [](const auto& entry) {
+                        return entry.second == "minecraft:shield";
+                    });
                 for (auto& [name, cooldown] : cooldowns)
                     itemCooldownDefinitions.insert_or_assign(name, std::move(cooldown));
                 for (const ItemstatesEntry& item : p.itemstates)
@@ -91,7 +93,8 @@ namespace perlin {
         });
 
         On<SetTimePacket>([this](const SetTimePacket& p) {
-            if (PERLIN_ENV("PERLIN_NETWORK_DEBUG")) Log("bedrock", "SetTime {}", p.time);
+            if (PERLIN_ENV("PERLIN_NETWORK_DEBUG"))
+                Log("bedrock", "SetTime {}", p.time);
             NoteTime(p.time);
         });
 

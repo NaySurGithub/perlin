@@ -36,7 +36,8 @@ EM_JS(void, perlin_web_frame_presented, (), {
 
 #if defined(__EMSCRIPTEN__) && defined(CONDUIT_HAS_GLES)
 #if !defined(CONDUIT_WEBGL_INDEX_BUFFER_ABI) || CONDUIT_WEBGL_INDEX_BUFFER_ABI < 2
-#error "WebGL needs the corrected Conduit index-buffer backend. Set PERLIN_CONDUIT_DIR to the updated Conduit checkout."
+#error                                                                                                       \
+    "WebGL needs the corrected Conduit index-buffer backend. Set PERLIN_CONDUIT_DIR to the updated Conduit checkout."
 #endif
 #endif
 
@@ -53,7 +54,8 @@ namespace perlin::gpu {
             if (emscripten_get_canvas_element_size("#canvas", &cw, &ch) != EMSCRIPTEN_RESULT_SUCCESS)
                 return false;
             if (cw != static_cast<int>(w) || ch != static_cast<int>(h)) {
-                if (emscripten_set_canvas_element_size("#canvas", static_cast<int>(w), static_cast<int>(h)) != EMSCRIPTEN_RESULT_SUCCESS ||
+                if (emscripten_set_canvas_element_size("#canvas", static_cast<int>(w), static_cast<int>(h)) !=
+                        EMSCRIPTEN_RESULT_SUCCESS ||
                     emscripten_get_canvas_element_size("#canvas", &cw, &ch) != EMSCRIPTEN_RESULT_SUCCESS)
                     return false;
             }
@@ -61,7 +63,8 @@ namespace perlin::gpu {
 #ifdef CONDUIT_HAS_GLES
             if (backend == api::gles) {
                 const auto ctx = emscripten_webgl_get_current_context();
-                if (ctx <= 0 || emscripten_webgl_get_drawing_buffer_size(ctx, &bw, &bh) != EMSCRIPTEN_RESULT_SUCCESS)
+                if (ctx <= 0 ||
+                    emscripten_webgl_get_drawing_buffer_size(ctx, &bw, &bh) != EMSCRIPTEN_RESULT_SUCCESS)
                     return false;
             }
 #endif
@@ -72,18 +75,18 @@ namespace perlin::gpu {
             const auto actual = std::tuple{w, h, cw, ch, bw, bh};
             if (last != actual) {
                 last = actual;
-                Log("display", "web surface requested {}x{}, canvas {}x{}, drawing buffer {}x{}{}",
-                    w, h, cw, ch, bw, bh, ok ? "" : " (waiting for resize)");
+                Log("display", "web surface requested {}x{}, canvas {}x{}, drawing buffer {}x{}{}", w, h, cw,
+                    ch, bw, bh, ok ? "" : " (waiting for resize)");
             }
             return ok;
         }
 #endif
-}
-using namespace upload;
+    }
+    using namespace upload;
     bool Gpu::CreateRing(uint32_t slot, uint64_t minimum, bool indexOnly) {
         buffer_desc bd;
-        const uint64_t base = indexOnly ? std::min<uint64_t>(settings.ringChunkBytes, 512ull << 10)
-                                        : settings.ringChunkBytes;
+        const uint64_t base =
+            indexOnly ? std::min<uint64_t>(settings.ringChunkBytes, 512ull << 10) : settings.ringChunkBytes;
         const uint64_t extra = indexOnly ? 0 : uniformRangeBytes;
         bd.size = std::max(base, AlignUp(minimum, 65536)) + extra;
         buffer_usage plain = buffer_usage::vertex | buffer_usage::uniform | buffer_usage::copy_src;
@@ -104,7 +107,8 @@ using namespace upload;
                 ring.buffer = device->create_buffer(bd);
                 if (!ring.buffer) {
                     ringStorage = false;
-                    Log("gpu", "the frame ring cannot be shader storage here: gpu culling of entities is off");
+                    Log("gpu",
+                        "the frame ring cannot be shader storage here: gpu culling of entities is off");
                 }
             }
             if (!ring.buffer) {
@@ -146,7 +150,8 @@ using namespace upload;
             for (RingChunk& r : rings[s])
                 device->destroy(r.buffer);
             for (bind_group_handle g : ringGroups[s])
-                if (g) device->destroy(g);
+                if (g)
+                    device->destroy(g);
         }
         rings.clear();
         ringGroups.clear();
@@ -206,7 +211,8 @@ using namespace upload;
         // after a quiet interval. Never release bytes referenced by pending writes.
         const uint32_t kQuietFrames = pendingBytes.capacity() > (64ull << 20) ? 30 : 120;
         if (pendingBytes.capacity() > (4ull << 20) && pendingPeak <= pendingBytes.capacity() / 4) {
-            if (pendingLowFrames < kQuietFrames) ++pendingLowFrames;
+            if (pendingLowFrames < kQuietFrames)
+                ++pendingLowFrames;
             if (pendingLowFrames >= kQuietFrames && pendingBytes.empty()) {
                 decltype(pendingBytes)().swap(pendingBytes);
                 pendingLowFrames = 0;
@@ -221,7 +227,8 @@ using namespace upload;
         device->begin_frame();
         if (device->lost()) {
             const FrameNote& note = LastFrameNote();
-            Log("gpu", "the graphics device was lost (driver timeout); last frame {}x{}, safe level {}; next launch uses safer settings",
+            Log("gpu",
+                "the graphics device was lost (driver timeout); last frame {}x{}, safe level {}; next launch uses safer settings",
                 note.width.load(), note.height.load(), SafeModeLevel().load());
             if (GpuLostHandler())
                 GpuLostHandler()();
@@ -235,7 +242,8 @@ using namespace upload;
         if (slot < transferSlots.size()) {
             auto& transfer = transferSlots[slot];
             const bool oversized = transfer.size > (2ull << 20) && transfer.used <= transfer.size / 4;
-            transfer.lowCycles = transfer.buffer && (!transfer.used || oversized) ? transfer.lowCycles + 1 : 0;
+            transfer.lowCycles =
+                transfer.buffer && (!transfer.used || oversized) ? transfer.lowCycles + 1 : 0;
             // begin_frame has waited for every queue that used this slot.
             const uint32_t quietCycles = transfer.size > (16ull << 20) ? 30 : 120;
             if (transfer.buffer && transfer.lowCycles >= quietCycles) {
@@ -258,7 +266,8 @@ using namespace upload;
                 continue;
             device->destroy(r.buffer);
             if (i < groups.size()) {
-                if (groups[i]) device->destroy(groups[i]);
+                if (groups[i])
+                    device->destroy(groups[i]);
                 groups.erase(groups.begin() + static_cast<std::ptrdiff_t>(i));
             }
             chunks.erase(chunks.begin() + static_cast<std::ptrdiff_t>(i));
@@ -300,22 +309,27 @@ using namespace upload;
                 write.source = at;
                 write.staged = {};
             }
-            std::erase_if(bufferWrites, [](const BufferWrite& w) { return w.bytes == 0; });
+            std::erase_if(bufferWrites, [](const BufferWrite& w) {
+                return w.bytes == 0;
+            });
         }
         if (!imageWrites.empty()) {
             const auto& chunks = rings[FrameSlot()];
             for (auto& w : imageWrites) {
-                if (!w.staged) continue;
+                if (!w.staged)
+                    continue;
                 const auto ring = std::find_if(chunks.begin(), chunks.end(), [&](const RingChunk& r) {
                     return r.buffer == w.staged;
                 });
                 const auto* desc = device->get_desc(w.texture);
-                if (!desc || ring == chunks.end() || !ring->data || w.source > ring->used || w.ByteSize() > ring->used - w.source) {
+                if (!desc || ring == chunks.end() || !ring->data || w.source > ring->used ||
+                    w.ByteSize() > ring->used - w.source) {
                     w.blockRows = 0;
                     continue;
                 }
-                const uint64_t alignment = std::lcm<uint64_t>(std::max<uint64_t>(16, Caps().limits.copy_offset_alignment),
-                    std::max<uint64_t>(1, FormatBytes(desc->format)));
+                const uint64_t alignment =
+                    std::lcm<uint64_t>(std::max<uint64_t>(16, Caps().limits.copy_offset_alignment),
+                                       std::max<uint64_t>(1, FormatBytes(desc->format)));
                 const uint64_t at = AlignUp(pendingBytes.size(), alignment);
                 pendingBytes.resize(at + w.ByteSize());
                 TrackPendingPeak();
@@ -323,13 +337,16 @@ using namespace upload;
                 w.source = at;
                 w.staged = {};
             }
-            std::erase_if(imageWrites, [](const ImageWrite& w) { return !w.blockRows; });
+            std::erase_if(imageWrites, [](const ImageWrite& w) {
+                return !w.blockRows;
+            });
         }
         frameOpen = false;
         liveUploadWindow = false;
         device->end_frame();
 #ifdef __EMSCRIPTEN__
-        if (settings.api == api::webgpu) perlin_web_gpu_submit_frame();
+        if (settings.api == api::webgpu)
+            perlin_web_gpu_submit_frame();
 #endif
     }
 
@@ -353,7 +370,8 @@ using namespace upload;
         surfaceResize.Acquired(ok, settings.api == api::vulkan || settings.api == api::webgpu);
         if (!ok)
             return false;
-        if (settings.api == api::webgpu) webGpuSurfaceImage = out.texture;
+        if (settings.api == api::webgpu)
+            webGpuSurfaceImage = out.texture;
         RefreshSurfaceExtent();
         // Some backends recreate inside acquire(). The acquired image is the final authority.
         if (const texture_desc* td = device->get_desc(out.texture); td && td->width && td->height) {
@@ -420,7 +438,8 @@ using namespace upload;
                 surfaceResize.Complete(desired, true);
                 return true;
             }
-            if (settings.api != api::webgpu) device->wait_idle();
+            if (settings.api != api::webgpu)
+                device->wait_idle();
             texture_desc td;
             td.format = targetFormat;
             td.width = w;
@@ -453,8 +472,8 @@ using namespace upload;
             surfaceResize.RequireRecreate();
 #endif
         const bool vulkan = settings.api == api::vulkan;
-        const auto action = surfaceResize.Plan(desired, drawable, static_cast<bool>(swapchain),
-                                               nativeChanged, vulkan || settings.api == api::webgpu);
+        const auto action = surfaceResize.Plan(desired, drawable, static_cast<bool>(swapchain), nativeChanged,
+                                               vulkan || settings.api == api::webgpu);
         switch (action) {
         case SurfaceResizeState::Action::Suspend:
             return false;
@@ -471,7 +490,9 @@ using namespace upload;
             device->wait_idle();
         bool ok = swapchain->resize(w, h) && swapchain->width() && swapchain->height();
 #ifdef __EMSCRIPTEN__
-        if (ok) ok = swapchain->width() == w && swapchain->height() == h && BrowserCanvasMatches(w, h, settings.api);
+        if (ok)
+            ok = swapchain->width() == w && swapchain->height() == h &&
+                 BrowserCanvasMatches(w, h, settings.api);
 #endif
         surfaceResize.Complete(desired, ok);
         if (ok) {
@@ -485,7 +506,8 @@ using namespace upload;
     bool Gpu::RecreateSurface(uint32_t w, uint32_t h) {
         if (offscreen || w == 0 || h == 0)
             return false;
-        if (settings.api != api::webgpu) device->wait_idle();
+        if (settings.api != api::webgpu)
+            device->wait_idle();
         if (webGpuSurfaceImage) {
             ForgetTexture(webGpuSurfaceImage);
             webGpuSurfaceImage = {};
@@ -506,7 +528,9 @@ using namespace upload;
         swapchain = device->create_swapchain(sc);
         bool ok = swapchain && swapchain->width() && swapchain->height();
 #ifdef __EMSCRIPTEN__
-        if (ok) ok = swapchain->width() == w && swapchain->height() == h && BrowserCanvasMatches(w, h, settings.api);
+        if (ok)
+            ok = swapchain->width() == w && swapchain->height() == h &&
+                 BrowserCanvasMatches(w, h, settings.api);
 #endif
         surfaceResize.Complete({w, h}, ok);
         if (ok) {
@@ -528,6 +552,5 @@ using namespace upload;
             swapchain->set_present_mode(mode);
         }
     }
-
 
 }

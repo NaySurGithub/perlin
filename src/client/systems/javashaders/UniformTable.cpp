@@ -64,35 +64,83 @@ namespace perlin::jshader {
                 out[i] = static_cast<float>(inv[i] * det);
         }
 
-}
+    }
     UniformTable::UniformTable() {
         using C = const Context&;
-        auto F = [](C c) -> const FrameState& { return *c.frame; };
-        auto D = [](C c) -> const PackDrawState& { return *c.draw; };
+        auto F = [](C c) -> const FrameState& {
+            return *c.frame;
+        };
+        auto D = [](C c) -> const PackDrawState& {
+            return *c.draw;
+        };
 
-        Add("perlinDynamicLights", 32, [=](C c, float* o) { std::memcpy(o, F(c).dynamicLights, 32 * sizeof(float)); });
-        Add("perlinDynamicCount", 1, [=](C c, float* o) { o[0] = static_cast<float>(F(c).dynamicCount); });
-        Add("gbufferModelView", 16, [=](C c, float* o) { CopyMat(F(c).modelView, o); });
-        Add("gbufferModelViewInverse", 16, [=](C c, float* o) { Invert(F(c).modelView, o); });
-        Add("gbufferProjection", 16, [=](C c, float* o) { CopyMat(F(c).projection, o); });
-        Add("gbufferProjectionInverse", 16, [=](C c, float* o) { Invert(F(c).projection, o); });
-        Add("gbufferPreviousModelView", 16, [=](C c, float* o) { CopyMat(F(c).prevModelView, o); });
-        Add("gbufferPreviousProjection", 16, [=](C c, float* o) { CopyMat(F(c).prevProjection, o); });
-        Add("shadowModelView", 16, [=](C c, float* o) { CopyMat(F(c).shadowModelView, o); });
-        Add("shadowModelViewInverse", 16, [=](C c, float* o) { Invert(F(c).shadowModelView, o); });
-        Add("shadowProjection", 16, [=](C c, float* o) { CopyMat(F(c).shadowProjection, o); });
-        Add("shadowProjectionInverse", 16, [=](C c, float* o) { Invert(F(c).shadowProjection, o); });
+        Add("perlinDynamicLights", 32, [=](C c, float* o) {
+            std::memcpy(o, F(c).dynamicLights, 32 * sizeof(float));
+        });
+        Add("perlinDynamicCount", 1, [=](C c, float* o) {
+            o[0] = static_cast<float>(F(c).dynamicCount);
+        });
+        Add("gbufferModelView", 16, [=](C c, float* o) {
+            CopyMat(F(c).modelView, o);
+        });
+        Add("gbufferModelViewInverse", 16, [=](C c, float* o) {
+            Invert(F(c).modelView, o);
+        });
+        Add("gbufferProjection", 16, [=](C c, float* o) {
+            CopyMat(F(c).projection, o);
+        });
+        Add("gbufferProjectionInverse", 16, [=](C c, float* o) {
+            Invert(F(c).projection, o);
+        });
+        Add("gbufferPreviousModelView", 16, [=](C c, float* o) {
+            CopyMat(F(c).prevModelView, o);
+        });
+        Add("gbufferPreviousProjection", 16, [=](C c, float* o) {
+            CopyMat(F(c).prevProjection, o);
+        });
+        Add("shadowModelView", 16, [=](C c, float* o) {
+            CopyMat(F(c).shadowModelView, o);
+        });
+        Add("shadowModelViewInverse", 16, [=](C c, float* o) {
+            Invert(F(c).shadowModelView, o);
+        });
+        Add("shadowProjection", 16, [=](C c, float* o) {
+            CopyMat(F(c).shadowProjection, o);
+        });
+        Add("shadowProjectionInverse", 16, [=](C c, float* o) {
+            Invert(F(c).shadowProjection, o);
+        });
 
-        Add("iris_ModelViewMat", 16, [=](C c, float* o) { CopyMat(D(c).modelView, o); });
-        Add("iris_ModelViewMatInverse", 16, [=](C c, float* o) { Invert(D(c).modelView, o); });
-        Add("modelViewMatrix", 16, [=](C c, float* o) { CopyMat(D(c).modelView, o); });
-        Add("projectionMatrix", 16, [=](C c, float* o) { CopyMat(D(c).projection, o); });
-        Add("modelViewMatrixInverse", 16, [=](C c, float* o) { Invert(D(c).modelView, o); });
-        Add("projectionMatrixInverse", 16, [=](C c, float* o) { Invert(D(c).projection, o); });
-        Add("textureMatrix", 16, [=](C c, float* o) { CopyMat(D(c).textureMatrix0, o); });
-        Add("normalMatrix", 9, [=](C c, float* o) { std::memcpy(o, D(c).normalMatrix, 9 * sizeof(float)); });
-        Add("gbufferPreviousModelViewInverse", 16, [=](C c, float* o) { Invert(F(c).prevModelView, o); });
-        Add("gbufferPreviousProjectionInverse", 16, [=](C c, float* o) { Invert(F(c).prevProjection, o); });
+        Add("iris_ModelViewMat", 16, [=](C c, float* o) {
+            CopyMat(D(c).modelView, o);
+        });
+        Add("iris_ModelViewMatInverse", 16, [=](C c, float* o) {
+            Invert(D(c).modelView, o);
+        });
+        Add("modelViewMatrix", 16, [=](C c, float* o) {
+            CopyMat(D(c).modelView, o);
+        });
+        Add("projectionMatrix", 16, [=](C c, float* o) {
+            CopyMat(D(c).projection, o);
+        });
+        Add("modelViewMatrixInverse", 16, [=](C c, float* o) {
+            Invert(D(c).modelView, o);
+        });
+        Add("projectionMatrixInverse", 16, [=](C c, float* o) {
+            Invert(D(c).projection, o);
+        });
+        Add("textureMatrix", 16, [=](C c, float* o) {
+            CopyMat(D(c).textureMatrix0, o);
+        });
+        Add("normalMatrix", 9, [=](C c, float* o) {
+            std::memcpy(o, D(c).normalMatrix, 9 * sizeof(float));
+        });
+        Add("gbufferPreviousModelViewInverse", 16, [=](C c, float* o) {
+            Invert(F(c).prevModelView, o);
+        });
+        Add("gbufferPreviousProjectionInverse", 16, [=](C c, float* o) {
+            Invert(F(c).prevProjection, o);
+        });
         Add("redPrimary", 2, [=](C, float* o) {
             o[0] = 0.64f;
             o[1] = 0.33f;
@@ -109,28 +157,50 @@ namespace perlin::jshader {
             o[0] = 0.3127f;
             o[1] = 0.3290f;
         });
-        Add("maxLuminance", 1, [=](C, float* o) { o[0] = 80.0f; });
-        Add("maxFrameLuminance", 1, [=](C, float* o) { o[0] = 80.0f; });
-        Add("minLuminance", 1, [=](C, float* o) { o[0] = 0.0f; });
-        Add("iris_ProjMat", 16, [=](C c, float* o) { CopyMat(D(c).projection, o); });
-        Add("iris_ProjMatInverse", 16, [=](C c, float* o) { Invert(D(c).projection, o); });
+        Add("maxLuminance", 1, [=](C, float* o) {
+            o[0] = 80.0f;
+        });
+        Add("maxFrameLuminance", 1, [=](C, float* o) {
+            o[0] = 80.0f;
+        });
+        Add("minLuminance", 1, [=](C, float* o) {
+            o[0] = 0.0f;
+        });
+        Add("iris_ProjMat", 16, [=](C c, float* o) {
+            CopyMat(D(c).projection, o);
+        });
+        Add("iris_ProjMatInverse", 16, [=](C c, float* o) {
+            Invert(D(c).projection, o);
+        });
         Add("iris_TextureMat", 32, [=](C c, float* o) {
             CopyMat(D(c).textureMatrix0, o);
             CopyMat(D(c).textureMatrix1, o + 16);
         });
-        Add("iris_NormalMat", 9,
-            [=](C c, float* o) { std::memcpy(o, D(c).normalMatrix, 9 * sizeof(float)); });
-        Add("iris_FogColor", 4, [=](C c, float* o) { std::memcpy(o, D(c).fogColor, 4 * sizeof(float)); });
-        Add("iris_FogDensity", 1, [=](C c, float* o) { o[0] = D(c).fogDensity; });
-        Add("iris_FogStart", 1, [=](C c, float* o) { o[0] = D(c).fogStart; });
-        Add("iris_FogEnd", 1, [=](C c, float* o) { o[0] = D(c).fogEnd; });
+        Add("iris_NormalMat", 9, [=](C c, float* o) {
+            std::memcpy(o, D(c).normalMatrix, 9 * sizeof(float));
+        });
+        Add("iris_FogColor", 4, [=](C c, float* o) {
+            std::memcpy(o, D(c).fogColor, 4 * sizeof(float));
+        });
+        Add("iris_FogDensity", 1, [=](C c, float* o) {
+            o[0] = D(c).fogDensity;
+        });
+        Add("iris_FogStart", 1, [=](C c, float* o) {
+            o[0] = D(c).fogStart;
+        });
+        Add("iris_FogEnd", 1, [=](C c, float* o) {
+            o[0] = D(c).fogEnd;
+        });
         Add("iris_FogScale", 1, [=](C c, float* o) {
             const float span = D(c).fogEnd - D(c).fogStart;
             o[0] = span > 0 ? 1.0f / span : 0.0f;
         });
-        Add("iris_ColorModulator", 4,
-            [=](C c, float* o) { std::memcpy(o, D(c).colorModulator, 4 * sizeof(float)); });
-        Add("iris_ViewHeight", 1, [=](C c, float* o) { o[0] = static_cast<float>(D(c).viewHeight); });
+        Add("iris_ColorModulator", 4, [=](C c, float* o) {
+            std::memcpy(o, D(c).colorModulator, 4 * sizeof(float));
+        });
+        Add("iris_ViewHeight", 1, [=](C c, float* o) {
+            o[0] = static_cast<float>(D(c).viewHeight);
+        });
 
         Add("cameraPosition", 3, [=](C c, float* o) {
             for (int i = 0; i < 3; i++)
@@ -144,47 +214,108 @@ namespace perlin::jshader {
             for (int i = 0; i < 3; i++)
                 o[i] = static_cast<float>(F(c).cameraPosition[i]);
         });
-        Add("sunPosition", 3, [=](C c, float* o) { std::memcpy(o, F(c).sunPosition, 12); });
-        Add("moonPosition", 3, [=](C c, float* o) { std::memcpy(o, F(c).moonPosition, 12); });
-        Add("shadowLightPosition", 3, [=](C c, float* o) { std::memcpy(o, F(c).shadowLightPosition, 12); });
-        Add("upPosition", 3, [=](C c, float* o) { std::memcpy(o, F(c).upPosition, 12); });
-        Add("skyColor", 3, [=](C c, float* o) { std::memcpy(o, F(c).skyColor, 12); });
-        Add("fogColor", 3, [=](C c, float* o) { std::memcpy(o, F(c).fogColor, 12); });
+        Add("sunPosition", 3, [=](C c, float* o) {
+            std::memcpy(o, F(c).sunPosition, 12);
+        });
+        Add("moonPosition", 3, [=](C c, float* o) {
+            std::memcpy(o, F(c).moonPosition, 12);
+        });
+        Add("shadowLightPosition", 3, [=](C c, float* o) {
+            std::memcpy(o, F(c).shadowLightPosition, 12);
+        });
+        Add("upPosition", 3, [=](C c, float* o) {
+            std::memcpy(o, F(c).upPosition, 12);
+        });
+        Add("skyColor", 3, [=](C c, float* o) {
+            std::memcpy(o, F(c).skyColor, 12);
+        });
+        Add("fogColor", 3, [=](C c, float* o) {
+            std::memcpy(o, F(c).fogColor, 12);
+        });
         Add("entityColor", 4, [=](C c, float* o) {
             std::memcpy(o, D(c).overrideEntity ? D(c).entityColor : F(c).entityColor, 16);
         });
-        Add("lightningBoltPosition", 4,
-            [=](C c, float* o) { std::memcpy(o, F(c).lightningBoltPosition, 16); });
-        Add("velocity", 3, [=](C c, float* o) { std::memcpy(o, F(c).velocity, 12); });
-        Add("playerLookVector", 3, [=](C c, float* o) { std::memcpy(o, F(c).playerLookVector, 12); });
+        Add("lightningBoltPosition", 4, [=](C c, float* o) {
+            std::memcpy(o, F(c).lightningBoltPosition, 16);
+        });
+        Add("velocity", 3, [=](C c, float* o) {
+            std::memcpy(o, F(c).velocity, 12);
+        });
+        Add("playerLookVector", 3, [=](C c, float* o) {
+            std::memcpy(o, F(c).playerLookVector, 12);
+        });
 
-        Add("sunAngle", 1, [=](C c, float* o) { o[0] = F(c).sunAngle; });
-        Add("shadowAngle", 1, [=](C c, float* o) { o[0] = F(c).shadowAngle; });
-        Add("fogDensity", 1, [=](C c, float* o) { o[0] = F(c).fogDensity; });
-        Add("fogStart", 1, [=](C c, float* o) { o[0] = F(c).fogStart; });
-        Add("fogEnd", 1, [=](C c, float* o) { o[0] = F(c).fogEnd; });
-        Add("fogMode", 1, [=](C c, float* o) { o[0] = static_cast<float>(F(c).fogMode); });
-        Add("fogShape", 1, [=](C c, float* o) { o[0] = static_cast<float>(F(c).fogShape); });
-        Add("worldTime", 1, [=](C c, float* o) { o[0] = static_cast<float>(F(c).worldTime); });
-        Add("worldDay", 1, [=](C c, float* o) { o[0] = static_cast<float>(F(c).worldDay); });
-        Add("moonPhase", 1, [=](C c, float* o) { o[0] = static_cast<float>(F(c).moonPhase); });
-        Add("frameCounter", 1, [=](C c, float* o) { o[0] = static_cast<float>(F(c).frameCounter); });
-        Add("frameTime", 1, [=](C c, float* o) { o[0] = F(c).frameTime; });
-        Add("frameTimeCounter", 1, [=](C c, float* o) { o[0] = F(c).frameTimeCounter; });
-        Add("rainStrength", 1, [=](C c, float* o) { o[0] = F(c).rainStrength; });
-        Add("wetness", 1, [=](C c, float* o) { o[0] = F(c).wetness; });
-        Add("thunderStrength", 1, [=](C c, float* o) { o[0] = F(c).thunderStrength; });
-        Add("viewWidth", 1, [=](C c, float* o) { o[0] = static_cast<float>(F(c).viewWidth); });
-        Add("viewHeight", 1, [=](C c, float* o) { o[0] = static_cast<float>(F(c).viewHeight); });
+        Add("sunAngle", 1, [=](C c, float* o) {
+            o[0] = F(c).sunAngle;
+        });
+        Add("shadowAngle", 1, [=](C c, float* o) {
+            o[0] = F(c).shadowAngle;
+        });
+        Add("fogDensity", 1, [=](C c, float* o) {
+            o[0] = F(c).fogDensity;
+        });
+        Add("fogStart", 1, [=](C c, float* o) {
+            o[0] = F(c).fogStart;
+        });
+        Add("fogEnd", 1, [=](C c, float* o) {
+            o[0] = F(c).fogEnd;
+        });
+        Add("fogMode", 1, [=](C c, float* o) {
+            o[0] = static_cast<float>(F(c).fogMode);
+        });
+        Add("fogShape", 1, [=](C c, float* o) {
+            o[0] = static_cast<float>(F(c).fogShape);
+        });
+        Add("worldTime", 1, [=](C c, float* o) {
+            o[0] = static_cast<float>(F(c).worldTime);
+        });
+        Add("worldDay", 1, [=](C c, float* o) {
+            o[0] = static_cast<float>(F(c).worldDay);
+        });
+        Add("moonPhase", 1, [=](C c, float* o) {
+            o[0] = static_cast<float>(F(c).moonPhase);
+        });
+        Add("frameCounter", 1, [=](C c, float* o) {
+            o[0] = static_cast<float>(F(c).frameCounter);
+        });
+        Add("frameTime", 1, [=](C c, float* o) {
+            o[0] = F(c).frameTime;
+        });
+        Add("frameTimeCounter", 1, [=](C c, float* o) {
+            o[0] = F(c).frameTimeCounter;
+        });
+        Add("rainStrength", 1, [=](C c, float* o) {
+            o[0] = F(c).rainStrength;
+        });
+        Add("wetness", 1, [=](C c, float* o) {
+            o[0] = F(c).wetness;
+        });
+        Add("thunderStrength", 1, [=](C c, float* o) {
+            o[0] = F(c).thunderStrength;
+        });
+        Add("viewWidth", 1, [=](C c, float* o) {
+            o[0] = static_cast<float>(F(c).viewWidth);
+        });
+        Add("viewHeight", 1, [=](C c, float* o) {
+            o[0] = static_cast<float>(F(c).viewHeight);
+        });
         Add("aspectRatio", 1, [=](C c, float* o) {
             o[0] = F(c).viewHeight > 0
                        ? static_cast<float>(F(c).viewWidth) / static_cast<float>(F(c).viewHeight)
                        : 1.0f;
         });
-        Add("near", 1, [=](C c, float* o) { o[0] = F(c).nearPlane; });
-        Add("far", 1, [=](C c, float* o) { o[0] = F(c).farPlane; });
-        Add("isEyeInWater", 1, [=](C c, float* o) { o[0] = static_cast<float>(F(c).isEyeInWater); });
-        Add("eyeAltitude", 1, [=](C c, float* o) { o[0] = F(c).eyeAltitude; });
+        Add("near", 1, [=](C c, float* o) {
+            o[0] = F(c).nearPlane;
+        });
+        Add("far", 1, [=](C c, float* o) {
+            o[0] = F(c).farPlane;
+        });
+        Add("isEyeInWater", 1, [=](C c, float* o) {
+            o[0] = static_cast<float>(F(c).isEyeInWater);
+        });
+        Add("eyeAltitude", 1, [=](C c, float* o) {
+            o[0] = F(c).eyeAltitude;
+        });
         Add("eyeBrightness", 2, [=](C c, float* o) {
             o[0] = static_cast<float>(F(c).eyeBrightness[0]);
             o[1] = static_cast<float>(F(c).eyeBrightness[1]);
@@ -193,18 +324,36 @@ namespace perlin::jshader {
             o[0] = static_cast<float>(F(c).eyeBrightnessSmooth[0]);
             o[1] = static_cast<float>(F(c).eyeBrightnessSmooth[1]);
         });
-        Add("blindness", 1, [=](C c, float* o) { o[0] = F(c).blindness; });
-        Add("nightVision", 1, [=](C c, float* o) { o[0] = F(c).nightVision; });
-        Add("screenBrightness", 1, [=](C c, float* o) { o[0] = F(c).screenBrightness; });
-        Add("playerMood", 1, [=](C c, float* o) { o[0] = F(c).playerMood; });
-        Add("heldItemId", 1, [=](C c, float* o) { o[0] = static_cast<float>(F(c).heldItemId); });
-        Add("heldItemId2", 1, [=](C c, float* o) { o[0] = static_cast<float>(F(c).heldItemId2); });
-        Add("heldBlockLightValue", 1,
-            [=](C c, float* o) { o[0] = static_cast<float>(F(c).heldBlockLightValue); });
-        Add("heldBlockLightValue2", 1,
-            [=](C c, float* o) { o[0] = static_cast<float>(F(c).heldBlockLightValue2); });
-        Add("hideGUI", 1, [=](C c, float* o) { o[0] = F(c).hideGUI ? 1.0f : 0.0f; });
-        Add("centerDepthSmooth", 1, [=](C c, float* o) { o[0] = F(c).centerDepthSmooth; });
+        Add("blindness", 1, [=](C c, float* o) {
+            o[0] = F(c).blindness;
+        });
+        Add("nightVision", 1, [=](C c, float* o) {
+            o[0] = F(c).nightVision;
+        });
+        Add("screenBrightness", 1, [=](C c, float* o) {
+            o[0] = F(c).screenBrightness;
+        });
+        Add("playerMood", 1, [=](C c, float* o) {
+            o[0] = F(c).playerMood;
+        });
+        Add("heldItemId", 1, [=](C c, float* o) {
+            o[0] = static_cast<float>(F(c).heldItemId);
+        });
+        Add("heldItemId2", 1, [=](C c, float* o) {
+            o[0] = static_cast<float>(F(c).heldItemId2);
+        });
+        Add("heldBlockLightValue", 1, [=](C c, float* o) {
+            o[0] = static_cast<float>(F(c).heldBlockLightValue);
+        });
+        Add("heldBlockLightValue2", 1, [=](C c, float* o) {
+            o[0] = static_cast<float>(F(c).heldBlockLightValue2);
+        });
+        Add("hideGUI", 1, [=](C c, float* o) {
+            o[0] = F(c).hideGUI ? 1.0f : 0.0f;
+        });
+        Add("centerDepthSmooth", 1, [=](C c, float* o) {
+            o[0] = F(c).centerDepthSmooth;
+        });
         Add("entityId", 1, [=](C c, float* o) {
             o[0] = static_cast<float>(D(c).overrideEntity ? D(c).entityId : F(c).entityId);
         });
@@ -215,13 +364,17 @@ namespace perlin::jshader {
             o[0] = static_cast<float>(D(c).overrideEntity ? D(c).currentRenderedItemId
                                                           : F(c).currentRenderedItemId);
         });
-        Add("renderStage", 1, [=](C c, float* o) { o[0] = static_cast<float>(D(c).renderStage); });
+        Add("renderStage", 1, [=](C c, float* o) {
+            o[0] = static_cast<float>(D(c).renderStage);
+        });
         Add("atlasSize", 2, [=](C c, float* o) {
             o[0] = static_cast<float>(F(c).atlasSize[0]);
             o[1] = static_cast<float>(F(c).atlasSize[1]);
         });
 
-        Add("alphaTestRef", 1, [=](C c, float* o) { o[0] = D(c).alphaTestRef; });
+        Add("alphaTestRef", 1, [=](C c, float* o) {
+            o[0] = D(c).alphaTestRef;
+        });
 
         Add("bedrockLevel", 1, [=](C c, float* o) {
             o[0] = F(c).dimensionNether || F(c).dimensionEnd ? 0.0f : -64.0f;
@@ -235,8 +388,12 @@ namespace perlin::jshader {
         Add("hasSkylight", 1, [=](C c, float* o) {
             o[0] = F(c).dimensionNether || F(c).dimensionEnd ? 0.0f : 1.0f;
         });
-        Add("hasSkyLight", 1, [=](C c, float* o) { o[0] = F(c).dimensionId == 0 ? 1.0f : 0.0f; });
-        Add("chunkOffset", 3, [=](C, float* o) { o[0] = o[1] = o[2] = 0.0f; });
+        Add("hasSkyLight", 1, [=](C c, float* o) {
+            o[0] = F(c).dimensionId == 0 ? 1.0f : 0.0f;
+        });
+        Add("chunkOffset", 3, [=](C, float* o) {
+            o[0] = o[1] = o[2] = 0.0f;
+        });
         Add("iris_ChunkOffset", 3, [=](C c, float* o) {
             o[0] = o[1] = o[2] = 0.0f;
             if (!D(c).chunked)
@@ -247,66 +404,156 @@ namespace perlin::jshader {
             for (int r = 0; r < 3; r++)
                 o[r] = inv[r] * m[12] + inv[4 + r] * m[13] + inv[8 + r] * m[14] + inv[12 + r] * m[15];
         });
-        Add("iris_ChunkModelView", 16,
-            [=](C c, float* o) { CopyMat(D(c).chunked ? D(c).chunkBase : D(c).modelView, o); });
-        Add("iris_ChunkModelViewInverse", 16,
-            [=](C c, float* o) { Invert(D(c).chunked ? D(c).chunkBase : D(c).modelView, o); });
-        Add("hasCeiling", 1, [=](C c, float* o) { o[0] = F(c).dimensionNether ? 1.0f : 0.0f; });
-        Add("ambientLight", 1, [=](C c, float* o) { o[0] = F(c).dimensionNether ? 0.1f : 0.0f; });
-        Add("constantMood", 1, [=](C, float* o) { o[0] = 0.0f; });
-        Add("currentColorSpace", 1, [=](C, float* o) { o[0] = 0.0f; });
-        Add("currentSelectedBlockId", 1, [=](C, float* o) { o[0] = -1.0f; });
-        Add("currentSelectedBlockPos", 3, [=](C, float* o) { o[0] = o[1] = o[2] = 0.0f; });
-        Add("endFlashIntensity", 1, [=](C, float* o) { o[0] = 0.0f; });
+        Add("iris_ChunkModelView", 16, [=](C c, float* o) {
+            CopyMat(D(c).chunked ? D(c).chunkBase : D(c).modelView, o);
+        });
+        Add("iris_ChunkModelViewInverse", 16, [=](C c, float* o) {
+            Invert(D(c).chunked ? D(c).chunkBase : D(c).modelView, o);
+        });
+        Add("hasCeiling", 1, [=](C c, float* o) {
+            o[0] = F(c).dimensionNether ? 1.0f : 0.0f;
+        });
+        Add("ambientLight", 1, [=](C c, float* o) {
+            o[0] = F(c).dimensionNether ? 0.1f : 0.0f;
+        });
+        Add("constantMood", 1, [=](C, float* o) {
+            o[0] = 0.0f;
+        });
+        Add("currentColorSpace", 1, [=](C, float* o) {
+            o[0] = 0.0f;
+        });
+        Add("currentSelectedBlockId", 1, [=](C, float* o) {
+            o[0] = -1.0f;
+        });
+        Add("currentSelectedBlockPos", 3, [=](C, float* o) {
+            o[0] = o[1] = o[2] = 0.0f;
+        });
+        Add("endFlashIntensity", 1, [=](C, float* o) {
+            o[0] = 0.0f;
+        });
         Add("endFlashPosition", 3, [=](C, float* o) {
             o[0] = 0.0f;
             o[1] = 1.0f;
             o[2] = 0.0f;
         });
-        Add("dhFarPlane", 1, [=](C, float* o) { o[0] = 0.0f; });
-        Add("dhNearPlane", 1, [=](C, float* o) { o[0] = 0.0f; });
-        Add("dhRenderDistance", 1, [=](C, float* o) { o[0] = 0.0f; });
-        Add("heldBlockLightColor", 3, [=](C, float* o) { o[0] = o[1] = o[2] = 1.0f; });
-        Add("heldBlockLightColor2", 3, [=](C, float* o) { o[0] = o[1] = o[2] = 1.0f; });
-        Add("maxBlindnessDarkness", 1, [=](C c, float* o) { o[0] = F(c).blindness; });
-        Add("cloudTime", 1, [=](C c, float* o) { o[0] = F(c).cloudTime; });
-        Add("terrainIconSize", 1, [=](C c, float* o) { o[0] = F(c).terrainIconSize; });
+        Add("dhFarPlane", 1, [=](C, float* o) {
+            o[0] = 0.0f;
+        });
+        Add("dhNearPlane", 1, [=](C, float* o) {
+            o[0] = 0.0f;
+        });
+        Add("dhRenderDistance", 1, [=](C, float* o) {
+            o[0] = 0.0f;
+        });
+        Add("heldBlockLightColor", 3, [=](C, float* o) {
+            o[0] = o[1] = o[2] = 1.0f;
+        });
+        Add("heldBlockLightColor2", 3, [=](C, float* o) {
+            o[0] = o[1] = o[2] = 1.0f;
+        });
+        Add("maxBlindnessDarkness", 1, [=](C c, float* o) {
+            o[0] = F(c).blindness;
+        });
+        Add("cloudTime", 1, [=](C c, float* o) {
+            o[0] = F(c).cloudTime;
+        });
+        Add("terrainIconSize", 1, [=](C c, float* o) {
+            o[0] = F(c).terrainIconSize;
+        });
         Add("blendFunc", 4, [=](C c, float* o) {
             for (int i = 0; i < 4; i++)
                 o[i] = static_cast<float>(F(c).blendFunc[i]);
         });
-        Add("currentPlayerHealth", 1,
-            [=](C c, float* o) { o[0] = F(c).playerHealth / std::max(1.0f, F(c).maxPlayerHealth); });
-        Add("maxPlayerHealth", 1, [=](C c, float* o) { o[0] = F(c).maxPlayerHealth; });
-        Add("currentPlayerHunger", 1, [=](C c, float* o) { o[0] = F(c).playerHunger / 20.0f; });
-        Add("maxPlayerHunger", 1, [=](C c, float* o) { o[0] = 1.0f; });
-        Add("currentPlayerAir", 1,
-            [=](C c, float* o) { o[0] = F(c).playerAir / std::max(1.0f, F(c).maxPlayerAir); });
-        Add("maxPlayerAir", 1, [=](C c, float* o) { o[0] = 1.0f; });
-        Add("currentPlayerArmor", 1, [=](C c, float* o) { o[0] = std::clamp(F(c).armor / 20.0f, 0.0f, 1.0f); });
-        Add("maxPlayerArmor", 1, [=](C c, float* o) { o[0] = 1.0f; });
-        Add("is_sneaking", 1, [=](C c, float* o) { o[0] = F(c).isSneaking; });
-        Add("is_sprinting", 1, [=](C c, float* o) { o[0] = F(c).isSprinting; });
-        Add("is_hurt", 1, [=](C c, float* o) { o[0] = F(c).isHurt; });
-        Add("is_invisible", 1, [=](C c, float* o) { o[0] = F(c).isInvisible; });
-        Add("is_burning", 1, [=](C c, float* o) { o[0] = F(c).isBurning; });
-        Add("is_on_ground", 1, [=](C c, float* o) { o[0] = F(c).isOnGround; });
-        Add("is_spectator", 1, [=](C c, float* o) { o[0] = F(c).isSpectator; });
-        Add("isSpectator", 1, [=](C c, float* o) { o[0] = F(c).isSpectator; });
-        Add("isRightHanded", 1, [=](C c, float* o) { o[0] = F(c).isRightHanded; });
-        Add("is_right_handed", 1, [=](C c, float* o) { o[0] = F(c).isRightHanded; });
-        Add("cameraYaw", 1, [=](C c, float* o) { o[0] = F(c).cameraYaw; });
-        Add("cameraPitch", 1, [=](C c, float* o) { o[0] = F(c).cameraPitch; });
-        Add("isRiding", 1, [=](C c, float* o) { o[0] = F(c).isRiding ? 1.0f : 0.0f; });
-        Add("feetInWater", 1, [=](C c, float* o) { o[0] = F(c).feetInWater ? 1.0f : 0.0f; });
-        Add("inSwimmingAnimation", 1, [=](C c, float* o) { o[0] = F(c).inSwimmingAnimation ? 1.0f : 0.0f; });
-        Add("firstPersonCamera", 1, [=](C c, float* o) { o[0] = F(c).firstPersonCamera ? 1.0f : 0.0f; });
-        Add("vehicleInWater", 1, [=](C c, float* o) { o[0] = F(c).isRiding && F(c).feetInWater ? 1.0f : 0.0f; });
-        Add("vehicleId", 1, [=](C, float* o) { o[0] = 0.0f; });
-        Add("vehicleLookVector", 3, [=](C c, float* o) { std::memcpy(o, F(c).playerLookVector, 12); });
-        Add("relativeVehiclePosition", 3, [=](C, float* o) { o[0] = o[1] = o[2] = 0.0f; });
-        Add("previousEndFlashIntensity", 1, [=](C, float* o) { o[0] = 0.0f; });
-        Add("textureFilteringMode", 1, [=](C, float* o) { o[0] = 0.0f; });
+        Add("currentPlayerHealth", 1, [=](C c, float* o) {
+            o[0] = F(c).playerHealth / std::max(1.0f, F(c).maxPlayerHealth);
+        });
+        Add("maxPlayerHealth", 1, [=](C c, float* o) {
+            o[0] = F(c).maxPlayerHealth;
+        });
+        Add("currentPlayerHunger", 1, [=](C c, float* o) {
+            o[0] = F(c).playerHunger / 20.0f;
+        });
+        Add("maxPlayerHunger", 1, [=](C c, float* o) {
+            o[0] = 1.0f;
+        });
+        Add("currentPlayerAir", 1, [=](C c, float* o) {
+            o[0] = F(c).playerAir / std::max(1.0f, F(c).maxPlayerAir);
+        });
+        Add("maxPlayerAir", 1, [=](C c, float* o) {
+            o[0] = 1.0f;
+        });
+        Add("currentPlayerArmor", 1, [=](C c, float* o) {
+            o[0] = std::clamp(F(c).armor / 20.0f, 0.0f, 1.0f);
+        });
+        Add("maxPlayerArmor", 1, [=](C c, float* o) {
+            o[0] = 1.0f;
+        });
+        Add("is_sneaking", 1, [=](C c, float* o) {
+            o[0] = F(c).isSneaking;
+        });
+        Add("is_sprinting", 1, [=](C c, float* o) {
+            o[0] = F(c).isSprinting;
+        });
+        Add("is_hurt", 1, [=](C c, float* o) {
+            o[0] = F(c).isHurt;
+        });
+        Add("is_invisible", 1, [=](C c, float* o) {
+            o[0] = F(c).isInvisible;
+        });
+        Add("is_burning", 1, [=](C c, float* o) {
+            o[0] = F(c).isBurning;
+        });
+        Add("is_on_ground", 1, [=](C c, float* o) {
+            o[0] = F(c).isOnGround;
+        });
+        Add("is_spectator", 1, [=](C c, float* o) {
+            o[0] = F(c).isSpectator;
+        });
+        Add("isSpectator", 1, [=](C c, float* o) {
+            o[0] = F(c).isSpectator;
+        });
+        Add("isRightHanded", 1, [=](C c, float* o) {
+            o[0] = F(c).isRightHanded;
+        });
+        Add("is_right_handed", 1, [=](C c, float* o) {
+            o[0] = F(c).isRightHanded;
+        });
+        Add("cameraYaw", 1, [=](C c, float* o) {
+            o[0] = F(c).cameraYaw;
+        });
+        Add("cameraPitch", 1, [=](C c, float* o) {
+            o[0] = F(c).cameraPitch;
+        });
+        Add("isRiding", 1, [=](C c, float* o) {
+            o[0] = F(c).isRiding ? 1.0f : 0.0f;
+        });
+        Add("feetInWater", 1, [=](C c, float* o) {
+            o[0] = F(c).feetInWater ? 1.0f : 0.0f;
+        });
+        Add("inSwimmingAnimation", 1, [=](C c, float* o) {
+            o[0] = F(c).inSwimmingAnimation ? 1.0f : 0.0f;
+        });
+        Add("firstPersonCamera", 1, [=](C c, float* o) {
+            o[0] = F(c).firstPersonCamera ? 1.0f : 0.0f;
+        });
+        Add("vehicleInWater", 1, [=](C c, float* o) {
+            o[0] = F(c).isRiding && F(c).feetInWater ? 1.0f : 0.0f;
+        });
+        Add("vehicleId", 1, [=](C, float* o) {
+            o[0] = 0.0f;
+        });
+        Add("vehicleLookVector", 3, [=](C c, float* o) {
+            std::memcpy(o, F(c).playerLookVector, 12);
+        });
+        Add("relativeVehiclePosition", 3, [=](C, float* o) {
+            o[0] = o[1] = o[2] = 0.0f;
+        });
+        Add("previousEndFlashIntensity", 1, [=](C, float* o) {
+            o[0] = 0.0f;
+        });
+        Add("textureFilteringMode", 1, [=](C, float* o) {
+            o[0] = 0.0f;
+        });
         Add("currentDate", 3, [=](C, float* o) {
             const std::time_t t = std::time(nullptr);
             std::tm tm{};
@@ -346,40 +593,78 @@ namespace perlin::jshader {
             o[0] = static_cast<float>(elapsed);
             o[1] = static_cast<float>(total - elapsed);
         });
-        Add("dhProjection", 16, [=](C c, float* o) { CopyMat(F(c).projection, o); });
-        Add("dhProjectionInverse", 16, [=](C c, float* o) { Invert(F(c).projection, o); });
-        Add("dhPreviousProjection", 16, [=](C c, float* o) { CopyMat(F(c).prevProjection, o); });
-        Add("modelOffset", 3, [=](C, float* o) { o[0] = o[1] = o[2] = 0.0f; });
+        Add("dhProjection", 16, [=](C c, float* o) {
+            CopyMat(F(c).projection, o);
+        });
+        Add("dhProjectionInverse", 16, [=](C c, float* o) {
+            Invert(F(c).projection, o);
+        });
+        Add("dhPreviousProjection", 16, [=](C c, float* o) {
+            CopyMat(F(c).prevProjection, o);
+        });
+        Add("modelOffset", 3, [=](C, float* o) {
+            o[0] = o[1] = o[2] = 0.0f;
+        });
         Add("terrainTextureSize", 2, [=](C c, float* o) {
             o[0] = static_cast<float>(F(c).atlasSize[0]);
             o[1] = static_cast<float>(F(c).atlasSize[1]);
         });
-        Add("bossBattle", 1, [=](C, float* o) { o[0] = 0.0f; });
-        Add("instanceId", 1, [=](C, float* o) { o[0] = 0.0f; });
+        Add("bossBattle", 1, [=](C, float* o) {
+            o[0] = 0.0f;
+        });
+        Add("instanceId", 1, [=](C, float* o) {
+            o[0] = 0.0f;
+        });
         Add("spriteBounds", 4, [=](C, float* o) {
             o[0] = o[1] = 0.0f;
             o[2] = o[3] = 1.0f;
         });
-        Add("vivecraftIsVR", 1, [=](C, float* o) { o[0] = 0.0f; });
-        Add("vivecraftRenderpass", 1, [=](C, float* o) { o[0] = 0.0f; });
+        Add("vivecraftIsVR", 1, [=](C, float* o) {
+            o[0] = 0.0f;
+        });
+        Add("vivecraftRenderpass", 1, [=](C, float* o) {
+            o[0] = 0.0f;
+        });
         for (const char* name : {"vivecraftRelativeMainHandPos", "vivecraftRelativeOffHandPos"})
-            Add(name, 3, [=](C, float* o) { o[0] = o[1] = o[2] = 0.0f; });
+            Add(name, 3, [=](C, float* o) {
+                o[0] = o[1] = o[2] = 0.0f;
+            });
         for (const char* name : {"vivecraftRelativeMainHandRot", "vivecraftRelativeOffHandRot"})
             Add(name, 9, [=](C, float* o) {
                 for (int i = 0; i < 9; i++)
                     o[i] = i % 4 == 0 ? 1.0f : 0.0f;
             });
-        Add("inSwamp", 1, [=](C c, float* o) { o[0] = F(c).inSwamp; });
+        Add("inSwamp", 1, [=](C c, float* o) {
+            o[0] = F(c).inSwamp;
+        });
 
-        Add("darknessFactor", 1, [=](C c, float* o) { o[0] = F(c).darknessFactor; });
-        Add("darknessLightFactor", 1, [=](C c, float* o) { o[0] = F(c).darknessLightFactor; });
-        Add("heavyFog", 1, [=](C c, float* o) { o[0] = F(c).heavyFog; });
-        Add("cloudHeight", 1, [=](C c, float* o) { o[0] = F(c).cloudHeight; });
-        Add("isElytraFlying", 1, [=](C c, float* o) { o[0] = F(c).isElytraFlying ? 1.0f : 0.0f; });
-        Add("isNether", 1, [=](C c, float* o) { o[0] = F(c).dimensionNether ? 1.0f : 0.0f; });
-        Add("isEnd", 1, [=](C c, float* o) { o[0] = F(c).dimensionEnd ? 1.0f : 0.0f; });
-        Add("relativeEyePosition", 3, [=](C c, float* o) { std::memcpy(o, F(c).relativeEyePosition, 12); });
-        Add("playerBodyVector", 3, [=](C c, float* o) { std::memcpy(o, F(c).playerBodyVector, 12); });
+        Add("darknessFactor", 1, [=](C c, float* o) {
+            o[0] = F(c).darknessFactor;
+        });
+        Add("darknessLightFactor", 1, [=](C c, float* o) {
+            o[0] = F(c).darknessLightFactor;
+        });
+        Add("heavyFog", 1, [=](C c, float* o) {
+            o[0] = F(c).heavyFog;
+        });
+        Add("cloudHeight", 1, [=](C c, float* o) {
+            o[0] = F(c).cloudHeight;
+        });
+        Add("isElytraFlying", 1, [=](C c, float* o) {
+            o[0] = F(c).isElytraFlying ? 1.0f : 0.0f;
+        });
+        Add("isNether", 1, [=](C c, float* o) {
+            o[0] = F(c).dimensionNether ? 1.0f : 0.0f;
+        });
+        Add("isEnd", 1, [=](C c, float* o) {
+            o[0] = F(c).dimensionEnd ? 1.0f : 0.0f;
+        });
+        Add("relativeEyePosition", 3, [=](C c, float* o) {
+            std::memcpy(o, F(c).relativeEyePosition, 12);
+        });
+        Add("playerBodyVector", 3, [=](C c, float* o) {
+            std::memcpy(o, F(c).playerBodyVector, 12);
+        });
         Add("cameraPositionInt", 3, [=](C c, float* o) {
             for (int i = 0; i < 3; i++)
                 o[i] = static_cast<float>(std::floor(F(c).cameraPosition[i]));
@@ -397,21 +682,40 @@ namespace perlin::jshader {
                 o[i] = static_cast<float>(Fract(F(c).previousCameraPosition[i]));
         });
 
-        Add("temperature", 1, [=](C c, float* o) { o[0] = F(c).biomeTemperature; });
-        Add("rainfall", 1, [=](C c, float* o) { o[0] = F(c).biomeRainfall; });
-        Add("biome", 1, [=](C c, float* o) { o[0] = static_cast<float>(F(c).biome); });
-        Add("biome_category", 1, [=](C c, float* o) { o[0] = static_cast<float>(F(c).biomeCategory); });
-        Add("biome_precipitation", 1,
-            [=](C c, float* o) { o[0] = static_cast<float>(F(c).biomePrecipitation); });
-        Add("day", 1, [=](C c, float* o) { o[0] = static_cast<float>(F(c).worldDay); });
-        Add("dayTime", 1, [=](C c, float* o) { o[0] = static_cast<float>(F(c).worldTime); });
+        Add("temperature", 1, [=](C c, float* o) {
+            o[0] = F(c).biomeTemperature;
+        });
+        Add("rainfall", 1, [=](C c, float* o) {
+            o[0] = F(c).biomeRainfall;
+        });
+        Add("biome", 1, [=](C c, float* o) {
+            o[0] = static_cast<float>(F(c).biome);
+        });
+        Add("biome_category", 1, [=](C c, float* o) {
+            o[0] = static_cast<float>(F(c).biomeCategory);
+        });
+        Add("biome_precipitation", 1, [=](C c, float* o) {
+            o[0] = static_cast<float>(F(c).biomePrecipitation);
+        });
+        Add("day", 1, [=](C c, float* o) {
+            o[0] = static_cast<float>(F(c).worldDay);
+        });
+        Add("dayTime", 1, [=](C c, float* o) {
+            o[0] = static_cast<float>(F(c).worldTime);
+        });
         Add("dayMoment", 1, [=](C c, float* o) {
             const double a = Fract(static_cast<double>(F(c).worldTime % 24000) / 24000.0 - 0.25 + 1.0);
             o[0] = static_cast<float>(a);
         });
-        Add("player_mood", 1, [=](C c, float* o) { o[0] = F(c).playerMood; });
-        Add("dimension", 1, [=](C c, float* o) { o[0] = static_cast<float>(F(c).dimensionId); });
-        Add("sunAngleDegrees", 1, [=](C c, float* o) { o[0] = F(c).sunAngle * 360.0f; });
+        Add("player_mood", 1, [=](C c, float* o) {
+            o[0] = F(c).playerMood;
+        });
+        Add("dimension", 1, [=](C c, float* o) {
+            o[0] = static_cast<float>(F(c).dimensionId);
+        });
+        Add("sunAngleDegrees", 1, [=](C c, float* o) {
+            o[0] = F(c).sunAngle * 360.0f;
+        });
         Add("jitter", 2, [=](C c, float* o) {
             o[0] = F(c).jitter[0];
             o[1] = F(c).jitter[1];

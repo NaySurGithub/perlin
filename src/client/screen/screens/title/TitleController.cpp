@@ -315,7 +315,9 @@ namespace perlin::screen {
                 worldLibrary.Typed(t);
             } else if (title.page == ui::TitlePage::AccountName) {
                 ui::TextLimits limits{16};
-                limits.accept = [](uint32_t cp) { return cp != ' '; };
+                limits.accept = [](uint32_t cp) {
+                    return cp != ' ';
+                };
                 if (special && t.key == Key::Enter)
                     TitleAddOffline();
                 else
@@ -407,7 +409,9 @@ namespace perlin::screen {
         if (snapshot.hasActive)
             title.accountUser = snapshot.activeName;
         if (snapshot.hasActive && title.accountUser.empty()) {
-            const auto it = std::ranges::find_if(snapshot.entries, [](const auto& a) { return a.active; });
+            const auto it = std::ranges::find_if(snapshot.entries, [](const auto& a) {
+                return a.active;
+            });
             title.accountUser = it != snapshot.entries.end() && it->java ? "Java Account" : "Bedrock Account";
         } else if (!snapshot.hasActive)
             title.accountUser = options.playerName;
@@ -527,9 +531,11 @@ namespace perlin::screen {
         if (title::IsWorldPage(title.page))
             signature += worldLibrary.Signature() + caret;
         if (title::IsServerFieldPage(title.page)) {
-            signature += "|" + title.joinMessage + "|" + title.name + "|" + title.address + "|" + caret +
-                         (title.adding ? "a" : "e") + std::to_string(static_cast<uint32_t>(title.serverProtocol)) +
-                         (title.protocolOpen ? "o" + std::to_string(static_cast<uint32_t>(title.protocolHighlight)) : "c");
+            signature +=
+                "|" + title.joinMessage + "|" + title.name + "|" + title.address + "|" + caret +
+                (title.adding ? "a" : "e") + std::to_string(static_cast<uint32_t>(title.serverProtocol)) +
+                (title.protocolOpen ? "o" + std::to_string(static_cast<uint32_t>(title.protocolHighlight))
+                                    : "c");
         } else if (title.page == ui::TitlePage::Servers) {
             signature += "|t" + std::to_string(static_cast<int>(title.tab)) + "|" + title.tabMessage + "|" +
                          title.joinMessage;

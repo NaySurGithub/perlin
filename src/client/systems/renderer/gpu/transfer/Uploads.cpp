@@ -23,10 +23,18 @@ namespace perlin::gpu {
     namespace {
         buffer_texture_copy ImageRegion(const Gpu::ImageWrite& w, const texture_desc& desc, uint64_t offset) {
             buffer_texture_copy r{};
-            r.buffer_offset = offset; r.buffer_row_pitch = w.rowBytes;
-            r.mip = w.mip; r.layer = w.layer;
-            if (desc.dim == texture_dim::tex3d) { r.z = w.layer; r.layer = 0; }
-            r.x = w.x; r.y = w.y; r.width = w.width; r.height = w.height;
+            r.buffer_offset = offset;
+            r.buffer_row_pitch = w.rowBytes;
+            r.mip = w.mip;
+            r.layer = w.layer;
+            if (desc.dim == texture_dim::tex3d) {
+                r.z = w.layer;
+                r.layer = 0;
+            }
+            r.x = w.x;
+            r.y = w.y;
+            r.width = w.width;
+            r.height = w.height;
             return r;
         }
 
@@ -40,38 +48,59 @@ namespace perlin::gpu {
             for (size_t first = 0; first < writes.size();) {
                 size_t end = first + 1;
                 while (end < writes.size() && writes[end]->mip == writes[first]->mip &&
-                       writes[end]->layer == writes[first]->layer) ++end;
-                if (submission::OverlappingRects(writes.subspan(first, end - first))) return true;
+                       writes[end]->layer == writes[first]->layer)
+                    ++end;
+                if (submission::OverlappingRects(writes.subspan(first, end - first)))
+                    return true;
                 first = end;
             }
             return false;
         }
 
-}
-using namespace upload;
+    }
+    using namespace upload;
     void Gpu::FlushLiveUploads(command_list& list, fence_op* deferred) {
-        if (!settings.asyncLiveUploads || !frameOpen || !liveUploadWindow || !transferFence || list.queue() != queue_type::graphics ||
-            !transferReleaseFence || FrameSlot() >= transferSlots.size() || transferValue > UINT64_MAX - 2 ||
+        if (!settings.asyncLiveUploads || !frameOpen || !liveUploadWindow || !transferFence ||
+            list.queue() != queue_type::graphics || !transferReleaseFence ||
+            FrameSlot() >= transferSlots.size() || transferValue > UINT64_MAX - 2 ||
             transferReleaseValue == UINT64_MAX || pendingBytes.size() < kMinAsyncBytes)
             return;
         auto& slot = transferSlots[FrameSlot()];
         const uint64_t limit = std::min<uint64_t>(64ull << 20, Caps().limits.max_buffer_size);
-        if (slot.used > limit) return;
+        if (slot.used > limit)
+            return;
         const uint64_t start = slot.used;
         uint64_t next = start;
         const uint64_t alignment = std::max<uint64_t>(4, Caps().limits.copy_offset_alignment);
-        struct BufferCopy { const BufferWrite* write; uint64_t at; bool live; };
-        struct ImageCopy { const ImageWrite* write; uint64_t at; bool live; };
+        struct BufferCopy {
+            const BufferWrite* write;
+            uint64_t at;
+            bool live;
+        };
+        struct ImageCopy {
+            const ImageWrite* write;
+            uint64_t at;
+            bool live;
+        };
         static thread_local std::vector<const BufferWrite*> bOrder;
         static thread_local std::vector<const ImageWrite*> iOrder;
         static thread_local std::vector<BufferCopy> bCopies;
         static thread_local std::vector<ImageCopy> iCopies;
         static thread_local std::vector<buffer_barrier> bRelease, bBefore, bAfter;
         static thread_local std::vector<texture_barrier> iRelease, iBefore, iAfter;
-        bOrder.clear(); iOrder.clear(); bCopies.clear(); iCopies.clear();
-        bRelease.clear(); bBefore.clear(); bAfter.clear(); iRelease.clear(); iBefore.clear(); iAfter.clear();
+        bOrder.clear();
+        iOrder.clear();
+        bCopies.clear();
+        iCopies.clear();
+        bRelease.clear();
+        bBefore.clear();
+        bAfter.clear();
+        iRelease.clear();
+        iBefore.clear();
+        iAfter.clear();
         // Migrate an entire resource or keep all its writes on graphics.
-        for (const auto& w : bufferWrites) bOrder.push_back(&w);
+        for (const auto& w : bufferWrites)
+            bOrder.push_back(&w);
         const auto bufferOrder = [](const BufferWrite* a, const BufferWrite* b) {
             return a->buffer.value < b->buffer.value || (a->buffer == b->buffer && a->offset < b->offset);
         };
@@ -79,21 +108,23 @@ using namespace upload;
             std::sort(bOrder.begin(), bOrder.end(), bufferOrder);
         const auto reserve = [&](uint64_t bytes, uint64_t align, uint64_t& at) {
             at = AlignUp(next, align);
-            if (at > limit || bytes > limit - at) return false;
+            if (at > limit || bytes > limit - at)
+                return false;
             next = at + bytes;
             return true;
         };
         for (size_t first = 0; first < bOrder.size();) {
             size_t end = first + 1;
             const auto& w = *bOrder[first];
-            while (end < bOrder.size() && bOrder[end]->buffer == w.buffer) ++end;
+            while (end < bOrder.size() && bOrder[end]->buffer == w.buffer)
+                ++end;
             const auto known = bufferStates.find(w.buffer.value);
             const bool live = known != bufferStates.end();
             const auto before = live ? known->second : state::undefined;
             const auto* desc = device->get_desc(w.buffer);
             bool valid = desc && !desc->cross_queue && desc->memory == memory_class::gpu_only &&
-                has(desc->usage, buffer_usage::copy_dst) && TransferReadState(w.state) &&
-                (live ? TransferReadState(before) : freshBuffers.contains(w.buffer.value));
+                         has(desc->usage, buffer_usage::copy_dst) && TransferReadState(w.state) &&
+                         (live ? TransferReadState(before) : freshBuffers.contains(w.buffer.value));
             const auto saved = next;
             const auto savedCopies = bCopies.size();
             uint64_t previousEnd = 0;
@@ -103,42 +134,54 @@ using namespace upload;
                 if (x.staged || !x.bytes || ((x.offset | x.bytes) & 3) || x.state != w.state ||
                     x.offset < previousEnd || x.offset > desc->size || x.bytes > desc->size - x.offset ||
                     x.source > pendingBytes.size() || x.bytes > pendingBytes.size() - x.source ||
-                    !reserve(x.bytes, 4, at)) { valid = false; break; }
+                    !reserve(x.bytes, 4, at)) {
+                    valid = false;
+                    break;
+                }
                 bCopies.push_back({&x, at, live});
                 previousEnd = x.offset + x.bytes;
             }
             if (valid) {
                 const buffer_barrier toCopy{w.buffer, before, state::copy_dst,
-                    live ? queue_type::graphics : queue_type::copy, queue_type::copy};
+                                            live ? queue_type::graphics : queue_type::copy, queue_type::copy};
                 bBefore.push_back(toCopy);
-                if (live) bRelease.push_back(toCopy);
-                bAfter.push_back({w.buffer, state::copy_dst, w.state, queue_type::copy, queue_type::graphics});
-            } else { next = saved; bCopies.resize(savedCopies); }
+                if (live)
+                    bRelease.push_back(toCopy);
+                bAfter.push_back(
+                    {w.buffer, state::copy_dst, w.state, queue_type::copy, queue_type::graphics});
+            } else {
+                next = saved;
+                bCopies.resize(savedCopies);
+            }
             first = end;
         }
-        for (const auto& w : imageWrites) iOrder.push_back(&w);
+        for (const auto& w : imageWrites)
+            iOrder.push_back(&w);
         if (!std::is_sorted(iOrder.begin(), iOrder.end(), TextureWriteLess))
             std::sort(iOrder.begin(), iOrder.end(), TextureWriteLess);
         const auto& gran = Caps().limits.copy_image_granularity;
         for (size_t first = 0; first < iOrder.size();) {
             size_t end = first + 1;
             const auto& w = *iOrder[first];
-            while (end < iOrder.size() && iOrder[end]->texture == w.texture) ++end;
+            while (end < iOrder.size() && iOrder[end]->texture == w.texture)
+                ++end;
             const auto* desc = device->get_desc(w.texture);
             const auto known = textureStates.find(w.texture.value);
             const auto before = known == textureStates.end() ? state::undefined : known->second;
             const bool live = before != state::undefined;
-            bool valid = desc && known != textureStates.end() && !desc->cross_queue && desc->samples == 1 &&
-                has(desc->usage, texture_usage::sampled) &&
-                has(desc->usage, texture_usage::copy_dst) && !has(desc->usage, texture_usage::storage) &&
-                !has(desc->usage, texture_usage::color_target) && !has(desc->usage, texture_usage::depth_target) &&
-                (!live || before == state::shader_read);
+            bool valid =
+                desc && known != textureStates.end() && !desc->cross_queue && desc->samples == 1 &&
+                has(desc->usage, texture_usage::sampled) && has(desc->usage, texture_usage::copy_dst) &&
+                !has(desc->usage, texture_usage::storage) && !has(desc->usage, texture_usage::color_target) &&
+                !has(desc->usage, texture_usage::depth_target) && (!live || before == state::shader_read);
             const auto saved = next;
             const auto savedCopies = iCopies.size();
             const auto fi = desc ? get_format_info(desc->format) : format_info{};
             valid &= !fi.depth && fi.bytes_per_block && fi.block_width && fi.block_height &&
-                (fi.bytes_per_block & (fi.bytes_per_block - 1)) == 0;
-            if (valid) valid = !TextureWritesOverlap(std::span<const ImageWrite* const>(iOrder).subspan(first, end - first));
+                     (fi.bytes_per_block & (fi.bytes_per_block - 1)) == 0;
+            if (valid)
+                valid = !TextureWritesOverlap(
+                    std::span<const ImageWrite* const>(iOrder).subspan(first, end - first));
             // Vulkan reports granularity in compressed blocks for BC images.
             // DX12's unit granularity also respects the format block boundary.
             const uint64_t gx = uint64_t{gran[0]} * fi.block_width;
@@ -147,40 +190,70 @@ using namespace upload;
                 const auto& x = *iOrder[i];
                 uint64_t at = 0;
                 const uint64_t bytes = x.ByteSize();
-                if (x.staged || x.mip >= desc->mips || x.mip >= 32 || x.layer >= TextureSlices(*desc, x.mip)) { valid = false; break; }
-                const uint32_t mw = std::max(1u, desc->width >> x.mip), mh = std::max(1u, desc->height >> x.mip);
-                if (!x.width || !x.height || x.x > mw || x.width > mw - x.x || x.y > mh || x.height > mh - x.y ||
-                    x.blockRows != (x.height - 1) / fi.block_height + 1 ||
-                    x.rowBytes < ((uint64_t{x.width} + fi.block_width - 1) / fi.block_width) * fi.bytes_per_block || x.rowBytes % fi.bytes_per_block ||
-                    !AlignedRegion(x.x, x.width, mw, gx) || !AlignedRegion(x.y, x.height, mh, gy) ||
-                    (desc->dim == texture_dim::tex3d && !AlignedRegion(x.layer, 1, TextureSlices(*desc, x.mip), gran[2])) ||
+                if (x.staged || x.mip >= desc->mips || x.mip >= 32 ||
+                    x.layer >= TextureSlices(*desc, x.mip)) {
+                    valid = false;
+                    break;
+                }
+                const uint32_t mw = std::max(1u, desc->width >> x.mip),
+                               mh = std::max(1u, desc->height >> x.mip);
+                if (!x.width || !x.height || x.x > mw || x.width > mw - x.x || x.y > mh ||
+                    x.height > mh - x.y || x.blockRows != (x.height - 1) / fi.block_height + 1 ||
+                    x.rowBytes <
+                        ((uint64_t{x.width} + fi.block_width - 1) / fi.block_width) * fi.bytes_per_block ||
+                    x.rowBytes % fi.bytes_per_block || !AlignedRegion(x.x, x.width, mw, gx) ||
+                    !AlignedRegion(x.y, x.height, mh, gy) ||
+                    (desc->dim == texture_dim::tex3d &&
+                     !AlignedRegion(x.layer, 1, TextureSlices(*desc, x.mip), gran[2])) ||
                     x.source > pendingBytes.size() || bytes > pendingBytes.size() - x.source ||
-                    !reserve(bytes, std::max<uint64_t>(alignment, fi.bytes_per_block), at)) { valid = false; break; }
+                    !reserve(bytes, std::max<uint64_t>(alignment, fi.bytes_per_block), at)) {
+                    valid = false;
+                    break;
+                }
                 iCopies.push_back({&x, at, live});
             }
             if (valid) {
                 texture_barrier b{};
-                b.texture = w.texture; b.before = before; b.after = state::copy_dst;
-                b.src_queue = live ? queue_type::graphics : queue_type::copy; b.dst_queue = queue_type::copy;
+                b.texture = w.texture;
+                b.before = before;
+                b.after = state::copy_dst;
+                b.src_queue = live ? queue_type::graphics : queue_type::copy;
+                b.dst_queue = queue_type::copy;
                 iBefore.push_back(b);
-                if (live) iRelease.push_back(b);
-                b.before = state::copy_dst; b.after = state::shader_read;
-                b.src_queue = queue_type::copy; b.dst_queue = queue_type::graphics;
+                if (live)
+                    iRelease.push_back(b);
+                b.before = state::copy_dst;
+                b.after = state::shader_read;
+                b.src_queue = queue_type::copy;
+                b.dst_queue = queue_type::graphics;
                 iAfter.push_back(b);
-            } else { next = saved; iCopies.resize(savedCopies); }
+            } else {
+                next = saved;
+                iCopies.resize(savedCopies);
+            }
             first = end;
         }
         // Tiny batches cost more in queue submits than a graphics-list upload.
-        if (next - start < kMinAsyncBytes) return;
+        if (next - start < kMinAsyncBytes)
+            return;
         if (next > slot.size) {
-            if (slot.used) return;
-            buffer_desc bd{}; bd.size = std::min(limit, std::max<uint64_t>(2ull << 20, AlignUp(next, 1ull << 20)));
-            bd.usage = buffer_usage::copy_src; bd.memory = memory_class::upload; bd.name = "live transfer staging";
+            if (slot.used)
+                return;
+            buffer_desc bd{};
+            bd.size = std::min(limit, std::max<uint64_t>(2ull << 20, AlignUp(next, 1ull << 20)));
+            bd.usage = buffer_usage::copy_src;
+            bd.memory = memory_class::upload;
+            bd.name = "live transfer staging";
             const auto h = device->create_buffer(bd);
-            if (!h) return;
+            if (!h)
+                return;
             auto* data = device->map(h);
-            if (!data) { device->destroy(h); return; }
-            if (slot.buffer) device->destroy(slot.buffer);
+            if (!data) {
+                device->destroy(h);
+                return;
+            }
+            if (slot.buffer)
+                device->destroy(slot.buffer);
             slot = {h, data, bd.size, 0};
         }
         // Fresh destinations can be copied while the preceding graphics frame
@@ -189,14 +262,17 @@ using namespace upload;
         // workloads: one extra submit is not worthwhile for small fresh writes.
         const bool release = !bRelease.empty() || !iRelease.empty();
         uint64_t freshBytes = 0, liveBytes = 0;
-        for (const auto& c : bCopies) (c.live ? liveBytes : freshBytes) += c.write->bytes;
-        for (const auto& c : iCopies) (c.live ? liveBytes : freshBytes) += c.write->ByteSize();
+        for (const auto& c : bCopies)
+            (c.live ? liveBytes : freshBytes) += c.write->bytes;
+        for (const auto& c : iCopies)
+            (c.live ? liveBytes : freshBytes) += c.write->ByteSize();
         const bool wantSplit = release && freshBytes >= (1ull << 20) && liveBytes >= kMinAsyncBytes;
         // Allocate every required list before recording ownership transitions.
         auto* releaseList = release ? device->acquire_command_list(queue_type::graphics) : nullptr;
         auto* copyList = device->acquire_command_list(queue_type::copy);
         auto* acquireList = deferred ? &list : device->acquire_command_list(queue_type::graphics);
-        if ((release && !releaseList) || !copyList || !acquireList) return;
+        if ((release && !releaseList) || !copyList || !acquireList)
+            return;
         auto* freshList = wantSplit ? device->acquire_command_list(queue_type::copy) : nullptr;
         const bool split = freshList != nullptr;
         StagingCopyRange run;
@@ -207,7 +283,8 @@ using namespace upload;
             AppendStagingCopy(run, {c.write->source, c.at, c.write->bytes}, copyRun);
         for (const auto& c : iCopies)
             AppendStagingCopy(run, {c.write->source, c.at, c.write->ByteSize()}, copyRun);
-        if (run.bytes) copyRun(run);
+        if (run.bytes)
+            copyRun(run);
         device->flush(slot.buffer, start, next - start);
 
         // Plan disjoint destination groups once. Workers share only immutable
@@ -223,15 +300,19 @@ using namespace upload;
         size_t work = 0;
         for (size_t first = 0, bi = 0; first < bCopies.size(); ++bi) {
             size_t end = first + 1;
-            while (end < bCopies.size() && bCopies[end].write->buffer == bCopies[first].write->buffer) ++end;
+            while (end < bCopies.size() && bCopies[end].write->buffer == bCopies[first].write->buffer)
+                ++end;
             transferGroups.push_back({work, work + end - first, first, end, bi, false});
-            work += end - first; first = end;
+            work += end - first;
+            first = end;
         }
         for (size_t first = 0, ii = 0; first < iCopies.size(); ++ii) {
             size_t end = first + 1;
-            while (end < iCopies.size() && iCopies[end].write->texture == iCopies[first].write->texture) ++end;
+            while (end < iCopies.size() && iCopies[end].write->texture == iCopies[first].write->texture)
+                ++end;
             transferGroups.push_back({work, work + end - first, first, end, ii, true});
-            work += end - first; first = end;
+            work += end - first;
+            first = end;
         }
         struct TransferTask {
             std::span<const TransferGroup> groups;
@@ -248,12 +329,17 @@ using namespace upload;
             static thread_local std::vector<buffer_barrier> beforeB, afterB;
             static thread_local std::vector<texture_barrier> beforeI, afterI;
             static thread_local std::vector<buffer_texture_copy> regions;
-            beforeB.clear(); afterB.clear(); beforeI.clear(); afterI.clear();
+            beforeB.clear();
+            afterB.clear();
+            beforeI.clear();
+            afterI.clear();
             for (const auto& group : task.groups) {
                 if (group.image) {
-                    beforeI.push_back(task.iIn[group.barrier]); afterI.push_back(task.iOut[group.barrier]);
+                    beforeI.push_back(task.iIn[group.barrier]);
+                    afterI.push_back(task.iOut[group.barrier]);
                 } else {
-                    beforeB.push_back(task.bIn[group.barrier]); afterB.push_back(task.bOut[group.barrier]);
+                    beforeB.push_back(task.bIn[group.barrier]);
+                    afterB.push_back(task.bOut[group.barrier]);
                 }
             }
             cmd.barrier(beforeI, beforeB);
@@ -270,12 +356,18 @@ using namespace upload;
                 } else {
                     submission::CopyRange merged{};
                     const auto emit = [&] {
-                        if (merged.bytes) cmd.copy_buffer(merged.dst, merged.dstOffset, merged.src, merged.srcOffset, merged.bytes);
+                        if (merged.bytes)
+                            cmd.copy_buffer(merged.dst, merged.dstOffset, merged.src, merged.srcOffset,
+                                            merged.bytes);
                     };
                     for (size_t i = group.begin; i < group.finish; ++i) {
                         const auto& copy = task.buffers[i];
-                        const submission::CopyRange r{copy.write->buffer, task.source, copy.write->offset, copy.at, copy.write->bytes};
-                        if (!submission::MergeCopy(merged, r)) { emit(); merged = r; }
+                        const submission::CopyRange r{copy.write->buffer, task.source, copy.write->offset,
+                                                      copy.at, copy.write->bytes};
+                        if (!submission::MergeCopy(merged, r)) {
+                            emit();
+                            merged = r;
+                        }
                     }
                     emit();
                 }
@@ -288,27 +380,36 @@ using namespace upload;
             size_t total = 0;
             for (auto group : transferGroups) {
                 const bool groupLive = group.image ? iCopies[group.begin].live : bCopies[group.begin].live;
-                if (split && groupLive != live) continue;
+                if (split && groupLive != live)
+                    continue;
                 group.first = total;
                 total += group.finish - group.begin;
                 group.end = total;
                 batchGroups.push_back(group);
             }
             const auto makeTask = [&](std::span<const TransferGroup> groups) {
-                return TransferTask{groups, bCopies, iCopies, bBefore, bAfter, iBefore, iAfter, slot.buffer, device.get()};
+                return TransferTask{groups,  bCopies, iCopies,     bBefore,     bAfter,
+                                    iBefore, iAfter,  slot.buffer, device.get()};
             };
             if (settings.parallelUploads && batchGroups.size() >= 4 && total >= 32) {
-                if (!uploadRecorder) uploadRecorder = std::make_unique<parallel_recorder>(3);
+                if (!uploadRecorder)
+                    uploadRecorder = std::make_unique<parallel_recorder>(3);
                 std::array<submission::WorkRange, 4> ranges{};
                 std::array<TransferTask, 4> tasks{};
                 std::array<recording_job, 4> jobs{};
-                const size_t count = submission::PartitionGroups(std::span<const TransferGroup>(batchGroups), ranges);
+                const size_t count =
+                    submission::PartitionGroups(std::span<const TransferGroup>(batchGroups), ranges);
                 for (size_t i = 0; i < count; ++i) {
-                    tasks[i] = makeTask(std::span<const TransferGroup>(batchGroups).subspan(ranges[i].first, ranges[i].end - ranges[i].first));
+                    tasks[i] = makeTask(std::span<const TransferGroup>(batchGroups)
+                                            .subspan(ranges[i].first, ranges[i].end - ranges[i].first));
                     jobs[i] = {recordTask, &tasks[i]};
                 }
-                const auto lists = uploadRecorder->record(*device, queue_type::copy, std::span(jobs).first(count), true);
-                if (std::ranges::none_of(lists, [](auto* cmd) { return !cmd; })) return lists;
+                const auto lists =
+                    uploadRecorder->record(*device, queue_type::copy, std::span(jobs).first(count), true);
+                if (std::ranges::none_of(lists, [](auto* cmd) {
+                        return !cmd;
+                    }))
+                    return lists;
             }
             auto task = makeTask(batchGroups);
             recordTask(*serial, &task);
@@ -327,7 +428,10 @@ using namespace upload;
             SubmitDeferredTerrainCompute();
             releaseList->barrier(iRelease, bRelease);
             released = {transferReleaseFence, ++transferReleaseValue};
-            device->submit(queue_type::graphics, submit_desc{std::span<command_list* const>(&releaseList, 1), {}, std::span(&released, 1), false});
+            device->submit(queue_type::graphics, submit_desc{std::span<command_list* const>(&releaseList, 1),
+                                                             {},
+                                                             std::span(&released, 1),
+                                                             false});
         }
         const auto copyLists = recordBatch(copyList, true);
         // One acquisition for both batches; copy queue FIFO means the last
@@ -336,20 +440,33 @@ using namespace upload;
         const fence_op copied{transferFence, ++transferValue};
         const auto waits = release ? std::span<const fence_op>(&released, 1) : std::span<const fence_op>{};
         device->submit(queue_type::copy, submit_desc{copyLists, waits, std::span(&copied, 1), false});
-        if (deferred) *deferred = copied;
-        else device->submit(queue_type::graphics, submit_desc{std::span<command_list* const>(&acquireList, 1), std::span(&copied, 1), {}, false});
+        if (deferred)
+            *deferred = copied;
+        else
+            device->submit(queue_type::graphics, submit_desc{std::span<command_list* const>(&acquireList, 1),
+                                                             std::span(&copied, 1),
+                                                             {},
+                                                             false});
         slot.used = next;
-        for (const auto& b : bAfter) { bufferStates[b.buffer.value] = b.after; freshBuffers.erase(b.buffer.value); }
-        for (const auto& b : iAfter) textureStates[b.texture.value] = b.after;
+        for (const auto& b : bAfter) {
+            bufferStates[b.buffer.value] = b.after;
+            freshBuffers.erase(b.buffer.value);
+        }
+        for (const auto& b : iAfter)
+            textureStates[b.texture.value] = b.after;
         // Groups are already sorted by handle. No per-resource hash-node allocations.
         std::erase_if(bufferWrites, [&](const auto& w) {
             const auto it = std::lower_bound(bAfter.begin(), bAfter.end(), w.buffer.value,
-                [](const buffer_barrier& b, uint32_t id) { return b.buffer.value < id; });
+                                             [](const buffer_barrier& b, uint32_t id) {
+                                                 return b.buffer.value < id;
+                                             });
             return it != bAfter.end() && it->buffer == w.buffer;
         });
         std::erase_if(imageWrites, [&](const auto& w) {
             const auto it = std::lower_bound(iAfter.begin(), iAfter.end(), w.texture.value,
-                [](const texture_barrier& b, uint32_t id) { return b.texture.value < id; });
+                                             [](const texture_barrier& b, uint32_t id) {
+                                                 return b.texture.value < id;
+                                             });
             return it != iAfter.end() && it->texture == w.texture;
         });
     }
@@ -393,14 +510,16 @@ using namespace upload;
                 if (!w.staged)
                     ranges.emplace_back(w.source, w.source + w.bytes);
             for (const ImageWrite& w : imageWrites)
-                if (!w.staged) ranges.emplace_back(w.source, w.source + w.ByteSize());
+                if (!w.staged)
+                    ranges.emplace_back(w.source, w.source + w.ByteSize());
             if (!std::ranges::is_sorted(ranges))
                 std::ranges::sort(ranges);
             for (const auto& [from, to] : ranges) {
                 // Once async uploads remove writes, large holes can remain in the CPU
                 // staging array. Do not upload those holes again to a graphics ring.
                 if (batches.empty() || to - batches.back().begin > kBatchBytes ||
-                    (from > batches.back().end && from - batches.back().end > std::max<uint64_t>(4096, align))) {
+                    (from > batches.back().end &&
+                     from - batches.back().end > std::max<uint64_t>(4096, align))) {
                     batches.push_back({from / align * align, to, {}});
                     continue;
                 }
@@ -446,15 +565,20 @@ using namespace upload;
 
         static thread_local std::vector<buffer_barrier> toCopy, toUse;
         static thread_local std::vector<texture_barrier> texToCopy, texToUse;
-        toCopy.clear(); toUse.clear(); texToCopy.clear(); texToUse.clear();
-        bufferWrites.erase(
-            std::remove_if(bufferWrites.begin(), bufferWrites.end(),
-                           [&](const BufferWrite& w) { return device->get_desc(w.buffer) == nullptr; }),
-            bufferWrites.end());
-        imageWrites.erase(
-            std::remove_if(imageWrites.begin(), imageWrites.end(),
-                           [&](const ImageWrite& w) { return device->get_desc(w.texture) == nullptr; }),
-            imageWrites.end());
+        toCopy.clear();
+        toUse.clear();
+        texToCopy.clear();
+        texToUse.clear();
+        bufferWrites.erase(std::remove_if(bufferWrites.begin(), bufferWrites.end(),
+                                          [&](const BufferWrite& w) {
+                                              return device->get_desc(w.buffer) == nullptr;
+                                          }),
+                           bufferWrites.end());
+        imageWrites.erase(std::remove_if(imageWrites.begin(), imageWrites.end(),
+                                         [&](const ImageWrite& w) {
+                                             return device->get_desc(w.texture) == nullptr;
+                                         }),
+                          imageWrites.end());
         static thread_local FrameIdSet seenBuffers;
         seenBuffers.Clear();
         for (const BufferWrite& w : bufferWrites) {
@@ -489,11 +613,13 @@ using namespace upload;
         // not just submission order on Vulkan. Identify only affected resources;
         // ordinary disjoint terrain uploads keep the coalesced fast path.
         static thread_local std::vector<uint32_t> orderedBuffers, orderedImages;
-        orderedBuffers.clear(); orderedImages.clear();
+        orderedBuffers.clear();
+        orderedImages.clear();
         if ((Api() == api::vulkan || Api() == api::none) && toCopy.size() < bufferWrites.size()) {
             static thread_local std::vector<const BufferWrite*> byOffset;
             byOffset.clear();
-            for (const auto& w : bufferWrites) byOffset.push_back(&w);
+            for (const auto& w : bufferWrites)
+                byOffset.push_back(&w);
             const auto less = [](const BufferWrite* a, const BufferWrite* b) {
                 return std::tie(a->buffer.value, a->offset) < std::tie(b->buffer.value, b->offset);
             };
@@ -509,33 +635,40 @@ using namespace upload;
                     overlaps |= w.offset < endOffset;
                     endOffset = std::max(endOffset, w.offset + w.bytes);
                 }
-                if (overlaps) orderedBuffers.push_back(id);
+                if (overlaps)
+                    orderedBuffers.push_back(id);
                 first = i;
             }
         }
         if (texToCopy.size() < imageWrites.size()) {
             static thread_local std::vector<const ImageWrite*> byRegion;
             byRegion.clear();
-            for (const auto& w : imageWrites) byRegion.push_back(&w);
+            for (const auto& w : imageWrites)
+                byRegion.push_back(&w);
             if (!std::is_sorted(byRegion.begin(), byRegion.end(), TextureWriteLess))
                 std::sort(byRegion.begin(), byRegion.end(), TextureWriteLess);
             for (size_t first = 0; first < byRegion.size();) {
                 size_t end = first + 1;
                 const auto id = byRegion[first]->texture.value;
-                while (end < byRegion.size() && byRegion[end]->texture.value == id) ++end;
-                if (TextureWritesOverlap(std::span<const ImageWrite* const>(byRegion).subspan(first, end - first)))
+                while (end < byRegion.size() && byRegion[end]->texture.value == id)
+                    ++end;
+                if (TextureWritesOverlap(
+                        std::span<const ImageWrite* const>(byRegion).subspan(first, end - first)))
                     orderedImages.push_back(id);
                 first = end;
             }
         }
         list.barrier(texToCopy, toCopy);
-        if (!orderedBuffers.empty()) seenBuffers.Clear();
-        if (!orderedImages.empty()) seenTextures.Clear();
+        if (!orderedBuffers.empty())
+            seenBuffers.Clear();
+        if (!orderedImages.empty())
+            seenTextures.Clear();
         // Coalesce adjacent source AND destination ranges without changing write order.
         submission::CopyRange pending{};
         const auto emit = [&] {
             if (pending.bytes)
-                list.copy_buffer(pending.dst, pending.dstOffset, pending.src, pending.srcOffset, pending.bytes);
+                list.copy_buffer(pending.dst, pending.dstOffset, pending.src, pending.srcOffset,
+                                 pending.bytes);
             pending = {};
         };
         for (const BufferWrite& w : bufferWrites) {
@@ -544,7 +677,8 @@ using namespace upload;
             if (!from && !stagingFor(w.source, from, at))
                 continue;
             const submission::CopyRange next{w.buffer, from, w.offset, at, w.bytes};
-            if (!orderedBuffers.empty() && std::binary_search(orderedBuffers.begin(), orderedBuffers.end(), w.buffer.value)) {
+            if (!orderedBuffers.empty() &&
+                std::binary_search(orderedBuffers.begin(), orderedBuffers.end(), w.buffer.value)) {
                 emit();
                 if (!seenBuffers.Insert(w.buffer.value))
                     list.barrier(buffer_barrier{w.buffer, state::copy_dst, state::copy_dst});
@@ -564,28 +698,37 @@ using namespace upload;
         texture_handle imageTarget{};
         buffer_handle imageSource{};
         const auto emitImages = [&] {
-            if (imageCount) list.copy_buffer_to_texture(imageTarget, imageSource,
-                std::span<const buffer_texture_copy>(imageBatch.data(), imageCount));
+            if (imageCount)
+                list.copy_buffer_to_texture(
+                    imageTarget, imageSource,
+                    std::span<const buffer_texture_copy>(imageBatch.data(), imageCount));
             imageCount = 0;
         };
         for (const ImageWrite& w : imageWrites) {
             conduit::buffer_handle from = w.staged;
             uint64_t at = w.source;
-            if (!from && !stagingFor(w.source, from, at)) continue;
+            if (!from && !stagingFor(w.source, from, at))
+                continue;
             const auto* td = device->get_desc(w.texture);
-            if (!td) continue;
+            if (!td)
+                continue;
             const auto c = ImageRegion(w, *td, at);
-            if (!orderedImages.empty() && std::binary_search(orderedImages.begin(), orderedImages.end(), w.texture.value)) {
+            if (!orderedImages.empty() &&
+                std::binary_search(orderedImages.begin(), orderedImages.end(), w.texture.value)) {
                 emitImages();
                 if (!seenTextures.Insert(w.texture.value) && (Api() == api::vulkan || Api() == api::none)) {
-                    texture_barrier b{}; b.texture = w.texture; b.before = b.after = state::copy_dst;
+                    texture_barrier b{};
+                    b.texture = w.texture;
+                    b.before = b.after = state::copy_dst;
                     list.barrier(b);
                 }
                 list.copy_buffer_to_texture(w.texture, from, std::span<const buffer_texture_copy>(&c, 1));
                 continue;
             }
             if (imageTarget != w.texture || imageSource != from || imageCount == imageBatch.size()) {
-                emitImages(); imageTarget = w.texture; imageSource = from;
+                emitImages();
+                imageTarget = w.texture;
+                imageSource = from;
             }
             imageBatch[imageCount++] = c;
         }
@@ -601,6 +744,5 @@ using namespace upload;
         // ReclaimUploadMemory shrinks idle staging at frame boundaries instead of
         // reallocating on every large upload.
     }
-
 
 }

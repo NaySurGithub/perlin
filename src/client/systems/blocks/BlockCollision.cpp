@@ -172,7 +172,9 @@ namespace perlin {
             }
 
             if (n == "chorus_plant") {
-                const auto side = [&](const char* key) { return State(id, key, 0) != 0; };
+                const auto side = [&](const char* key) {
+                    return State(id, key, 0) != 0;
+                };
                 Add(s, side("connection_west") ? 0 : 0.125, side("connection_down") ? 0 : 0.125,
                     side("connection_north") ? 0 : 0.125, side("connection_east") ? 1 : 0.875,
                     side("connection_up") ? 1 : 0.875, side("connection_south") ? 1 : 0.875);
@@ -217,7 +219,9 @@ namespace perlin {
                     uint32_t count;
                     std::memcpy(&count, d.data() + 4, 4);
                     size_t p = 8;
-                    auto have = [&](size_t k) { return p + k <= d.size(); };
+                    auto have = [&](size_t k) {
+                        return p + k <= d.size();
+                    };
                     for (uint32_t i = 0; i < count && have(22); i++) {
                         int32_t hash;
                         PhysRecord r;
@@ -253,8 +257,8 @@ namespace perlin {
             return table;
         }
 
-}
-using collision::Passable;
+    }
+    using collision::Passable;
     const LevelCollision::Info& LevelCollision::Lookup(uint16_t id, const BlockLibrary* blocks) {
         static std::array<std::atomic<Info*>, 65536> table{};
         static std::mutex publishMutex;
@@ -437,16 +441,27 @@ using collision::Passable;
                  {0, 0, 0, 1, 0.9375, 1},
                  -1,
                  -1.0f},
-                {[](const std::string& n) { return n == "soul_sand"; }, {0, 0, 0, 1, 0.875, 1}, 4, -1.0f},
-                {[](const std::string& n) { return n == "mud" || n == "packed_mud_none"; },
+                {[](const std::string& n) {
+                     return n == "soul_sand";
+                 },
+                 {0, 0, 0, 1, 0.875, 1},
+                 4,
+                 -1.0f},
+                {[](const std::string& n) {
+                     return n == "mud" || n == "packed_mud_none";
+                 },
                  {0, 0, 0, 1, 0.875, 1},
                  -1,
                  -1.0f},
-                {[](const std::string& n) { return n == "honey_block"; },
+                {[](const std::string& n) {
+                     return n == "honey_block";
+                 },
                  {0.0625, 0, 0.0625, 0.9375, 1, 0.9375},
                  3,
                  0.8f},
-                {[](const std::string& n) { return n == "enchanting_table"; },
+                {[](const std::string& n) {
+                     return n == "enchanting_table";
+                 },
                  {0, 0, 0, 1, 0.75, 1},
                  -1,
                  -1.0f},
@@ -456,27 +471,39 @@ using collision::Passable;
                  {0, 0, 0, 1, 0.375, 1},
                  -1,
                  -1.0f},
-                {[](const std::string& n) { return n.ends_with("_bed") || n == "bed"; },
+                {[](const std::string& n) {
+                     return n.ends_with("_bed") || n == "bed";
+                 },
                  {0, 0, 0, 1, 0.5625, 1},
                  2,
                  -1.0f},
-                {[](const std::string& n) { return n == "lily_pad" || n == "waterlily"; },
+                {[](const std::string& n) {
+                     return n == "lily_pad" || n == "waterlily";
+                 },
                  {0.0625, 0, 0.0625, 0.9375, 0.09375, 0.9375},
                  -1,
                  -1.0f},
-                {[](const std::string& n) { return n == "end_portal_frame"; },
+                {[](const std::string& n) {
+                     return n == "end_portal_frame";
+                 },
                  {0, 0, 0, 1, 0.8125, 1},
                  -1,
                  -1.0f},
-                {[](const std::string& n) { return n == "cactus"; },
+                {[](const std::string& n) {
+                     return n == "cactus";
+                 },
                  {0.0625, 0, 0.0625, 0.9375, 1, 0.9375},
                  -1,
                  -1.0f},
-                {[](const std::string& n) { return n == "campfire" || n == "soul_campfire"; },
+                {[](const std::string& n) {
+                     return n == "campfire" || n == "soul_campfire";
+                 },
                  {0, 0, 0, 1, 0.4375, 1},
                  -1,
                  -1.0f},
-                {[](const std::string& n) { return n == "stonecutter_block"; },
+                {[](const std::string& n) {
+                     return n == "stonecutter_block";
+                 },
                  {0, 0, 0, 1, 0.5625, 1},
                  -1,
                  -1.0f},
@@ -750,7 +777,9 @@ using collision::Passable;
 
     physics::BlockShape LevelCollision::QueryMain(int x, int y, int z) const {
         if (const auto raw = level.GetJavaBlock(x, y, z)) {
-            const auto get = [&](int bx, int by, int bz) { return level.GetJavaBlock(bx, by, bz).value_or(0); };
+            const auto get = [&](int bx, int by, int bz) {
+                return level.GetJavaBlock(bx, by, bz).value_or(0);
+            };
             if (level.JavaProtocol() == static_cast<uint32_t>(java::Version::Release1122))
                 return physics::java1122::Collision(*raw, x, y, z, get);
             return physics::java189::LegacyCollision(*raw, x, y, z, get);

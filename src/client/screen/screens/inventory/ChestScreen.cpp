@@ -125,7 +125,8 @@ namespace perlin::ui {
                 if (binding == "#item_id_aux" || binding == "#item_renderer_data")
                     return set(json::Value(empty ? 0.0 : 1.0));
                 if (binding == "#inventory_stack_count")
-                    return set(json::Value(!empty && item->count > 1 ? std::to_string(item->count) : std::string()));
+                    return set(
+                        json::Value(!empty && item->count > 1 ? std::to_string(item->count) : std::string()));
                 if (binding == "#stack_count_visible")
                     return set(json::Value(!empty && item->count > 1));
                 if (binding == "#item_durability_visible")
@@ -313,7 +314,7 @@ namespace perlin::ui {
         SceneBuilder tooltip(doc.scene.lists["tooltip"]);
         AddInventoryTooltip(tooltip, view, guiW, guiH);
         ui::kit::TopLayer(doc.scene.nodes, static_cast<float>(guiW), static_cast<float>(guiH), "1000",
-                      doc.scene.lists["cursor"], doc.scene.lists["tooltip"]);
+                          doc.scene.lists["cursor"], doc.scene.lists["tooltip"]);
 
         const float fallbackH = static_cast<float>(InventoryPanelH(view));
         panel[0] = static_cast<float>(guiW - kInvPanelW) * 0.5f;

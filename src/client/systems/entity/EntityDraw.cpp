@@ -90,7 +90,7 @@ namespace perlin::entity {
                    type == "minecraft:fishing_hook";
         }
 
-}
+    }
     void EntityRenderer::Draw(const Entity& e, const View& v, std::span<const Layer> layers, float scale,
                               const FrameIn& in, const FrameIn::ModStyle* style) {
         static const glm::vec3 l0 = glm::normalize(glm::vec3(0.2f, 1.0f, -0.7f));
@@ -179,8 +179,9 @@ namespace perlin::entity {
             ordered.reserve(layers.size());
             for (const Layer& l : layers)
                 ordered.push_back(&l);
-            std::ranges::stable_sort(ordered,
-                                     [&](const Layer* a, const Layer* b) { return blendLess(*a, *b); });
+            std::ranges::stable_sort(ordered, [&](const Layer* a, const Layer* b) {
+                return blendLess(*a, *b);
+            });
         }
         const bool hideBody =
             e.Has(flag::Invisible) && !e.spectator && !v.fp && (!dollModel || dollLayer == UiLayer::HudDoll);

@@ -57,14 +57,16 @@ namespace perlin::screen {
         };
         if (optionsUi.controlsTab == 0) {
             m.Slider(i18n::TrOr("options.sensitivity", "Sensitivity"),
-                     Percent(services.options.mouseSensitivity / 0.15f), services.options.mouseSensitivity / 0.30f,
-                     [this](float f) {
+                     Percent(services.options.mouseSensitivity / 0.15f),
+                     services.options.mouseSensitivity / 0.30f, [this](float f) {
                          services.options.mouseSensitivity =
                              std::round(std::clamp(f, 0.0f, 1.0f) * 200.0f) / 100.0f * 0.15f;
                      });
             m.Toggle(i18n::TrOr("options.invertMouse", "Invert Mouse"), services.options.invertMouse);
-            m.Toggle(i18n::TrOr("perlin.options.mouseWheelHotbar", "Scroll Wheel Hotbar"), services.options.mouseWheelHotbar);
-            m.Toggle(i18n::TrOr("perlin.options.centerCursor", "Center Cursor"), services.options.centerCursor);
+            m.Toggle(i18n::TrOr("perlin.options.mouseWheelHotbar", "Scroll Wheel Hotbar"),
+                     services.options.mouseWheelHotbar);
+            m.Toggle(i18n::TrOr("perlin.options.centerCursor", "Center Cursor"),
+                     services.options.centerCursor);
             m.Choice(i18n::TrOr("key.sprint", "Sprint"), services.options.sprintMode,
                      {{"hold", i18n::TrOr("options.key.hold", "Hold")},
                       {"toggle", i18n::TrOr("options.key.toggle", "Toggle")}});
@@ -73,32 +75,35 @@ namespace perlin::screen {
                       {"toggle", i18n::TrOr("options.key.toggle", "Toggle")}});
             bindsRow(i18n::TrOr("controls.keybinds", "Key Binds..."), 0);
         } else if (optionsUi.controlsTab == 1) {
-            m.rows.push_back(
-                {"Gamepad", host.input.PadConnected() ? "Connected" : "Not connected", -1.0f, [](float, bool) {}});
+            m.rows.push_back({"Gamepad", host.input.PadConnected() ? "Connected" : "Not connected", -1.0f,
+                              [](float, bool) {}});
             m.rows.back().locked = true;
-            m.Slider("Look Sensitivity", Percent(services.options.padSensitivity), services.options.padSensitivity / 2.0f,
-                     [this](float f) {
-                         services.options.padSensitivity = std::round(std::clamp(f, 0.05f, 1.0f) * 200.0f) / 100.0f;
+            m.Slider("Look Sensitivity", Percent(services.options.padSensitivity),
+                     services.options.padSensitivity / 2.0f, [this](float f) {
+                         services.options.padSensitivity =
+                             std::round(std::clamp(f, 0.05f, 1.0f) * 200.0f) / 100.0f;
                      });
-            m.Slider("Stick Dead Zone", Percent(services.options.padDeadzone), services.options.padDeadzone / 0.6f,
-                     [this](float f) {
-                         services.options.padDeadzone = std::round(std::clamp(f, 0.0f, 1.0f) * 60.0f) / 100.0f;
+            m.Slider("Stick Dead Zone", Percent(services.options.padDeadzone),
+                     services.options.padDeadzone / 0.6f, [this](float f) {
+                         services.options.padDeadzone =
+                             std::round(std::clamp(f, 0.0f, 1.0f) * 60.0f) / 100.0f;
                      });
             m.Toggle("Invert Look Y", services.options.padInvertY);
             m.Toggle("Vibration", services.options.padVibration);
             bindsRow("Controller Binds...", 1);
         } else {
-            m.Slider("Look Sensitivity", Percent(services.options.touchSensitivity), services.options.touchSensitivity / 2.0f,
-                     [this](float f) {
-                         services.options.touchSensitivity = std::round(std::clamp(f, 0.05f, 1.0f) * 200.0f) / 100.0f;
+            m.Slider("Look Sensitivity", Percent(services.options.touchSensitivity),
+                     services.options.touchSensitivity / 2.0f, [this](float f) {
+                         services.options.touchSensitivity =
+                             std::round(std::clamp(f, 0.05f, 1.0f) * 200.0f) / 100.0f;
                      });
-            m.Slider("Button Size", Percent(services.options.touchScale), (services.options.touchScale - 0.5f) / 1.3f,
-                     [this](float f) {
+            m.Slider("Button Size", Percent(services.options.touchScale),
+                     (services.options.touchScale - 0.5f) / 1.3f, [this](float f) {
                          services.options.touchScale =
                              std::round((0.5f + std::clamp(f, 0.0f, 1.0f) * 1.3f) * 20.0f) / 20.0f;
                      });
-            m.Slider("Button Opacity", Percent(services.options.touchOpacity), (services.options.touchOpacity - 0.2f) / 0.8f,
-                     [this](float f) {
+            m.Slider("Button Opacity", Percent(services.options.touchOpacity),
+                     (services.options.touchOpacity - 0.2f) / 0.8f, [this](float f) {
                          services.options.touchOpacity =
                              std::round((0.2f + std::clamp(f, 0.0f, 1.0f) * 0.8f) * 20.0f) / 20.0f;
                      });
@@ -124,16 +129,20 @@ namespace perlin::screen {
                              services.options.touchCircleSize =
                                  std::round((0.3f + std::clamp(f, 0.0f, 1.0f) * 2.7f) * 20.0f) / 20.0f;
                          });
-                m.Slider("Hold To Break", std::to_string(static_cast<int>(std::lround(services.options.touchHoldDelay * 1000.0f))) + " ms",
-                         (services.options.touchHoldDelay - 0.1f) / 0.9f, [this](float f) {
-                             services.options.touchHoldDelay =
-                                 std::round((0.1f + std::clamp(f, 0.0f, 1.0f) * 0.9f) * 20.0f) / 20.0f;
-                         });
+                m.Slider(
+                    "Hold To Break",
+                    std::to_string(static_cast<int>(std::lround(services.options.touchHoldDelay * 1000.0f))) +
+                        " ms",
+                    (services.options.touchHoldDelay - 0.1f) / 0.9f, [this](float f) {
+                        services.options.touchHoldDelay =
+                            std::round((0.1f + std::clamp(f, 0.0f, 1.0f) * 0.9f) * 20.0f) / 20.0f;
+                    });
             }
             if (services.options.touchDpad)
                 m.Slider("D-Pad Spacing", Percent(services.options.touchDpadGap / 0.12f),
                          services.options.touchDpadGap / 0.5f, [this](float f) {
-                             services.options.touchDpadGap = std::round(std::clamp(f, 0.0f, 1.0f) * 50.0f) / 100.0f;
+                             services.options.touchDpadGap =
+                                 std::round(std::clamp(f, 0.0f, 1.0f) * 50.0f) / 100.0f;
                          });
             m.Toggle("F1 / F3 Buttons", services.options.touchDebugButtons);
             m.Toggle("Left Handed", services.options.touchLeftHanded);
@@ -200,7 +209,9 @@ namespace perlin::screen {
         for (const abi::SettingDef& def : defs) {
             const size_t before = m.rows.size();
             const std::string label = def.label.empty() ? def.id : def.label;
-            const auto withUnit = [&](std::string v) { return def.unit.empty() ? v : v + " " + def.unit; };
+            const auto withUnit = [&](std::string v) {
+                return def.unit.empty() ? v : v + " " + def.unit;
+            };
             switch (def.kind) {
             case abi::SettingKind::Header:
                 m.Header(label);
@@ -214,8 +225,7 @@ namespace perlin::screen {
                 const bool on = def.value == "true" || def.value == "1";
                 m.rows.push_back({label, OnOff(on), -1.0f, [this, owner, id = def.id, on](float, bool click) {
                                       if (click)
-                                          services.manager.ChangeSetting(owner, id,
-                                                                                     on ? "false" : "true");
+                                          services.manager.ChangeSetting(owner, id, on ? "false" : "true");
                                   }});
                 break;
             }
@@ -300,14 +310,13 @@ namespace perlin::screen {
                  }
              }});
         m.rows.back().wide = true;
-        {
-            m.Header(i18n::TrOr("perlin.options.header.skin", "Skin Layers"));
-        }
+        { m.Header(i18n::TrOr("perlin.options.header.skin", "Skin Layers")); }
         m.Toggle(i18n::TrOr("options.modelPart.cape", "Cape"), services.options.skinParts.cape);
         m.Choice("Cape Physics", services.options.capePhysics,
                  {{"noshoulder", "No Shoulder"}, {"shoulder", "Shoulder"}, {"off", "Off"}});
         m.Toggle(i18n::TrOr("options.modelPart.jacket", "Jacket"), services.options.skinParts.jacket);
-        m.Toggle(i18n::TrOr("options.modelPart.left_sleeve", "Left Sleeve"), services.options.skinParts.leftSleeve);
+        m.Toggle(i18n::TrOr("options.modelPart.left_sleeve", "Left Sleeve"),
+                 services.options.skinParts.leftSleeve);
         m.Toggle(i18n::TrOr("options.modelPart.right_sleeve", "Right Sleeve"),
                  services.options.skinParts.rightSleeve);
         m.Toggle(i18n::TrOr("options.modelPart.left_pants_leg", "Left Pants Leg"),
@@ -333,7 +342,8 @@ namespace perlin::screen {
         m.Toggle(i18n::TrOr("perlin.options.offhand", "Show Offhand"), services.options.hand.showOffhand);
         m.Slider(i18n::TrOr("perlin.options.handScale", "Hand Size"), Percent(services.options.hand.scale),
                  (services.options.hand.scale - 0.5f) / 1.5f, [this](float f) {
-                     services.options.hand.scale = 0.5f + std::round(std::clamp(f, 0.0f, 1.0f) * 150.0f) / 100.0f;
+                     services.options.hand.scale =
+                         0.5f + std::round(std::clamp(f, 0.0f, 1.0f) * 150.0f) / 100.0f;
                  });
         const auto fieldSlider = [&](const std::string& label, float& ref, float lo, float hi, float step,
                                      const char* unit) {
@@ -345,9 +355,7 @@ namespace perlin::screen {
                     ref = 0.0f;
             });
         };
-        {
-            m.Header(i18n::TrOr("perlin.options.handCustom", "Hand Position"));
-        }
+        { m.Header(i18n::TrOr("perlin.options.handCustom", "Hand Position")); }
         auto& hs = services.options.hand;
         fieldSlider("Hand X", hs.armX, -1.0f, 1.0f, 0.01f, "");
         fieldSlider("Hand Y", hs.armY, -1.0f, 1.0f, 0.01f, "");
@@ -356,9 +364,7 @@ namespace perlin::screen {
         fieldSlider("Hand Yaw", hs.armRotY, -180.0f, 180.0f, 1.0f, "\xC2\xB0");
         fieldSlider("Hand Roll", hs.armRotZ, -180.0f, 180.0f, 1.0f, "\xC2\xB0");
         fieldSlider("Hand Scale", hs.armScale, 0.25f, 2.0f, 0.01f, "");
-        {
-            m.Header(i18n::TrOr("perlin.options.itemCustom", "Held Item Position"));
-        }
+        { m.Header(i18n::TrOr("perlin.options.itemCustom", "Held Item Position")); }
         fieldSlider("Item X", hs.itemX, -1.0f, 1.0f, 0.01f, "");
         fieldSlider("Item Y", hs.itemY, -1.0f, 1.0f, 0.01f, "");
         fieldSlider("Item Z", hs.itemZ, -1.0f, 1.0f, 0.01f, "");

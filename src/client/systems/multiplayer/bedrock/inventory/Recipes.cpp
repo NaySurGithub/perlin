@@ -12,11 +12,11 @@
 #include "client/systems/multiplayer/bedrock/inventory/Actions.hpp"
 
 namespace perlin {
-using namespace proto;
-using namespace bedrock::actions;
-using inventory::SameRaw;
-using inventory::SameStack;
-namespace {
+    using namespace proto;
+    using namespace bedrock::actions;
+    using inventory::SameRaw;
+    using inventory::SameStack;
+    namespace {
         bool TagMatches(const std::string& tag, const std::string& full) {
             const std::string t = tag.starts_with("minecraft:") ? tag.substr(10) : tag;
             const std::string n = full.starts_with("minecraft:") ? full.substr(10) : full;
@@ -42,7 +42,7 @@ namespace {
             return !base.empty() && n.contains(base.c_str());
         }
 
-}
+    }
     namespace {
         struct Ing {
             bool empty = true;
@@ -219,7 +219,7 @@ namespace {
         return out;
     }
 
-void GameSession::BedrockInvFillRecipe(int index) {
+    void GameSession::BedrockInvFillRecipe(int index) {
         const bool filterLocked = RecipeBookUsesUnlocks();
         bool big;
         RecipeInfo recipe;
@@ -270,5 +270,4 @@ void GameSession::BedrockInvFillRecipe(int index) {
     }
 }
 
-namespace perlin {
-}
+namespace perlin {}

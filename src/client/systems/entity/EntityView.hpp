@@ -93,5 +93,4 @@ namespace perlin::entity {
         java::PlayerPose classicLimbs;
     };
 
-
 }

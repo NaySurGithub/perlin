@@ -24,7 +24,7 @@
 #include <vector>
 
 namespace perlin::java {
-struct PlayState {
+    struct PlayState {
         bool localAppearance = false;
         java::Connection::Authorize authorize;
         std::array<uint16_t, 4096> blocks{};
@@ -118,5 +118,5 @@ struct PlayState {
         std::chrono::steady_clock::time_point teamWarningAt{};
         std::array<std::string, 19> displayObjectives{};
         std::map<std::array<uint16_t, 7>, uint16_t> appearanceCache;
-};
+    };
 }

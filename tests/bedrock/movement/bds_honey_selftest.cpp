@@ -46,7 +46,9 @@ int main(int argc, char** argv) {
         std::string extra;
         if (row >> extra)
             return 1;
-        const auto f = [&](int i) { return std::bit_cast<float>(words[i]); };
+        const auto f = [&](int i) {
+            return std::bit_cast<float>(words[i]);
+        };
         float fall = f(7);
         const auto result = HoneyContacts({f(0), f(1), f(2)}, {f(3), f(4), f(5)}, f(6), contacts, fall);
         const std::array actual{std::bit_cast<uint32_t>(result.x), std::bit_cast<uint32_t>(result.y),

@@ -130,8 +130,9 @@ namespace perlin {
             if (animation.entity == runtimeId)
                 return true;
             std::lock_guard lock(crackMutex);
-            std::erase_if(crackStates,
-                          [&](const CrackState& c) { return c.javaBreaker == animation.entity; });
+            std::erase_if(crackStates, [&](const CrackState& c) {
+                return c.javaBreaker == animation.entity;
+            });
             if (!animation.Clear() && animation.y >= 0 && animation.y < 256 && crackStates.size() < 1024) {
                 CrackState c{};
                 c.x = animation.x;

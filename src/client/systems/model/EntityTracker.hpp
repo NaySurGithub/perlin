@@ -18,7 +18,9 @@
 #include <unordered_set>
 #include <vector>
 
-namespace perlin::physics { struct Box; }
+namespace perlin::physics {
+    struct Box;
+}
 
 namespace perlin::molang {
     class Expr;
@@ -146,9 +148,15 @@ namespace perlin::entity {
         bool flagsKnown = false;
         bool nameTagKnown = false;
         std::optional<bool> alwaysShowNameTag;
-        bool HiddenByMetadata() const { return entity::HiddenByMetadata(flags, scale); }
-        bool NameAllowedByMetadata() const { return entity::NameAllowedByMetadata(flags, scale, isPlayer, alwaysShowNameTag); }
-        std::string_view NameTagText() const { return entity::NameTagText(isPlayer, nameTagKnown, nameTag, name); }
+        bool HiddenByMetadata() const {
+            return entity::HiddenByMetadata(flags, scale);
+        }
+        bool NameAllowedByMetadata() const {
+            return entity::NameAllowedByMetadata(flags, scale, isPlayer, alwaysShowNameTag);
+        }
+        std::string_view NameTagText() const {
+            return entity::NameTagText(isPlayer, nameTagKnown, nameTag, name);
+        }
         bool crawling = false;
         float scale = 1.0f;
 
@@ -156,7 +164,9 @@ namespace perlin::entity {
         float boxWidth = -1.0f, boxHeight = -1.0f;
 
         bool boxSent = false;
-        bool NoBox() const { return boxSent && (boxWidth == 0.0f || boxHeight == 0.0f); }
+        bool NoBox() const {
+            return boxSent && (boxWidth == 0.0f || boxHeight == 0.0f);
+        }
         int variant = 0, markVariant = 0, color = 0;
         float health = -1.0f;
         uint32_t moveSerial = 0;
@@ -231,12 +241,15 @@ namespace perlin::entity {
             float min = 0, value = 0, max = 0;
         };
         std::map<std::string, Attribute> attributes;
-        bool Has(uint64_t f) const { return (flags & f) != 0 || (crawling && (f & flag::Swimming) != 0); }
-        bool Has(flag::Extended f) const { return (flagsExtended & f.bit) != 0; }
+        bool Has(uint64_t f) const {
+            return (flags & f) != 0 || (crawling && (f & flag::Swimming) != 0);
+        }
+        bool Has(flag::Extended f) const {
+            return (flagsExtended & f.bit) != 0;
+        }
         bool AimingBow() const {
-            return mainHand == "minecraft:bow" &&
-                   ((flagsExtended & flag::FacingTargetToRangeAttack) != 0 ||
-                    (!javaEdition && Has(flag::UsingItem)));
+            return mainHand == "minecraft:bow" && ((flagsExtended & flag::FacingTargetToRangeAttack) != 0 ||
+                                                   (!javaEdition && Has(flag::UsingItem)));
         }
     };
 
@@ -252,10 +265,12 @@ namespace perlin::entity {
     };
     inline bool CopyCollisionActor(const Entity& e, CollisionActor& out) {
         const bool mob = !e.javaEdition && (e.isPlayer || e.attributes.contains("minecraft:health"));
-        const bool stackable = e.javaEdition ? e.type == "minecraft:boat" && !e.dying : e.Has(flag::Stackable);
+        const bool stackable =
+            e.javaEdition ? e.type == "minecraft:boat" && !e.dying : e.Has(flag::Stackable);
         const bool falling = !e.javaEdition && e.type == "minecraft:falling_block";
         const bool cushion = !e.javaEdition && e.type == "minecraft:cushion";
-        if (!mob && !stackable && !falling && !cushion) return false;
+        if (!mob && !stackable && !falling && !cushion)
+            return false;
         out.runtimeId = e.runtimeId;
         out.uniqueId = e.uniqueId;
         out.pos = e.pos;
@@ -265,8 +280,10 @@ namespace perlin::entity {
         out.stackable = stackable;
         out.fallingBlock = falling;
         out.cushion = cushion;
-        if (e.boxWidth > 0.0f && e.boxHeight > 0.0f) out.type.clear();
-        else out.type = e.type;
+        if (e.boxWidth > 0.0f && e.boxHeight > 0.0f)
+            out.type.clear();
+        else
+            out.type = e.type;
         return true;
     }
 
@@ -303,14 +320,14 @@ namespace perlin::entity {
                        const float* yaw, const float* headYaw, bool onGround, bool teleport = false,
                        uint64_t ticks = 0, bool forceCompletion = false);
         void RotateHead(uint64_t rid, float pitch, float headYaw, bool onGround);
-        void MoveJava(uint64_t rid,glm::dvec3 position,bool relative,bool hasPosition,
-                      std::optional<float> yaw,std::optional<float> pitch,bool onGround);
+        void MoveJava(uint64_t rid, glm::dvec3 position, bool relative, bool hasPosition,
+                      std::optional<float> yaw, std::optional<float> pitch, bool onGround);
         void CorrectJavaVehicle(uint64_t rid, glm::dvec3 pos, float yaw, float pitch);
-        bool PredictJavaVehicle(uint64_t rid, uint32_t correctionSerial, glm::dvec3 pos,
-                                glm::dvec3 velocity, float yaw, float pitch, bool ground);
-        void RotateJavaHead(uint64_t rid,float head);
-        void SetJavaPlayerInfo(const std::string& uuid,const std::string& name,int mode);
-        void SetJavaSkinParts(uint64_t rid,uint8_t parts);
+        bool PredictJavaVehicle(uint64_t rid, uint32_t correctionSerial, glm::dvec3 pos, glm::dvec3 velocity,
+                                float yaw, float pitch, bool ground);
+        void RotateJavaHead(uint64_t rid, float head);
+        void SetJavaPlayerInfo(const std::string& uuid, const std::string& name, int mode);
+        void SetJavaSkinParts(uint64_t rid, uint8_t parts);
 
         void TickInterpolation();
         void SetFlags(uint64_t rid, uint64_t flags);
@@ -351,7 +368,8 @@ namespace perlin::entity {
         void Visit(const std::function<void(const Entity&)>& visit) const;
         void Snapshot(std::vector<Entity>& out) const;
         void SnapshotCollision(std::vector<CollisionActor>& out) const;
-        void SnapshotJavaCollisionBoxes(int64_t ridingUid, std::vector<physics::Box>& out, bool modern = false) const;
+        void SnapshotJavaCollisionBoxes(int64_t ridingUid, std::vector<physics::Box>& out,
+                                        bool modern = false) const;
         size_t Count() const;
         bool Find(uint64_t rid, Entity& out) const;
         bool FindUnique(int64_t uid, Entity& out) const;
@@ -359,7 +377,8 @@ namespace perlin::entity {
     private:
         Entity* FindLocked(uint64_t rid);
         void AttachSkinLocked(Entity& e);
-        Entity& PrepareSpawnLocked(uint64_t rid, int64_t uid, const std::string& type, const std::string& uuid = {});
+        Entity& PrepareSpawnLocked(uint64_t rid, int64_t uid, const std::string& type,
+                                   const std::string& uuid = {});
         void UnindexLocked(const Entity& e) const;
         void EraseActorLocked(uint64_t rid);
         struct PickupState {

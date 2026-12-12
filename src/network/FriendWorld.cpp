@@ -43,7 +43,7 @@ namespace perlin::friendworld {
 #include <thread>
 
 namespace perlin::friendworld {
-using namespace directory;
+    using namespace directory;
 
     namespace {
         constexpr const char* kScid = "4fc10100-5f7a-4470-899b-280835760c07";
@@ -77,7 +77,9 @@ using namespace directory;
         class Link {
         public:
             Link() : shared(std::make_shared<Shared>()) {}
-            ~Link() { Close(); }
+            ~Link() {
+                Close();
+            }
             Link(const Link&) = delete;
             Link& operator=(const Link&) = delete;
 
@@ -126,7 +128,9 @@ using namespace directory;
                 shared->open = false;
             }
 
-            bool IsOpen() const { return shared->open; }
+            bool IsOpen() const {
+                return shared->open;
+            }
 
             std::function<void(const std::string&)> onText;
             std::function<void()> onClosed;
@@ -206,7 +210,9 @@ using namespace directory;
             static bool Wait(const std::shared_ptr<Waiter>& w, int ms, std::string& error,
                              bool timeoutIsError) {
                 std::unique_lock lock(w->m);
-                if (!w->cv.wait_for(lock, std::chrono::milliseconds(ms), [&] { return w->done; }))
+                if (!w->cv.wait_for(lock, std::chrono::milliseconds(ms), [&] {
+                        return w->done;
+                    }))
                     return !timeoutIsError;
                 error = w->error;
                 return w->error.empty();
@@ -234,11 +240,15 @@ using namespace directory;
 
         class WebSocketSignaling : public Signaling {
         public:
-            ~WebSocketSignaling() override { Close(); }
+            ~WebSocketSignaling() override {
+                Close();
+            }
 
             bool Open(const std::string& baseUri, const std::string& authorization, std::string& error) {
                 networkId = std::to_string(Rng()() | 1);
-                link.onText = [this](const std::string& text) { OnText(text); };
+                link.onText = [this](const std::string& text) {
+                    OnText(text);
+                };
                 link.onClosed = [this] {
                     waiters.FailAll("the signalling connection closed");
                     cv.notify_all();
@@ -252,8 +262,9 @@ using namespace directory;
                 pinger = std::thread([this] {
                     std::unique_lock lock(pingMutex);
                     while (!closing) {
-                        if (pingCv.wait_for(lock, std::chrono::seconds(15),
-                                            [this] { return closing.load(); }))
+                        if (pingCv.wait_for(lock, std::chrono::seconds(15), [this] {
+                                return closing.load();
+                            }))
                             break;
                         lock.unlock();
                         link.Send("{\"Type\":0}");
@@ -269,7 +280,8 @@ using namespace directory;
                 std::shared_ptr<Waiter> waiter;
                 if (waitDelivery)
                     waiter = waiters.Add(id);
-                const std::string message = "{\"Type\":1,\"To\":" + json::Quote(to) + ",\"Message\":" + json::Quote(text) +
+                const std::string message = "{\"Type\":1,\"To\":" + json::Quote(to) +
+                                            ",\"Message\":" + json::Quote(text) +
                                             ",\"MessageId\":" + json::Quote(id) + "}";
                 if (!link.Send(message)) {
                     waiters.Remove(id);
@@ -290,8 +302,9 @@ using namespace directory;
 
             bool Credentials(std::vector<IceServerInfo>& servers, std::string& error) override {
                 std::unique_lock lock(credMutex);
-                if (!cv.wait_for(lock, std::chrono::seconds(15),
-                                 [this] { return haveCredentials || !link.IsOpen(); })) {
+                if (!cv.wait_for(lock, std::chrono::seconds(15), [this] {
+                        return haveCredentials || !link.IsOpen();
+                    })) {
                     error = "the signalling service sent no relay servers";
                     return false;
                 }
@@ -303,7 +316,9 @@ using namespace directory;
                 return true;
             }
 
-            bool Alive() const override { return link.IsOpen(); }
+            bool Alive() const override {
+                return link.IsOpen();
+            }
 
             void Close() override {
                 {
@@ -393,12 +408,18 @@ using namespace directory;
 
         class JsonRpcSignaling : public Signaling {
         public:
-            ~JsonRpcSignaling() override { Close(); }
+            ~JsonRpcSignaling() override {
+                Close();
+            }
 
             bool Open(const std::string& baseUri, const std::string& authorization, std::string& error) {
                 networkId = std::to_string(Rng()() | 1);
-                link.onText = [this](const std::string& text) { OnText(text); };
-                link.onClosed = [this] { waiters.FailAll("the signalling connection closed"); };
+                link.onText = [this](const std::string& text) {
+                    OnText(text);
+                };
+                link.onClosed = [this] {
+                    waiters.FailAll("the signalling connection closed");
+                };
                 std::string base = baseUri;
                 while (!base.empty() && base.back() == '/')
                     base.pop_back();
@@ -408,8 +429,9 @@ using namespace directory;
                 pinger = std::thread([this] {
                     std::unique_lock lock(pingMutex);
                     while (!closing) {
-                        if (pingCv.wait_for(lock, std::chrono::seconds(15),
-                                            [this] { return closing.load(); }))
+                        if (pingCv.wait_for(lock, std::chrono::seconds(15), [this] {
+                                return closing.load();
+                            }))
                             break;
                         lock.unlock();
                         std::string unused;
@@ -466,7 +488,9 @@ using namespace directory;
                 return true;
             }
 
-            bool Alive() const override { return link.IsOpen(); }
+            bool Alive() const override {
+                return link.IsOpen();
+            }
 
             void Close() override {
                 {
@@ -498,12 +522,14 @@ using namespace directory;
                     calls[id] = pending;
                 }
                 const std::string request = "{\"jsonrpc\":\"2.0\",\"id\":" + std::to_string(id) +
-                                            ",\"method\":" + json::Quote(method) + ",\"params\":" + params + "}";
+                                            ",\"method\":" + json::Quote(method) + ",\"params\":" + params +
+                                            "}";
                 bool ok = link.Send(request);
                 if (ok) {
                     std::unique_lock lock(pending->m);
-                    ok = pending->cv.wait_for(lock, std::chrono::milliseconds(timeoutMs),
-                                              [&] { return pending->done; });
+                    ok = pending->cv.wait_for(lock, std::chrono::milliseconds(timeoutMs), [&] {
+                        return pending->done;
+                    });
                     reply = ok ? pending->text : std::string("timed out");
                 } else {
                     reply = "the signalling connection is closed";
@@ -611,7 +637,8 @@ using namespace directory;
                     const int callId = ++nextId;
                     link.Send("{\"jsonrpc\":\"2.0\",\"id\":" + std::to_string(callId) +
                               ",\"method\":\"Signaling_SendClientMessage_v1_0\",\"params\":{\"toPlayerId\":" +
-                              json::Quote(from) + ",\"messageId\":" + json::Quote(NewUuid()) + ",\"message\":" + json::Quote(ack) + "}}");
+                              json::Quote(from) + ",\"messageId\":" + json::Quote(NewUuid()) +
+                              ",\"message\":" + json::Quote(ack) + "}}");
                 } else if (inner->root()["Code"].isNumber() && !id.empty()) {
                     waiters.Complete(id, inner->root()["Message"].str("the message could not be delivered"));
                 }
@@ -633,10 +660,14 @@ using namespace directory;
 
         class Rta {
         public:
-            ~Rta() { Close(); }
+            ~Rta() {
+                Close();
+            }
 
             bool Open(const std::string& authorization, std::string& error) {
-                link.onText = [this](const std::string& text) { OnText(text); };
+                link.onText = [this](const std::string& text) {
+                    OnText(text);
+                };
                 if (!link.Open(
                         "wss://rta.xboxlive.com/connect",
                         {{"Authorization", authorization}, {"Sec-WebSocket-Protocol", "rta.xboxlive.com.V2"}},
@@ -644,7 +675,9 @@ using namespace directory;
                     return false;
                 link.Send("[1,1,\"https://sessiondirectory.xboxlive.com/connections/\"]");
                 std::unique_lock lock(m);
-                if (!cv.wait_for(lock, std::chrono::seconds(15), [this] { return answered; })) {
+                if (!cv.wait_for(lock, std::chrono::seconds(15), [this] {
+                        return answered;
+                    })) {
                     error = "Xbox Live's real-time service did not answer";
                     return false;
                 }
@@ -656,7 +689,9 @@ using namespace directory;
                 return true;
             }
 
-            void Close() { link.Close(); }
+            void Close() {
+                link.Close();
+            }
 
             std::string connectionId;
             std::atomic<uint64_t> changes{0};
@@ -830,9 +865,11 @@ using namespace directory;
 
         say("Joining " + (hostName.empty() ? std::string("the world") : hostName) + "'s session...");
         const std::string joinBody =
-            "{\"members\":{\"me\":{\"constants\":{\"system\":{\"initialize\":true,\"xuid\":" + json::Quote(myXuid) +
-            "}},\"properties\":{\"system\":{\"active\":true,\"connection\":" + json::Quote(state->rta.connectionId) +
-            ",\"subscription\":{\"id\":" + json::Quote(str::Upper(NewUuid())) + ",\"changeTypes\":[\"everything\"]}}}}}}";
+            "{\"members\":{\"me\":{\"constants\":{\"system\":{\"initialize\":true,\"xuid\":" +
+            json::Quote(myXuid) + "}},\"properties\":{\"system\":{\"active\":true,\"connection\":" +
+            json::Quote(state->rta.connectionId) +
+            ",\"subscription\":{\"id\":" + json::Quote(str::Upper(NewUuid())) +
+            ",\"changeTypes\":[\"everything\"]}}}}}}";
         http::Response joined;
         std::string ifMatch = "*";
         for (int attempt = 0; attempt < 3; attempt++) {
@@ -910,7 +947,9 @@ using namespace directory;
         lease->worldName = worldName;
         lease->version = version;
         lease->protocol = protocol;
-        lease->leave = [state] { state->Leave(); };
+        lease->leave = [state] {
+            state->Leave();
+        };
         out = std::move(lease);
         return true;
     }

@@ -61,7 +61,8 @@ namespace perlin::java {
     // A team update is optional presentation state, not a gameplay transition. The
     // caller already has a complete length-delimited frame. Never publish a partial
     // update, but consume a malformed team body without poisoning the next frame.
-    inline bool ConsumeTeamPacket(Reader& frame, TeamUpdate& out, std::string_view& error, bool modern = false) {
+    inline bool ConsumeTeamPacket(Reader& frame, TeamUpdate& out, std::string_view& error,
+                                  bool modern = false) {
         Reader body{frame.Raw(frame.Remaining())};
         if (!frame.ok) {
             error = "team frame";
@@ -102,7 +103,9 @@ namespace perlin::java {
             if (t.mode != 0 && !exists)
                 return;
             if (t.mode == 1) {
-                std::erase_if(membership, [&](const auto& entry) { return entry.second == t.id; });
+                std::erase_if(membership, [&](const auto& entry) {
+                    return entry.second == t.id;
+                });
                 teams.erase(t.id);
                 return;
             }

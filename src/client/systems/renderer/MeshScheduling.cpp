@@ -50,10 +50,11 @@ namespace perlin {
         size_t uploaded = 0;
         uint64_t bytes = 0;
         size_t examined = 0;
-        const uint64_t byteBudget =
-            std::max<uint64_t>(1ull << 20, static_cast<uint64_t>(static_cast<double>(uploadBytes) * streamingPacer.Scale()));
+        const uint64_t byteBudget = std::max<uint64_t>(
+            1ull << 20, static_cast<uint64_t>(static_cast<double>(uploadBytes) * streamingPacer.Scale()));
         while (!pendingUploads.empty()) {
-            if (examined++ && (examined % 16 == 0) && RemainingMs() <= 0) break;
+            if (examined++ && (examined % 16 == 0) && RemainingMs() <= 0)
+                break;
             MeshResult& r = pendingUploads.front();
             // Never remove a replacement job's in-flight marker when an old
             // world/asset generation completes late.
@@ -62,7 +63,8 @@ namespace perlin {
                 continue;
             }
             const auto key = meshKey.find(r.pos);
-            if (!r.mesh || key == meshKey.end() || key->second != r.key || !demandView.Retain(r.pos.x, r.pos.z)) {
+            if (!r.mesh || key == meshKey.end() || key->second != r.key ||
+                !demandView.Retain(r.pos.x, r.pos.z)) {
                 inFlight.erase(r.pos);
                 if (key != meshKey.end() && key->second == r.key)
                     meshKey.erase(key);
@@ -76,15 +78,16 @@ namespace perlin {
                 meshBytes += r.mesh->Indices(static_cast<RenderLayer>(layer)).size() * sizeof(uint32_t);
             if (!CanUploadMesh(bytes, meshBytes, byteBudget, uploaded) ||
                 (uploaded && (RemainingMs() <= 0 || std::chrono::duration<double, std::milli>(
-                    std::chrono::steady_clock::now() - uploadStart).count() >= uploadBudgetMs)))
+                                                        std::chrono::steady_clock::now() - uploadStart)
+                                                            .count() >= uploadBudgetMs)))
                 break;
             inFlight.erase(r.pos);
             const auto u0 = std::chrono::steady_clock::now();
             context.UpdateChunkMesh(r.pos.x, r.pos.z, *r.mesh, r.key);
             shown.insert(r.pos);
             loadProfile.uploaded++;
-            loadProfile.uploadMs += std::chrono::duration<double, std::milli>(
-                std::chrono::steady_clock::now() - u0).count();
+            loadProfile.uploadMs +=
+                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - u0).count();
             if (r.mesh->Specials().empty())
                 specials.erase(r.pos);
             else
@@ -93,7 +96,8 @@ namespace perlin {
             ++uploaded;
             pendingUploads.pop_front();
         }
-        if (uploaded) uploadedLastFrame = true;
+        if (uploaded)
+            uploadedLastFrame = true;
     }
 
     void LevelRenderer::ResetAll(Level& level) {
@@ -140,7 +144,8 @@ namespace perlin {
     }
 
     bool LevelRenderer::AssetsBusy() const {
-        return assetsStale || assetJob.valid() || serverPackReloadPending || BlockLibrary::CustomBuildTotal() > 0;
+        return assetsStale || assetJob.valid() || serverPackReloadPending ||
+               BlockLibrary::CustomBuildTotal() > 0;
     }
 
     LevelRenderer::LoadStatus LevelRenderer::AssetStatus() const {
@@ -206,7 +211,8 @@ namespace perlin {
             return;
         touchedPositions.clear();
         static thread_local DirtyMeshColumns dirtyColumns;
-        const bool dense = drained.size() >= 32 && dirtyColumns.Reset(demandView.x, demandView.z, demandView.radius);
+        const bool dense =
+            drained.size() >= 32 && dirtyColumns.Reset(demandView.x, demandView.z, demandView.radius);
         if (!dense) {
             const size_t width = static_cast<size_t>(2 * std::max(demandView.radius, 0) + 7);
             touchedPositions.reserve(std::min(drained.size(), width * width) * 9);
@@ -232,11 +238,15 @@ namespace perlin {
             if (dense) {
                 dirtyColumns.AddNeighborhood(d.pos.x, d.pos.z);
             } else {
-                VisitDirtyNeighbors(d.pos.x, d.pos.z, [&](int x, int z) { touchedPositions.push_back({x, z}); });
+                VisitDirtyNeighbors(d.pos.x, d.pos.z, [&](int x, int z) {
+                    touchedPositions.push_back({x, z});
+                });
             }
         }
         if (dense) {
-            dirtyColumns.VisitColumns([&](int x, int z) { Recompute({x, z}); });
+            dirtyColumns.VisitColumns([&](int x, int z) {
+                Recompute({x, z});
+            });
             return;
         }
         // Batch dirty notifications in reusable contiguous storage. No node
@@ -244,7 +254,8 @@ namespace perlin {
         std::sort(touchedPositions.begin(), touchedPositions.end(), [](const ChunkPos& a, const ChunkPos& b) {
             return a.x != b.x ? a.x < b.x : a.z < b.z;
         });
-        touchedPositions.erase(std::unique(touchedPositions.begin(), touchedPositions.end()), touchedPositions.end());
+        touchedPositions.erase(std::unique(touchedPositions.begin(), touchedPositions.end()),
+                               touchedPositions.end());
         for (const ChunkPos& pos : touchedPositions)
             Recompute(pos);
     }
@@ -270,18 +281,25 @@ namespace perlin {
 
     void LevelRenderer::RefreshMeshDemand() {
         const MeshDemandView next{viewChunkX, viewChunkZ, EffectiveDistance()};
-        if (next == demandView) return;
+        if (next == demandView)
+            return;
         const MeshDemandView previous = demandView;
         demandView = next;
         // Retained network columns are not pending mesh work. A one-column
         // camera movement only visits the newly admitted row spans.
-        std::erase_if(wantKey, [&](const auto& e) { return !next.Contains(e.first.x, e.first.z); });
+        std::erase_if(wantKey, [&](const auto& e) {
+            return !next.Contains(e.first.x, e.first.z);
+        });
         if (!info.empty()) {
             const size_t width = static_cast<size_t>(2 * next.radius + 3);
             if (info.size() < width) {
                 for (const auto& [pos, ignored] : info)
-                    if (next.Contains(pos.x, pos.z) && !previous.Contains(pos.x, pos.z)) Recompute(pos);
-            } else next.VisitEntering(previous, [&](int x, int z) { Recompute({x, z}); });
+                    if (next.Contains(pos.x, pos.z) && !previous.Contains(pos.x, pos.z))
+                        Recompute(pos);
+            } else
+                next.VisitEntering(previous, [&](int x, int z) {
+                    Recompute({x, z});
+                });
         }
         queueForce = true;
         if (previous.radius > next.radius) {
@@ -298,7 +316,8 @@ namespace perlin {
             // hash buckets and queue slots. Reclaim only substantial excess on
             // contractions; don't rehash during ordinary camera movement.
             const auto trimMap = [](auto& map) {
-                if (map.bucket_count() > std::max<size_t>(4096, map.size() * 4)) map.rehash(0);
+                if (map.bucket_count() > std::max<size_t>(4096, map.size() * 4))
+                    map.rehash(0);
             };
             trimMap(wantKey);
             trimMap(meshKey);
@@ -324,20 +343,24 @@ namespace perlin {
         farPositions.clear();
         // The GPU may still contain a visible old mesh during an asset rebuild.
         for (const ChunkPos& pos : shown)
-            if (!demandView.Retain(pos.x, pos.z)) farPositions.push_back(pos);
+            if (!demandView.Retain(pos.x, pos.z))
+                farPositions.push_back(pos);
         for (const auto& [pos, key] : meshKey)
-            if (!shown.contains(pos) && !demandView.Retain(pos.x, pos.z)) farPositions.push_back(pos);
+            if (!shown.contains(pos) && !demandView.Retain(pos.x, pos.z))
+                farPositions.push_back(pos);
         for (const ChunkPos& pos : farPositions) {
             if (const auto job = inFlight.find(pos); job != inFlight.end())
                 job->second->store(true, std::memory_order_relaxed);
             meshKey.erase(pos);
             specials.erase(pos);
-            if (shown.erase(pos)) context.RemoveChunkMesh(pos.x, pos.z);
+            if (shown.erase(pos))
+                context.RemoveChunkMesh(pos.x, pos.z);
             wantKey.erase(pos);
             remeshOutstanding.erase(pos);
             DropReuse(&pos);
         }
-        if (!farPositions.empty()) queueForce = true;
+        if (!farPositions.empty())
+            queueForce = true;
     }
 
     void LevelRenderer::RebuildQueue(float camX, float camZ, const Frustum& frustum) {
@@ -363,20 +386,23 @@ namespace perlin {
             const float dz = pos.z * 16.0f + 8.0f - camZ;
             const float d = dx * dx + dz * dz;
             const float x0 = pos.x * 16.0f, z0 = pos.z * 16.0f;
-            const bool visible = frustum.Visible(x0, static_cast<float>(Chunk::MIN_Y), z0, x0 + 16.0f,
-                                                 static_cast<float>(Chunk::MIN_Y + Chunk::HEIGHT), z0 + 16.0f);
+            const bool visible =
+                frustum.Visible(x0, static_cast<float>(Chunk::MIN_Y), z0, x0 + 16.0f,
+                                static_cast<float>(Chunk::MIN_Y + Chunk::HEIGHT), z0 + 16.0f);
             queue.push_back({visible ? d : d + 1e9f, d, pos, key});
         }
         // Select the best ready jobs only after visibility/ready filtering.
         // Sorting thousands of entries that cannot be submitted this frame
         // wastes CPU and can push visible chunks out of the retained window.
         const size_t queueLimit = std::max<size_t>(128, maxInFlight * 16);
-        SelectMeshQueue(queue, queueLimit,
-                        [](const Pending& a, const Pending& b) { return a.distance < b.distance; });
+        SelectMeshQueue(queue, queueLimit, [](const Pending& a, const Pending& b) {
+            return a.distance < b.distance;
+        });
         queueBuilt = t0;
         queueForce = false;
         loadProfile.rebuilds++;
-        loadProfile.rebuildMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        loadProfile.rebuildMs +=
+            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     }
 
     void LevelRenderer::Schedule(Level& level, float camX, float camZ, const Frustum& frustum) {
@@ -405,7 +431,8 @@ namespace perlin {
                   camChunkZ = static_cast<int>(std::floor(camZ / 16.0f));
         const bool moved = camChunkX != queueCamX || camChunkZ != queueCamZ;
         const bool smallQueue = wantKey.size() < 4096;
-        if (queueRadius != EffectiveDistance() || (queueForce && (smallQueue || sinceBuild > 40.0)) || (drained && sinceBuild > (smallQueue ? 0.0 : 25.0)) ||
+        if (queueRadius != EffectiveDistance() || (queueForce && (smallQueue || sinceBuild > 40.0)) ||
+            (drained && sinceBuild > (smallQueue ? 0.0 : 25.0)) ||
             (moved && sinceBuild > (smallQueue ? 0.0 : 120.0)) || sinceBuild > (smallQueue ? 60.0 : 250.0))
             RebuildQueue(camX, camZ, frustum);
         if (queueHead >= queue.size())
@@ -474,67 +501,82 @@ namespace perlin {
             const uint32_t gen = generation.load();
             Level* target = &level;
 
-            batch[batchCount++] = {[this, target, job, gen, remesh, cancelled, lib = blocks, tints = biomeTints,
-                                    lighting = terrainLighting] {
-                const auto obsolete = [&] { return stopping || generation.load() != gen; };
-                const auto cancel = [&] {
-                    if (obsolete()) return true;
-                    if (!cancelled->load(std::memory_order_relaxed)) return false;
+            batch[batchCount++] = {
+                [this, target, job, gen, remesh, cancelled, lib = blocks, tints = biomeTints,
+                 lighting = terrainLighting] {
+                    const auto obsolete = [&] {
+                        return stopping || generation.load() != gen;
+                    };
+                    const auto cancel = [&] {
+                        if (obsolete())
+                            return true;
+                        if (!cancelled->load(std::memory_order_relaxed))
+                            return false;
+                        std::lock_guard lock(doneMutex);
+                        if (!obsolete())
+                            done.push_back({job.pos, job.key, gen, {}});
+                        return true;
+                    };
+                    if (cancel())
+                        return;
+                    auto mesh = meshObjects->Acquire();
+                    std::shared_ptr<MeshReuse> reuse = remesh && reuseColumns ? TakeReuse(job.pos) : nullptr;
+                    if (reuse)
+                        reuse->generation = gen;
+                    const auto t0 = std::chrono::steady_clock::now();
+                    mesh->Begin();
+                    BuildChunkMesh(*target, job.pos, *mesh, lib.get(), tints.get(), reuse.get(), lighting);
+                    if (cancel())
+                        return;
+                    mesh->End(true);
+                    mesh->ComputeBounds();
+                    context.PrepareChunkMesh(*mesh);
+                    if (cancel())
+                        return;
+                    if (reuse && generation.load() == gen) {
+                        reuse->mesh = mesh;
+                        KeepReuse(job.pos, std::move(reuse));
+                    }
+                    const auto us = std::chrono::duration_cast<std::chrono::microseconds>(
+                                        std::chrono::steady_clock::now() - t0)
+                                        .count();
+                    const long long ms = us / 1000;
+                    probeJobs++;
+                    probeJobUs += static_cast<uint64_t>(us);
+                    if (remesh)
+                        probeRemesh++;
+                    if (ms > 60 && diagnostics::Profile().enabled)
+                        std::printf("[perf] slow chunk mesh (%d,%d): %lld ms, %zu vertices\n", job.pos.x,
+                                    job.pos.z, ms, mesh->Vertices().size());
                     std::lock_guard lock(doneMutex);
-                    if (!obsolete()) done.push_back({job.pos, job.key, gen, {}});
-                    return true;
-                };
-                if (cancel()) return;
-                auto mesh = meshObjects->Acquire();
-                std::shared_ptr<MeshReuse> reuse = remesh && reuseColumns ? TakeReuse(job.pos) : nullptr;
-                if (reuse)
-                    reuse->generation = gen;
-                const auto t0 = std::chrono::steady_clock::now();
-                mesh->Begin();
-                BuildChunkMesh(*target, job.pos, *mesh, lib.get(), tints.get(), reuse.get(), lighting);
-                if (cancel()) return;
-                mesh->End(true);
-                mesh->ComputeBounds();
-                context.PrepareChunkMesh(*mesh);
-                if (cancel()) return;
-                if (reuse && generation.load() == gen) {
-                    reuse->mesh = mesh;
-                    KeepReuse(job.pos, std::move(reuse));
-                }
-                const auto us = std::chrono::duration_cast<std::chrono::microseconds>(
-                                    std::chrono::steady_clock::now() - t0)
-                                    .count();
-                const long long ms = us / 1000;
-                probeJobs++;
-                probeJobUs += static_cast<uint64_t>(us);
-                if (remesh)
-                    probeRemesh++;
-                if (ms > 60 && diagnostics::Profile().enabled)
-                    std::printf("[perf] slow chunk mesh (%d,%d): %lld ms, %zu vertices\n", job.pos.x,
-                                job.pos.z, ms, mesh->Vertices().size());
-                std::lock_guard lock(doneMutex);
-                if (generation.load() == gen && !stopping)
-                    done.push_back({job.pos, job.key, gen, std::move(mesh)});
-            }, job.raw <= 1600.0f};
-            if (batchCount == batch.size()) submit();
+                    if (generation.load() == gen && !stopping)
+                        done.push_back({job.pos, job.key, gen, std::move(mesh)});
+                },
+                job.raw <= 1600.0f};
+            if (batchCount == batch.size())
+                submit();
         }
         submit();
     }
 
     void LevelRenderer::PrintLoadProfile() const {
-        std::printf("[loadprof] submitted %zu, uploaded %zu (%.3f ms each), queue rebuilds %zu (%.3f ms each)\n",
-                    loadProfile.submitted, loadProfile.uploaded,
-                    loadProfile.uploadMs / std::max<size_t>(1, loadProfile.uploaded), loadProfile.rebuilds,
-                    loadProfile.rebuildMs / std::max<size_t>(1, loadProfile.rebuilds));
+        std::printf(
+            "[loadprof] submitted %zu, uploaded %zu (%.3f ms each), queue rebuilds %zu (%.3f ms each)\n",
+            loadProfile.submitted, loadProfile.uploaded,
+            loadProfile.uploadMs / std::max<size_t>(1, loadProfile.uploaded), loadProfile.rebuilds,
+            loadProfile.rebuildMs / std::max<size_t>(1, loadProfile.rebuilds));
     }
 
     double LevelRenderer::RemainingMs() const {
-        return std::chrono::duration<double, std::milli>(maintenanceDeadline - std::chrono::steady_clock::now()).count();
+        return std::chrono::duration<double, std::milli>(maintenanceDeadline -
+                                                         std::chrono::steady_clock::now())
+            .count();
     }
 
     void LevelRenderer::FillProbe(int radius, float camX, float camZ) {
         const auto now = std::chrono::steady_clock::now();
-        const int ccx = static_cast<int>(std::floor(camX / 16.0f)), ccz = static_cast<int>(std::floor(camZ / 16.0f));
+        const int ccx = static_cast<int>(std::floor(camX / 16.0f)),
+                  ccz = static_cast<int>(std::floor(camZ / 16.0f));
         if (info.empty() || probe.start.time_since_epoch().count() == 0 ||
             std::max(std::abs(ccx - probe.cx), std::abs(ccz - probe.cz)) > radius) {
             probe = {};
@@ -563,7 +605,8 @@ namespace perlin {
             std::printf("[fill] r=%d %d columns: all visible %.0f ms, all settled %.0f ms%s\n", radius, total,
                         probe.visibleMs, probe.settledMs, probe.remesh ? " (remesh)" : "");
             std::fflush(stdout);
-            static int rounds = PERLIN_ENV("PERLIN_FILL_REMESH") ? std::atoi(PERLIN_ENV("PERLIN_FILL_REMESH")) : 0;
+            static int rounds =
+                PERLIN_ENV("PERLIN_FILL_REMESH") ? std::atoi(PERLIN_ENV("PERLIN_FILL_REMESH")) : 0;
             if (rounds > 0) {
                 rounds--;
                 InvalidateMeshes();
@@ -585,7 +628,8 @@ namespace perlin {
             for (int dz = -radius; dz <= radius; dz++)
                 for (int dx = -radius; dx <= radius; dx++) {
                     const ChunkPos p{ccx + dx, ccz + dz};
-                    if (!InJavaViewDistance(0, 0, dx, dz, radius) || shown.contains(p) || inFlight.contains(p))
+                    if (!InJavaViewDistance(0, 0, dx, dz, radius) || shown.contains(p) ||
+                        inFlight.contains(p))
                         continue;
                     const auto self = info.find(p);
                     if (self == info.end()) {
@@ -602,19 +646,20 @@ namespace perlin {
                             if (n == info.end() && nowMs - self->second.readyAt < 80) {
                                 gapWait++;
                                 nx = ny = 2;
-                            } else if (n != info.end() && n->second.streaming && nowMs - n->second.firstSeen < 400) {
+                            } else if (n != info.end() && n->second.streaming &&
+                                       nowMs - n->second.firstSeen < 400) {
                                 nbrStreaming++;
                                 nx = ny = 2;
                             }
                         }
                 }
-            std::printf("[fill] %.0f ms: visible %d/%d settled %d known %zu want %zu inflight %zu done %zu scale %.2f "
-                        "jobs %llu remesh %llu avg %.1f ms | hidden: unknown %d streaming %d gap %d nbr %d\n",
-                        ms, visible, total, settled, info.size(), wantKey.size(), inFlight.size(), finished,
-                        1.0, static_cast<unsigned long long>(jobs),
-                        static_cast<unsigned long long>(probeRemesh.load()),
-                        jobs ? static_cast<double>(probeJobUs.load()) / 1000.0 / static_cast<double>(jobs) : 0.0,
-                        unknown, streaming, gapWait, nbrStreaming);
+            std::printf(
+                "[fill] %.0f ms: visible %d/%d settled %d known %zu want %zu inflight %zu done %zu scale %.2f "
+                "jobs %llu remesh %llu avg %.1f ms | hidden: unknown %d streaming %d gap %d nbr %d\n",
+                ms, visible, total, settled, info.size(), wantKey.size(), inFlight.size(), finished, 1.0,
+                static_cast<unsigned long long>(jobs), static_cast<unsigned long long>(probeRemesh.load()),
+                jobs ? static_cast<double>(probeJobUs.load()) / 1000.0 / static_cast<double>(jobs) : 0.0,
+                unknown, streaming, gapWait, nbrStreaming);
             std::fflush(stdout);
         }
     }
@@ -679,7 +724,8 @@ namespace perlin {
         ApplyDirty(*level);
         UploadFinishedMeshes();
         EvictFarMeshes();
-        if (static const int probeRadius = PERLIN_ENV("PERLIN_FILL_PROBE") ? std::atoi(PERLIN_ENV("PERLIN_FILL_PROBE")) : 0;
+        if (static const int probeRadius =
+                PERLIN_ENV("PERLIN_FILL_PROBE") ? std::atoi(PERLIN_ENV("PERLIN_FILL_PROBE")) : 0;
             probeRadius > 0)
             FillProbe(probeRadius, camX, camZ);
         Schedule(*level, camX, camZ, frustum);
@@ -717,8 +763,8 @@ namespace perlin {
 
     size_t LevelRenderer::ReuseBytes(const MeshReuse& r) {
         return sizeof(r) + (r.mesh ? r.mesh->RetainedBytes() : 0) +
-            (r.cells.capacity() + r.liquid.capacity()) * sizeof(uint16_t) +
-            r.biome.capacity() + r.light.capacity();
+               (r.cells.capacity() + r.liquid.capacity()) * sizeof(uint16_t) + r.biome.capacity() +
+               r.light.capacity();
     }
 
     void LevelRenderer::KeepReuse(const ChunkPos& pos, std::shared_ptr<MeshReuse> reuse) {
@@ -729,11 +775,13 @@ namespace perlin {
         if (bytes > reuseBudget)
             return;
         std::erase_if(reuseCache, [&](const auto& e) {
-            if (e.first != pos) return false;
+            if (e.first != pos)
+                return false;
             reuseBytes -= ReuseBytes(*e.second);
             return true;
         });
-        while (!reuseCache.empty() && (reuseCache.size() >= reuseColumns || bytes > reuseBudget - reuseBytes)) {
+        while (!reuseCache.empty() &&
+               (reuseCache.size() >= reuseColumns || bytes > reuseBudget - reuseBytes)) {
             reuseBytes -= ReuseBytes(*reuseCache.back().second);
             reuseCache.pop_back();
         }
@@ -748,7 +796,8 @@ namespace perlin {
             reuseBytes = 0;
         } else {
             std::erase_if(reuseCache, [&](const auto& e) {
-                if (e.first != *pos) return false;
+                if (e.first != *pos)
+                    return false;
                 reuseBytes -= ReuseBytes(*e.second);
                 return true;
             });
@@ -777,7 +826,8 @@ namespace perlin {
     void LevelRenderer::TickAnimation(uint64_t step) {
         if (!atlasUploaded)
             return;
-        blocks->PollAnimation(step,
-                             [&](int tile, const uint8_t* rgba) { context.UpdateAtlasRegion(tile, rgba); });
+        blocks->PollAnimation(step, [&](int tile, const uint8_t* rgba) {
+            context.UpdateAtlasRegion(tile, rgba);
+        });
     }
 }

@@ -33,13 +33,12 @@ namespace perlin::java::session {
         virtual uint32_t IncomingHandler(uint32_t id) const = 0;
         virtual std::optional<Packet> EncodeShared(uint32_t id, const Writer& body) const = 0;
         virtual Packet EncodeInteract(uint32_t target, bool offhand,
-                const std::optional<std::array<float, 3>>& point) const = 0;
+                                      const std::optional<std::array<float, 3>>& point) const = 0;
         virtual Packet EncodeSwing(bool offhand) const = 0;
         virtual void ResetMovement() = 0;
         virtual float ReportedYaw() const = 0;
         // History is committed only after the packet was accepted by the transport.
-        virtual bool EmitMovement(const PositionLook& pose, bool ground, const Emit& emit,
-                                  bool& emitted) = 0;
+        virtual bool EmitMovement(const PositionLook& pose, bool ground, const Emit& emit, bool& emitted) = 0;
         virtual bool ReadCorrection(Reader& in, const PositionLook& previous, Correction& out) const = 0;
         virtual bool EmitCorrection(const Correction& correction, const Emit& emit) const = 0;
         virtual bool ReadMetadata(Reader& in, std::string_view type, bool player, bool living,

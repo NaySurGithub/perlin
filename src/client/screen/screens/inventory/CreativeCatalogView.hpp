@@ -32,7 +32,7 @@ namespace perlin::creative {
         bool operator==(const Cell&) const = default;
     };
 
-    template<class Catalog, class Expanded>
+    template <class Catalog, class Expanded>
     std::vector<Cell> Category(const Catalog& catalog, int category, const Expanded& expanded) {
         // Bedrock exposes group order separately from item order. Keep groups in
         // their wire order, and preserve the original item order *within* each
@@ -69,7 +69,7 @@ namespace perlin::creative {
         return result;
     }
 
-    template<class Catalog, class Matches>
+    template <class Catalog, class Matches>
     std::vector<Cell> Search(const Catalog& catalog, Matches&& matches) {
         std::vector<Cell> result;
         for (size_t i = 0; i < catalog.items.size(); ++i)

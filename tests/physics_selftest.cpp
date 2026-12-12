@@ -3,7 +3,9 @@ int failures = 0;
 int main() {
     {
         TestWorld cage;
-        cage.fn = [](int, int, int) { return BlockShape{}; };
+        cage.fn = [](int, int, int) {
+            return BlockShape{};
+        };
         State state;
         state.x = 0.5;
         state.y = 70;
@@ -39,7 +41,9 @@ int main() {
         // Start at the server correction for tick 118. The effect arrived after tick 119 was sent,
         // so the first retained tick must be simulated again with Slow Falling.
         TestWorld empty;
-        empty.fn = [](int, int, int) { return BlockShape{}; };
+        empty.fn = [](int, int, int) {
+            return BlockShape{};
+        };
         State state;
         state.x = state.z = 0.5;
         state.y = 120.92160034179688;
@@ -69,9 +73,12 @@ int main() {
             return BlockShape{};
         };
         const float edge = std::nextafter(33554432.0f, 0.0f);
-        const std::array<std::array<float, 3>, 6> positions{{
-            {200000, 20000, -200000}, {-200000, -20000, 200000},
-            {edge, 64, -edge}, {-edge, 64, edge}, {0, edge, 0}, {0, -edge, 0}}};
+        const std::array<std::array<float, 3>, 6> positions{{{200000, 20000, -200000},
+                                                             {-200000, -20000, 200000},
+                                                             {edge, 64, -edge},
+                                                             {-edge, 64, edge},
+                                                             {0, edge, 0},
+                                                             {0, -edge, 0}}};
         for (const auto& position : positions) {
             State state;
             state.x = position[0];
@@ -90,7 +97,9 @@ int main() {
 
     {
         TestWorld world;
-        world.fn = [](int x, int y, int z) { return x == 1 && y == 1 && z == 0 ? Full() : BlockShape{}; };
+        world.fn = [](int x, int y, int z) {
+            return x == 1 && y == 1 && z == 0 ? Full() : BlockShape{};
+        };
         State state;
         state.x = .705;
         state.y = 1;
@@ -98,11 +107,15 @@ int main() {
         CHECK(PoseFits(state, world, kStandHeight));
         state.x = .72;
         CHECK(!PoseFits(state, world, kStandHeight));
-        world.fn = [](int, int y, int) { return y == 0 ? Slab(.25) : BlockShape{}; };
+        world.fn = [](int, int y, int) {
+            return y == 0 ? Slab(.25) : BlockShape{};
+        };
         state.x = .5;
         state.y = .245;
         CHECK(PoseFits(state, world, kStandHeight));
-        world.fn = [](int, int y, int) { return y == 2 ? Full() : BlockShape{}; };
+        world.fn = [](int, int y, int) {
+            return y == 2 ? Full() : BlockShape{};
+        };
         state.y = .5;
         CHECK(!PoseFits(state, world, kStandHeight));
         CHECK(PoseFits(state, world, kSneakHeight));
@@ -110,7 +123,9 @@ int main() {
 
     {
         TestWorld air;
-        air.fn = [](int, int, int) { return BlockShape{}; };
+        air.fn = [](int, int, int) {
+            return BlockShape{};
+        };
         State s;
         s.y = 20;
         s.hasTeleported = true;
@@ -129,7 +144,9 @@ int main() {
     }
     {
         TestWorld ground;
-        ground.fn = [](int, int y, int) { return y < 0 ? Full() : BlockShape{}; };
+        ground.fn = [](int, int y, int) {
+            return y < 0 ? Full() : BlockShape{};
+        };
         State s;
         s.onGround = true;
         s.hasTeleported = true;
@@ -146,7 +163,9 @@ int main() {
     {
 
         TestWorld air;
-        air.fn = [](int, int, int) { return BlockShape{}; };
+        air.fn = [](int, int, int) {
+            return BlockShape{};
+        };
         State s;
         s.x = s.z = 0.5;
         s.y = -58.83389663696289f;
@@ -384,11 +403,15 @@ int main() {
             const float thawAmount = freeze * -0.05f;
             const float thawBase = 0.1f + thawAmount;
             CHECK((0.3f + 1.0f) * thawBase == 0.111428626f);
-            const auto snowAt = [](int x, int y, int z) { return x == 0 && y == -61 && z == 1; };
+            const auto snowAt = [](int x, int y, int z) {
+                return x == 0 && y == -61 && z == 1;
+            };
             CHECK(bds::TouchesPowderSnow(-0.3f, -60.1451f, 1.2f, 0.3f, -58.3451f, 1.8f, snowAt));
             CHECK(!bds::TouchesPowderSnow(-0.3f, -60.0f, 1.2f, 0.3f, -58.2f, 1.8f, snowAt));
         }
-        const auto snowCells = [](int32_t, int32_t, int32_t) { return bds::ScaffoldingCell::PowderSnow; };
+        const auto snowCells = [](int32_t, int32_t, int32_t) {
+            return bds::ScaffoldingCell::PowderSnow;
+        };
         auto snowContacts = bds::SenseScaffolding({0, 1, 0, 1, 2.8f, 1}, snowCells, true);
         CHECK(snowContacts.ascendable && snowContacts.descendable && !snowContacts.inside &&
               !snowContacts.over);
@@ -606,7 +629,9 @@ int main() {
         CHECK(Near(ProcessMoveInput(1, 0, true, false, 0.35f).forward, 0.03675, 1e-7));
         CHECK(Near(ProcessMoveInput(1, 0, true, true, 0.35f).forward, 0.1225, 1e-7));
         TestWorld ground;
-        ground.fn = [](int, int y, int) { return y < 0 ? Full() : BlockShape{}; };
+        ground.fn = [](int, int y, int) {
+            return y < 0 ? Full() : BlockShape{};
+        };
         State s;
         Input in;
         in.forward = axial.forward;

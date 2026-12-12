@@ -24,7 +24,7 @@
 #include <cstdlib>
 
 namespace perlin {
-using hand::ShortName;
+    using hand::ShortName;
     namespace {
         constexpr float kPi = 3.14159265358979323846f;
         constexpr float kDeg = kPi / 180.0f;
@@ -59,8 +59,8 @@ using hand::ShortName;
         itemdisplay::Transform LegacySkullTransform(bool thirdPerson) {
             itemdisplay::Transform t;
             t.present = true;
-            t.rotation = thirdPerson ? glm::vec3(180.f,-45.f,0.f) : glm::vec3(0.f,-180.f,0.f);
-            t.translation = thirdPerson ? glm::vec3(0.f,1.f,-2.5f) : glm::vec3(0.f);
+            t.rotation = thirdPerson ? glm::vec3(180.f, -45.f, 0.f) : glm::vec3(0.f, -180.f, 0.f);
+            t.translation = thirdPerson ? glm::vec3(0.f, 1.f, -2.5f) : glm::vec3(0.f);
             t.scale = glm::vec3(thirdPerson ? .25f : .55f);
             return t;
         }
@@ -93,7 +93,9 @@ using hand::ShortName;
         const glm::mat4 kMirrorX = glm::scale(glm::mat4(1.0f), glm::vec3(-1.0f, 1.0f, 1.0f));
 
         uint32_t PackColor(const glm::vec3& c) {
-            auto q = [](float x) { return static_cast<uint32_t>(std::clamp(x, 0.0f, 1.0f) * 255.0f + 0.5f); };
+            auto q = [](float x) {
+                return static_cast<uint32_t>(std::clamp(x, 0.0f, 1.0f) * 255.0f + 0.5f);
+            };
             return 0xff000000u | (q(c.b) << 16) | (q(c.g) << 8) | q(c.r);
         }
     }
@@ -193,7 +195,8 @@ using hand::ShortName;
                     return out;
                 };
                 uint32_t colors[16];
-                uint64_t key = reinterpret_cast<uintptr_t>(quads.data()) * 0x9E3779B97F4A7C15ull ^ quads.size();
+                uint64_t key =
+                    reinterpret_cast<uintptr_t>(quads.data()) * 0x9E3779B97F4A7C15ull ^ quads.size();
                 for (size_t g = 0; g < cacheable->groupNormals.size(); g++) {
                     colors[g] = quantise(shade(cacheable->groupNormals[g]));
                     key = (key ^ colors[g]) * 0x100000001B3ull;
@@ -286,7 +289,8 @@ using hand::ShortName;
     void HandRenderer::BeginWorldItems() {
         if (!renderer)
             return;
-        if (uiAssets.Generation() != itemGeneration) UnloadLevelResources();
+        if (uiAssets.Generation() != itemGeneration)
+            UnloadLevelResources();
         for (uint32_t mesh : worldMeshes)
             renderer->UiDestroyMesh(mesh);
         worldMeshes.clear();
@@ -308,7 +312,8 @@ using hand::ShortName;
             return static_cast<float>(x & 0xFFFFFF) / static_cast<float>(0x1000000);
         };
         const float bobOffs = hash(1) * 2.0f * kPi;
-        const itemdisplay::Entry& groundDisplay = itemdisplay::Lookup(item.name, item.aux, itemdisplay::Context::Ground);
+        const itemdisplay::Entry& groundDisplay =
+            itemdisplay::Lookup(item.name, item.aux, itemdisplay::Context::Ground);
         const bool tabled = groundDisplay.found && groundDisplay.ground.present;
         const float scale = tabled ? groundDisplay.ground.scale.y : (model.block ? 0.25f : 0.5f);
         const float display = model.block ? 3.0f / 16.0f : 2.0f / 16.0f;
@@ -354,8 +359,9 @@ using hand::ShortName;
         const Model& model = ItemModel(item);
         if (!model.valid)
             return;
-        const glm::mat4 m = T(static_cast<float>(feet.x), static_cast<float>(feet.y), static_cast<float>(feet.z)) *
-                            T(0.0f, entity::motion::BlockCentreAboveFeet(scale), 0.0f) * S(scale) * T(-0.5f, -0.5f, -0.5f);
+        const glm::mat4 m =
+            T(static_cast<float>(feet.x), static_cast<float>(feet.y), static_cast<float>(feet.z)) *
+            T(0.0f, entity::motion::BlockCentreAboveFeet(scale), 0.0f) * S(scale) * T(-0.5f, -0.5f, -0.5f);
         worldPass = true;
         DrawItemModel(model, m, light, false, whiteFlash);
         worldPass = false;
@@ -376,16 +382,19 @@ using hand::ShortName;
         }
         if (item.name == "minecraft:bow" && bowUseTicks >= 0.0f) {
             const int frame = classic ? ClassicBowFrame(bowUseTicks)
-                                      : (bowUseTicks >= 18.0f ? 2 : bowUseTicks >= 13.0f ? 1 : 0);
+                                      : (bowUseTicks >= 18.0f   ? 2
+                                         : bowUseTicks >= 13.0f ? 1
+                                                                : 0);
             renderedItem.name = "minecraft:bow_pulling_" + std::to_string(frame);
         }
-        const itemdisplay::Context context = raised ? itemdisplay::Context::HandUse : itemdisplay::Context::Hand;
+        const itemdisplay::Context context =
+            raised ? itemdisplay::Context::HandUse : itemdisplay::Context::Hand;
         const Model& model = ItemModel(renderedItem, context);
         if (!model.valid)
             return;
         if (javaEdition && LegacySkull(item) && model.special) {
-            const glm::mat4 m = arm * (left ? kMirrorX : glm::mat4(1.0f)) *
-                T(-0.0625f, 0.4375f, 0.0625f) * itemdisplay::Pose(LegacySkullTransform(true), false);
+            const glm::mat4 m = arm * (left ? kMirrorX : glm::mat4(1.0f)) * T(-0.0625f, 0.4375f, 0.0625f) *
+                                itemdisplay::Pose(LegacySkullTransform(true), false);
             worldPass = true;
             DrawItemModel(model, m, light, item.enchanted);
             worldPass = false;
@@ -402,8 +411,8 @@ using hand::ShortName;
             } else if (HeldUpright(item.name)) {
                 if (RotatesAround(item.name))
                     c = c * Rz(180.0f) * T(0.0f, -0.125f, 0.0f);
-                c = c * T(0.0f, 0.1875f, 0.0f) * glm::scale(glm::mat4(1.0f), glm::vec3(0.625f, -0.625f, 0.625f)) *
-                    Rx(-100.0f) * Ry(45.0f);
+                c = c * T(0.0f, 0.1875f, 0.0f) *
+                    glm::scale(glm::mat4(1.0f), glm::vec3(0.625f, -0.625f, 0.625f)) * Rx(-100.0f) * Ry(45.0f);
             } else {
                 c = c * T(0.25f, 0.1875f, -0.1875f) * S(0.375f) * Rz(60.0f) * Rx(-90.0f) * Rz(20.0f);
             }
@@ -589,7 +598,8 @@ using hand::ShortName;
         }
         const float sq = std::sqrt(swing);
         if (!drawing && !eating)
-            m = m * T(-std::sin(sq * kPi) * 0.4f, std::sin(sq * kPi * 2.0f) * 0.2f, -std::sin(swing * kPi) * 0.2f);
+            m = m * T(-std::sin(sq * kPi) * 0.4f, std::sin(sq * kPi * 2.0f) * 0.2f,
+                      -std::sin(swing * kPi) * 0.2f);
         m = m * T(0.7f * 0.8f, -0.65f * 0.8f - equip * 0.6f, -0.9f * 0.8f);
         m = m * Ry(45.0f);
         m = m * Ry(-std::sin(swing * swing * kPi) * 20.0f) * Rz(-std::sin(sq * kPi) * 20.0f) *
@@ -606,9 +616,10 @@ using hand::ShortName;
             if (pull > 0.1f)
                 m = m * T(0.0f, std::sin((used - 0.1f) * 1.3f) * 0.01f * (pull - 0.1f), 0.0f);
             m = m * T(0.0f, 0.0f, pull * 0.1f) * Rz(-335.0f) * Ry(-50.0f) * T(0.0f, 0.5f, 0.0f) *
-                glm::scale(glm::mat4(1.0f), glm::vec3(1.0f, 1.0f, 1.0f + pull * 0.2f)) * T(0.0f, -0.5f, 0.0f) *
-                Ry(50.0f) * Rz(335.0f);
-            shown.name = "minecraft:bow_pulling_" + std::to_string(ClassicBowFrame(static_cast<float>(usedTicks) - 1.0f));
+                glm::scale(glm::mat4(1.0f), glm::vec3(1.0f, 1.0f, 1.0f + pull * 0.2f)) *
+                T(0.0f, -0.5f, 0.0f) * Ry(50.0f) * Rz(335.0f);
+            shown.name = "minecraft:bow_pulling_" +
+                         std::to_string(ClassicBowFrame(static_cast<float>(usedTicks) - 1.0f));
         }
         if (RotatesAround(item.name))
             m = m * Ry(180.0f);
@@ -616,7 +627,7 @@ using hand::ShortName;
         if (!model.valid)
             return;
         if (in.javaEdition && LegacySkull(item) && model.special)
-            m = m * itemdisplay::Apply(LegacySkullTransform(false), false) * S(s.scale) * T(-.5f,-.5f,-.5f);
+            m = m * itemdisplay::Apply(LegacySkullTransform(false), false) * S(s.scale) * T(-.5f, -.5f, -.5f);
         else
             m = m * S(s.scale) * ClassicItemSpace(model);
         DrawItemModel(model, m, in.light, item.enchanted);
@@ -697,8 +708,8 @@ using hand::ShortName;
         }
         // The shield (like every Java special item) takes the generic item path below: no Bedrock
         // attachable, and the in-use model (shield_blocking) while it is raised.
-        const itemdisplay::Context context = ShieldRaised(item, rightArm, s) ? itemdisplay::Context::HandUse
-                                                                              : itemdisplay::Context::Hand;
+        const itemdisplay::Context context =
+            ShieldRaised(item, rightArm, s) ? itemdisplay::Context::HandUse : itemdisplay::Context::Hand;
         if (item.name == "minecraft:trident" && s.attachables &&
             DrawGeometryItem(item, m, !rightArm, true, in.light))
             return;
@@ -744,14 +755,16 @@ using hand::ShortName;
         uint32_t id = 0;
         if (uiAssets.Image(path, t) && t.width > 0)
             id = renderer->UiCreateTexture(t.width, t.height, t.pixels.data(), false);
-        if (id) attachableTextures[path] = id;
+        if (id)
+            attachableTextures[path] = id;
         return id;
     }
 
     bool HandRenderer::DrawGeometryItem(const ui::HudItem& item, const glm::mat4& base, bool leftHand,
                                         bool firstPerson, const glm::vec3& light) {
         currentItem = item.name;
-        const itemdisplay::Entry& display = itemdisplay::Lookup(item.name, item.aux, itemdisplay::Context::Hand);
+        const itemdisplay::Entry& display =
+            itemdisplay::Lookup(item.name, item.aux, itemdisplay::Context::Hand);
         const itemdisplay::Transform& t = firstPerson ? (leftHand ? display.firstLeft : display.firstRight)
                                                       : (leftHand ? display.thirdLeft : display.thirdRight);
         if (!display.found || !t.present)
@@ -793,7 +806,8 @@ using hand::ShortName;
 
     bool HandRenderer::WantsRig(bool bedrockAnimations, const HandSettings& settings) const {
         return renderer && settings.show && !firstTick && !scoping && settings.bedrockRig &&
-               !modernJavaHands && !settings.leftHanded && !anim::ClassicFirstPerson(bedrockAnimations) && mainShown.Empty();
+               !modernJavaHands && !settings.leftHanded && !anim::ClassicFirstPerson(bedrockAnimations) &&
+               mainShown.Empty();
     }
 
     bool HandRenderer::PlayerAttachable(attachable::ItemState& state,
@@ -827,7 +841,8 @@ using hand::ShortName;
         for (uint32_t mesh : pendingMeshes)
             renderer->UiDestroyMesh(mesh);
         pendingMeshes.clear();
-        if (uiAssets.Generation() != itemGeneration) UnloadLevelResources();
+        if (uiAssets.Generation() != itemGeneration)
+            UnloadLevelResources();
         if (!s.show || firstTick || scoping)
             return;
 

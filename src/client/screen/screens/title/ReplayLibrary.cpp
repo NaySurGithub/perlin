@@ -90,7 +90,9 @@ namespace perlin::screen {
         const int sort = deps.title.replaySort;
         const bool desc = deps.title.replaySortDesc;
         const auto key = [&](const ui::ReplayEntry& a, const ui::ReplayEntry& b) {
-            const auto cmp = [](auto x, auto y) { return x < y ? -1 : (y < x ? 1 : 0); };
+            const auto cmp = [](auto x, auto y) {
+                return x < y ? -1 : (y < x ? 1 : 0);
+            };
             switch (sort) {
             case 1:
                 return cmp(a.name, b.name);
@@ -109,7 +111,8 @@ namespace perlin::screen {
             return desc ? c > 0 : c < 0;
         });
         std::string selected;
-        if (deps.title.replaySelected >= 0 && deps.title.replaySelected < static_cast<int>(deps.title.replays.size()))
+        if (deps.title.replaySelected >= 0 &&
+            deps.title.replaySelected < static_cast<int>(deps.title.replays.size()))
             selected = deps.title.replays[static_cast<size_t>(deps.title.replaySelected)].file;
         deps.title.replays = std::move(list);
         deps.title.replaySelected = -1;
@@ -148,7 +151,8 @@ namespace perlin::screen {
     bool ReplayLibrary::Click(const std::string& hover) {
         const auto now = Clock::now();
         const auto selectedEntry = [&]() -> const ui::ReplayEntry* {
-            if (deps.title.replaySelected < 0 || deps.title.replaySelected >= static_cast<int>(deps.title.replays.size()))
+            if (deps.title.replaySelected < 0 ||
+                deps.title.replaySelected >= static_cast<int>(deps.title.replays.size()))
                 return nullptr;
             return &deps.title.replays[static_cast<size_t>(deps.title.replaySelected)];
         };

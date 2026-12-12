@@ -16,7 +16,9 @@ namespace perlin::screen {
         std::mutex mutex;
         std::string authPath, error;
         bool ready = false;
-        struct Cape { std::string file, id, name; };
+        struct Cape {
+            std::string file, id, name;
+        };
         std::vector<Cape> capes;
         std::string activeId, uploadedSkin, baseCape;
     };

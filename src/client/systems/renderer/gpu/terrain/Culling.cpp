@@ -26,17 +26,19 @@ namespace perlin::gpu {
     extern const unsigned char kTerrainGraphDxil[];
     extern const size_t kTerrainGraphDxilSize;
 
-using namespace terrain;
+    using namespace terrain;
     namespace {
         constexpr uint32_t kFlagLod = 1u;
         constexpr uint32_t kOptFaces = 1u, kOptCave = 2u, kOptHiz = 4u, kOptReuseCoarse = 32u;
         constexpr float kFaceMargin = 0.5f;
-}
+    }
     void GpuTerrain::TryWorkGraph() {
         static const bool wanted = PERLIN_ENV("PERLIN_WORK_GRAPHS") != nullptr;
         if (!wanted)
             return;
-        const auto say = [](const char* what) { std::fprintf(stderr, "[workgraph] %s\n", what); };
+        const auto say = [](const char* what) {
+            std::fprintf(stderr, "[workgraph] %s\n", what);
+        };
         if (gpu->Api() != conduit::api::d3d12)
             return say("off: work graphs need the Direct3D 12 renderer");
         if (!gpu->Caps().features.work_graphs)
@@ -84,14 +86,15 @@ using namespace terrain;
                 size *= 2;
             Drop(*gpu, chunkTable);
             chunkTable = MakeBuffer(*gpu, uint64_t{size} * sizeof(ChunkRow),
-                                    conduit::buffer_usage::storage | conduit::buffer_usage::copy_dst, sizeof(ChunkRow),
-                                    "terrain chunk table");
+                                    conduit::buffer_usage::storage | conduit::buffer_usage::copy_dst,
+                                    sizeof(ChunkRow), "terrain chunk table");
             chunkTableCapacity = size;
             groupsDirty = true;
         }
         chunkRows = static_cast<uint32_t>(rows.size());
         if (!rows.empty())
-            gpu->WriteBuffer(chunkTable, conduit::state::shader_read_other, 0, rows.data(), rows.size() * sizeof(ChunkRow));
+            gpu->WriteBuffer(chunkTable, conduit::state::shader_read_other, 0, rows.data(),
+                             rows.size() * sizeof(ChunkRow));
         chunkTableDirty = false;
     }
 
@@ -100,7 +103,8 @@ using namespace terrain;
         occlusionProbe.Reset();
         // The next GPU frame rebuilds from the authoritative mesh store;
         // do not accumulate an unbounded edit history while CPU selection runs.
-        if (!meshes) return;
+        if (!meshes)
+            return;
         meshes->TrackChanges(true);
         resync = true;
         cacheValid = false;
@@ -117,24 +121,31 @@ using namespace terrain;
         const auto api = gpu->Api();
         // Native Vulkan and DX12 support signed baseVertex in indirect draws.
         // The null backend uses the same layout for integration tests.
-        localIndices = (api == conduit::api::d3d12 || api == conduit::api::vulkan || api == conduit::api::none)
-                       && !meshes->Empty() && meshes->EnsureLocalPattern();
+        localIndices =
+            (api == conduit::api::d3d12 || api == conduit::api::vulkan || api == conduit::api::none) &&
+            !meshes->Empty() && meshes->EnsureLocalPattern();
         stats.uploadedRecords = stats.rebuiltChunks = stats.hizDispatches = stats.hizGroupBuilds = 0;
         if (hizGroup && hizGroupTextureEpoch != gpu->TextureLifetimeEpoch())
             ReleaseHizGroup();
-        if (resync || layoutDirty || groupsDirty || currentCull.meshEpoch != meshes->MeshEpoch()) cacheValid = false;
+        if (resync || layoutDirty || groupsDirty || currentCull.meshEpoch != meshes->MeshEpoch())
+            cacheValid = false;
         SyncChunks();
         if (!ready)
             return false;
-        if (highWater > recordCapacity && !EnsureRecordCapacity(highWater)) { ready = false; return false; }
+        if (highWater > recordCapacity && !EnsureRecordCapacity(highWater)) {
+            ready = false;
+            return false;
+        }
         const bool trim = std::exchange(trimRequested, false);
         if (ShouldCompactRecords(highWater, liveRecords, trim) || (trim && !caveFree.empty())) {
             CompactRecords();
-            if (!ready) return false;
+            if (!ready)
+                return false;
         }
         if (trim) {
             if (!EnsureRecordCapacity(highWater, true) || !EnsureCaveCapacity(caveHigh, true)) {
-                ready = false; return false;
+                ready = false;
+                return false;
             }
             layoutDirty = true;
         }
@@ -147,11 +158,13 @@ using namespace terrain;
                     to = std::max(to, b);
                     continue;
                 }
-                if (from < highWater) UploadRange(from, std::min(to, highWater) - from);
+                if (from < highWater)
+                    UploadRange(from, std::min(to, highWater) - from);
                 from = a;
                 to = b;
             }
-            if (from < highWater) UploadRange(from, std::min(to, highWater) - from);
+            if (from < highWater)
+                UploadRange(from, std::min(to, highWater) - from);
             dirtyRanges.clear();
         }
         const uint32_t hardwareLimit = gpu->Caps().limits.max_indirect_draw_count;
@@ -159,15 +172,20 @@ using namespace terrain;
             bucketNeed.size() != bucketCount) {
             // Validate before growing an allocation. Stable layouts already
             // check the same hardware limit together with capacity below.
-            if (std::ranges::any_of(bucketNeed, [&](uint32_t n) { return n > hardwareLimit; })) return false;
+            if (std::ranges::any_of(bucketNeed, [&](uint32_t n) {
+                    return n > hardwareLimit;
+                }))
+                return false;
             Layout();
         }
-        if (!ready || !commandsEarly || !commandsLate || !commandsShadow) return false;
+        if (!ready || !commandsEarly || !commandsLate || !commandsShadow)
+            return false;
         // Counted draws cannot be split blindly: their count is a single GPU value.
         // Fall back to CPU selection rather than clamp away visible geometry.
         const uint32_t limit = hardwareLimit;
         for (uint32_t b = 0; b < bucketCount; ++b)
-            if (!submission::CountFits(bucketNeed[b], bucketCap[b], limit)) return false;
+            if (!submission::CountFits(bucketNeed[b], bucketCap[b], limit))
+                return false;
         if (graphPipeline && chunkTableDirty)
             UploadChunkTable();
         if (in.caveCulling && caveBuilt != meshes->CaveEpoch()) {
@@ -180,13 +198,18 @@ using namespace terrain;
             TerrainProbeKey key;
             std::memcpy(key.planes.data(), in.frustum.planes, sizeof(in.frustum.planes));
             std::copy_n(in.camera, 3, key.camera.begin());
-            key.meshEpoch = meshes->MeshEpoch(); key.caveEpoch = meshes->CaveEpoch();
-            key.radius = in.cullRadius; key.faces = in.faceCull; key.cave = in.caveCulling;
+            key.meshEpoch = meshes->MeshEpoch();
+            key.caveEpoch = meshes->CaveEpoch();
+            key.radius = in.cullRadius;
+            key.faces = in.faceCull;
+            key.cave = in.caveCulling;
             if (occlusionProbe.NeedsProbe(key))
                 candidateIndices = RunReference(in, in.faceCull, false).indices;
-        } else occlusionProbe.Reset();
-        const bool worthwhile = !in.adaptiveOcclusion || TerrainOcclusionWorthwhile(true, heuristicOcclusion,
-            candidateIndices, in.depthWidth, in.depthHeight);
+        } else
+            occlusionProbe.Reset();
+        const bool worthwhile =
+            !in.adaptiveOcclusion || TerrainOcclusionWorthwhile(true, heuristicOcclusion, candidateIndices,
+                                                                in.depthWidth, in.depthHeight);
         heuristicOcclusion = worthwhile;
         const bool eligible = in.occlusion && in.depthWidth >= 8 && in.depthHeight >= 8;
         OcclusionScene scene;
@@ -195,14 +218,19 @@ using namespace terrain;
                 for (int row = 0; row < 4; ++row)
                     scene.clip[col * 4 + row] = in.clipFromWorld[col][row];
             std::copy_n(in.camera, 3, scene.camera.begin());
-            scene.meshEpoch = meshes->MeshEpoch(); scene.caveEpoch = meshes->CaveEpoch();
-            scene.width = in.depthWidth; scene.height = in.depthHeight;
-            scene.radius = in.cullRadius; scene.faces = in.faceCull; scene.cave = in.caveCulling;
+            scene.meshEpoch = meshes->MeshEpoch();
+            scene.caveEpoch = meshes->CaveEpoch();
+            scene.width = in.depthWidth;
+            scene.height = in.depthHeight;
+            scene.radius = in.cullRadius;
+            scene.faces = in.faceCull;
+            scene.cave = in.caveCulling;
         }
-        const bool selected = occlusionTuner.Select(scene, eligible && in.measureOcclusion && worthwhile,
-                                                    worthwhile);
+        const bool selected =
+            occlusionTuner.Select(scene, eligible && in.measureOcclusion && worthwhile, worthwhile);
         occluding = eligible && selected && EnsureHiz(in.depthWidth, in.depthHeight);
-        if (eligible && selected && !occluding) occlusionTuner.Reset();
+        if (eligible && selected && !occluding)
+            occlusionTuner.Reset();
         if (in.adaptiveOcclusion && in.occlusion && (!occlusionReported || occluding != occlusionActive)) {
             Log("render", "adaptive occlusion {} ({} candidate indices, {}x{} depth)",
                 occluding ? "active" : "inactive", candidateIndices, in.depthWidth, in.depthHeight);
@@ -211,8 +239,8 @@ using namespace terrain;
         occlusionActive = occluding;
         // One extra counted draw per occupied solid page is worthwhile only
         // once there are enough records to create significant depth overdraw.
-        nearFirst = highWater >= 512 && (api == conduit::api::d3d12 || api == conduit::api::vulkan ||
-                                       api == conduit::api::none);
+        nearFirst = highWater >= 512 &&
+                    (api == conduit::api::d3d12 || api == conduit::api::vulkan || api == conduit::api::none);
         // Skip near/far submissions that cannot receive a command this frame.
         if (nearFirst)
             nearPlan.Build(std::span<const Record>(mirror.data(), std::min<size_t>(highWater, mirror.size())),
@@ -274,15 +302,19 @@ using namespace terrain;
 
     bool GpuTerrain::TryRecordEarlyAsync() {
         if (!prepared || (cacheValid && !occluding && !shadowPending && currentCull == cachedCull) ||
-            graphPipeline || frameSlot >= paramBuffers.size()) return false;
+            graphPipeline || frameSlot >= paramBuffers.size())
+            return false;
         // Include every storage resource bound to the cull shader, even those
         // only used by the later occlusion or shadow phases. The frame chain
         // orders early compute after the previous graphics/late cull and before
         // the current indirect consumers. Never duplicate visibility history.
-        const std::array resources{recordBuffer, bucketBuffer, caveBuffer, visibility,
-            commandsEarly, commandsLate, counts, hiz, paramBuffers[frameSlot], chunkTable, commandsShadow};
+        const std::array resources{recordBuffer, bucketBuffer,  caveBuffer,
+                                   visibility,   commandsEarly, commandsLate,
+                                   counts,       hiz,           paramBuffers[frameSlot],
+                                   chunkTable,   commandsShadow};
         auto* list = gpu->AcquireTerrainCompute(resources, highWater);
-        if (!list) return false;
+        if (!list)
+            return false;
         RecordEarly(*list);
         return gpu->SubmitTerrainCompute(*list);
     }
@@ -356,7 +388,8 @@ using namespace terrain;
         // stay in indirect_argument state and subsequent graphics submissions
         // are ordered. Shadow/HiZ passes may mutate the same buffers.
         cacheValid = prepared && !occluding && !shadowPending && (earlyRecorded || reusedEarly);
-        if (cacheValid) cachedCull = currentCull;
+        if (cacheValid)
+            cachedCull = currentCull;
     }
 
     void GpuTerrain::RecordLate(conduit::command_list& list, conduit::texture_handle depth) {
@@ -374,8 +407,8 @@ using namespace terrain;
                 for (uint32_t level = 0; level < hizLevels;) {
                     const uint32_t dw = std::max(1u, (sw + 1) / 2), dh = std::max(1u, (sh + 1) / 2);
                     const uint32_t batch = std::min(4u, hizLevels - level);
-                    HizPush push{sw, sh, dw, dh, level ? hizOffsets[level - 1] : 0u,
-                                 level == 0 ? 1u : 0u, batch, 0, {}};
+                    HizPush push{sw,    sh, dw, dh, level ? hizOffsets[level - 1] : 0u, level == 0 ? 1u : 0u,
+                                 batch, 0,  {}};
                     std::copy_n(hizOffsets.data() + level, batch, push.dstOffsets);
                     list.push_constants(&push, sizeof push);
                     list.dispatch((dw + 7) / 8, (dh + 7) / 8, 1);
@@ -450,7 +483,8 @@ using namespace terrain;
                     continue;
                 Draw d;
                 d.page = b / static_cast<uint32_t>(kLayers.size());
-                d.commandOffset = (uint64_t{bucketBase[b]} + (nearStream ? commandCapacity : 0u)) * kCommandBytes;
+                d.commandOffset =
+                    (uint64_t{bucketBase[b]} + (nearStream ? commandCapacity : 0u)) * kCommandBytes;
                 d.maxDraws = submission::DrawBound(bucketNeed[b], bucketCap[b]);
                 d.countOffset = (uint64_t{nearStream ? 3u * bucketCount : late ? bucketCount : 0u} + b) * 4;
                 out.push_back(d);
@@ -458,11 +492,13 @@ using namespace terrain;
         };
         // All near opaque pages precede all far pages. Cutout and late
         // streams retain their original ordering and counter layout.
-        if (split) append(true);
+        if (split)
+            append(true);
         append(false);
     }
 
-    GpuTerrain::Reference GpuTerrain::RunReference(const FrameInput& in, bool faces, bool countCommands) const {
+    GpuTerrain::Reference GpuTerrain::RunReference(const FrameInput& in, bool faces,
+                                                   bool countCommands) const {
         Reference out;
         std::vector<uint32_t> fallback;
         std::span<const uint32_t> bySlot;
@@ -475,9 +511,11 @@ using namespace terrain;
                 // Standalone/debug callers may query before Prepare.
                 fallback.assign(caveHigh, ~0u);
                 for (const auto& [key, e] : entries) {
-                    if (key.lod || e.caveSlot >= fallback.size()) continue;
+                    if (key.lod || e.caveSlot >= fallback.size())
+                        continue;
                     const auto c = meshes->ChunkMap().find(key.key);
-                    if (c != meshes->ChunkMap().end()) fallback[e.caveSlot] = c->second.secVis;
+                    if (c != meshes->ChunkMap().end())
+                        fallback[e.caveSlot] = c->second.secVis;
                 }
                 bySlot = fallback;
             }
@@ -492,7 +530,8 @@ using namespace terrain;
                 if (!InJavaViewDistance(camX, camZ, r.chunkX, r.chunkZ, in.cullRadius))
                     continue;
             }
-            if (in.caveCulling && r.caveSlot < bySlot.size() && r.caveBit < 32 && !(bySlot[r.caveSlot] & (1u << r.caveBit)))
+            if (in.caveCulling && r.caveSlot < bySlot.size() && r.caveBit < 32 &&
+                !(bySlot[r.caveSlot] & (1u << r.caveBit)))
                 continue;
             if (!in.frustum.Visible(r.minX, r.minY, r.minZ, r.maxX, r.maxY, r.maxZ))
                 continue;
@@ -502,7 +541,8 @@ using namespace terrain;
                 if (!visible || (TerrainRecordMask(r.flags) & mask) != TerrainRecordMask(r.flags)) {
                     visible = 0;
                     for (uint32_t g = 0; g < kFaceGroups; ++g)
-                        if (mask & (1u << g)) visible += r.faces[g];
+                        if (mask & (1u << g))
+                            visible += r.faces[g];
                 }
                 out.indices += visible;
                 out.sections += visible != 0;

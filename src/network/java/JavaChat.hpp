@@ -82,8 +82,9 @@ namespace perlin::java {
         if (!value->IsString())
             return inherited;
         const auto& s = value->string;
-        if (s.empty() || s.size() > 4096 ||
-            std::ranges::any_of(s, [](unsigned char c) { return c < 32 || c == 127; }))
+        if (s.empty() || s.size() > 4096 || std::ranges::any_of(s, [](unsigned char c) {
+                return c < 32 || c == 127;
+            }))
             return {};
         if (kind->string == "open_url" && (s.starts_with("https://") || s.starts_with("http://")) &&
             !s.contains(' '))

@@ -88,7 +88,9 @@ namespace perlin::entity {
             if (e.vehicleUid != 0)
                 ridden.insert(e.vehicleUid);
         // Most frames have no mounted actors. Do not allocate an index in that case.
-        if (std::ranges::none_of(entities, [](const Entity& e) { return e.vehicleUid != 0; }))
+        if (std::ranges::none_of(entities, [](const Entity& e) {
+                return e.vehicleUid != 0;
+            }))
             return;
         std::unordered_map<int64_t, size_t> byUid;
         byUid.reserve(entities.size());
@@ -261,7 +263,9 @@ namespace perlin::entity {
             }
             if (const auto geometry = skinGeometry.find(serial); geometry != skinGeometry.end()) {
                 if (geometry->second)
-                    geometry->second->ForEach([&](const auto& g) { ForgetSkinGeometry(&g); });
+                    geometry->second->ForEach([&](const auto& g) {
+                        ForgetSkinGeometry(&g);
+                    });
                 skinGeometry.erase(geometry);
             }
             if (const auto geometry = voxelGeometry.find(serial); geometry != voxelGeometry.end()) {
@@ -276,8 +280,6 @@ namespace perlin::entity {
         ClearCaches();
         renderer = nullptr;
     }
-
-
 
     uint32_t EntityRenderer::TextureFor(const Entity& e, const std::string& key) {
         if (e.isPlayer && e.skin) {
@@ -618,7 +620,9 @@ namespace perlin::entity {
             considered++;
         }
         const bool modelHidden = e.HiddenByMetadata();
-        const auto equipped = [](const auto& item) { return !item.empty() && item != "minecraft:air"; };
+        const auto equipped = [](const auto& item) {
+            return !item.empty() && item != "minecraft:air";
+        };
         const bool hasEquipment = modelHidden && (equipped(e.mainHand) || equipped(e.offHand) ||
                                                   std::ranges::any_of(e.armor, equipped));
         // The layer renderer hides the body but still draws armor and held items.

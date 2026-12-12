@@ -19,7 +19,7 @@
 #include <limits>
 namespace perlin::gpu {
     using namespace conduit;
-using namespace upload;
+    using namespace upload;
     bool Gpu::ScatterSupported() {
         if (!device)
             return false; // decided once a device exists; Shutdown resets the decision
@@ -114,8 +114,9 @@ using namespace upload;
         const ScatterWrite w{texture.value, mip, layer, x, y, width, height, scatterTexels.size()};
         if (eligible) {
             // Stores of one dispatch are unordered; overlapping writes keep their order as copies.
-            const bool overlaps = std::ranges::any_of(
-                scatterWrites, [&](const ScatterWrite& other) { return ScatterWritesOverlap(w, other); });
+            const bool overlaps = std::ranges::any_of(scatterWrites, [&](const ScatterWrite& other) {
+                return ScatterWritesOverlap(w, other);
+            });
             if (overlaps) {
                 DemoteScatter(texture.value);
                 eligible = false;
@@ -213,7 +214,9 @@ using namespace upload;
         toRead.clear();
         for (const ScatterStaged& s : scatterStaged) {
             const texture_handle t{s.batch.texture};
-            if (std::ranges::any_of(toWrite, [&](const texture_barrier& b) { return b.texture == t; }))
+            if (std::ranges::any_of(toWrite, [&](const texture_barrier& b) {
+                    return b.texture == t;
+                }))
                 continue;
             texture_barrier b{};
             b.texture = t;
@@ -252,35 +255,41 @@ namespace perlin::gpu {
         for (size_t i = 0; i < textures.size(); ++i) {
             const texture_desc* td = textures[i] ? device->get_desc(textures[i]) : nullptr;
             if (!td || td->format != format::rgba8_unorm || td->depth_or_layers != 1 || td->samples != 1 ||
-                !ui_texture::PackedBytes(td->width, td->height, td->mips)) continue;
+                !ui_texture::PackedBytes(td->width, td->height, td->mips))
+                continue;
             for (uint32_t mip = 0; mip < td->mips; ++mip) {
                 buffer_texture_copy c{};
                 c.mip = mip;
                 c.width = ui_texture::MipExtent(td->width, mip);
                 c.height = ui_texture::MipExtent(td->height, mip);
                 const auto pitch = AlignUp(uint64_t{c.width} * 4, pitchAlign);
-                if (pitch > UINT32_MAX) return out;
+                if (pitch > UINT32_MAX)
+                    return out;
                 c.buffer_row_pitch = static_cast<uint32_t>(pitch);
                 total = AlignUp(total, offsetAlign);
                 c.buffer_offset = total;
                 const uint64_t bytes = pitch * c.height;
-                if (bytes > UINT64_MAX - total) return out;
+                if (bytes > UINT64_MAX - total)
+                    return out;
                 total += bytes;
                 copies[i].push_back(c);
             }
         }
-        if (!total) return out;
+        if (!total)
+            return out;
         buffer_desc bd;
         bd.size = total;
         bd.usage = buffer_usage::copy_dst;
         bd.memory = memory_class::readback;
         bd.name = "texture snapshot";
         const buffer_handle readback = device->create_buffer(bd);
-        if (!readback) return out;
+        if (!readback)
+            return out;
         command_list* list = device->acquire_command_list(queue_type::graphics);
         Flush(*list);
         for (size_t i = 0; i < textures.size(); ++i) {
-            if (copies[i].empty()) continue;
+            if (copies[i].empty())
+                continue;
             const state resting = StateOf(textures[i]);
             Transition(*list, textures[i], state::copy_src);
             list->copy_texture_to_buffer(readback, textures[i], copies[i]);
@@ -292,14 +301,17 @@ namespace perlin::gpu {
         device->invalidate(readback, 0, total);
         if (const uint8_t* mapped = device->map(readback)) {
             for (size_t i = 0; i < textures.size(); ++i) {
-                if (copies[i].empty()) continue;
+                if (copies[i].empty())
+                    continue;
                 const auto& base = copies[i].front();
-                out[i].resize(ui_texture::PackedBytes(base.width, base.height, static_cast<uint32_t>(copies[i].size())));
+                out[i].resize(ui_texture::PackedBytes(base.width, base.height,
+                                                      static_cast<uint32_t>(copies[i].size())));
                 size_t offset = 0;
                 for (const auto& c : copies[i]) {
                     const size_t row = static_cast<size_t>(c.width) * 4;
                     for (uint32_t y = 0; y < c.height; ++y) {
-                        std::memcpy(out[i].data() + offset, mapped + c.buffer_offset + uint64_t{c.buffer_row_pitch} * y, row);
+                        std::memcpy(out[i].data() + offset,
+                                    mapped + c.buffer_offset + uint64_t{c.buffer_row_pitch} * y, row);
                         offset += row;
                     }
                 }

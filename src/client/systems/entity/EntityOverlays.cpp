@@ -231,9 +231,11 @@ namespace perlin::entity {
             }
         for (auto& v : c) {
             std::ranges::sort(v);
-            v.erase(
-                std::unique(v.begin(), v.end(), [](double x, double y) { return std::fabs(x - y) < 1e-6; }),
-                v.end());
+            v.erase(std::unique(v.begin(), v.end(),
+                                [](double x, double y) {
+                                    return std::fabs(x - y) < 1e-6;
+                                }),
+                    v.end());
         }
         const int n[3] = {static_cast<int>(c[0].size()) - 1, static_cast<int>(c[1].size()) - 1,
                           static_cast<int>(c[2].size()) - 1};

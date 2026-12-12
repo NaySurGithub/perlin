@@ -20,8 +20,7 @@ namespace perlin::ui {
 
     bool LooksLikeBan(const std::string& text);
 
-    SceneDoc BuildDisconnectScreen(const DisconnectScreenText& text, int guiW,
-                                   int guiH);
+    SceneDoc BuildDisconnectScreen(const DisconnectScreenText& text, int guiW, int guiH);
 }
 
 namespace perlin::screen {

@@ -150,8 +150,10 @@ namespace perlin::gpu {
         }
     }
 
-    void JavaPack::CopyDepth(conduit::command_list& list, conduit::texture_handle src, conduit::texture_handle dst) {
-        if (src == dst) return;
+    void JavaPack::CopyDepth(conduit::command_list& list, conduit::texture_handle src,
+                             conduit::texture_handle dst) {
+        if (src == dst)
+            return;
         gpu.Transition(list, src, conduit::state::copy_src);
         gpu.Transition(list, dst, conduit::state::copy_dst);
         conduit::texture_copy c;
@@ -203,12 +205,15 @@ namespace perlin::gpu {
     namespace {
         class CpuTimer {
         public:
-            CpuTimer(double& sink, const bool& enabled) : sink(sink), enabled(enabled), start(std::chrono::steady_clock::now()) {}
+            CpuTimer(double& sink, const bool& enabled)
+                : sink(sink), enabled(enabled), start(std::chrono::steady_clock::now()) {}
             CpuTimer(const CpuTimer&) = delete;
             CpuTimer& operator=(const CpuTimer&) = delete;
             ~CpuTimer() {
                 if (enabled)
-                    sink += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+                    sink +=
+                        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start)
+                            .count();
             }
 
         private:
@@ -228,7 +233,8 @@ namespace perlin::gpu {
         const uint32_t iw = std::max(1u, static_cast<uint32_t>(static_cast<float>(out.width) * scale));
         const uint32_t ih = std::max(1u, static_cast<uint32_t>(static_cast<float>(out.height) * scale));
         if (width != iw || height != ih || !depth[0]) {
-            if (gpu.Api() != conduit::api::webgpu) gpu.Dev().wait_idle();
+            if (gpu.Api() != conduit::api::webgpu)
+                gpu.Dev().wait_idle();
             DestroyTargets();
             if (!CreateTargets(iw, ih)) {
                 lastError = "could not create the shader pack's render targets";
@@ -319,8 +325,9 @@ namespace perlin::gpu {
         RunChain(list, "deferred");
         GpuMark(list, "translucent");
         DrawTranslucent(list);
-        DrawExternal(list, {K::EntityTranslucent, K::BlockTranslucent, K::ParticleTranslucent, K::Clouds, K::Weather},
-                     false);
+        DrawExternal(
+            list, {K::EntityTranslucent, K::BlockTranslucent, K::ParticleTranslucent, K::Clouds, K::Weather},
+            false);
         DrawExternal(list, {K::HandTranslucent}, false);
         RunChain(list, "composite");
     }
@@ -385,7 +392,8 @@ namespace perlin::gpu {
 
         GpuMark(list, "final");
         const char* debugTex = DebugTexture();
-        const bool finished = !debugTex && instance->ProgramExists("final") && RunPass(list, "final", true, out);
+        const bool finished =
+            !debugTex && instance->ProgramExists("final") && RunPass(list, "final", true, out);
         if (!finished && !CopyColorToOutput(list, out, debugTex))
             return false;
         GpuMark(list, "depth to engine");
@@ -446,7 +454,8 @@ namespace perlin::gpu {
             }
             std::sort(rows.rbegin(), rows.rend());
             std::string line = "gpu ms per frame: total " + std::to_string(total).substr(0, 5) +
-                               " (cpu recording " + std::to_string(timing.cpuMs / timing.frames).substr(0, 5) + " ms)";
+                               " (cpu recording " +
+                               std::to_string(timing.cpuMs / timing.frames).substr(0, 5) + " ms)";
             timing.cpuMs = 0;
             for (const auto& [ms, n] : rows)
                 line += ", " + n + " " + std::to_string(ms).substr(0, 5);
@@ -488,7 +497,7 @@ namespace perlin::gpu {
         GpuMark(list, "end");
         std::vector<std::string>& names = timing.names[timing.slot];
         list.resolve_queries(timing.queries, timing.slot * kTimerMarks, static_cast<uint32_t>(names.size()),
-                            timing.readback[timing.slot], 0);
+                             timing.readback[timing.slot], 0);
     }
 
 }

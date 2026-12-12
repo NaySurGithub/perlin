@@ -86,7 +86,10 @@ static void Anvil() {
 
 static void Beacon() {
     auto none = BeaconButtons(0, 0, 0);
-    Check(none.size() == 6 && std::ranges::none_of(none, [](const BeaconButton& b) { return b.enabled; }),
+    Check(none.size() == 6 && std::ranges::none_of(none,
+                                                   [](const BeaconButton& b) {
+                                                       return b.enabled;
+                                                   }),
           "level 0 disables every power");
     auto full = BeaconButtons(4, 1, 1);
     Check(full.size() == 7, "the primary upgrade button appears with a primary");
@@ -201,15 +204,23 @@ static void Placement() {
     set(5, 64, 0, 81);
     Check(!rules::CanPlaceAt(63, 4, 64, 0, 1, get), "no signs beside cactus");
     Check(rules::CanPlaceAt(175, 0, 64, 5, 1,
-                            [&](int x, int y, int z) { return y == 63 ? uint16_t(2 << 4) : get(x, y, z); }),
+                            [&](int x, int y, int z) {
+                                return y == 63 ? uint16_t(2 << 4) : get(x, y, z);
+                            }),
           "double plant on grass under air");
-    Check(
-        rules::CanPlaceAt(
-            39, 9, 64, 9, 1, [&](int, int y, int) { return y == 63 ? uint16_t(1 << 4) : uint16_t(0); }, 4) &&
-            !rules::CanPlaceAt(
-                39, 9, 64, 9, 1, [&](int, int y, int) { return y == 63 ? uint16_t(1 << 4) : uint16_t(0); },
-                15),
-        "mushrooms need light below 13 off mycelium");
+    Check(rules::CanPlaceAt(
+              39, 9, 64, 9, 1,
+              [&](int, int y, int) {
+                  return y == 63 ? uint16_t(1 << 4) : uint16_t(0);
+              },
+              4) &&
+              !rules::CanPlaceAt(
+                  39, 9, 64, 9, 1,
+                  [&](int, int y, int) {
+                      return y == 63 ? uint16_t(1 << 4) : uint16_t(0);
+                  },
+                  15),
+          "mushrooms need light below 13 off mycelium");
     Check(rules::BlockActivates(63 << 4, -1, 0, true, false), "signs activate on the client");
     Check(!rules::BlockActivates(137 << 4, -1, 0, true, false) &&
               rules::BlockActivates(137 << 4, -1, 0, true, true, true) &&

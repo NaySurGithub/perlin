@@ -154,7 +154,9 @@ static void TestSkins() {
     CHECK(LoadSkinConfig(cfg, out, err) && out.skinWidth == 64 && out.skinHeight == 64);
     const std::vector<unsigned char> legacy = Gradient(64, 32);
     CHECK(std::memcmp(out.skinRgba.data(), legacy.data(), legacy.size()) == 0);
-    auto pixel = [&](int px, int py) { return &out.skinRgba[(static_cast<size_t>(py) * 64 + px) * 4]; };
+    auto pixel = [&](int px, int py) {
+        return &out.skinRgba[(static_cast<size_t>(py) * 64 + px) * 4];
+    };
     CHECK(std::memcmp(pixel(23, 48), &legacy[(16 * 64 + 4) * 4], 4) == 0);
     CHECK(std::memcmp(pixel(20, 48), &legacy[(16 * 64 + 7) * 4], 4) == 0);
     CHECK(std::memcmp(pixel(39, 52), &legacy[(20 * 64 + 44) * 4], 4) == 0);
@@ -294,8 +296,7 @@ static void TestFlow() {
         CHECK(mock.chainKey == id.PublicKeyB64() && mock.lastPublicKeyForToken == id.PublicKeyB64());
         for (const char* path :
              {"/login.live.com/oauth20_connect.srf", "/sisu.xboxlive.com/authorize",
-              "/device.auth.xboxlive.com/device/authenticate",
-              "/20ca2.playfabapi.com/Client/LoginWithXbox",
+              "/device.auth.xboxlive.com/device/authenticate", "/20ca2.playfabapi.com/Client/LoginWithXbox",
               "/authorization.franchise.minecraft-services.net/api/v1.0/session/start",
               "/authorization.franchise.minecraft-services.net/api/v1.0/multiplayer/session/start",
               "/multiplayer.minecraft.net/authentication"})
@@ -311,7 +312,11 @@ static void TestFlow() {
         xbox::Account again(cache);
         CHECK(again.HasSavedLogin());
         bool prompted = false;
-        CHECK(again.SignIn([&](const std::string&, const std::string&) { prompted = true; }, err));
+        CHECK(again.SignIn(
+            [&](const std::string&, const std::string&) {
+                prompted = true;
+            },
+            err));
         CHECK(!prompted && mock.refreshes == 0 && mock.sisuCalls == 1);
         xbox::Credentials creds;
         CHECK(again.LoginMinecraft(id.PublicKeyB64(), "1.26.52", creds, err));
@@ -338,7 +343,11 @@ static void TestFlow() {
         }
         xbox::Account stale(cache);
         bool prompted = false;
-        CHECK(stale.SignIn([&](const std::string&, const std::string&) { prompted = true; }, err));
+        CHECK(stale.SignIn(
+            [&](const std::string&, const std::string&) {
+                prompted = true;
+            },
+            err));
         CHECK(prompted);
     }
 
@@ -361,7 +370,9 @@ static void TestCipher() {
     const auto c1 = c.Encrypt(Bytes(std::string(1, '\0') + "hello batch one"));
     const auto c2 =
         c.Encrypt(Bytes(std::string(1, '\xff') + "second, a bit longer batch payload 0123456789"));
-    auto hex = [](const std::vector<uint8_t>& v) { return Hex(std::string(v.begin(), v.end())); };
+    auto hex = [](const std::vector<uint8_t>& v) {
+        return Hex(std::string(v.begin(), v.end()));
+    };
     CHECK(hex(c1) == "25a37bff9dee666daffeaccc2c7e64266bbb1932258d960a");
     CHECK(hex(c2) == "1af35bde0ebdaf1b7a7ee4e3a170dd667f3d8ce6ff53da4f8b55e345df65c4ae2805f4af9394dddfab0d101"
                      "ab1fd445ecdadd4d09d94");

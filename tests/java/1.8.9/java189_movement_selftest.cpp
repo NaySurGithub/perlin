@@ -23,8 +23,12 @@ struct Terrain : World {
     std::map<std::array<int, 3>, uint16_t> blocks;
     bool ground = true, walls = false, limited = false;
     std::vector<Box> entities;
-    bool CollisionChunkReady(int x, int) const override { return !limited || x < 1; }
-    const std::vector<Box>* CollisionEntityBoxes() const override { return &entities; }
+    bool CollisionChunkReady(int x, int) const override {
+        return !limited || x < 1;
+    }
+    const std::vector<Box>* CollisionEntityBoxes() const override {
+        return &entities;
+    }
     uint16_t Raw(int x, int y, int z) const {
         if (auto i = blocks.find({x, y, z}); i != blocks.end())
             return i->second;
@@ -35,7 +39,9 @@ struct Terrain : World {
         return 0;
     }
     BlockShape Query(int x, int y, int z) const override {
-        return LegacyCollision(Raw(x, y, z), x, y, z, [&](int a, int b, int c) { return Raw(a, b, c); });
+        return LegacyCollision(Raw(x, y, z), x, y, z, [&](int a, int b, int c) {
+            return Raw(a, b, c);
+        });
     }
 };
 static State Player(double x = .5, double y = 1, double z = .5) {
@@ -52,7 +58,8 @@ int main() {
         State motion = Player();
         motion.jumpDelay = 4;
         ApplyVelocity(motion, {-0.25, 0.5, 0.125}, false);
-        Check(motion.vx == -0.25 && motion.vy == 0.5 && motion.vz == 0.125 && motion.onGround && motion.jumpDelay == 4,
+        Check(motion.vx == -0.25 && motion.vy == 0.5 && motion.vz == 0.125 && motion.onGround &&
+                  motion.jumpDelay == 4,
               "S12 replaces all three motion axes without touching contacts");
         ApplyVelocity(motion, {0.125, 0.25, -0.5}, true);
         Check(motion.vx == -0.125 && motion.vy == 0.75 && motion.vz == -0.375,
@@ -60,7 +67,8 @@ int main() {
         bool sprint = true;
         int duration = 347;
         ApplyAttackSlowdown(motion, sprint, duration);
-        Check(motion.vx == -0.125 * 0.6 && motion.vz == -0.375 * 0.6 && motion.vy == 0.75 && !sprint && !duration,
+        Check(motion.vx == -0.125 * 0.6 && motion.vz == -0.375 * 0.6 && motion.vy == 0.75 && !sprint &&
+                  !duration,
               "knockback attack slows only horizontal motion and resets sprint timer");
         ApplyPositionCorrection(motion, 10, 20, 30, 2);
         Check(motion.vx == 0 && motion.vy == 0.75 && motion.vz == 0 && motion.jumpDelay == 4,

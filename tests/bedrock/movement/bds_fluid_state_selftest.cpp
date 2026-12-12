@@ -32,7 +32,9 @@ struct Pool {
         values[entity & 0x7FF] = value;
         pages[page] = values;
     }
-    bool Contains(uint32_t entity) const { return EntityMembership{pages}.Contains(entity); }
+    bool Contains(uint32_t entity) const {
+        return EntityMembership{pages}.Contains(entity);
+    }
 };
 
 int main(int argc, char** argv) {
@@ -89,7 +91,9 @@ int main(int argc, char** argv) {
                     ++boatQueries;
                     return words[6] != 0;
                 },
-                [&] { return falling.Contains(words[0]); });
+                [&] {
+                    return falling.Contains(words[0]);
+                });
             const std::array<uint32_t, 8> actual{uint32_t(wasInWater),
                                                  std::bit_cast<uint32_t>(fall),
                                                  uint32_t(splash.has_value()),

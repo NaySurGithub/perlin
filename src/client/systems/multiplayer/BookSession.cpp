@@ -92,7 +92,8 @@ namespace perlin {
 
     bool GameSession::BookOpen(uint64_t token) const {
         std::lock_guard lock(serverUi.mutex);
-        return serverUi.openBook && serverUi.openBook->original.token == token && serverUi.openBook->world == WorldSerial();
+        return serverUi.openBook && serverUi.openBook->original.token == token &&
+               serverUi.openBook->world == WorldSerial();
     }
 
     void GameSession::CancelBook(uint64_t token) {
@@ -105,7 +106,8 @@ namespace perlin {
         std::string command;
         {
             std::lock_guard lock(serverUi.mutex);
-            if (!serverUi.openBook || serverUi.openBook->original.token != token || serverUi.openBook->world != WorldSerial() ||
+            if (!serverUi.openBook || serverUi.openBook->original.token != token ||
+                serverUi.openBook->world != WorldSerial() ||
                 page >= serverUi.openBook->original.pages.size() || serverUi.openBook->original.editable ||
                 action >= serverUi.openBook->original.pages[page].actions.size())
                 return false;
@@ -118,7 +120,8 @@ namespace perlin {
         OpenBookState state;
         {
             std::lock_guard lock(serverUi.mutex);
-            if (!serverUi.openBook || serverUi.openBook->world != WorldSerial() || serverUi.openBook->original.token != document.token ||
+            if (!serverUi.openBook || serverUi.openBook->world != WorldSerial() ||
+                serverUi.openBook->original.token != document.token ||
                 !book::ValidEdit(serverUi.openBook->original, document, sign))
                 return false;
             state = *serverUi.openBook;

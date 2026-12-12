@@ -61,7 +61,9 @@ namespace perlin::screen {
             asset.sampleAt = now;
         }
 
-        const auto mb = [](uint64_t bytes) { return static_cast<double>(bytes) / (1024.0 * 1024.0); };
+        const auto mb = [](uint64_t bytes) {
+            return static_cast<double>(bytes) / (1024.0 * 1024.0);
+        };
         ui::DownloadScreenText t;
         t.title = "Downloading game assets";
         t.subtitle = "This only happens the first time Perlin starts.";

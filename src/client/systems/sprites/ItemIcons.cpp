@@ -54,8 +54,7 @@ namespace perlin::ui {
             const auto& dir = *layer;
             std::error_code ec;
             const fs::path base = fs::path(dir) / "textures";
-            for (fs::recursive_directory_iterator
-                     it(base, fs::directory_options::skip_permission_denied, ec),
+            for (fs::recursive_directory_iterator it(base, fs::directory_options::skip_permission_denied, ec),
                  end;
                  !ec && it != end; it.increment(ec)) {
                 if (!it->is_regular_file(ec))
@@ -76,7 +75,8 @@ namespace perlin::ui {
                     extSize = ext.size();
                 }
                 std::string rel = fs::relative(it->path(), dir, ec).generic_string();
-                if (ec || rel.size() < extSize) continue;
+                if (ec || rel.size() < extSize)
+                    continue;
                 rel.resize(rel.size() - extSize);
                 stemIndex.emplace(std::move(stem), std::move(rel));
             }
@@ -177,7 +177,8 @@ namespace perlin::ui {
         ItemSprite sprite;
         const size_t idEnd = key.find_first_of(";@!#");
         const std::string id = key.substr(0, idEnd);
-        const int aux = idEnd != std::string::npos && key[idEnd] == ';' ? std::atoi(key.c_str() + idEnd + 1) : 0;
+        const int aux =
+            idEnd != std::string::npos && key[idEnd] == ';' ? std::atoi(key.c_str() + idEnd + 1) : 0;
         const size_t atAt = key.find('@');
         const int64_t dye = atAt == std::string::npos
                                 ? -1
@@ -199,7 +200,8 @@ namespace perlin::ui {
                 sprite.ok = true;
                 sprite.w = sprite.h = atlas.width;
                 sprite.rgba.assign(atlas.pixels.begin() + static_cast<std::ptrdiff_t>(frameBytes * frame),
-                                   atlas.pixels.begin() + static_cast<std::ptrdiff_t>(frameBytes * (frame + 1)));
+                                   atlas.pixels.begin() +
+                                       static_cast<std::ptrdiff_t>(frameBytes * (frame + 1)));
                 auto inserted = items.emplace(key, std::move(sprite)).first;
                 return &inserted->second;
             }
@@ -213,7 +215,10 @@ namespace perlin::ui {
             for (const auto& icon : itemvisual::IconCandidates(id, custom.icon)) {
                 // FlatSprite normally also tries the short name. Do not let
                 // that fallback mask a valid namespaced atlas key.
-                if (FlatSprite(icon, aux, sprite, dye, icon)) { flat = true; break; }
+                if (FlatSprite(icon, aux, sprite, dye, icon)) {
+                    flat = true;
+                    break;
+                }
             }
         } else {
             flat = FlatSprite(name, aux, sprite, dye);
@@ -231,8 +236,10 @@ namespace perlin::ui {
         }
         if (!flat) {
             std::vector<std::string> stems;
-            if (customId) stems = itemvisual::IconCandidates(id, custom.icon);
-            else stems.push_back(name);
+            if (customId)
+                stems = itemvisual::IconCandidates(id, custom.icon);
+            else
+                stems.push_back(name);
             if (customItem && !custom.icon.empty()) {
                 const size_t slash = custom.icon.find_last_of('/');
                 if (slash != std::string::npos)
@@ -258,13 +265,15 @@ namespace perlin::ui {
                 const auto hash = static_cast<int32_t>(std::strtoul(key.c_str() + hashAt + 1, nullptr, 10));
                 if (blocks) {
                     const auto block = blocks->RuntimeBlockName(hash);
-                    if (block != "minecraft:air") blockIcon = block;
+                    if (block != "minecraft:air")
+                        blockIcon = block;
                 }
             }
         }
         if (!flat && blocks && blocks->Ready()) {
             const BlockAppearance* a = id.contains(':') ? blocks->LookByName(id) : nullptr;
-            if (!a && !blockIcon.empty()) a = blocks->LookByName(blockIcon);
+            if (!a && !blockIcon.empty())
+                a = blocks->LookByName(blockIcon);
             if (!a)
                 a = blocks->LookByName("minecraft:" + name);
             if (a) {
@@ -343,7 +352,8 @@ namespace perlin::ui {
                         sprite.ok = true;
                         sprite.block = false;
                         sprite.w = sprite.h = px;
-                        const bool useTop = javaTint || (a->shape == BlockAppearance::Shape::Flat && !carriedUsed);
+                        const bool useTop =
+                            javaTint || (a->shape == BlockAppearance::Shape::Flat && !carriedUsed);
                         sprite.rgba = useTop ? std::move(top) : std::move(side);
                     }
                 }
@@ -354,7 +364,8 @@ namespace perlin::ui {
             // Prefer real TNT faces from the active pack to a generic placeholder.
             Texture top, side;
             if (FindImage("textures/blocks/tnt_top", top) && FindImage("textures/blocks/tnt_side", side) &&
-                top.width > 0 && top.width == top.height && top.width == side.width && side.width == side.height) {
+                top.width > 0 && top.width == top.height && top.width == side.width &&
+                side.width == side.height) {
                 sprite.ok = sprite.block = sprite.fromBlock = true;
                 sprite.tile = top.width;
                 sprite.top = std::move(top.pixels);
@@ -391,7 +402,9 @@ namespace perlin::ui {
         ClearItemCache();
         std::lock_guard lock(mutex);
 
-        std::erase_if(heads, [](const auto& entry) { return !entry.first.starts_with("fs:"); });
+        std::erase_if(heads, [](const auto& entry) {
+            return !entry.first.starts_with("fs:");
+        });
         lang.clear();
         langLoaded = false;
     }
@@ -476,9 +489,9 @@ namespace perlin::ui {
                 // No known item colour: keep the tinted sprite path rather than draw grey foliage.
                 if (tinted && !tintRgb)
                     return false;
-                const int tile = q.tile ? q.tile
-                                        : (q.tex != 0xffff && q.tex < models.tiles.size()
-                                               ? models.tiles[q.tex] : 0);
+                const int tile =
+                    q.tile ? q.tile
+                           : (q.tex != 0xffff && q.tex < models.tiles.size() ? models.tiles[q.tex] : 0);
                 if (tile <= 0)
                     continue;
                 const int key = tile * 2 + (tinted ? 1 : 0);
@@ -517,8 +530,7 @@ namespace perlin::ui {
             attachable::Quad q{};
             for (int i = 0; i < 4; ++i) {
                 q.p[i] = glm::vec3(source->pos[i][0], source->pos[i][1], source->pos[i][2]);
-                q.uv[i] = glm::vec2((slot + source->uv[i][0] / 16.0f) / columns,
-                                    source->uv[i][1] / 16.0f);
+                q.uv[i] = glm::vec2((slot + source->uv[i][0] / 16.0f) / columns, source->uv[i][1] / 16.0f);
             }
             const glm::vec3 n = glm::cross(q.p[1] - q.p[0], q.p[3] - q.p[0]);
             if (glm::dot(n, n) < 1.0e-12f)
@@ -589,8 +601,9 @@ namespace perlin::ui {
                     n = -n;
                 float shade = 1.0f;
                 if (q.shade)
-                    shade = std::min(1.0f,
-                                     (std::max(0.0f, glm::dot(n, l0)) + std::max(0.0f, glm::dot(n, l1))) * 0.6f + 0.4f);
+                    shade = std::min(
+                        1.0f,
+                        (std::max(0.0f, glm::dot(n, l0)) + std::max(0.0f, glm::dot(n, l1))) * 0.6f + 0.4f);
                 const glm::vec3 lit = q.tint * shade;
                 const std::vector<uint8_t>& tex = *q.texture;
                 const int tris[2][3] = {{0, 1, 2}, {0, 2, 3}};
@@ -618,8 +631,10 @@ namespace perlin::ui {
                                 continue;
                             const float u = w0 * q.uv[t[0]].x + w1 * q.uv[t[1]].x + w2 * q.uv[t[2]].x;
                             const float v = w0 * q.uv[t[0]].y + w1 * q.uv[t[1]].y + w2 * q.uv[t[2]].y;
-                            const int tx = std::clamp(static_cast<int>(u * static_cast<float>(q.texW)), 0, q.texW - 1);
-                            const int ty = std::clamp(static_cast<int>(v * static_cast<float>(q.texH)), 0, q.texH - 1);
+                            const int tx =
+                                std::clamp(static_cast<int>(u * static_cast<float>(q.texW)), 0, q.texW - 1);
+                            const int ty =
+                                std::clamp(static_cast<int>(v * static_cast<float>(q.texH)), 0, q.texH - 1);
                             const uint8_t* src = &tex[(static_cast<size_t>(ty) * q.texW + tx) * 4];
                             if (src[3] < 8)
                                 continue;
@@ -642,7 +657,8 @@ namespace perlin::ui {
                     int sum[4] = {0, 0, 0, 0};
                     for (int dy = 0; dy < ss; dy++)
                         for (int dx = 0; dx < ss; dx++) {
-                            const uint8_t* c = &color[(static_cast<size_t>(y * ss + dy) * big + x * ss + dx) * 4];
+                            const uint8_t* c =
+                                &color[(static_cast<size_t>(y * ss + dy) * big + x * ss + dx) * 4];
                             sum[0] += c[0] * c[3];
                             sum[1] += c[1] * c[3];
                             sum[2] += c[2] * c[3];
@@ -718,12 +734,13 @@ namespace perlin::ui {
         // (a fence icon has rails, stairs face the Java way, a shelf shows its front), or a flat sprite
         // (lantern, chain, doors, ...). Custom (non-minecraft) items keep the pack's own icon.
         const size_t idEnd = key.find_first_of(";@!#");
-        const bool vanilla = key.find(':') == std::string::npos || key.starts_with("minecraft:") ||
-                             key.find(':') > idEnd;
+        const bool vanilla =
+            key.find(':') == std::string::npos || key.starts_with("minecraft:") || key.find(':') > idEnd;
         if (vanilla && key.find("!d") == std::string::npos) {
             const std::string base = IconBaseName(key);
             const itemdisplay::Entry& display = itemdisplay::LookupJava(base, itemdisplay::Context::Gui);
-            if (display.found && display.kind == itemdisplay::Entry::Kind::Special && BakeSpecialIcon(base, out))
+            if (display.found && display.kind == itemdisplay::Entry::Kind::Special &&
+                BakeSpecialIcon(base, out))
                 return true;
             const bool blockModel = !display.found || display.kind == itemdisplay::Entry::Kind::Block;
             if (blockModel && blocks && blocks->Ready() && blocks->Models().FindItem(base) &&
@@ -733,10 +750,12 @@ namespace perlin::ui {
                 // Java draws it as a flat item, but no item texture was found under the Bedrock id:
                 // try the Java texture's name and the Java id.
                 const size_t slash = display.model.find_last_of('/');
-                const std::string texture = slash == std::string::npos ? display.model : display.model.substr(slash + 1);
+                const std::string texture =
+                    slash == std::string::npos ? display.model : display.model.substr(slash + 1);
                 ItemSprite flat;
                 for (const std::string& candidate : {texture, base})
-                    if (!candidate.empty() && FlatSprite(candidate, 0, flat) && flat.ok && !flat.rgba.empty()) {
+                    if (!candidate.empty() && FlatSprite(candidate, 0, flat) && flat.ok &&
+                        !flat.rgba.empty()) {
                         out.width = flat.w;
                         out.height = flat.h;
                         out.pixels = std::move(flat.rgba);
@@ -757,8 +776,8 @@ namespace perlin::ui {
             const size_t hashAt = key.find('#');
             if (hashAt != std::string::npos && blocks && blocks->Ready()) {
                 const size_t semi = key.rfind(';', hashAt);
-                std::string name =
-                    std::string(str::StripAnyNamespace(semi == std::string::npos ? key.substr(0, hashAt) : key.substr(0, semi)));
+                std::string name = std::string(str::StripAnyNamespace(
+                    semi == std::string::npos ? key.substr(0, hashAt) : key.substr(0, semi)));
                 if (name == "tallgrass")
                     name = "short_grass";
                 const int32_t hash =
@@ -794,7 +813,8 @@ namespace perlin::ui {
         return true;
     }
 
-    bool UiAssets::BakeModelIcon(const std::string& name, int32_t hash, int size, Texture& out, bool inventory) {
+    bool UiAssets::BakeModelIcon(const std::string& name, int32_t hash, int size, Texture& out,
+                                 bool inventory) {
         const BlockModels& bm = blocks->Models();
         if (!bm.Loaded())
             return false;
@@ -836,7 +856,8 @@ namespace perlin::ui {
         iconQuads.reserve(quads.size());
         for (const ModelQuad* mq : quads) {
             const ModelQuad& q = *mq;
-            const int tile = q.tile ? q.tile : ((q.tex != 0xFFFF && q.tex < bm.tiles.size()) ? bm.tiles[q.tex] : 0);
+            const int tile =
+                q.tile ? q.tile : ((q.tex != 0xFFFF && q.tex < bm.tiles.size()) ? bm.tiles[q.tex] : 0);
             if (!tile)
                 continue;
             auto found = tiles.find(tile);

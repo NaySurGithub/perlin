@@ -456,7 +456,8 @@ void AppPlatform_SDL::OnKeyDown(const SDL_KeyboardEvent& k, perlin::Input* input
 #ifdef PERLIN_UWP
     // System BackRequested is also delivered for controller B. Do not
     // switch away from gamepad navigation on its duplicate synthetic key.
-    if (!WindowFocused() || k.scancode == SDL_SCANCODE_AC_BACK) return;
+    if (!WindowFocused() || k.scancode == SDL_SCANCODE_AC_BACK)
+        return;
 #endif
     if (input && !k.repeat)
         input->NoteDevice(perlin::InputDevice::Mouse);
@@ -498,7 +499,8 @@ void AppPlatform_SDL::OnKeyDown(const SDL_KeyboardEvent& k, perlin::Input* input
 
 void AppPlatform_SDL::OnKeyUp(const SDL_KeyboardEvent& k, perlin::Input* input) {
 #ifdef PERLIN_UWP
-    if (k.scancode == SDL_SCANCODE_AC_BACK) return;
+    if (k.scancode == SDL_SCANCODE_AC_BACK)
+        return;
 #endif
 #ifdef PERLIN_MOBILE
     if (input && tvClick && tvClick == k.scancode) {
@@ -532,7 +534,8 @@ void AppPlatform_SDL::OnTextInput(const SDL_TextInputEvent& t, perlin::Input* in
 
 void AppPlatform_SDL::OnMouseMotion(const SDL_MouseMotionEvent& m, perlin::Input* input) {
 #ifdef PERLIN_UWP
-    if (!WindowFocused() || (m.timestamp && m.timestamp < uwpRelativeChangeTimestamp)) return;
+    if (!WindowFocused() || (m.timestamp && m.timestamp < uwpRelativeChangeTimestamp))
+        return;
 #endif
     if (m.which == SDL_TOUCH_MOUSEID || (!args.hidden && !WindowFocused()))
         return;
@@ -553,8 +556,10 @@ void AppPlatform_SDL::OnMouseMotion(const SDL_MouseMotionEvent& m, perlin::Input
         return;
     }
 #ifdef PERLIN_UWP
-    if (m.xrel != 0 || m.yrel != 0) pointerShown = false;
-    else if (pointerShown && input && input->ActiveDevice() == perlin::InputDevice::Gamepad) return;
+    if (m.xrel != 0 || m.yrel != 0)
+        pointerShown = false;
+    else if (pointerShown && input && input->ActiveDevice() == perlin::InputDevice::Gamepad)
+        return;
 #else
     pointerShown = false;
 #endif
@@ -578,7 +583,8 @@ void AppPlatform_SDL::OnMouseMotion(const SDL_MouseMotionEvent& m, perlin::Input
 void AppPlatform_SDL::OnMouseButtonDown(const SDL_MouseButtonEvent& b, perlin::Input* input) {
     if (b.which == SDL_TOUCH_MOUSEID)
         return;
-    if (!args.hidden && !WindowFocused()) return;
+    if (!args.hidden && !WindowFocused())
+        return;
     if (!touchMode && touch.Editing() && input) {
         const auto pixels = FramebufferExtent();
         touch.SetViewport(pixels.width, pixels.height);
@@ -675,7 +681,8 @@ void AppPlatform_SDL::OnFinger(const SDL_Event& e, perlin::Input* input) {
 }
 
 void AppPlatform_SDL::HandleEvent(const SDL_Event& e) {
-    if (args.headless && e.type != SDL_EVENT_QUIT) return;
+    if (args.headless && e.type != SDL_EVENT_QUIT)
+        return;
     perlin::Input* input = game ? &game->GetInput() : nullptr;
     switch (e.type) {
     case SDL_EVENT_QUIT:
@@ -821,8 +828,10 @@ void AppPlatform_SDL::HandleEvent(const SDL_Event& e) {
         break;
     case SDL_EVENT_MOUSE_WHEEL:
 #ifdef PERLIN_UWP
-        if (!WindowFocused()) break;
-        if (e.wheel.x != 0 || e.wheel.y != 0) pointerShown = false;
+        if (!WindowFocused())
+            break;
+        if (e.wheel.x != 0 || e.wheel.y != 0)
+            pointerShown = false;
 #endif
         if (input && e.wheel.which != SDL_TOUCH_MOUSEID) {
             if (e.wheel.x != 0 || e.wheel.y != 0)
@@ -919,4 +928,3 @@ void AppPlatform_SDL::PumpGamepad() {
             in.OnPadUp(v.code);
     }
 }
-

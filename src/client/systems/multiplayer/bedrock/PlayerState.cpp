@@ -108,7 +108,7 @@ namespace perlin {
             });
         }
 
-}
+    }
     void GameSession::ResetPlayerAbilities() {
         mayFly = noClip = instabuild = isFlying = false;
         mayMine = true;
@@ -222,8 +222,10 @@ namespace perlin {
         std::lock_guard lock(statusMutex);
         itemCooldowns.Tick();
         for (auto it = javaPlay.cooldowns1122.begin(); it != javaPlay.cooldowns1122.end();) {
-            if (--it->second <= 0) it = javaPlay.cooldowns1122.erase(it);
-            else ++it;
+            if (--it->second <= 0)
+                it = javaPlay.cooldowns1122.erase(it);
+            else
+                ++it;
         }
     }
 
@@ -231,7 +233,8 @@ namespace perlin {
         std::lock_guard lock(statusMutex);
         if (IsJava1122()) {
             for (const auto& [id, ticks] : javaPlay.cooldowns1122)
-                if (java::v1122::ItemName(id, 0) == itemName) return ticks;
+                if (java::v1122::ItemName(id, 0) == itemName)
+                    return ticks;
             return 0;
         }
         const auto it = itemCooldownDefinitions.find(itemName);
@@ -239,7 +242,8 @@ namespace perlin {
     }
 
     bool GameSession::ItemUseOnCooldown(std::string_view itemName) const {
-        if (IsJava1122()) return ItemCooldownTicks(itemName) > 0;
+        if (IsJava1122())
+            return ItemCooldownTicks(itemName) > 0;
         std::lock_guard lock(statusMutex);
         const auto it = itemCooldownDefinitions.find(itemName);
         return it != itemCooldownDefinitions.end() && it->second.type == itemcooldown::Type::Use &&
@@ -249,7 +253,8 @@ namespace perlin {
     bool GameSession::HeldItemUseOnCooldown() const {
         if (IsJava1122()) {
             std::lock_guard lock(statusMutex);
-            return javaPlay.cooldowns1122.contains(javaPlay.inventory.player[useOffhand ? 45 : 36 + std::clamp(inventory.selected, 0, 8)].id);
+            return javaPlay.cooldowns1122.contains(
+                javaPlay.inventory.player[useOffhand ? 45 : 36 + std::clamp(inventory.selected, 0, 8)].id);
         }
         if (IsJava())
             return false;
@@ -681,7 +686,9 @@ namespace perlin {
 namespace perlin {
     void GameSession::ClearCrack(int x, int y, int z) {
         std::lock_guard lock(crackMutex);
-        std::erase_if(crackStates, [&](const CrackState& c) { return c.x == x && c.y == y && c.z == z; });
+        std::erase_if(crackStates, [&](const CrackState& c) {
+            return c.x == x && c.y == y && c.z == z;
+        });
         lastClearedCrack[0] = x;
         lastClearedCrack[1] = y;
         lastClearedCrack[2] = z;

@@ -30,7 +30,9 @@ int main(int argc, char** argv) {
         for (auto& word : words)
             if (!(row >> word))
                 return 1;
-        const auto f = [&](int i) { return std::bit_cast<float>(words[i]); };
+        const auto f = [&](int i) {
+            return std::bit_cast<float>(words[i]);
+        };
         const Float3 offset{f(0), f(1), f(2)};
         const BlockPosition position{std::bit_cast<int32_t>(words[3]), std::bit_cast<int32_t>(words[4]),
                                      std::bit_cast<int32_t>(words[5])};
@@ -59,7 +61,9 @@ int main(int argc, char** argv) {
         std::string extra;
         if (row >> extra)
             return 1;
-        const auto emit = [&](const CollisionBox& box) { actual.push_back(box); };
+        const auto emit = [&](const CollisionBox& box) {
+            actual.push_back(box);
+        };
         const auto filter = hasQuery ? &query : nullptr;
         const bool returned =
             mode ? CollectBlockComponentShapes(mode == 2, offset, position, shapes, filter, emit)

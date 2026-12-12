@@ -123,7 +123,9 @@ namespace perlin {
         in.position[0] = pose.x;
         in.position[1] = pose.y;
         in.position[2] = pose.z;
-        auto has = [&](uint32_t id) { return std::ranges::find(flags, id) != flags.end(); };
+        auto has = [&](uint32_t id) {
+            return std::ranges::find(flags, id) != flags.end();
+        };
         in.moveX = (has(InputFlag::Left) ? 1.0f : 0.0f) - (has(InputFlag::Right) ? 1.0f : 0.0f);
         in.moveZ = (has(InputFlag::Up) ? 1.0f : 0.0f) - (has(InputFlag::Down) ? 1.0f : 0.0f);
         if (haveLastAuthPos) {

@@ -47,14 +47,15 @@ namespace perlin {
                               type == ContainerSlotType::CraftingInput ||
                               type == ContainerSlotType::CraftingOutput ||
                               type == ContainerSlotType::CreativeOutput;
-        const bool explicitPlayer = container &&
+        const bool explicitPlayer =
+            container &&
             (type == ContainerSlotType::Hotbar || type == ContainerSlotType::Inventory ||
              type == ContainerSlotType::HotbarAndInventory || type == ContainerSlotType::Offhand ||
              type == ContainerSlotType::Armor || type == ContainerSlotType::Cursor ||
              type == ContainerSlotType::CraftingInput || type == ContainerSlotType::CraftingOutput ||
              type == ContainerSlotType::CreativeOutput);
-        const bool horseWin = !explicitPlayer &&
-            inventory.horseOpen && horseWindow > 0 && static_cast<int>(window) == horseWindow;
+        const bool horseWin = !explicitPlayer && inventory.horseOpen && horseWindow > 0 &&
+                              static_cast<int>(window) == horseWindow;
         const bool chestWin = !explicitPlayer && (inventory.chestOpen || inventory.furnaceKind >= 0) &&
                               chestWindow >= 0 && static_cast<int>(window) == chestWindow;
         // A container window (1..99) that is not open yet: keep its items for the coming open.
@@ -421,8 +422,9 @@ namespace perlin {
             std::lock_guard lock(statusMutex);
             recipeUnlocks.Apply(static_cast<uint32_t>(p.unlockType), p.recipes,
                                 [this](const std::string& id) {
-                                    return std::ranges::any_of(
-                                        recipes, [&](const RecipeInfo& recipe) { return recipe.id == id; });
+                                    return std::ranges::any_of(recipes, [&](const RecipeInfo& recipe) {
+                                        return recipe.id == id;
+                                    });
                                 });
         });
     }
@@ -510,7 +512,9 @@ namespace perlin {
                     actorOwned ? std::string()
                                : BlockPalette::Instance().Name(netLevel.GetBlock(
                                      p.coordinates.x, p.coordinates.y, p.coordinates.z, loaded));
-                const auto has = [&](const char* s) { return name.contains(s); };
+                const auto has = [&](const char* s) {
+                    return name.contains(s);
+                };
                 chestSlotType = has("shulker_box") ? ContainerSlotType::Shulker
                                 : has("barrel")    ? ContainerSlotType::Barrel
                                                    : ContainerSlotType::Container;
@@ -564,8 +568,8 @@ namespace perlin {
         On<VirtualContainerOpenPacket>([this](const VirtualContainerOpenPacket& p) {
             if (runtimeId == 0)
                 return;
-            Log("bedrock", "virtual container open window {} session {} slots {}", static_cast<int>(p.windowId),
-                p.sessionId, p.content.size());
+            Log("bedrock", "virtual container open window {} session {} slots {}",
+                static_cast<int>(p.windowId), p.sessionId, p.content.size());
             std::lock_guard lock(statusMutex);
             ++invContainerGeneration;
             invQueue.clear();
@@ -608,10 +612,11 @@ namespace perlin {
         On<VirtualContainerClosePacket>([this](const VirtualContainerClosePacket& p) {
             if (runtimeId == 0)
                 return;
-            Log("bedrock", "virtual container close session {} kind {}", p.sessionId, static_cast<int>(p.kind));
+            Log("bedrock", "virtual container close session {} kind {}", p.sessionId,
+                static_cast<int>(p.kind));
             std::lock_guard lock(statusMutex);
-            if (p.kind != VirtualContainerClosePacketKind::Request || !inventoryOpen || !virtualContainerSession ||
-                *virtualContainerSession != p.sessionId)
+            if (p.kind != VirtualContainerClosePacketKind::Request || !inventoryOpen ||
+                !virtualContainerSession || *virtualContainerSession != p.sessionId)
                 return;
             // The server asks to close the menu: the screen closes and confirms it.
             virtualCloseRequested = true;

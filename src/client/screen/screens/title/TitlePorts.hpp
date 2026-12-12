@@ -42,8 +42,12 @@ namespace perlin::screen {
         virtual void BeginJavaSignIn() {}
         virtual void CancelSignIn() = 0;
         virtual void RemoveAccount(const std::string& id) = 0;
-        virtual bool LinkAccount(const std::string&) { return false; }
-        virtual bool UnlinkAccount(const std::string&) { return false; }
+        virtual bool LinkAccount(const std::string&) {
+            return false;
+        }
+        virtual bool UnlinkAccount(const std::string&) {
+            return false;
+        }
         virtual bool SetActiveAccount(const std::string& id) = 0;
         virtual void AddOfflineAccount(const std::string& name) = 0;
         virtual void ApplyActiveAccount() = 0;

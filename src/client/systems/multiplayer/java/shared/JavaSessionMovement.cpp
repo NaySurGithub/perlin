@@ -54,7 +54,8 @@ namespace perlin {
                                     uint64_t(ridingUid.load()) == vehicle->runtime;
             if (controlled) {
                 if (!java::ValidPositionLook({vehicle->position, vehicle->yaw, vehicle->pitch}) ||
-                    !SendJava1122(java::v1122::BoatPaddles(vehicle->paddles[0], vehicle->paddles[1]))) return false;
+                    !SendJava1122(java::v1122::BoatPaddles(vehicle->paddles[0], vehicle->paddles[1])))
+                    return false;
             }
             java::Writer look;
             java::WriteLook(look, next.yaw, next.pitch, input.onGround);
@@ -65,7 +66,8 @@ namespace perlin {
             if (!SendJava(0x0c, steer))
                 return false;
             if (controlled && !SendJava1122(java::v1122::VehiclePosition(
-                    {vehicle->position, vehicle->yaw, vehicle->pitch}))) return false;
+                                  {vehicle->position, vehicle->yaw, vehicle->pitch})))
+                return false;
             ++authTick;
             ++movePacketsSent;
             return true;
@@ -142,28 +144,33 @@ namespace perlin {
             JavaSendClientSettings();
     }
     void GameSession::JavaTickAttackCooldown() {
-        if (!IsJava1122()) return;
+        if (!IsJava1122())
+            return;
         const auto held = JavaHeldStack();
         std::lock_guard lock(attrMutex);
         javaPlay.attackCooldown.Tick(held);
     }
     void GameSession::JavaResetAttackCooldown() {
-        if (!IsJava1122()) return;
+        if (!IsJava1122())
+            return;
         std::lock_guard lock(attrMutex);
         javaPlay.attackCooldown.Reset();
     }
     bool GameSession::JavaSprintAttackBonus() const {
-        if (!IsJava1122()) return true;
+        if (!IsJava1122())
+            return true;
         std::lock_guard lock(attrMutex);
         return javaPlay.attackCooldown.SprintBonus();
     }
     float GameSession::JavaAttackStrength(float partial) const {
-        if (!IsJava1122()) return 1.0f;
+        if (!IsJava1122())
+            return 1.0f;
         std::lock_guard lock(attrMutex);
         return javaPlay.attackCooldown.Strength(partial);
     }
     size_t GameSession::JavaAttachedRocketCount() const {
-        if (!IsJava1122()) return 0;
+        if (!IsJava1122())
+            return 0;
         std::lock_guard lock(worldExtraMutex);
         return javaPlay.attachedRockets.size();
     }
@@ -189,15 +196,15 @@ namespace perlin {
 
     bool GameSession::SendJavaInteractAt(uint64_t target, float x, float y, float z, bool offhand) {
         JavaSyncHeldItem();
-        const std::array<float, 3> point{x,y,z};
+        const std::array<float, 3> point{x, y, z};
         return javaSession && javaSession->SendNative(
-            javaSession->EncodeInteract(static_cast<uint32_t>(target), offhand, point));
+                                  javaSession->EncodeInteract(static_cast<uint32_t>(target), offhand, point));
     }
 
     bool GameSession::SendJavaInteract(uint64_t target, bool offhand) {
         JavaSyncHeldItem();
-        return javaSession && javaSession->SendNative(
-            javaSession->EncodeInteract(static_cast<uint32_t>(target), offhand, std::nullopt));
+        return javaSession && javaSession->SendNative(javaSession->EncodeInteract(
+                                  static_cast<uint32_t>(target), offhand, std::nullopt));
     }
 
     bool GameSession::SendJavaUse(const std::optional<java::session::BlockHit>& hit, bool offhand) {
@@ -218,7 +225,7 @@ namespace perlin {
 
     bool GameSession::SendJavaBlockPlacement(int x, int y, int z, int face, float hitX, float hitY,
                                              float hitZ, bool offhand) {
-        return SendJavaUse(java::session::BlockHit{x,y,z,face,{hitX,hitY,hitZ}}, offhand);
+        return SendJavaUse(java::session::BlockHit{x, y, z, face, {hitX, hitY, hitZ}}, offhand);
     }
 
     bool GameSession::SendJavaUseItem(bool offhand) {
@@ -255,10 +262,11 @@ namespace perlin {
         if (!vehicle)
             return false;
         entity::Entity e;
-        if (!entities.FindUnique(vehicle, e)) return false;
-        return e.type == "minecraft:horse" || (IsJava1122() &&
-            (e.type == "minecraft:donkey" || e.type == "minecraft:mule" ||
-             e.type == "minecraft:skeleton_horse" || e.type == "minecraft:zombie_horse"));
+        if (!entities.FindUnique(vehicle, e))
+            return false;
+        return e.type == "minecraft:horse" ||
+               (IsJava1122() && (e.type == "minecraft:donkey" || e.type == "minecraft:mule" ||
+                                 e.type == "minecraft:skeleton_horse" || e.type == "minecraft:zombie_horse"));
     }
     bool GameSession::SendJavaPlace(int x, int y, int z, int face, const float click[3]) {
         if (face < 0 || (face > 5 && face != 255))

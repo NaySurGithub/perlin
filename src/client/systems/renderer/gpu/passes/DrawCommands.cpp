@@ -524,8 +524,8 @@ namespace perlin {
                 }
                 drawCount = range.count;
             }
-            const bool normalize = normalizeOffsets && dc.builtinUiOffsets && dc.indices &&
-                                   !drawCount && !dc.compactParticles;
+            const bool normalize =
+                normalizeOffsets && dc.builtinUiOffsets && dc.indices && !drawCount && !dc.compactParticles;
             const auto direct =
                 normalize
                     ? gpu::NormalizeDirectDraw(dc.vertexOffset, sizeof(UiVertex), dc.indexOffset,
@@ -705,7 +705,8 @@ namespace perlin {
         uni.Set("u_heldLight", held, 4);
         const int dynCount = params.dynMode ? std::clamp(params.dynCount, 0, 8) : 0;
         const float dyn[4] = {static_cast<float>(params.dynMode), static_cast<float>(dynCount),
-                              params.waterSurfaceAbove, gpu::DynamicLightUpperBytes(params.dynLights, dynCount)};
+                              params.waterSurfaceAbove,
+                              gpu::DynamicLightUpperBytes(params.dynLights, dynCount)};
         uni.Set("u_dynParams", dyn, 4);
         uni.Set("u_dynLights", &params.dynLights[0][0], 32);
         uni.Set("u_packSettings", &params.packSettings[0], 32);
@@ -714,7 +715,9 @@ namespace perlin {
                 const float t = std::clamp((x - e0) / (e1 - e0), 0.0f, 1.0f);
                 return t * t * (3.0f - 2.0f * t);
             };
-            const auto mixf = [](float a, float b, float t) { return a + (b - a) * t; };
+            const auto mixf = [](float a, float b, float t) {
+                return a + (b - a) * t;
+            };
             const float h = sunY;
             const float sSun = params.packSettings[3], sAmbient = params.packSettings[4],
                         sNight = params.packSettings[27];
@@ -756,6 +759,5 @@ namespace perlin {
         if (javaActive)
             FeedJavaUniforms(params);
     }
-
 
 }

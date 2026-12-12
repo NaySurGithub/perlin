@@ -20,7 +20,7 @@
 #include <vector>
 
 namespace perlin::session {
-struct ServerUiState {
+    struct ServerUiState {
         std::deque<SignEditRequest> signRequests;
         std::map<uint32_t, SignEditRequest> signForms;
         uint32_t signFormSerial = 0;
@@ -73,5 +73,5 @@ struct ServerUiState {
         GuiDataState guiData;
         InventoryUiOptions inventoryUiOptions;
         std::array<FurnaceUiOptions, 3> furnaceUiOptions{};
-};
+    };
 }

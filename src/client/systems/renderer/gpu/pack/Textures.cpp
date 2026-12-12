@@ -125,7 +125,7 @@ namespace perlin::gpu {
             return conduit::format::rgba8_unorm;
         }
 
-}
+    }
     conduit::texture_handle JavaPack::UploadStaticTexture(const char* name, uint32_t w, uint32_t h,
                                                           const uint8_t* rgba) {
         conduit::texture_desc td;
@@ -157,7 +157,8 @@ namespace perlin::gpu {
         return t;
     }
 
-    conduit::texture_handle JavaPack::LoadRawTexture(const jshader::CustomTexture& ct, conduit::texture_dim& dim) {
+    conduit::texture_handle JavaPack::LoadRawTexture(const jshader::CustomTexture& ct,
+                                                     conduit::texture_dim& dim) {
         std::string bytes;
         if (!instance->Source().Read(jshader::StripLeadingSlashes(ct.path), bytes))
             return {};
@@ -173,9 +174,9 @@ namespace perlin::gpu {
         const int srcChannels = channelsOf(ct.pixelFormat);
         const bool bgr = ct.pixelFormat.starts_with("bgr");
         const std::string& type = ct.pixelType;
-        const int srcBytes = type == "float" || type == "int" || type == "unsigned_int"       ? 4
+        const int srcBytes = type == "float" || type == "int" || type == "unsigned_int"            ? 4
                              : type == "half_float" || type == "short" || type == "unsigned_short" ? 2
-                                                                                                    : 1;
+                                                                                                   : 1;
         const uint64_t texels = static_cast<uint64_t>(ct.width) * ct.height * ct.depth;
         if (texels == 0 || texels > (1ull << 26) || bytes.size() < texels * srcChannels * srcBytes)
             return {};
@@ -231,17 +232,17 @@ namespace perlin::gpu {
         const int dstChannels = channelsOf(internal) == 3 ? 4 : channelsOf(internal);
         const bool isFloat32 = internal.contains("32f");
         const bool isFloat16 = internal.contains("16f") || internal.contains("11f");
-        const bool isUnorm16 = !isFloat16 && internal.contains("16") && !internal.contains("16i") &&
-                               !internal.contains("16u");
+        const bool isUnorm16 =
+            !isFloat16 && internal.contains("16") && !internal.contains("16i") && !internal.contains("16u");
         conduit::format fmt;
         int dstBytes;
         if (isFloat32) {
-            fmt = dstChannels == 1 ? conduit::format::r32_float
+            fmt = dstChannels == 1   ? conduit::format::r32_float
                   : dstChannels == 2 ? conduit::format::rg32_float
                                      : conduit::format::rgba32_float;
             dstBytes = 4;
         } else if (isFloat16) {
-            fmt = dstChannels == 1 ? conduit::format::r16_float
+            fmt = dstChannels == 1   ? conduit::format::r16_float
                   : dstChannels == 2 ? conduit::format::rg16_float
                                      : conduit::format::rgba16_float;
             dstBytes = 2;
@@ -249,7 +250,7 @@ namespace perlin::gpu {
             fmt = dstChannels == 2 ? conduit::format::rg16_unorm : conduit::format::rgba16_unorm;
             dstBytes = 2;
         } else {
-            fmt = dstChannels == 1 ? conduit::format::r8_unorm
+            fmt = dstChannels == 1   ? conduit::format::r8_unorm
                   : dstChannels == 2 ? conduit::format::rg8_unorm
                                      : conduit::format::rgba8_unorm;
             dstBytes = 1;
@@ -271,7 +272,8 @@ namespace perlin::gpu {
                     const uint16_t h = ToHalf(v[c]);
                     std::memcpy(d, &h, 2);
                 } else if (dstBytes == 2) {
-                    const uint16_t u = static_cast<uint16_t>(std::lround(std::clamp(v[c], 0.0f, 1.0f) * 65535.0f));
+                    const uint16_t u =
+                        static_cast<uint16_t>(std::lround(std::clamp(v[c], 0.0f, 1.0f) * 65535.0f));
                     std::memcpy(d, &u, 2);
                 } else {
                     *d = static_cast<uint8_t>(std::lround(std::clamp(v[c], 0.0f, 1.0f) * 255.0f));
@@ -318,8 +320,8 @@ namespace perlin::gpu {
 
         const int res = config.noiseTextureResolution;
         const std::vector<uint8_t> generated = jshader::GenerateNoise(res);
-        if (const conduit::texture_handle t = UploadStaticTexture("pack noise", static_cast<uint32_t>(res),
-                                                                   static_cast<uint32_t>(res), generated.data())) {
+        if (const conduit::texture_handle t = UploadStaticTexture(
+                "pack noise", static_cast<uint32_t>(res), static_cast<uint32_t>(res), generated.data())) {
             noise = t;
             noiseSampler = SLinearRepeat;
         }
@@ -340,7 +342,8 @@ namespace perlin::gpu {
                     customSamplers[key] = SamplerForPackTexture(ct.path);
                     customDims[key] = dim;
                 } else {
-                    Log("jshader", "texture {}: raw data {} could not be loaded", ct.sampler.c_str(), ct.path.c_str());
+                    Log("jshader", "texture {}: raw data {} could not be loaded", ct.sampler.c_str(),
+                        ct.path.c_str());
                 }
                 continue;
             }
@@ -436,27 +439,33 @@ namespace perlin::gpu {
         height = h;
         const auto renderable = [&](jshader::BufferFormat& f, bool& linear) {
             const conduit::format_use use = gpu.Caps().format_support(ToFormat(f));
-            if (gpu.Api() != conduit::api::gles && gpu.Api() != conduit::api::webgpu && use == conduit::format_use::none)
+            if (gpu.Api() != conduit::api::gles && gpu.Api() != conduit::api::webgpu &&
+                use == conduit::format_use::none)
                 return true;
             // WebGPU's fixed Java sampler layout declares filterable floats.
-            if (gpu.Api() == conduit::api::webgpu && !conduit::has(use, conduit::format_use::sampled_linear)) {
-                if (conduit::has(gpu.Caps().format_support(conduit::format::rgba16_float), conduit::format_use::sampled_linear)) {
-                    Log("jshader", "WebGPU buffer format {} is not filterable; using RGBA16F", static_cast<int>(f));
+            if (gpu.Api() == conduit::api::webgpu &&
+                !conduit::has(use, conduit::format_use::sampled_linear)) {
+                if (conduit::has(gpu.Caps().format_support(conduit::format::rgba16_float),
+                                 conduit::format_use::sampled_linear)) {
+                    Log("jshader", "WebGPU buffer format {} is not filterable; using RGBA16F",
+                        static_cast<int>(f));
                     f = jshader::BufferFormat::RGBA16F;
                     return true;
                 }
                 return false;
             }
-            const auto choice = ChoosePackTarget(use,
-                gpu.Caps().format_support(conduit::format::rgba16_float), linear,
-                gpu.Api() == conduit::api::gles || gpu.Api() == conduit::api::webgpu);
+            const auto choice =
+                ChoosePackTarget(use, gpu.Caps().format_support(conduit::format::rgba16_float), linear,
+                                 gpu.Api() == conduit::api::gles || gpu.Api() == conduit::api::webgpu);
             if (!choice.valid) {
-                Log("jshader", "buffer format {} and RGBA16F cannot be used as sampled blendable render targets on this GPU",
+                Log("jshader",
+                    "buffer format {} and RGBA16F cannot be used as sampled blendable render targets on this GPU",
                     static_cast<int>(f));
                 return false;
             }
             if (choice.fallback) {
-                Log("jshader", "buffer format {} is unsupported for the requested render/sampler usage; using RGBA16F",
+                Log("jshader",
+                    "buffer format {} is unsupported for the requested render/sampler usage; using RGBA16F",
                     static_cast<int>(f));
                 f = jshader::BufferFormat::RGBA16F;
             }
@@ -474,8 +483,9 @@ namespace perlin::gpu {
         for (int i = 0; i < 2; ++i)
             if (shadowColorUsed[i] && !renderable(config.shadowColorFormat[i], config.shadowColorLinear[i]))
                 return false;
-        constexpr conduit::texture_usage kColor =
-            conduit::texture_usage::color_target | conduit::texture_usage::sampled | conduit::texture_usage::copy_src;
+        constexpr conduit::texture_usage kColor = conduit::texture_usage::color_target |
+                                                  conduit::texture_usage::sampled |
+                                                  conduit::texture_usage::copy_src;
         for (int i = 0; i < jshader::kMaxColorTex; i++) {
             Buffer& b = bufs[static_cast<size_t>(i)];
             if (!b.used)
@@ -488,8 +498,8 @@ namespace perlin::gpu {
                       ? static_cast<uint32_t>(cfg.fixedHeight)
                       : std::max(1u, static_cast<uint32_t>(static_cast<float>(h) * cfg.scaleY));
             if (b.asImage) {
-                b.tex[0] = MakeTexture(b.w, b.h, ToFormat(cfg.format), kColor | conduit::texture_usage::storage,
-                                       "pack color (image)");
+                b.tex[0] = MakeTexture(b.w, b.h, ToFormat(cfg.format),
+                                       kColor | conduit::texture_usage::storage, "pack color (image)");
                 if (!b.tex[0])
                     return false;
                 b.tex[1] = b.tex[0];
@@ -502,8 +512,9 @@ namespace perlin::gpu {
             }
             b.cur = 0;
         }
-        constexpr conduit::texture_usage kDepth = conduit::texture_usage::depth_target | conduit::texture_usage::sampled |
-                                             conduit::texture_usage::copy_src | conduit::texture_usage::copy_dst;
+        constexpr conduit::texture_usage kDepth =
+            conduit::texture_usage::depth_target | conduit::texture_usage::sampled |
+            conduit::texture_usage::copy_src | conduit::texture_usage::copy_dst;
         for (size_t i = 0; i < 3; ++i) {
             if (i && !depthTexUsed[i])
                 continue;
@@ -514,12 +525,13 @@ namespace perlin::gpu {
         if (shadowUsed) {
             const uint32_t res = static_cast<uint32_t>(config.shadowMapResolution);
             shadowDepth = MakeTexture(res, res, conduit::format::d32_float, kDepth, "pack shadow depth");
-            shadowDepthNoTranslucents =
-                MakeTexture(res, res, conduit::format::d32_float, kDepth, "pack shadow depth (no translucents)");
+            shadowDepthNoTranslucents = MakeTexture(res, res, conduit::format::d32_float, kDepth,
+                                                    "pack shadow depth (no translucents)");
             for (int i = 0; i < 2; i++)
                 if (shadowColorUsed[i])
-                    shadowColor[i] = MakeTexture(res, res, ToFormat(config.shadowColorFormat[i]),
-                                                 kColor | conduit::texture_usage::copy_dst, "pack shadow color");
+                    shadowColor[i] =
+                        MakeTexture(res, res, ToFormat(config.shadowColorFormat[i]),
+                                    kColor | conduit::texture_usage::copy_dst, "pack shadow color");
             if (!shadowDepth || (gpu.Api() == conduit::api::webgpu && !shadowDepthNoTranslucents))
                 return false;
         }
@@ -586,6 +598,5 @@ namespace perlin::gpu {
         feedback.clear();
         shadowColor[0] = shadowColor[1] = {};
     }
-
 
 }

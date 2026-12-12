@@ -23,9 +23,10 @@
 #include "util/Log.hpp"
 
 namespace perlin {
-using namespace post;
+    using namespace post;
     void RenderContext_rhi::DestroyFrameGenTargets() {
-        for (conduit::texture_handle* t : {&fgen.final, &fgen.hudless, &fgen.depth, &fgen.previousColor, &fgen.previousDepth, &fgen.flow})
+        for (conduit::texture_handle* t :
+             {&fgen.final, &fgen.hudless, &fgen.depth, &fgen.previousColor, &fgen.previousDepth, &fgen.flow})
             if (*t) {
                 gpu.DestroyTexture(*t);
                 *t = {};
@@ -40,7 +41,8 @@ using namespace post;
     }
 
     bool RenderContext_rhi::EnsureFrameGenTargets(uint32_t w, uint32_t h, conduit::format format) {
-        if (!w || !h) return false;
+        if (!w || !h)
+            return false;
         const uint32_t dw = plan.active && post.worldDepth ? post.worldW : w;
         const uint32_t dh = plan.active && post.worldDepth ? post.worldH : h;
         if (fgen.final && fgen.w == w && fgen.h == h && fgen.format == format) {
@@ -57,12 +59,15 @@ using namespace post;
             }
             fgen.historyValid = false;
             fgen.captureTime = 0.0;
-            if (++fgen.stableDepthAttempts < 4) return false;
+            if (++fgen.stableDepthAttempts < 4)
+                return false;
         }
         if (fgen.final)
-            if (gpu.Api() != conduit::api::webgpu) gpu.Dev().wait_idle();
+            if (gpu.Api() != conduit::api::webgpu)
+                gpu.Dev().wait_idle();
         DestroyFrameGenTargets();
-        const conduit::texture_usage colorUsage = conduit::texture_usage::sampled | conduit::texture_usage::copy_dst;
+        const conduit::texture_usage colorUsage =
+            conduit::texture_usage::sampled | conduit::texture_usage::copy_dst;
         fgen.final = MakeTarget(gpu, w, h, format, colorUsage, "framegen final");
         fgen.hudless = MakeTarget(gpu, w, h, format, colorUsage, "framegen hudless");
         fgen.previousColor = MakeTarget(gpu, w, h, format, colorUsage, "framegen previous color");
@@ -87,7 +92,8 @@ using namespace post;
             conduit::has(support, conduit::format_use::sampled) &&
             conduit::has(support, conduit::format_use::color_target))
             fgen.flow = MakeTarget(gpu, fgen.flowW, fgen.flowH, conduit::format::rgba8_unorm,
-                conduit::texture_usage::sampled | conduit::texture_usage::color_target, "framegen motion field");
+                                   conduit::texture_usage::sampled | conduit::texture_usage::color_target,
+                                   "framegen motion field");
         if (!fgen.final || !fgen.hudless || !fgen.depth || !fgen.previousColor || !fgen.previousDepth) {
             Log("render", "could not create the frame generation targets; frame generation off");
             DestroyFrameGenTargets();
@@ -112,7 +118,8 @@ using namespace post;
                 for (int r = 0; r < 4; ++r) {
                     if (!std::isfinite(cur[c][r]) || !std::isfinite(prev[c][r]))
                         return 1.0;
-                    change = std::max(change, std::abs(cur[c][r] - prev[c][r]) / std::max(1.0, std::abs(prev[c][r])));
+                    change = std::max(change,
+                                      std::abs(cur[c][r] - prev[c][r]) / std::max(1.0, std::abs(prev[c][r])));
                 }
             return change;
         }
@@ -121,10 +128,10 @@ using namespace post;
     bool RenderContext_rhi::FrameGenWanted(conduit::texture_handle image) const {
         // Capture history independently of the current presentation budget.
         // Java packs use their converted engine depth and stricter color checks.
-        if (!frame.frameGenRequested || !CanGenerateFrames() || !image ||
-            !cam.haveCur || !cam.havePrev || !cam.relativeValid || !cam.prevRelativeValid ||
-            cam.teleported || cam.firstPerson != cam.prevFirstPerson ||
-            frame.cameraMedium != 0 || frame.menuBlur > 0.0f || frame.portalOverlay > 0.0f || frame.modPost.enabled)
+        if (!frame.frameGenRequested || !CanGenerateFrames() || !image || !cam.haveCur || !cam.havePrev ||
+            !cam.relativeValid || !cam.prevRelativeValid || cam.teleported ||
+            cam.firstPerson != cam.prevFirstPerson || frame.cameraMedium != 0 || frame.menuBlur > 0.0f ||
+            frame.portalOverlay > 0.0f || frame.modPost.enabled)
             return false;
         const glm::dmat4 delta = CameraDelta(cam.prevRelativeView, cam.relativeView, cam.prevEye, cam.eye);
         const glm::dquat q = DeltaRotation(delta);
@@ -148,7 +155,8 @@ using namespace post;
     }
 
     void RenderContext_rhi::CaptureHudless(conduit::command_list& list, const Target& screen) {
-        const auto copy = [&](conduit::texture_handle src, conduit::texture_handle dst, uint32_t w, uint32_t h) {
+        const auto copy = [&](conduit::texture_handle src, conduit::texture_handle dst, uint32_t w,
+                              uint32_t h) {
             gpu.Transition(list, src, conduit::state::copy_src);
             gpu.Transition(list, dst, conduit::state::copy_dst);
             conduit::texture_copy c;
@@ -181,11 +189,13 @@ using namespace post;
                 fgen.jitterUv[0] = plan.jitterUv[0];
                 fgen.jitterUv[1] = plan.jitterUv[1];
             }
-        } else if (!plan.active && screen.depth && screenDepthW == fgen.depthW && screenDepthH == fgen.depthH) {
+        } else if (!plan.active && screen.depth && screenDepthW == fgen.depthW &&
+                   screenDepthH == fgen.depthH) {
             copy(screen.depth, fgen.depth, fgen.depthW, fgen.depthH);
             fgen.depthSource = fgen.depth;
         }
-        if (!fgen.depthSource) fgen.historyValid = false;
+        if (!fgen.depthSource)
+            fgen.historyValid = false;
     }
 
     void RenderContext_rhi::CaptureFinal(conduit::command_list& list, const Target& screen) {
@@ -206,7 +216,8 @@ using namespace post;
         fgen.proj = cam.proj;
         fgen.prevToCur = cam.proj * fgen.delta * glm::inverse(cam.prevProj);
         fgen.captureTime = cam.time;
-        fgen.cameraMoving = gpu::FrameGenMotionUsable(2.0 * std::acos(std::clamp(DeltaRotation(fgen.delta).w, 0.0, 1.0)),
+        fgen.cameraMoving = gpu::FrameGenMotionUsable(
+            2.0 * std::acos(std::clamp(DeltaRotation(fgen.delta).w, 0.0, 1.0)),
             glm::length(glm::dvec3(fgen.delta[3])), ProjectionChange(cam.prevProj, cam.proj));
         fgen.valid = frame.frameGen > 1 && (fgen.cameraMoving || fgen.historyValid) &&
                      (!fgen.packScene || fgen.historyValid);
@@ -237,11 +248,14 @@ using namespace post;
     }
 
     bool RenderContext_rhi::GeneratedFrameSlotReady() {
-        if (!initialized || frameOpen || !fgen.valid) return false;
+        if (!initialized || frameOpen || !fgen.valid)
+            return false;
 #if defined(__EMSCRIPTEN__)
-        if (!FrameSlotReady()) return false;
+        if (!FrameSlotReady())
+            return false;
 #elif defined(CONDUIT_FRAME_SLOT_READINESS_ABI)
-        if (auto ready = gpu.Dev().next_frame_ready(); ready && !*ready) return false;
+        if (auto ready = gpu.Dev().next_frame_ready(); ready && !*ready)
+            return false;
 #endif
         return true;
     }
@@ -258,9 +272,11 @@ using namespace post;
         surface->GetFramebufferSize(fw, fh);
         if (fw <= 0 || fh <= 0 || !gpu.SurfaceReadyFor(static_cast<uint32_t>(fw), static_cast<uint32_t>(fh)))
             return false;
-        const double t = std::isfinite(phase) && phase >= 0.0 ? std::min(phase, 0.75)
-                                                              : static_cast<double>(index) / static_cast<double>(total);
-        if (t < 0.01) return false;
+        const double t = std::isfinite(phase) && phase >= 0.0
+                             ? std::min(phase, 0.75)
+                             : static_cast<double>(index) / static_cast<double>(total);
+        if (t < 0.01)
+            return false;
         // Compose in clip space on the CPU: the shader never reconstructs
         // absolute world coordinates or divides by a near-zero world W.
         const glm::dmat4 curToNext = fgen.proj * ExtrapolateDelta(fgen.delta, t) * glm::inverse(fgen.proj);
@@ -276,7 +292,8 @@ using namespace post;
         DepthPlanes(fgen.proj, nearZ, farZ);
 
         conduit::device& dev = gpu.Dev();
-        if (!GeneratedFrameSlotReady()) return false;
+        if (!GeneratedFrameSlotReady())
+            return false;
         gpu.BeginFrame();
         views[static_cast<size_t>(View::Up0)].draws.clear();
         views[static_cast<size_t>(View::Top)].draws.clear();
@@ -290,14 +307,17 @@ using namespace post;
         uni.Vec4("u_genJitter", fgen.jitterUv[0], fgen.jitterUv[1], 0.0f, 0.0f);
         uni.Mat4("u_genNextToCur", nextToCur);
         uni.Mat4("u_genCurToNext", forward);
-        uni.Vec4("u_genHistory", fgen.previousJitter[0], fgen.previousJitter[1], static_cast<float>(t), fgen.historyValid ? 1.0f : 0.0f);
+        uni.Vec4("u_genHistory", fgen.previousJitter[0], fgen.previousJitter[1], static_cast<float>(t),
+                 fgen.historyValid ? 1.0f : 0.0f);
         uni.Mat4("u_genCurToPrev", curToPrev);
         uni.Mat4("u_genPrevToCur", prevToCur);
         uni.Mat4("u_genPrevToNext", prevToNext);
         uni.Mat4("u_genNextToPrev", nextToPrev);
         const auto bindInputs = [&](conduit::texture_handle motion) {
-            BindTexture("s_hist", fgen.historyValid ? fgen.previousColor : fgen.hudless, gpu::SamplerKind::PointClamp);
-            BindTexture("s_sceneDepth", fgen.historyValid ? fgen.previousDepth : fgen.depth, gpu::SamplerKind::PointClamp);
+            BindTexture("s_hist", fgen.historyValid ? fgen.previousColor : fgen.hudless,
+                        gpu::SamplerKind::PointClamp);
+            BindTexture("s_sceneDepth", fgen.historyValid ? fgen.previousDepth : fgen.depth,
+                        gpu::SamplerKind::PointClamp);
             BindTexture("s_depth", fgen.depthSource, gpu::SamplerKind::PointClamp);
             BindTexture("s_world", fgen.hudless, gpu::SamplerKind::PointClamp);
             BindTexture("s_final", fgen.final, gpu::SamplerKind::PointClamp);
@@ -310,8 +330,8 @@ using namespace post;
         if (fgen.flow && fgen.historyValid && !fgen.flowReady) {
             uni.Vec4("u_genFlow", 1.0f, 0.0f, radius, static_cast<float>(fgen.flowTile));
             bindInputs(fgen.hudless);
-            FullscreenPass(View::Up0, Program::FrameGenMotion, conduit::format::rgba8_unorm,
-                           fgen.flowW, fgen.flowH, false);
+            FullscreenPass(View::Up0, Program::FrameGenMotion, conduit::format::rgba8_unorm, fgen.flowW,
+                           fgen.flowH, false);
         }
         const bool estimate = !views[static_cast<size_t>(View::Up0)].draws.empty();
         const bool useFlow = fgen.flowReady || estimate;
@@ -326,8 +346,8 @@ using namespace post;
         if (!views[static_cast<size_t>(View::Top)].draws.empty() &&
             !(!offscreen && surface && surface->WindowMinimized()) && gpu.AcquireImage(image)) {
             if (conduit::command_list* list = dev.acquire_command_list(conduit::queue_type::graphics)) {
-                if (!gpu::SurfaceFrameMatches({fgen.w, fgen.h}, {gpu.TargetWidth(), gpu.TargetHeight()},
-                                              true, fgen.format == gpu.TargetFormat())) {
+                if (!gpu::SurfaceFrameMatches({fgen.w, fgen.h}, {gpu.TargetWidth(), gpu.TargetHeight()}, true,
+                                              fgen.format == gpu.TargetFormat())) {
                     PresentClearImage(*list, image);
                     gpu.EndFrame();
                     views[static_cast<size_t>(View::Top)].draws.clear();
@@ -387,6 +407,5 @@ using namespace post;
         views[static_cast<size_t>(View::Top)].draws.clear();
         return shown;
     }
-
 
 }

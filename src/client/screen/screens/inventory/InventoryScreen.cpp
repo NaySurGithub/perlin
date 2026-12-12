@@ -510,7 +510,9 @@ namespace perlin::ui {
         gJavaKind = v.javaKind;
         gJava1122 = v.java1122;
         struct Restore {
-            ~Restore() { gJavaKind = -1; }
+            ~Restore() {
+                gJavaKind = -1;
+            }
         } restore;
         const int px = InventoryPanelX(v, guiW), py = (guiH - InventoryPanelH(v)) / 2;
         const bool wb = v.workbench;

@@ -39,7 +39,9 @@ namespace perlin {
                     entities.RemoveSkin(key);
                     std::lock_guard<std::mutex> lk(tabMutex);
                     tabPlayers.erase(std::remove_if(tabPlayers.begin(), tabPlayers.end(),
-                                                    [&](const TabPlayer& t) { return t.uuid == key; }),
+                                                    [&](const TabPlayer& t) {
+                                                        return t.uuid == key;
+                                                    }),
                                      tabPlayers.end());
                 }
             }
@@ -82,9 +84,10 @@ namespace perlin {
         On<AnimateEntityPacket>([this](const AnimateEntityPacket& p) {
             constexpr size_t maxIdentifier = 256;
             constexpr size_t maxExpression = 1024;
-            if (p.animation.empty() || p.animation.size() > maxIdentifier || p.nextState.size() > maxIdentifier ||
-                p.controller.size() > maxIdentifier || p.stopCondition.size() > maxExpression ||
-                !std::isfinite(p.blendOutTime) || p.runtimeEntityIds.empty())
+            if (p.animation.empty() || p.animation.size() > maxIdentifier ||
+                p.nextState.size() > maxIdentifier || p.controller.size() > maxIdentifier ||
+                p.stopCondition.size() > maxExpression || !std::isfinite(p.blendOutTime) ||
+                p.runtimeEntityIds.empty())
                 return;
 
             auto animation = std::make_shared<entity::ServerAnimation>();
@@ -111,8 +114,9 @@ namespace perlin {
                 if (!entities.Find(p.runtimeEntityId, e))
                     return;
                 ParticleEvent pe;
-                pe.name = p.actionId == AnimatePacketActionId::CriticalHit ? "minecraft:critical_hit_emitter"
-                                                                           : "minecraft:magic_critical_hit_emitter";
+                pe.name = p.actionId == AnimatePacketActionId::CriticalHit
+                              ? "minecraft:critical_hit_emitter"
+                              : "minecraft:magic_critical_hit_emitter";
                 pe.x = e.pos.x;
                 pe.y = e.pos.y + 1.0;
                 pe.z = e.pos.z;
@@ -296,7 +300,7 @@ namespace perlin {
             }
             if (PERLIN_ENV("PERLIN_NETWORK_DEBUG"))
                 Log("bedrock", "link rider={} vehicle={} type={}", rider, p.link.riddenEntityId,
-                int(p.link.type));
+                    int(p.link.type));
         });
     }
 }

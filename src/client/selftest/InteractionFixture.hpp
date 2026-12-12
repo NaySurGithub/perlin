@@ -5,8 +5,7 @@
 namespace perlin::interaction {
     struct InteractionTestAccess {
         static void Hotbar(Player& player, FrameContext& frame);
-        static void BlockUse(Player& player, FrameContext& frame, const View& view,
-                             const ui::HudItem& held);
+        static void BlockUse(Player& player, FrameContext& frame, const View& view, const ui::HudItem& held);
         static void BreakTick(Player& player, FrameContext& frame, const ui::HudItem& held);
         static void ReadyUseRepeat(Player& player);
     };
@@ -32,9 +31,9 @@ namespace perlin::selftest {
         std::vector<abi::InteractKind> modInteractions;
         bool modConsumes = false;
         int vibrations = 0;
-audio::AudioDirector director;
-interaction::Player interactionPlayer;
-InteractionRig();
+        audio::AudioDirector director;
+        interaction::Player interactionPlayer;
+        InteractionRig();
         std::unique_ptr<Level> previewLevel;
         std::vector<entity::Entity> entities;
         uint64_t tick = 0;
@@ -47,5 +46,5 @@ InteractionRig();
 
         void Update(GameSession* live, bool preview = false);
     };
-void CheckHeldItemUse(Checker& t);
+    void CheckHeldItemUse(Checker& t);
 }

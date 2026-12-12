@@ -10,9 +10,9 @@ namespace perlin::gpu {
     struct ModGpu::Run {
         static constexpr uint32_t kUniformMax = 4096;
         static constexpr uint32_t kUsageSampled = 1u << 0, kUsageStorage = 1u << 1, kUsageColor = 1u << 2,
-                           kUsageDepth = 1u << 3;
+                                  kUsageDepth = 1u << 3;
         static constexpr uint32_t kBufVertex = 1u << 0, kBufIndex = 1u << 1, kBufStorage = 1u << 2,
-                           kBufIndirect = 1u << 3;
+                                  kBufIndirect = 1u << 3;
         static constexpr uint32_t kMaxLayerErrors = 6;
 
         struct PassInfo {

@@ -59,7 +59,7 @@ namespace perlin {
             ++abilitiesSeq;
             if (PERLIN_ENV("PERLIN_NETWORK_DEBUG"))
                 Log("bedrock", "abilities mayFly={} flying={} noclip={} fly={}", mayFly, isFlying, noClip,
-                flySpeed);
+                    flySpeed);
         });
 
         On<UpdatePlayerGameTypePacket>([this](const UpdatePlayerGameTypePacket& p) {
@@ -79,7 +79,8 @@ namespace perlin {
                 std::lock_guard<std::mutex> lk(worldMutex);
                 world.worldGameMode = mode;
             }
-            if (gameType == 5) ApplyGameTypeAbilities(mode);
+            if (gameType == 5)
+                ApplyGameTypeAbilities(mode);
         });
 
         On<UpdateAdventureSettingsPacket>([this](const UpdateAdventureSettingsPacket& p) {
@@ -89,7 +90,8 @@ namespace perlin {
 
         On<OnScreenTextureAnimationPacket>([this](const OnScreenTextureAnimationPacket& p) {
             ui::EffectInfo info;
-            if (p.animationType > 0x7fffffffu || !ui::GetEffectInfo(static_cast<int>(p.animationType), info)) return;
+            if (p.animationType > 0x7fffffffu || !ui::GetEffectInfo(static_cast<int>(p.animationType), info))
+                return;
             std::lock_guard<std::mutex> lk(worldMutex);
             if (screenAnimation.effect != kTotemScreenAnimation)
                 screenAnimation = {static_cast<int>(p.animationType), std::chrono::steady_clock::now()};

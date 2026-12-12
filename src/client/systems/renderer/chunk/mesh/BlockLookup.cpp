@@ -182,8 +182,9 @@ namespace perlin::mesh_detail {
             if (name.empty())
                 return 0;
             if (name == "minecraft:bamboo" || name == "bamboo") {
-                const auto thickness = palette.StateString(id, "bamboo_stalk_thickness",
-                    palette.StateString(id, "minecraft:bamboo_stalk_thickness", "thin"));
+                const auto thickness =
+                    palette.StateString(id, "bamboo_stalk_thickness",
+                                        palette.StateString(id, "minecraft:bamboo_stalk_thickness", "thin"));
                 kind = thickness == "thick" ? 2 : 1;
             } else if (name == "minecraft:bamboo_sapling" || name == "bamboo_sapling") {
                 kind = 3;
@@ -223,7 +224,9 @@ namespace perlin::mesh_detail {
                     if (const auto* v = find(src, e.first.c_str()))
                         e.second = *v;
             }
-            std::ranges::sort(states, [](const auto& a, const auto& b) { return a.first < b.first; });
+            std::ranges::sort(states, [](const auto& a, const auto& b) {
+                return a.first < b.first;
+            });
             result = pal.Intern(BlockPalette::HashState(name, states));
         }
         memo[key] = result;
@@ -396,126 +399,125 @@ namespace perlin::mesh_detail {
         return m.ao[id] == 1 ? 0.2f : 1.0f;
     }
 
-
-        void BlockCache::FillRaw(Level& level, const ChunkPos& pos, int yLo, int yHi, bool blendGrass) {
-            yBase = yLo;
-            yRows = yHi - yLo + 1;
-            const size_t n = static_cast<size_t>(18) * static_cast<size_t>(yRows) * 18;
-            cells.assign(n, 0);
-            liquid.assign(n, 0);
-            anyLiquid = false;
-            solid.assign(n, 0);
-            biome.assign(static_cast<size_t>(yRows) * kBiomeWidth * kBiomeWidth, Chunk::DEFAULT_BIOME);
-            aoCell.assign(n, 0xFF);
-            const Chunk* around[3][3];
-            for (int dz = 0; dz < 3; dz++)
-                for (int dx = 0; dx < 3; dx++) {
-                    const auto it = level.chunks.find({pos.x + dx - 1, pos.z + dz - 1});
-                    around[dz][dx] = it == level.chunks.end() ? nullptr : &it->second;
-                }
-
-            for (int y = yLo; y <= yHi; y++)
-                for (int z = -kBiomeBlendRadius; z < 16 + kBiomeBlendRadius; z++) {
-                    const Chunk* const* row = around[z < 0 ? 0 : (z > 15 ? 2 : 1)];
-                    const int zz = z & 15;
-                    uint8_t* colours = biome.data() + static_cast<size_t>(y - yBase) * kBiomeWidth *
-                                                           kBiomeWidth + BiomeColumn(0, z);
-                    if (row[0])
-                        row[0]->CopyRun(y, zz, 16 - kBiomeBlendRadius, kBiomeBlendRadius, nullptr,
-                                        colours - kBiomeBlendRadius, nullptr);
-                    if (row[2])
-                        row[2]->CopyRun(y, zz, 0, kBiomeBlendRadius, nullptr, colours + 16, nullptr);
-                    if (z < -1 || z > 16) {
-                        if (row[1])
-                            row[1]->CopyRun(y, zz, 0, 16, nullptr, colours, nullptr);
-                    } else {
-                        const size_t base = Idx(0, y, z);
-                        if (row[1])
-                            row[1]->CopyRun(y, zz, 0, 16, &cells[base], colours, &liquid[base]);
-                        if (row[0])
-                            row[0]->CopyRun(y, zz, 15, 1, &cells[base - 1], nullptr, &liquid[base - 1]);
-                        if (row[2])
-                            row[2]->CopyRun(y, zz, 0, 1, &cells[base + 16], nullptr, &liquid[base + 16]);
-                    }
-                }
-            grassBiomes.clear();
-            if (!blendGrass)
-                return;
-            grassBiomeBaseY = (yLo & ~15) + kGrassBiomeMin;
-            const int lastY = (yHi & ~15) + kGrassBiomeMax;
-            grassBiomes.resize(GrassBiomeIndex(kGrassBiomeMax, lastY, kGrassBiomeMax) + 1);
-            for (int y = grassBiomeBaseY; y <= lastY; y += kGrassBiomeStep)
-                for (int z = kGrassBiomeMin; z <= kGrassBiomeMax; z += kGrassBiomeStep)
-                    for (int x = kGrassBiomeMin; x <= kGrassBiomeMax; x += kGrassBiomeStep) {
-                        const Chunk* chunk = around[(z >> 4) + 1][(x >> 4) + 1];
-                        // The native biome grid starts with biome ID 0 in cells outside the loaded world.
-                        if (chunk && y >= Chunk::MIN_Y && y < Chunk::MIN_Y + Chunk::HEIGHT)
-                            grassBiomes[GrassBiomeIndex(x, y, z)] = chunk->GetBiome(x & 15, y, z & 15);
-                    }
-        }
-
-        void BlockCache::Classify(BlockLibrary* library) {
-            IdMemo& m = Memo();
-            const size_t n = cells.size();
-            // Terrain runs are often the same block ID for hundreds of cells.
-            // Only look up the memo and its epoch on a change of ID.
-            uint16_t lastId = 0;
-            uint8_t lastSolid = 0;
-            for (size_t ci = 0; ci < n; ci++) {
-                const uint16_t id = cells[ci];
-                if (id != lastId) {
-                    lastId = id;
-                    if (id == 0) {
-                        lastSolid = 0;
-                    } else {
-                        m.Touch(id);
-                        int8_t sv = m.solid[id];
-                        if (sv < 0) {
-                            sv = ComputeSolid(library, id) ? 1 : 0;
-                            m.solid[id] = sv;
-                        }
-                        lastSolid = static_cast<uint8_t>(sv);
-                    }
-                }
-                solid[ci] = lastSolid;
+    void BlockCache::FillRaw(Level& level, const ChunkPos& pos, int yLo, int yHi, bool blendGrass) {
+        yBase = yLo;
+        yRows = yHi - yLo + 1;
+        const size_t n = static_cast<size_t>(18) * static_cast<size_t>(yRows) * 18;
+        cells.assign(n, 0);
+        liquid.assign(n, 0);
+        anyLiquid = false;
+        solid.assign(n, 0);
+        biome.assign(static_cast<size_t>(yRows) * kBiomeWidth * kBiomeWidth, Chunk::DEFAULT_BIOME);
+        aoCell.assign(n, 0xFF);
+        const Chunk* around[3][3];
+        for (int dz = 0; dz < 3; dz++)
+            for (int dx = 0; dx < 3; dx++) {
+                const auto it = level.chunks.find({pos.x + dx - 1, pos.z + dz - 1});
+                around[dz][dx] = it == level.chunks.end() ? nullptr : &it->second;
             }
-        }
 
-        bool BlockCache::ComputeSolid(BlockLibrary* library, uint16_t id) {
-            if (!library)
-                return true;
-            if (SpecialKind(id) == 1 || SpecialKind(id) == 3 || SpecialKind(id) == 5)
-                return false;
-            if (const ModelEntry* me = ModelFor(library, id); me && !me->cube)
-                return false;
-            const BlockAppearance& a = *LookupApp(library, id);
-            if ((a.top | a.side | a.bottom) == 0)
-                return false;
-            if (a.shape != BlockAppearance::Shape::Cube)
-                return false;
-            const GeomInfo& g = GeomFor(id);
-            if (g.stair || g.fence || g.wall || g.cakeBites >= 0)
-                return false;
-            BlockLibrary::TileAlpha at = library->AlphaOf(a.top);
-            BlockLibrary::TileAlpha as = library->AlphaOf(a.side);
-            BlockLibrary::TileAlpha ab = library->AlphaOf(a.bottom);
-            if ((a.top && at.translucent) || (a.side && as.translucent) || (a.bottom && ab.translucent))
-                return false;
-            if (IsWaterTex(a.texTop) || IsWaterTex(a.texSide) || IsLavaName(id))
-                return false;
-            const bool sideHoles = a.side && as.holes && !(a.overlayFrac > 0 && a.overlayTile);
-            bool holes = (a.top && at.holes) || sideHoles || (a.bottom && ab.holes);
-            return !holes;
-        }
+        for (int y = yLo; y <= yHi; y++)
+            for (int z = -kBiomeBlendRadius; z < 16 + kBiomeBlendRadius; z++) {
+                const Chunk* const* row = around[z < 0 ? 0 : (z > 15 ? 2 : 1)];
+                const int zz = z & 15;
+                uint8_t* colours = biome.data() + static_cast<size_t>(y - yBase) * kBiomeWidth * kBiomeWidth +
+                                   BiomeColumn(0, z);
+                if (row[0])
+                    row[0]->CopyRun(y, zz, 16 - kBiomeBlendRadius, kBiomeBlendRadius, nullptr,
+                                    colours - kBiomeBlendRadius, nullptr);
+                if (row[2])
+                    row[2]->CopyRun(y, zz, 0, kBiomeBlendRadius, nullptr, colours + 16, nullptr);
+                if (z < -1 || z > 16) {
+                    if (row[1])
+                        row[1]->CopyRun(y, zz, 0, 16, nullptr, colours, nullptr);
+                } else {
+                    const size_t base = Idx(0, y, z);
+                    if (row[1])
+                        row[1]->CopyRun(y, zz, 0, 16, &cells[base], colours, &liquid[base]);
+                    if (row[0])
+                        row[0]->CopyRun(y, zz, 15, 1, &cells[base - 1], nullptr, &liquid[base - 1]);
+                    if (row[2])
+                        row[2]->CopyRun(y, zz, 0, 1, &cells[base + 16], nullptr, &liquid[base + 16]);
+                }
+            }
+        grassBiomes.clear();
+        if (!blendGrass)
+            return;
+        grassBiomeBaseY = (yLo & ~15) + kGrassBiomeMin;
+        const int lastY = (yHi & ~15) + kGrassBiomeMax;
+        grassBiomes.resize(GrassBiomeIndex(kGrassBiomeMax, lastY, kGrassBiomeMax) + 1);
+        for (int y = grassBiomeBaseY; y <= lastY; y += kGrassBiomeStep)
+            for (int z = kGrassBiomeMin; z <= kGrassBiomeMax; z += kGrassBiomeStep)
+                for (int x = kGrassBiomeMin; x <= kGrassBiomeMax; x += kGrassBiomeStep) {
+                    const Chunk* chunk = around[(z >> 4) + 1][(x >> 4) + 1];
+                    // The native biome grid starts with biome ID 0 in cells outside the loaded world.
+                    if (chunk && y >= Chunk::MIN_Y && y < Chunk::MIN_Y + Chunk::HEIGHT)
+                        grassBiomes[GrassBiomeIndex(x, y, z)] = chunk->GetBiome(x & 15, y, z & 15);
+                }
+    }
 
-void ResetBlockMemo(BlockLibrary* library) {
+    void BlockCache::Classify(BlockLibrary* library) {
+        IdMemo& m = Memo();
+        const size_t n = cells.size();
+        // Terrain runs are often the same block ID for hundreds of cells.
+        // Only look up the memo and its epoch on a change of ID.
+        uint16_t lastId = 0;
+        uint8_t lastSolid = 0;
+        for (size_t ci = 0; ci < n; ci++) {
+            const uint16_t id = cells[ci];
+            if (id != lastId) {
+                lastId = id;
+                if (id == 0) {
+                    lastSolid = 0;
+                } else {
+                    m.Touch(id);
+                    int8_t sv = m.solid[id];
+                    if (sv < 0) {
+                        sv = ComputeSolid(library, id) ? 1 : 0;
+                        m.solid[id] = sv;
+                    }
+                    lastSolid = static_cast<uint8_t>(sv);
+                }
+            }
+            solid[ci] = lastSolid;
+        }
+    }
+
+    bool BlockCache::ComputeSolid(BlockLibrary* library, uint16_t id) {
+        if (!library)
+            return true;
+        if (SpecialKind(id) == 1 || SpecialKind(id) == 3 || SpecialKind(id) == 5)
+            return false;
+        if (const ModelEntry* me = ModelFor(library, id); me && !me->cube)
+            return false;
+        const BlockAppearance& a = *LookupApp(library, id);
+        if ((a.top | a.side | a.bottom) == 0)
+            return false;
+        if (a.shape != BlockAppearance::Shape::Cube)
+            return false;
+        const GeomInfo& g = GeomFor(id);
+        if (g.stair || g.fence || g.wall || g.cakeBites >= 0)
+            return false;
+        BlockLibrary::TileAlpha at = library->AlphaOf(a.top);
+        BlockLibrary::TileAlpha as = library->AlphaOf(a.side);
+        BlockLibrary::TileAlpha ab = library->AlphaOf(a.bottom);
+        if ((a.top && at.translucent) || (a.side && as.translucent) || (a.bottom && ab.translucent))
+            return false;
+        if (IsWaterTex(a.texTop) || IsWaterTex(a.texSide) || IsLavaName(id))
+            return false;
+        const bool sideHoles = a.side && as.holes && !(a.overlayFrac > 0 && a.overlayTile);
+        bool holes = (a.top && at.holes) || sideHoles || (a.bottom && ab.holes);
+        return !holes;
+    }
+
+    void ResetBlockMemo(BlockLibrary* library) {
         Memo().Reset(gMemoGlobal.load(), library ? library->CacheIdentity() : 0);
-}
+    }
 
 }
 
 namespace perlin {
-using namespace mesh_detail;
+    using namespace mesh_detail;
     void MesherInvalidateCaches() {
         gMemoGlobal++;
     }

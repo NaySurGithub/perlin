@@ -31,7 +31,9 @@ namespace perlin::screen {
             std::string text;
             float progress = -1.0f;
         };
-        virtual SingleplayerSetup SingleplayerStatus() { return {}; }
+        virtual SingleplayerSetup SingleplayerStatus() {
+            return {};
+        }
         virtual bool ReplayPlaying() = 0;
         virtual bool ModHidesLoading() = 0;
         virtual bool TakeLeaseJoinFailed() = 0;

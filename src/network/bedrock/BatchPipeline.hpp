@@ -27,12 +27,15 @@ namespace perlin {
     public:
         using Decoder = std::function<PreparedBatch(ReceivedBatch&&)>;
         BatchPipeline() = default;
-        ~BatchPipeline() { Stop(); }
+        ~BatchPipeline() {
+            Stop();
+        }
         BatchPipeline(const BatchPipeline&) = delete;
         BatchPipeline& operator=(const BatchPipeline&) = delete;
 
         bool Start(Transport& transport, Decoder decode) {
-            if (worker.joinable() || !transport.SupportsReceiveWait()) return false;
+            if (worker.joinable() || !transport.SupportsReceiveWait())
+                return false;
             stop = false;
             finished = false;
             decoder = std::move(decode);
@@ -52,14 +55,17 @@ namespace perlin {
                 stop = true;
             }
             space.notify_all();
-            if (worker.joinable()) worker.join();
+            if (worker.joinable())
+                worker.join();
             std::lock_guard lock(mutex);
             queue.clear();
             decoder = {};
             queuedBytes = 0;
             finished = true;
         }
-        bool Active() const { return worker.joinable(); }
+        bool Active() const {
+            return worker.joinable();
+        }
         bool Drained() const {
             std::lock_guard lock(mutex);
             return finished && queue.empty();
@@ -67,7 +73,8 @@ namespace perlin {
         bool Pop(PreparedBatch& out) {
             {
                 std::lock_guard lock(mutex);
-                if (queue.empty()) return false;
+                if (queue.empty())
+                    return false;
                 queuedBytes -= queue.front().bytes.capacity();
                 out = std::move(queue.front());
                 queue.pop_front();
@@ -79,13 +86,18 @@ namespace perlin {
         // receive gate and no older prepared batch exists, it can consume the
         // next batch directly instead of introducing a frame of scheduling lag.
         bool PopOrDecode(Transport& transport, PreparedBatch& out) {
-            if (Pop(out)) return true;
+            if (Pop(out))
+                return true;
             std::unique_lock gate(receiveGate, std::try_to_lock);
-            if (!gate.owns_lock()) return Pop(out);
-            if (Pop(out)) return true;
-            if (finished || stop) return false;
+            if (!gate.owns_lock())
+                return Pop(out);
+            if (Pop(out))
+                return true;
+            if (finished || stop)
+                return false;
             ReceivedBatch incoming;
-            if (!transport.TryReceiveTimed(incoming)) return false;
+            if (!transport.TryReceiveTimed(incoming))
+                return false;
             out = Decode(std::move(incoming));
             if (out.barrier || !out.error.empty()) {
                 finished = true;
@@ -101,6 +113,7 @@ namespace perlin {
             std::lock_guard lock(mutex);
             return queuedBytes;
         }
+
     private:
         PreparedBatch Decode(ReceivedBatch incoming) {
             PreparedBatch result;
@@ -124,26 +137,31 @@ namespace perlin {
                     space.wait(lock, [&] {
                         return stop || finished || (queue.size() < 128 && queuedBytes < 32u * 1024 * 1024);
                     });
-                    if (stop || finished) break;
+                    if (stop || finished)
+                        break;
                 }
                 bool haveData = false;
                 {
                     std::lock_guard gate(receiveGate);
-                    if (stop || finished) break;
+                    if (stop || finished)
+                        break;
                     ReceivedBatch incoming;
                     haveData = transport.TryReceiveTimed(incoming);
                     if (haveData) {
                         PreparedBatch result = Decode(std::move(incoming));
                         const bool barrier = result.barrier || !result.error.empty();
                         std::lock_guard lock(mutex);
-                        if (stop) break;
+                        if (stop)
+                            break;
                         queuedBytes += result.bytes.capacity();
                         queue.push_back(std::move(result));
-                        if (barrier) finished = true;
+                        if (barrier)
+                            finished = true;
                     }
                 }
                 if (!haveData) {
-                    if (!transport.IsConnected()) break;
+                    if (!transport.IsConnected())
+                        break;
                     transport.WaitForData(std::chrono::milliseconds(10));
                 }
             }

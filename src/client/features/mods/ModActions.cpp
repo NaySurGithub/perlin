@@ -33,7 +33,7 @@
 #include "util/Platform.hpp"
 
 namespace perlin {
-using abi::Status;
+    using abi::Status;
     void ModHost::SetupModInteractionApi() {
         using abi::Op;
         using mods::CallContext;
@@ -396,7 +396,9 @@ using abi::Status;
         if (pending) {
             auto& a = deps.options.approvedMods;
             a.erase(std::remove_if(a.begin(), a.end(),
-                                   [&](const std::string& e) { return e.starts_with(name + "="); }),
+                                   [&](const std::string& e) {
+                                       return e.starts_with(name + "=");
+                                   }),
                     a.end());
             a.push_back(name + "=" + std::to_string(requested));
             if (it != d.end())
@@ -462,7 +464,9 @@ using abi::Status;
         });
 
         scope.Register(Op::TakeScreenshot, [this](CallContext&, abi::Reader&, abi::Writer&) {
-            scope.PostMain([this] { deps.takeScreenshot(); });
+            scope.PostMain([this] {
+                deps.takeScreenshot();
+            });
             return Status::Ok;
         });
 
@@ -496,7 +500,9 @@ using abi::Status;
         });
 
         scope.Register(Op::ToggleHud, [this](CallContext&, abi::Reader&, abi::Writer&) {
-            scope.PostMain([this] { deps.options.showHud = !deps.options.showHud; });
+            scope.PostMain([this] {
+                deps.options.showHud = !deps.options.showHud;
+            });
             return Status::Ok;
         });
 

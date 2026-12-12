@@ -18,7 +18,8 @@ namespace perlin::ui {
     inline constexpr int kProtocolPopupHeight = 2 + 18 * static_cast<int>(kServerProtocols.size());
     inline int ProtocolIndex(java::TargetProtocol protocol) {
         for (int i = 0; i < static_cast<int>(kServerProtocols.size()); ++i)
-            if (kServerProtocols[i].protocol == protocol) return i;
+            if (kServerProtocols[i].protocol == protocol)
+                return i;
         return 0;
     }
     inline void MoveProtocolHighlight(TitleModel& m, int direction) {
@@ -35,7 +36,9 @@ namespace perlin::ui {
         const int address = top + (edit ? 38 : 0);
         const int picker = address + 50;
         const int action = picker + 30;
-        const int popup = picker + 20 + kProtocolPopupHeight <= h - 4 ? picker + 20 : std::max(0, picker - kProtocolPopupHeight);
+        const int popup = picker + 20 + kProtocolPopupHeight <= h - 4
+                              ? picker + 20
+                              : std::max(0, picker - kProtocolPopupHeight);
         return {(w - width) / 2, width, top, address, address + 38, picker, action, action + 24, popup};
     }
     inline bool ProtocolPickerPage(TitlePage page) {
@@ -64,7 +67,8 @@ namespace perlin::ui {
         kit::Rect(b, 1, 1, w - 2, 18, "#151515", "0");
         kit::Rect(b, 1, 1, w - 2, 18, "#303030", "1", "h");
         kit::Rect(b, w - 19, 2, 1, 16, "#606060", "2");
-        kit::Label(b, 6, 6, w - 28, "txt blab clip", kit::Plain(kServerProtocols[ProtocolIndex(m.serverProtocol)].name), "3")
+        kit::Label(b, 6, 6, w - 28, "txt blab clip",
+                   kit::Plain(kServerProtocols[ProtocolIndex(m.serverProtocol)].name), "3")
             .h = 10;
         for (int i = 0; i < 4; i++) {
             const int row = m.protocolOpen ? 3 - i : i;

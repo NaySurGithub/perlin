@@ -88,8 +88,9 @@ namespace perlin {
             }
         }
 
-        void ReadLegacyFaces(const std::vector<std::string>& serverDirs,
-                             std::unordered_map<std::string, std::map<std::string, std::string>>& legacyFaces) {
+        void
+        ReadLegacyFaces(const std::vector<std::string>& serverDirs,
+                        std::unordered_map<std::string, std::map<std::string, std::string>>& legacyFaces) {
             for (const std::string& dir : serverDirs) {
                 std::string contents;
                 if (!file::Read(dir + "/blocks.json", contents))
@@ -154,7 +155,8 @@ namespace perlin {
         }
     }
 
-    void BlockLibrary::BuildCustomContext(const std::string& vanillaRpRoot, const std::vector<std::string>& serverDirs,
+    void BlockLibrary::BuildCustomContext(const std::string& vanillaRpRoot,
+                                          const std::vector<std::string>& serverDirs,
                                           const std::string& ctxKey) {
         customCtx = CustomContext{};
         localTextureReads.Clear();
@@ -190,7 +192,8 @@ namespace perlin {
 
     const BlockAppearance* BlockLibrary::FindVanillaBaseFor(const std::string& blockName) const {
         const std::string shortName = AfterColon(blockName);
-        static const char* const kSuffixes[] = {"_double_slab", "_stairs", "_slab", "_wall", "_fence", "_pillar"};
+        static const char* const kSuffixes[] = {"_double_slab", "_stairs", "_slab",
+                                                "_wall",        "_fence",  "_pillar"};
         for (const char* suffix : kSuffixes) {
             const size_t n = std::strlen(suffix);
             if (shortName.size() <= n || shortName.compare(shortName.size() - n, n, suffix) != 0)
@@ -215,7 +218,8 @@ namespace perlin {
     void BlockLibrary::AddCustomAppearance(const CustomBlockDef& def, const std::string& vanillaRpRoot) {
         std::map<std::string, std::string> faceTex = def.faceTexture;
         if (faceTex.empty())
-            if (const auto legacy = customCtx.legacyFaces.find(def.name); legacy != customCtx.legacyFaces.end())
+            if (const auto legacy = customCtx.legacyFaces.find(def.name);
+                legacy != customCtx.legacyFaces.end())
                 faceTex = legacy->second;
         const auto resolve = [&](std::initializer_list<const char*> faces, std::string& pathOut) {
             return ResolveCustomFace(def, faceTex, faces, pathOut, vanillaRpRoot);
@@ -285,7 +289,8 @@ namespace perlin {
             int tile = FetchTile(p, root);
             if (tile == 0) {
                 const size_t hash = p.find('#');
-                const std::string base = p.substr(0, hash), cell = hash == std::string::npos ? "" : p.substr(hash);
+                const std::string base = p.substr(0, hash),
+                                  cell = hash == std::string::npos ? "" : p.substr(hash);
                 const size_t slash = base.find_last_of('/');
                 const auto found = stems.find(slash == std::string::npos ? base : base.substr(slash + 1));
                 if (found != stems.end())
@@ -308,10 +313,10 @@ namespace perlin {
             customBuildDone.store(static_cast<int>(defIndex), std::memory_order_relaxed);
 
             if (budgetMs > 0 && defIndex > 0 &&
-                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - buildStart).count() >
-                    budgetMs) {
-                ServerBlocks::Instance().Return(
-                    std::vector<CustomBlockDef>(defs.begin() + static_cast<std::ptrdiff_t>(defIndex), defs.end()));
+                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - buildStart)
+                        .count() > budgetMs) {
+                ServerBlocks::Instance().Return(std::vector<CustomBlockDef>(
+                    defs.begin() + static_cast<std::ptrdiff_t>(defIndex), defs.end()));
                 defs.resize(defIndex);
                 break;
             }
@@ -340,7 +345,8 @@ namespace perlin {
         Log("blocks", "custom blocks built: {} definitions, {} atlas tiles in total, {} ms", defs.size(),
             TilesLoaded(),
             static_cast<int>(
-                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - buildStart).count()));
+                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - buildStart)
+                    .count()));
         return any;
     }
 

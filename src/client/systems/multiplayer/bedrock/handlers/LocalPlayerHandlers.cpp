@@ -35,7 +35,8 @@ namespace perlin {
             const bool forced =
                 p.mode == MovePlayerPacketMode::Teleport || p.mode == MovePlayerPacketMode::Reset;
             if (forced || loadingPlacement) {
-                if (forced) QueueTeleportAcknowledgment();
+                if (forced)
+                    QueueTeleportAcknowledgment();
                 ServerMotion motion;
                 motion.poseChanged = true;
                 motion.teleport = forced;
@@ -149,8 +150,7 @@ namespace perlin {
         On<SetEntityMotionPacket>([this](const SetEntityMotionPacket& p) {
             if (runtimeId == 0 || p.runtimeEntityId != runtimeId)
                 return;
-            if (!std::isfinite(p.velocity.x) || !std::isfinite(p.velocity.y) ||
-                !std::isfinite(p.velocity.z))
+            if (!std::isfinite(p.velocity.x) || !std::isfinite(p.velocity.y) || !std::isfinite(p.velocity.z))
                 return;
             ServerMotion motion;
             motion.hasVelocity = true;

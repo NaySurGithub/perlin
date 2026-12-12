@@ -25,10 +25,14 @@ namespace perlin {
         static void PreparationWorkers(GameSession& session) {
             session.chunkPipeline.decodePool = std::make_unique<ThreadPool>(2, false, "chunk-test");
         }
-        static void StartWorker(GameSession& session) { session.StartChunkWorker(); }
-        static void Reset(GameSession& session) { session.ResetWorldForDimension(); }
+        static void StartWorker(GameSession& session) {
+            session.StartChunkWorker();
+        }
+        static void Reset(GameSession& session) {
+            session.ResetWorldForDimension();
+        }
         static net::PacketDispatcher::Result Dispatch(GameSession& session, uint32_t id,
-                                                       const std::vector<uint8_t>& bytes) {
+                                                      const std::vector<uint8_t>& bytes) {
             return session.dispatcher.Dispatch(id, bytes.data(), bytes.size());
         }
         static size_t PendingBlobs(GameSession& session) {
@@ -68,8 +72,9 @@ namespace perlin {
         }
         static bool WaitForReaderBarrier(GameSession& session) {
             std::unique_lock lock(session.chunkPipeline.mutex);
-            return session.chunkPipeline.completionCv.wait_for(lock, std::chrono::seconds(5),
-                                                       [&] { return session.chunkPipeline.barrierWaiters != 0; });
+            return session.chunkPipeline.completionCv.wait_for(lock, std::chrono::seconds(5), [&] {
+                return session.chunkPipeline.barrierWaiters != 0;
+            });
         }
         static proto::ContainerSlotType ChestSlotType(GameSession& session) {
             std::lock_guard lock(session.statusMutex);
@@ -110,7 +115,8 @@ namespace {
         bytes.push_back(0);
     }
 
-    proto::LevelChunkPacket Column(int x, int z, const std::vector<uint8_t>& payload = {}, unsigned count = 0) {
+    proto::LevelChunkPacket Column(int x, int z, const std::vector<uint8_t>& payload = {},
+                                   unsigned count = 0) {
         proto::LevelChunkPacket packet;
         packet.x = x;
         packet.z = z;
@@ -122,8 +128,8 @@ namespace {
     proto::SubChunkEntryEntry Entry(int yOffset, const std::vector<uint8_t>& payload, bool air = false) {
         proto::SubChunkEntryEntry entry;
         entry.dy = static_cast<int8_t>(yOffset);
-        entry.result = air ? proto::SubChunkEntryEntryResult::SuccessAllAir
-                           : proto::SubChunkEntryEntryResult::Success;
+        entry.result =
+            air ? proto::SubChunkEntryEntryResult::SuccessAllAir : proto::SubChunkEntryEntryResult::Success;
         entry.payload = payload;
         return entry;
     }
@@ -161,7 +167,8 @@ namespace {
             session.BeginReplayMode("chunk-pipeline", 7, protocol);
         }
 
-        template <class Packet> bool Send(const Packet& packet, bool queued = false, bool recordChecks = true) {
+        template <class Packet>
+        bool Send(const Packet& packet, bool queued = false, bool recordChecks = true) {
             const net::context::ScopedSettings codec({protocol, -1});
             std::vector<uint8_t> bytes;
             const bool encoded = net::EncodeChecked(packet, bytes);
@@ -186,7 +193,9 @@ namespace {
             Send(packet);
         }
 
-        uint16_t At(int x, int y, int z) { return session.NetLevel().GetBlock(x * 16, y * 16, z * 16); }
+        uint16_t At(int x, int y, int z) {
+            return session.NetLevel().GetBlock(x * 16, y * 16, z * 16);
+        }
 
         bool Text(int x, int y, int z, const std::string& expected) {
             BlockEntity entity;
@@ -221,7 +230,9 @@ namespace {
         std::unique_lock lock(gate.mutex);
         const unsigned entry = ++gate.entered;
         gate.cv.notify_all();
-        gate.cv.wait(lock, [&] { return gate.released >= entry; });
+        gate.cv.wait(lock, [&] {
+            return gate.released >= entry;
+        });
         return 77331;
     }
 
@@ -244,7 +255,9 @@ namespace {
         bool entered = false;
         {
             std::unique_lock lock(gate.mutex);
-            entered = gate.cv.wait_for(lock, std::chrono::seconds(5), [&] { return gate.entered >= 1; });
+            entered = gate.cv.wait_for(lock, std::chrono::seconds(5), [&] {
+                return gate.entered >= 1;
+            });
         }
         check.Check(entered, "the real queued decoder reaches the persistent-palette synchronization point");
         std::promise<void> readerFinished;
@@ -281,12 +294,14 @@ namespace {
         ChunkPipelineTestAccess::StopWorker(rig.session);
         InstallPersistentChunkResolver();
         decodeGate = nullptr;
-        check.Check(rig.At(0, -4, 0) == 5012,
-                    "neither the in-progress old decode nor the next old local-batch packet repopulates the reset world");
+        check.Check(
+            rig.At(0, -4, 0) == 5012,
+            "neither the in-progress old decode nor the next old local-batch packet repopulates the reset world");
         check.Check(rig.session.BlockEntities().Size() == 0,
                     "discarded old chunk work publishes no block entities after reset");
         GameSession::ServerForm stale;
-        check.Check(!rig.session.TakeServerForm(stale), "a cancelled old sign reader does not recreate a reset form");
+        check.Check(!rig.session.TakeServerForm(stale),
+                    "a cancelled old sign reader does not recreate a reset form");
     }
 
     void CheckBarrierPrefixAndStop(selftest::Checker& check) {
@@ -307,13 +322,18 @@ namespace {
             ChunkPipelineTestAccess::StartWorker(rig.session);
             {
                 std::unique_lock lock(gate.mutex);
-                check.Check(gate.cv.wait_for(lock, std::chrono::seconds(5), [&] { return gate.entered >= 1; }),
+                check.Check(gate.cv.wait_for(lock, std::chrono::seconds(5),
+                                             [&] {
+                                                 return gate.entered >= 1;
+                                             }),
                             "the prefix fixture pauses its first real chunk decode");
             }
             std::promise<void> readerFinished;
             auto read = readerFinished.get_future();
             std::thread::id handledThread;
-            rig.session.On<proto::OpenSignPacket>([&](const auto&) { handledThread = std::this_thread::get_id(); });
+            rig.session.On<proto::OpenSignPacket>([&](const auto&) {
+                handledThread = std::this_thread::get_id();
+            });
             std::thread reader([&] {
                 proto::OpenSignPacket packet;
                 packet.position = {0, 0, 0};
@@ -326,9 +346,12 @@ namespace {
             const auto receiverThread = reader.get_id();
             std::thread stopper;
             if (stop) {
-                stopper = std::thread([&] { ChunkPipelineTestAccess::StopWorker(rig.session); });
-                check.Check(read.wait_for(std::chrono::seconds(2)) == std::future_status::ready,
-                            "stopping chunk work cancels a waiting receiver even while the decoder is paused");
+                stopper = std::thread([&] {
+                    ChunkPipelineTestAccess::StopWorker(rig.session);
+                });
+                check.Check(
+                    read.wait_for(std::chrono::seconds(2)) == std::future_status::ready,
+                    "stopping chunk work cancels a waiting receiver even while the decoder is paused");
             } else {
                 rig.Send(Reply(0, 0, 0, later), true);
                 {
@@ -338,7 +361,10 @@ namespace {
                 gate.cv.notify_all();
                 {
                     std::unique_lock lock(gate.mutex);
-                    check.Check(gate.cv.wait_for(lock, std::chrono::seconds(5), [&] { return gate.entered >= 2; }),
+                    check.Check(gate.cv.wait_for(lock, std::chrono::seconds(5),
+                                                 [&] {
+                                                     return gate.entered >= 2;
+                                                 }),
                                 "later queued work remains paused after the captured prefix completes");
                 }
                 check.Check(read.wait_for(std::chrono::seconds(2)) == std::future_status::ready,
@@ -363,9 +389,10 @@ namespace {
                 check.Check(!rig.session.TakeServerForm(form) && handledThread == std::thread::id{},
                             "stop cancellation cannot dispatch a stale reader after wakeup");
             } else {
-                check.Check(rig.session.TakeServerForm(form) && form.json.find("prefix-text") != std::string::npos &&
-                                handledThread == receiverThread,
-                            "the dependent handler uses completed prefix state on its original receiver thread");
+                check.Check(
+                    rig.session.TakeServerForm(form) && form.json.find("prefix-text") != std::string::npos &&
+                        handledThread == receiverThread,
+                    "the dependent handler uses completed prefix state on its original receiver thread");
             }
         }
     }
@@ -391,8 +418,9 @@ namespace {
         rig.session.WaitChunkWorkIdle();
         ChunkPipelineTestAccess::StopWorker(rig.session);
         rig.session.SetSentTap({});
-        check.Check(entered && returned && !ChunkPipelineTestAccess::InventoryOpen(rig.session),
-                    "a worker-self world reader is cancelled observably without waiting or publishing partial UI");
+        check.Check(
+            entered && returned && !ChunkPipelineTestAccess::InventoryOpen(rig.session),
+            "a worker-self world reader is cancelled observably without waiting or publishing partial UI");
     }
 }
 
@@ -405,7 +433,9 @@ namespace perlin::selftest {
         setenv("PERLIN_NO_BLOB_CACHE", "1", 1);
 #endif
         auto& palette = G().blockPalette;
-        const auto local = [&palette](int32_t id) { return palette.InternRuntime(id); };
+        const auto local = [&palette](int32_t id) {
+            return palette.InternRuntime(id);
+        };
         const bool wasSequential = palette.Sequential();
         palette.SetSequential(false);
         palette.LearnName(131, "minecraft:barrel");
@@ -417,8 +447,8 @@ namespace perlin::selftest {
             rig.Send(Column(0, 0));
             proto::SubchunkPacket ordered;
             ordered.origin = {0, -4, 0};
-            ordered.entries = {Entry(0, Subchunk(-4, 101)), Entry(0, {}, true),
-                               Entry(1, Subchunk(-3, 102)), Entry(1, {}, true)};
+            ordered.entries = {Entry(0, Subchunk(-4, 101)), Entry(0, {}, true), Entry(1, Subchunk(-3, 102)),
+                               Entry(1, {}, true)};
             rig.Send(ordered);
             check.Check(rig.At(0, -4, 0) == 0 && rig.At(0, -3, 0) == 0,
                         "success followed by all-air stays in packet order with parallel preparation");
@@ -465,8 +495,7 @@ namespace perlin::selftest {
             rig.Blob(hash + 3, full);
             check.Check(rig.At(2, -4, 0) == local(107) && rig.At(2, -3, 0) == local(109),
                         "old column blobs fill untouched sections while retaining redirected newer writes");
-            check.Check(rig.Text(32, -64, 0, "newer-in-column") &&
-                            rig.Text(32, -48, 0, "untouched-column"),
+            check.Check(rig.Text(32, -64, 0, "newer-in-column") && rig.Text(32, -48, 0, "untouched-column"),
                         "cached column block entities are filtered by each section's receive revision");
 
             rig.PendingColumn(3, 0, hash + 4, 1);
@@ -478,8 +507,9 @@ namespace perlin::selftest {
             rig.PendingColumn(4, 0, hash + 5, 2);
             rig.Send(Reply(4, -4, 0, Subchunk(-4, 112)));
             ChunkPipelineTestAccess::ExpireBlobs(rig.session);
-            check.Check(rig.session.PendingSubChunkRequests() > 0 && rig.At(4, -4, 0) == local(112),
-                        "an exhausted column cache wait requests missing sections without clearing newer data");
+            check.Check(
+                rig.session.PendingSubChunkRequests() > 0 && rig.At(4, -4, 0) == local(112),
+                "an exhausted column cache wait requests missing sections without clearing newer data");
 
             ChunkCodec::CellIds biomeCells;
             for (size_t cell = 0; cell < biomeCells.size(); ++cell)
@@ -514,8 +544,9 @@ namespace perlin::selftest {
             edits.blocks.push_back(cell);
             rig.Send(edits);
             rig.Send(SignUpdate(96, 0, 0, "cell-current"));
-            check.Check(ChunkPipelineTestAccess::Changes(rig.session, 6, 0) == std::pair<size_t, size_t>{6, 1},
-                        "pending edits coalesce repeated cells while keeping block and liquid layers separate");
+            check.Check(
+                ChunkPipelineTestAccess::Changes(rig.session, 6, 0) == std::pair<size_t, size_t>{6, 1},
+                "pending edits coalesce repeated cells while keeping block and liquid layers separate");
             auto deferred = Subchunk(0, 120);
             deferred[1] = 2;
             ChunkCodec::CellIds water;
@@ -530,14 +561,16 @@ namespace perlin::selftest {
                             rig.session.NetLevel().GetBlock(98, 0, 0) == local(128) &&
                             rig.session.NetLevel().GetLiquid(98, 0, 0) == local(127),
                         "all three authoritative block-update packets survive a delayed section base");
-            check.Check(rig.session.NetLevel().GetBlock(99, 0, 0) == local(120) &&
-                            rig.session.NetLevel().GetLiquid(99, 0, 0) == local(125),
-                        "overlaying newer single-cell edits preserves untouched base blocks and waterlogging");
+            check.Check(
+                rig.session.NetLevel().GetBlock(99, 0, 0) == local(120) &&
+                    rig.session.NetLevel().GetLiquid(99, 0, 0) == local(125),
+                "overlaying newer single-cell edits preserves untouched base blocks and waterlogging");
             check.Check(rig.session.NetLevel().GetBlock(100, 0, 0) == local(120) &&
                             rig.session.NetLevel().GetLiquid(100, 0, 0) == 0,
                         "an authoritative air edit clears exactly one cell of a delayed waterlogged base");
-            check.Check(rig.Text(96, 0, 0, "cell-current") && rig.Text(99, 0, 0, "neighbor-old"),
-                        "a newer BE position suppresses only that old tail entry, preserving untouched entries");
+            check.Check(
+                rig.Text(96, 0, 0, "cell-current") && rig.Text(99, 0, 0, "neighbor-old"),
+                "a newer BE position suppresses only that old tail entry, preserving untouched entries");
 
             rig.PendingColumn(8, 0, hash + 7, 1);
             rig.Send(BlockUpdate(128, 0, 0, 141));
@@ -564,8 +597,9 @@ namespace perlin::selftest {
             check.Check(rig.At(9, 0, 0) == local(152) && rig.Text(144, 0, 0, "new-base"),
                         "edits older than a newer base ticket are not replayed over that authoritative base");
             rig.session.PumpRequests(0);
-            check.Check(ChunkPipelineTestAccess::ChangeColumns(rig.session) == 0,
-                        "completed blob contexts release their coalesced history instead of retaining it permanently");
+            check.Check(
+                ChunkPipelineTestAccess::ChangeColumns(rig.session) == 0,
+                "completed blob contexts release their coalesced history instead of retaining it permanently");
 
             rig.Send(Column(7, 0));
             auto queuedBase = Subchunk(0, 130);
@@ -580,7 +614,8 @@ namespace perlin::selftest {
             openContainer.windowType = proto::WindowType::Container;
             openContainer.coordinates = {112, 0, 0};
             rig.Send(openContainer, true);
-            check.Check(ChunkPipelineTestAccess::ChestSlotType(rig.session) == proto::ContainerSlotType::Barrel,
+            check.Check(ChunkPipelineTestAccess::ChestSlotType(rig.session) ==
+                            proto::ContainerSlotType::Barrel,
                         "ContainerOpen selects its transaction slot type after earlier queued block updates");
             proto::OpenSignPacket openSign;
             openSign.position = {112, 0, 0};
@@ -593,15 +628,19 @@ namespace perlin::selftest {
             rig.Send(cracking, true);
             rig.session.WaitChunkWorkIdle();
             ChunkPipelineTestAccess::StopWorker(rig.session);
-            check.Check(rig.At(7, 0, 0) == local(131) &&
-                            rig.session.NetLevel().GetLiquid(112, 0, 0) == local(132) &&
-                            rig.Text(112, 0, 0, "queued-current"),
-                        "the actual receive queue preserves direct section, block, liquid and BE packet order");
+            check.Check(
+                rig.At(7, 0, 0) == local(131) && rig.session.NetLevel().GetLiquid(112, 0, 0) == local(132) &&
+                    rig.Text(112, 0, 0, "queued-current"),
+                "the actual receive queue preserves direct section, block, liquid and BE packet order");
             GameSession::ServerForm form;
-            check.Check(rig.session.TakeServerForm(form) && form.json.find("queued-current") != std::string::npos,
+            check.Check(rig.session.TakeServerForm(form) &&
+                            form.json.find("queued-current") != std::string::npos,
                         "OpenSign observes earlier queued block-entity data");
             const auto cracks = rig.session.Cracks();
-            check.Check(std::ranges::any_of(cracks, [](const auto& crack) { return crack.x == 112 && crack.y == 0 && crack.z == 0; }),
+            check.Check(std::ranges::any_of(cracks,
+                                            [](const auto& crack) {
+                                                return crack.x == 112 && crack.y == 0 && crack.z == 0;
+                                            }),
                         "a crack event observes the preceding queued air-to-solid update");
         }
         CheckResetDuringDecode(check);

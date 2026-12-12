@@ -17,9 +17,15 @@ namespace perlin::physics::java189 {
         const auto add = [&](double x0, double y0, double z0, double x1, double y1, double z1) {
             s.boxes.push_back({x0, y0, z0, x1, y1, z1});
         };
-        const auto full = [&] { add(0, 0, 0, 1, 1, 1); };
-        const auto at = [&](int dx, int dy, int dz) { return get(x + dx, y + dy, z + dz); };
-        const auto adjacent = [&](int dx, int dz) { return BlockId(at(dx, 0, dz)); };
+        const auto full = [&] {
+            add(0, 0, 0, 1, 1, 1);
+        };
+        const auto at = [&](int dx, int dy, int dz) {
+            return get(x + dx, y + dy, z + dz);
+        };
+        const auto adjacent = [&](int dx, int dz) {
+            return BlockId(at(dx, 0, dz));
+        };
         if (id == 79 || id == 174)
             s.friction = 0.98f;
         if (id == 165) {
@@ -65,7 +71,9 @@ namespace perlin::physics::java189 {
             const double lo = top ? 0 : 0.5, hi = top ? 0.5 : 1;
             add(0, top ? 0.5 : 0, 0, 1, top ? 1 : 0.5, 1);
             const auto facing = stairDir[m & 3];
-            auto compatible = [&](uint16_t n) { return Stair(BlockId(n)) && ((Meta(n) ^ m) & 4) == 0; };
+            auto compatible = [&](uint16_t n) {
+                return Stair(BlockId(n)) && ((Meta(n) ^ m) & 4) == 0;
+            };
             auto sameStair = [&](Horizontal d) {
                 const auto n = at(d.x, 0, d.z);
                 return compatible(n) && ((Meta(n) ^ m) & 3) == 0;
@@ -120,7 +128,9 @@ namespace perlin::physics::java189 {
             return s;
         }
         if (Fence(id) || id == 139 || Pane(id)) {
-            const auto connects = [&](int other) { return Connects(id, other); };
+            const auto connects = [&](int other) {
+                return Connects(id, other);
+            };
             bool west = connects(adjacent(-1, 0)), east = connects(adjacent(1, 0)),
                  north = connects(adjacent(0, -1)), south = connects(adjacent(0, 1));
             if (Pane(id)) {

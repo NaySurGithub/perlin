@@ -1,5 +1,5 @@
 #pragma once
 
 namespace perlin::jshader {
-double Fract(double value);
+    double Fract(double value);
 }

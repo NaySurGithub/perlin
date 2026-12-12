@@ -25,7 +25,7 @@
 #include <string>
 
 namespace perlin {
-namespace collision {
+    namespace collision {
         bool Passable(const std::string& n) {
             static const char* const exact[] = {"short_grass",
                                                 "tallgrass",
@@ -161,8 +161,8 @@ namespace collision {
         }
     }
 
-using physics::BlockShape;
-using physics::Box;
+    using physics::BlockShape;
+    using physics::Box;
     namespace {
         struct SelectionTable {
             struct Shape {
@@ -185,7 +185,9 @@ using physics::Box;
                 std::memcpy(&shapeCount, d + 4, 4);
                 std::memcpy(&recordCount, d + 8, 4);
                 size_t p = 12;
-                const auto have = [&](size_t n) { return p + n <= raw.size(); };
+                const auto have = [&](size_t n) {
+                    return p + n <= raw.size();
+                };
                 t.shapes.reserve(shapeCount);
                 for (uint32_t i = 0; i < shapeCount && have(2); i++) {
                     SelectionTable::Shape s;
@@ -251,7 +253,8 @@ using physics::Box;
                 return true;
             }
             if (level.JavaProtocol() == static_cast<uint32_t>(java::Version::Release1122) &&
-                (legacy == 65 || legacy == 111 || Pane(legacy) || legacy == 198 || legacy == 203 || legacy == 205 || legacy == 208)) {
+                (legacy == 65 || legacy == 111 || Pane(legacy) || legacy == 198 || legacy == 203 ||
+                 legacy == 205 || legacy == 208)) {
                 auto shape = physics::java1122::Collision(*raw, x, y, z, [&](int bx, int by, int bz) {
                     return level.GetJavaBlock(bx, by, bz).value_or(0);
                 });

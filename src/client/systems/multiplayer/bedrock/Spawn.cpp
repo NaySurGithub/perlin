@@ -50,8 +50,7 @@
 #include "util/Log.hpp"
 
 namespace perlin {
-    bool
-    GameSession::SendResourcePackResponse(proto::ResourcePackClientResponsePacketResponseStatus status) {
+    bool GameSession::SendResourcePackResponse(proto::ResourcePackClientResponsePacketResponseStatus status) {
         using Status = proto::ResourcePackClientResponsePacketResponseStatus;
         const char* name = "resourcepackstackfinished";
         switch (status) {
@@ -77,22 +76,26 @@ namespace perlin {
     void GameSession::FinishLoadingIfReady() {
         const auto now = std::chrono::steady_clock::now();
         const auto current = GetPose();
-        const bool initialRemoteSpawn = spawnSeen && !repeatSpawn && !dimAckPending &&
-            bedrockSession.net && !bedrockSession.net->IsLocalLoopback() && now - spawnAt >= std::chrono::seconds(1);
+        const bool initialRemoteSpawn = spawnSeen && !repeatSpawn && !dimAckPending && bedrockSession.net &&
+                                        !bedrockSession.net->IsLocalLoopback() &&
+                                        now - spawnAt >= std::chrono::seconds(1);
         const auto ready = session::SelectSpawnTerrain(
-            current.x, current.z, current.known, initialRemoteSpawn && !spawnPoseConfirmed, viewCenterChunk[0],
-            viewCenterChunk[1], viewRadiusChunks,
-            [&](int cx, int cz) { return ColumnSettled(cx, cz) && netLevel.ColumnReady(cx, cz); });
+            current.x, current.z, current.known, initialRemoteSpawn && !spawnPoseConfirmed,
+            viewCenterChunk[0], viewCenterChunk[1], viewRadiusChunks, [&](int cx, int cz) {
+                return ColumnSettled(cx, cz) && netLevel.ColumnReady(cx, cz);
+            });
         const bool waitingForTerrain = ready == session::SpawnTerrain::Wait;
         // Some proxies send PlayerSpawn and wait for its ACK before sending any terrain.
         if (waitingForTerrain && !session::CanAcknowledgeSpawnBeforeTerrain(
                                      initialRemoteSpawn, current.known, ChunksReceived(), viewRadiusChunks))
             return;
         // Some older proxies omit PlayerSpawn; tolerate that only after terrain actually exists.
-        if (!spawnSeen && now - startGameAt <= std::chrono::seconds(8)) return;
+        if (!spawnSeen && now - startGameAt <= std::chrono::seconds(8))
+            return;
         // The initial StartGame starts a loading screen. A subsequent
         // PlayerSpawn on the same connection does not necessarily do so.
-        if (!repeatSpawn) SendLoadingScreen(false);
+        if (!repeatSpawn)
+            SendLoadingScreen(false);
         const bool publisher = ready == session::SpawnTerrain::Publisher;
         // The ACK carries only the runtime ID. A publisher fallback also needs
         // authoritative placement before the collision footprint can be checked.
@@ -101,7 +104,8 @@ namespace perlin {
         if (SendSetLocalPlayerAsInitialized()) {
             repeatSpawn = false;
             if (publisher)
-                Log("bedrock", "initialization ACK at streamed publisher column ({},{}); waiting for authoritative player placement",
+                Log("bedrock",
+                    "initialization ACK at streamed publisher column ({},{}); waiting for authoritative player placement",
                     viewCenterChunk[0].load(), viewCenterChunk[1].load());
             else if (waitingForTerrain)
                 Log("bedrock", "initialization ACK sent before terrain; waiting for spawn columns");
@@ -122,8 +126,8 @@ namespace perlin {
         }
         proto::RequestChunkRadiusPacket p;
         const int requested = chunkRadius;
-        p.chunkRadius = session::RequestedStreamingRadius(requested, bedrockSession.net && bedrockSession.net->IsLocalLoopback(),
-                                                          initializedSent.load());
+        p.chunkRadius = session::RequestedStreamingRadius(
+            requested, bedrockSession.net && bedrockSession.net->IsLocalLoopback(), initializedSent.load());
         p.maxRadius = std::max(requested, maxViewDistance);
         Log("bedrock", "RequestChunkRadius {}", p.chunkRadius);
         if (!Send(p))

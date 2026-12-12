@@ -30,8 +30,12 @@ int main(int argc, char** argv) {
         std::string extra;
         if (row >> extra || words[0] > 2 || words[1] > 31 || words[20] > 1 || words[21] > 1)
             return 1;
-        const auto f = [&](int i) { return std::bit_cast<float>(words[i]); };
-        const auto vector = [&](int i) { return Float3{f(i), f(i + 1), f(i + 2)}; };
+        const auto f = [&](int i) {
+            return std::bit_cast<float>(words[i]);
+        };
+        const auto vector = [&](int i) {
+            return Float3{f(i), f(i + 1), f(i + 2)};
+        };
         const auto flags = words[1];
         std::optional<Float3> rest;
         if (flags & 16)

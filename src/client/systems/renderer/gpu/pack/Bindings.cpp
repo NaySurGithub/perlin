@@ -62,7 +62,8 @@ namespace perlin::gpu {
         }
     }
 
-    bool JavaPack::BindUniforms(conduit::command_list& list, Program& p, const jshader::PackDrawState& drawIn) {
+    bool JavaPack::BindUniforms(conduit::command_list& list, Program& p,
+                                const jshader::PackDrawState& drawIn) {
         if (p.frameStamp != frameStamp) {
             p.frameStamp = frameStamp;
             p.haveDraw = false;
@@ -82,7 +83,8 @@ namespace perlin::gpu {
             }
         }
         if (p.uniformReady && p.uniformFrame == gpu.FrameNumber()) {
-            list.set_bind_group(0, gpu.UniformGroup(p.uniformChunk), std::span<const uint32_t>(&p.uniformOffset, 1));
+            list.set_bind_group(0, gpu.UniformGroup(p.uniformChunk),
+                                std::span<const uint32_t>(&p.uniformOffset, 1));
             return true;
         }
         // Repeated material/entity states can recur in A/B/A order. Reuse exact
@@ -94,7 +96,8 @@ namespace perlin::gpu {
             p.uniformChunk = cached.chunk;
             p.uniformOffset = cached.offset;
             p.uniformReady = true;
-            list.set_bind_group(0, gpu.UniformGroup(cached.chunk), std::span<const uint32_t>(&p.uniformOffset, 1));
+            list.set_bind_group(0, gpu.UniformGroup(cached.chunk),
+                                std::span<const uint32_t>(&p.uniformOffset, 1));
             return true;
         }
         const uint64_t bytes = static_cast<uint64_t>(std::max(1, p.regs)) * 16;
@@ -108,14 +111,16 @@ namespace perlin::gpu {
         p.uniformChunk = slice.chunk;
         p.uniformOffset = offset;
         p.uniformReady = true;
-        if (p.anyPerDraw) p.uniformReuse.put(gpuFrame, p.drawRegs, {slice.chunk, offset});
+        if (p.anyPerDraw)
+            p.uniformReuse.put(gpuFrame, p.drawRegs, {slice.chunk, offset});
         list.set_bind_group(0, gpu.UniformGroup(slice.chunk), std::span<const uint32_t>(&offset, 1));
         return true;
     }
 
     conduit::bind_group_handle JavaPack::GroupFor(const PackSet& set) {
         conduit::bind_group_handle hot{};
-        if (recentGroups.get(set, hot)) return hot;
+        if (recentGroups.get(set, hot))
+            return hot;
         const auto it = groups.find(set);
         if (it != groups.end()) {
             recentGroups.put(set, it->second);
@@ -136,7 +141,10 @@ namespace perlin::gpu {
         gd.entries = entries;
         gd.name = "java pack textures";
         const conduit::bind_group_handle g = gpu.Dev().create_bind_group(gd);
-        if (g) { groups.emplace(set, g); recentGroups.put(set, g); }
+        if (g) {
+            groups.emplace(set, g);
+            recentGroups.put(set, g);
+        }
         return g;
     }
 
@@ -170,7 +178,8 @@ namespace perlin::gpu {
         }
     }
 
-    std::string JavaPack::MergeHlslSamplers(const std::string& src, const std::vector<SamplerBind>& binds) const {
+    std::string JavaPack::MergeHlslSamplers(const std::string& src,
+                                            const std::vector<SamplerBind>& binds) const {
         return jshader::MergeHlslSamplers(src, [&](const std::string& texture, bool) -> std::string {
             for (const SamplerBind& b : binds)
                 if (b.name == texture)
@@ -180,7 +189,7 @@ namespace perlin::gpu {
     }
 
     conduit::bind_group_handle JavaPack::Textures(conduit::command_list& list, Program& p,
-                                            const std::vector<conduit::texture_handle>& attached) {
+                                                  const std::vector<conduit::texture_handle>& attached) {
         PackSet set;
         set.texture.fill(white);
         set.sampler.fill(SLinearClamp);
@@ -270,12 +279,15 @@ namespace perlin::gpu {
         transitions.clear();
         bool sawWhite = false;
         for (const auto texture : set.texture) {
-            if (!texture) continue;
+            if (!texture)
+                continue;
             if (texture == white) {
-                if (sawWhite) continue;
+                if (sawWhite)
+                    continue;
                 sawWhite = true;
             }
-            if (!stored(texture)) AppendPackRead(transitions, texture, conduit::state::shader_read);
+            if (!stored(texture))
+                AppendPackRead(transitions, texture, conduit::state::shader_read);
         }
         for (int slot : p.imageSlots)
             if (images[static_cast<size_t>(slot)].tex)
@@ -286,8 +298,9 @@ namespace perlin::gpu {
 
     bool JavaPack::CreateStorage() {
         conduit::device& dev = gpu.Dev();
-        constexpr conduit::texture_usage kImage =
-            conduit::texture_usage::sampled | conduit::texture_usage::storage | conduit::texture_usage::copy_dst;
+        constexpr conduit::texture_usage kImage = conduit::texture_usage::sampled |
+                                                  conduit::texture_usage::storage |
+                                                  conduit::texture_usage::copy_dst;
         uint64_t zero = 256;
         for (Image& img : images) {
             if (img.colorBuffer >= 0)
@@ -375,9 +388,11 @@ namespace perlin::gpu {
         if (!zeroBuffer)
             return;
         if (storageFresh) {
-            list.barrier(conduit::buffer_barrier{zeroBuffer, conduit::state::undefined, conduit::state::copy_dst});
+            list.barrier(
+                conduit::buffer_barrier{zeroBuffer, conduit::state::undefined, conduit::state::copy_dst});
             list.fill_buffer(zeroBuffer, 0, zeroBytes, 0);
-            list.barrier(conduit::buffer_barrier{zeroBuffer, conduit::state::copy_dst, conduit::state::copy_src});
+            list.barrier(
+                conduit::buffer_barrier{zeroBuffer, conduit::state::copy_dst, conduit::state::copy_src});
             for (conduit::buffer_handle b : ssbo) {
                 if (!b)
                     continue;
@@ -385,9 +400,11 @@ namespace perlin::gpu {
                 list.barrier(conduit::buffer_barrier{b, conduit::state::undefined, conduit::state::copy_dst});
                 if (d)
                     list.copy_buffer(b, 0, zeroBuffer, 0, std::min(d->size, zeroBytes));
-                list.barrier(conduit::buffer_barrier{b, conduit::state::copy_dst, conduit::state::shader_write});
+                list.barrier(
+                    conduit::buffer_barrier{b, conduit::state::copy_dst, conduit::state::shader_write});
             }
-            list.barrier(conduit::buffer_barrier{dummySsbo, conduit::state::undefined, conduit::state::shader_write});
+            list.barrier(
+                conduit::buffer_barrier{dummySsbo, conduit::state::undefined, conduit::state::shader_write});
             gpu.Transition(list, dummyStorage, conduit::state::shader_write);
         }
         for (Image& img : images) {
@@ -401,7 +418,8 @@ namespace perlin::gpu {
             c.width = img.w;
             c.height = img.h;
             c.depth = img.d;
-            list.copy_buffer_to_texture(img.tex, zeroBuffer, std::span<const conduit::buffer_texture_copy>(&c, 1));
+            list.copy_buffer_to_texture(img.tex, zeroBuffer,
+                                        std::span<const conduit::buffer_texture_copy>(&c, 1));
             gpu.Transition(list, img.tex, conduit::state::shader_read);
         }
         storageFresh = false;
@@ -430,7 +448,8 @@ namespace perlin::gpu {
     }
 
     void JavaPack::BindStorage(conduit::command_list& list, const Program& p) {
-        if (gpu.Api() == conduit::api::webgpu) return;
+        if (gpu.Api() == conduit::api::webgpu)
+            return;
         const conduit::bind_group_handle g = ImageGroup(p.imageMask);
         if (g)
             list.set_bind_group(2, g);
@@ -449,9 +468,11 @@ namespace perlin::gpu {
     }
 
     JavaPack::Program* JavaPack::GetCompute(const std::string& progName, size_t index) {
-        if (gpu.Api() == conduit::api::webgpu) return nullptr;
+        if (gpu.Api() == conduit::api::webgpu)
+            return nullptr;
         static const char* const skip = std::getenv("JSHADER_SKIP");
-        if (skip && (" " + std::string(skip) + " ").contains(" " + progName + ":" + std::to_string(index) + " "))
+        if (skip &&
+            (" " + std::string(skip) + " ").contains(" " + progName + ":" + std::to_string(index) + " "))
             return nullptr;
         const std::string key = "cs:" + progName + ":" + std::to_string(index);
         const auto ready = programs.find(key);
@@ -477,11 +498,12 @@ namespace perlin::gpu {
                     jshader::ImageFormatQualifier(images[static_cast<size_t>(slot)].info.internalFormat);
             }
             const conduit::api api = gpu.Api();
-            const jshader::RhiShaderKind kind = (api == conduit::api::vulkan || api == conduit::api::gles) ? jshader::RhiShaderKind::SpirV
-                                                : api == conduit::api::d3d12 ? jshader::RhiShaderKind::Dxbc
+            const jshader::RhiShaderKind kind = (api == conduit::api::vulkan || api == conduit::api::gles)
+                                                    ? jshader::RhiShaderKind::SpirV
+                                                : api == conduit::api::d3d12  ? jshader::RhiShaderKind::Dxbc
                                                 : api == conduit::api::webgpu ? jshader::RhiShaderKind::Wgsl
-                                                : api == conduit::api::metal ? jshader::RhiShaderKind::Msl
-                                                                         : jshader::RhiShaderKind::Hlsl;
+                                                : api == conduit::api::metal  ? jshader::RhiShaderKind::Msl
+                                                                              : jshader::RhiShaderKind::Hlsl;
             const jshader::DxbcCompiler dxbc = jshader::SystemDxbcCompiler();
             auto computeText = source->compute[index];
             if (shadowResPatch > 0)
@@ -515,7 +537,8 @@ namespace perlin::gpu {
         }
         if (const char* dump = std::getenv("JSHADER_DUMP"))
             if (progName == dump)
-                std::fprintf(stderr, "---- %s compute\n%s\n", progName.c_str(), c->computeTransform.stage.glsl.c_str());
+                std::fprintf(stderr, "---- %s compute\n%s\n", progName.c_str(),
+                             c->computeTransform.stage.glsl.c_str());
         return FinishCompute(key, progName, *c);
     }
 
@@ -526,19 +549,19 @@ namespace perlin::gpu {
         p->dispatch = c.computeTransform;
         const jshader::RhiCompute& rc = c.computeProgram;
         conduit::shader_desc sd;
-        sd.format = rc.kind == jshader::RhiShaderKind::Wgsl ? conduit::shader_format::wgsl
-                    : rc.kind == jshader::RhiShaderKind::SpirV  ? conduit::shader_format::spirv
-                    : rc.kind == jshader::RhiShaderKind::Dxbc ? conduit::shader_format::dxbc
-                    : rc.kind == jshader::RhiShaderKind::Msl  ? conduit::shader_format::msl
-                                                              : conduit::shader_format::hlsl;
+        sd.format = rc.kind == jshader::RhiShaderKind::Wgsl    ? conduit::shader_format::wgsl
+                    : rc.kind == jshader::RhiShaderKind::SpirV ? conduit::shader_format::spirv
+                    : rc.kind == jshader::RhiShaderKind::Dxbc  ? conduit::shader_format::dxbc
+                    : rc.kind == jshader::RhiShaderKind::Msl   ? conduit::shader_format::msl
+                                                               : conduit::shader_format::hlsl;
         sd.name = progName.c_str();
         if (sd.format == conduit::shader_format::msl)
             sd.entry = "main0";
         sd.stage = conduit::shader_stage::compute;
         std::vector<uint8_t> csCode = rc.code;
         if (sd.format == conduit::shader_format::hlsl && gpu.Api() == conduit::api::d3d11) {
-            const std::string merged =
-                MergeHlslSamplers(std::string(rc.code.begin(), rc.code.end()), ResolveAll(progName, rc.samplers));
+            const std::string merged = MergeHlslSamplers(std::string(rc.code.begin(), rc.code.end()),
+                                                         ResolveAll(progName, rc.samplers));
             csCode.assign(merged.begin(), merged.end());
         }
         sd.code = csCode;
@@ -613,6 +636,5 @@ namespace perlin::gpu {
         }
         return allReady;
     }
-
 
 }

@@ -126,16 +126,18 @@ namespace perlin::ui {
                 std::error_code walk;
                 for (fs::directory_iterator it(dir, walk), end; !walk && it != end; it.increment(walk)) {
                     std::string ext = it->path().extension().string();
-                    std::transform(ext.begin(), ext.end(), ext.begin(),
-                                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                    std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) {
+                        return static_cast<char>(std::tolower(c));
+                    });
                     if (ext == ".ttf" || ext == ".otf")
                         found.push_back(it->path());
                 }
             }
             const auto rank = [](const fs::path& path) {
                 std::string n = path.filename().string();
-                std::transform(n.begin(), n.end(), n.begin(),
-                               [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                std::transform(n.begin(), n.end(), n.begin(), [](unsigned char c) {
+                    return static_cast<char>(std::tolower(c));
+                });
                 if (n.contains("mojangles"))
                     return 0;
                 if (n.contains("minecraft"))
@@ -144,8 +146,9 @@ namespace perlin::ui {
                     return 3;
                 return 2;
             };
-            std::ranges::stable_sort(found,
-                                     [&](const fs::path& a, const fs::path& b) { return rank(a) < rank(b); });
+            std::ranges::stable_sort(found, [&](const fs::path& a, const fs::path& b) {
+                return rank(a) < rank(b);
+            });
             for (const fs::path& path : found)
                 if (font.AddTtf(path.string()))
                     Log("font", "fallback font {}", path.string());
@@ -193,12 +196,15 @@ namespace perlin::ui {
         const auto dirs = ServerPacks::Instance().Directories();
         for (auto it = dirs.rbegin(); it != dirs.rend(); ++it)
             for (const auto& name : candidates)
-                if (LoadTexture(*it + "/" + name, out)) return true;
+                if (LoadTexture(*it + "/" + name, out))
+                    return true;
         auto& pack = TexturePack::Instance();
-        if (pack.Active() && pack.LoadCandidates(candidates, out)) return true;
+        if (pack.Active() && pack.LoadCandidates(candidates, out))
+            return true;
         if (includeVanilla && !root.empty())
             for (const auto& name : candidates)
-                if (LoadTexture(root + "/" + name, out)) return true;
+                if (LoadTexture(root + "/" + name, out))
+                    return true;
         return false;
     }
 

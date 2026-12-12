@@ -27,7 +27,7 @@
 #include <vector>
 
 namespace perlin::physics {
-using namespace collision;
+    using namespace collision;
     namespace {
         constexpr float kClimbSpeed = 0.2f;
 
@@ -415,8 +415,13 @@ using namespace collision;
             const Environment env = Scan(world, sensing);
             const uint32_t fluidMaterial = bds::SelectFluidMaterial(env.water, env.lava);
             bds::UpdateWaterState(
-                fluidMaterial, s.inWater, s.fallDistance, s.waterSplashRequest, [] { return false; },
-                [] { return false; });
+                fluidMaterial, s.inWater, s.fallDistance, s.waterSplashRequest,
+                [] {
+                    return false;
+                },
+                [] {
+                    return false;
+                });
             s.inLava = bds::WasInLava(fluidMaterial);
             bds::UpdateLavaFallDistance(fluidMaterial, s.fallDistance);
         }
@@ -615,10 +620,16 @@ using namespace collision;
                 probe.y0 = probe.y1 = static_cast<double>(F(static_cast<float>(probe.y0) - 0.2f));
                 return NoCollision(world, probe, scratch) && QueryFeet(world, s).powderSnow;
             };
-            return bds::GroundJumpAllowed(
-                (gravity.inScaffolding ? 0x20ull : 0ull) | (gravity.overScaffolding ? 0x40ull : 0ull) |
-                    (gravity.descendThroughBlock ? 0x80ull : 0ull),
-                jumpOnPowderSnow(), [&] { return in.canStandOnPowderSnow; }, [] { return false; });
+            return bds::GroundJumpAllowed((gravity.inScaffolding ? 0x20ull : 0ull) |
+                                              (gravity.overScaffolding ? 0x40ull : 0ull) |
+                                              (gravity.descendThroughBlock ? 0x80ull : 0ull),
+                                          jumpOnPowderSnow(),
+                                          [&] {
+                                              return in.canStandOnPowderSnow;
+                                          },
+                                          [] {
+                                              return false;
+                                          });
         }
 
         void PerformGroundJump(State& s, const Input& in, const Attributes& attr, const World& world,
@@ -717,9 +728,9 @@ using namespace collision;
                            std::vector<Box>& scratch) {
             const float dy = ((static_cast<float>(mv.box.y0) - static_cast<float>(s.y)) + 0.6f) +
                              static_cast<float>(mv.velocity.y);
-            const Box probe = BoundingBox(s, frame.crouched)
-                                  .Offset(static_cast<float>(mv.velocity.x), dy,
-                                          static_cast<float>(mv.velocity.z));
+            const Box probe =
+                BoundingBox(s, frame.crouched)
+                    .Offset(static_cast<float>(mv.velocity.x), dy, static_cast<float>(mv.velocity.z));
             if (!TouchesFluid(world, probe, 1) && !TouchesFluid(world, probe, 2) &&
                 NoCollision(world, probe, scratch))
                 mv.velocity.y = 0.3f;
@@ -760,12 +771,11 @@ using namespace collision;
             s.fallDistance = 0;
         }
 
-        const float friction = flyFrictionOverride
-                                   ? bds::FlyingHorizontalRetention(
-                                         frame.grounded ? frame.blockFriction : 1.0f, flyFrictionOverride,
-                                         attr.airDrag)
-                               : frame.grounded ? 0.91f * frame.blockFriction
-                                                : 0.91f;
+        const float friction =
+            flyFrictionOverride ? bds::FlyingHorizontalRetention(frame.grounded ? frame.blockFriction : 1.0f,
+                                                                 flyFrictionOverride, attr.airDrag)
+            : frame.grounded    ? 0.91f * frame.blockFriction
+                                : 0.91f;
         const double relSpeed = MovementAcceleration(in, attr, frame, water, lava);
 
         const JumpIntent jumpIntent = ApplyFluidAndScaffoldJump(s, in, gravity, water, lava);
@@ -831,7 +841,9 @@ using namespace collision;
             std::vector<bds::BlockPosition> honey;
             bds::CollectInsideCells(
                 CollisionBox(inside), 0.0f, true,
-                [&](const bds::CollisionBox& region) { return world.InsideRegionReady(region); },
+                [&](const bds::CollisionBox& region) {
+                    return world.InsideRegionReady(region);
+                },
                 [&](int32_t x, int32_t y, int32_t z) {
                     const auto shape = world.Query(x, y, z);
                     web |= shape.web;
@@ -877,10 +889,18 @@ using namespace collision;
     }
 
     static void StartSpinAttack(State& s, const Input& in, bool headInWater) {
-        const auto mul = [](float a, float b) { return bds::detail::Round(a * b); };
-        const auto add = [](float a, float b) { return bds::detail::Round(a + b); };
-        const auto div = [](float a, float b) { return bds::detail::Round(a / b); };
-        const auto sine = [](float coordinate) { return bds::CurrentSineEntry(bds::SineIndex(coordinate)); };
+        const auto mul = [](float a, float b) {
+            return bds::detail::Round(a * b);
+        };
+        const auto add = [](float a, float b) {
+            return bds::detail::Round(a + b);
+        };
+        const auto div = [](float a, float b) {
+            return bds::detail::Round(a / b);
+        };
+        const auto sine = [](float coordinate) {
+            return bds::CurrentSineEntry(bds::SineIndex(coordinate));
+        };
         const float yawCoordinate = mul(mul(s.yaw, 0.017453292f), 10430.378f);
         const float pitchCoordinate = mul(mul(0.017453292f, in.pitch), 10430.378f);
         const float pitchCos = sine(add(pitchCoordinate, 16384.0f));
@@ -910,7 +930,9 @@ using namespace collision;
         if (!s.spinAttack)
             return;
 
-        const auto grow = [](double v, float d) { return static_cast<double>(static_cast<float>(v) + d); };
+        const auto grow = [](double v, float d) {
+            return static_cast<double>(static_cast<float>(v) + d);
+        };
         const Box body = BoundingBox(s, false);
         const Box reach{grow(body.x0, -1.0f), grow(body.y0, -1.0f), grow(body.z0, -1.0f),
                         grow(body.x1, 1.0f),  grow(body.y1, 1.0f),  grow(body.z1, 1.0f)};
@@ -953,7 +975,9 @@ using namespace collision;
         EndSpinAttack(s, in);
         const auto climber = bds::SenseScaffolding(
             CollisionBox(BoundingBox(s, in.sneak)),
-            [&](int32_t x, int32_t y, int32_t z) { return world.ClimberCell(x, y, z); },
+            [&](int32_t x, int32_t y, int32_t z) {
+                return world.ClimberCell(x, y, z);
+            },
             in.canStandOnPowderSnow);
         if (!climber.overPowderSnow &&
             (climber.inside || climber.over || climber.ascendable || climber.descendable))

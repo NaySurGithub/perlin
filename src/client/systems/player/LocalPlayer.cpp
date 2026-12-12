@@ -26,7 +26,7 @@
 namespace perlin {
     namespace {
         constexpr int kMaxTicksPerFrame = 5;
-}
+    }
     namespace {
 
         bool HorseFamily(const std::string& type) {
@@ -428,7 +428,8 @@ namespace perlin {
 
             const float targetEye =
                 rideLock ? (rideSeatKnown ? standEye : 1.2f)
-                : session.IsJava1122() ? physics::java1122::EyeHeight(state, sneaking, session.Sleeping(), gliding)
+                : session.IsJava1122()
+                    ? physics::java1122::EyeHeight(state, sneaking, session.Sleeping(), gliding)
                 : (crawling || gliding || swimming || state.spinAttack)
                     ? static_cast<float>(physics::kCrawlEye)
                 : sneaking           ? static_cast<float>(session.IsJava() ? physics::java189::kSneakEyeHeight

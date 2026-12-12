@@ -41,14 +41,16 @@ namespace perlin {
             return;
         if (auto old = javaPlay.skinRequests.find(uuid);
             old != javaPlay.skinRequests.end() && old->second == textures) {
-            if (auto cached = javaPlay.skinCache.find(SkinCacheKey(textures)); cached != javaPlay.skinCache.end())
+            if (auto cached = javaPlay.skinCache.find(SkinCacheKey(textures));
+                cached != javaPlay.skinCache.end())
                 PublishJavaSkin(uuid, cached->second);
             return;
         }
         if (javaPlay.skinRequests.size() >= 4096 && !javaPlay.skinRequests.contains(uuid))
             return;
         javaPlay.skinRequests[uuid] = textures;
-        if (auto cached = javaPlay.skinCache.find(SkinCacheKey(textures)); cached != javaPlay.skinCache.end()) {
+        if (auto cached = javaPlay.skinCache.find(SkinCacheKey(textures));
+            cached != javaPlay.skinCache.end()) {
             PublishJavaSkin(uuid, cached->second);
             return;
         }
@@ -61,7 +63,9 @@ namespace perlin {
                 javaPlay.skinCache.emplace(SkinCacheKey(textures), fallback);
             return;
         }
-        std::erase_if(javaPlay.skinQueue, [&](const auto& req) { return req.uuid == uuid; });
+        std::erase_if(javaPlay.skinQueue, [&](const auto& req) {
+            return req.uuid == uuid;
+        });
         if (javaPlay.skinQueue.size() < 512) {
             if (uuid == playerUuid)
                 javaPlay.skinQueue.push_front({uuid, textures});
@@ -101,9 +105,10 @@ namespace perlin {
                 PublishJavaSkin(request.uuid, cached->second);
                 continue;
             }
-            javaPlay.skinJobs.push_back({request, std::async(std::launch::async, [textures = request.textures] {
-                                        return java::DownloadTextures(textures);
-                                    })});
+            javaPlay.skinJobs.push_back(
+                {request, std::async(std::launch::async, [textures = request.textures] {
+                     return java::DownloadTextures(textures);
+                 })});
         }
     }
 }

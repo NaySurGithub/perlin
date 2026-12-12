@@ -10,16 +10,11 @@ namespace perlin::java::v1122 {
     // the wire. New packets retain their protocol-340 ID in a separate range.
     constexpr uint32_t SessionHandler(uint32_t id) {
         constexpr std::array<uint8_t, 80> handlers{
-            0x0e, 0x11, 0x2c, 0x0f, 0x10, 0x0c, 0x0b, 0x37,
-            0x25, 0x35, 0x24, 0x23, 0xff, 0x41, 0x3a, 0x02,
-            0x22, 0x32, 0x2e, 0x2d, 0x30, 0x31, 0x2f, 0xff,
-            0x3f, 0x29, 0x40, 0x1a, 0x27, 0xff, 0x2b, 0xff,
-            0xff, 0x28, 0x2a, 0x01, 0x34, 0x14, 0x15, 0x17,
-            0x16, 0xff, 0x36, 0xff, 0x39, 0x42, 0x38, 0x08,
-            0x0a, 0xff, 0x13, 0x1e, 0x48, 0x07, 0x19, 0xff,
-            0x44, 0x43, 0x09, 0x3d, 0x1c, 0xff, 0x12, 0x04,
-            0x1f, 0x06, 0x3b, 0xff, 0x3e, 0x3c, 0x05, 0x03,
-            0x45, 0xff, 0x47, 0x0d, 0x18, 0xff, 0x20, 0x1d};
+            0x0e, 0x11, 0x2c, 0x0f, 0x10, 0x0c, 0x0b, 0x37, 0x25, 0x35, 0x24, 0x23, 0xff, 0x41, 0x3a, 0x02,
+            0x22, 0x32, 0x2e, 0x2d, 0x30, 0x31, 0x2f, 0xff, 0x3f, 0x29, 0x40, 0x1a, 0x27, 0xff, 0x2b, 0xff,
+            0xff, 0x28, 0x2a, 0x01, 0x34, 0x14, 0x15, 0x17, 0x16, 0xff, 0x36, 0xff, 0x39, 0x42, 0x38, 0x08,
+            0x0a, 0xff, 0x13, 0x1e, 0x48, 0x07, 0x19, 0xff, 0x44, 0x43, 0x09, 0x3d, 0x1c, 0xff, 0x12, 0x04,
+            0x1f, 0x06, 0x3b, 0xff, 0x3e, 0x3c, 0x05, 0x03, 0x45, 0xff, 0x47, 0x0d, 0x18, 0xff, 0x20, 0x1d};
         return id < handlers.size() && handlers[id] != 0xff ? handlers[id] : 0x100u + id;
     }
 
@@ -34,11 +29,25 @@ namespace perlin::java::v1122 {
         pos = next;
         return true;
     }
-    inline double RelativeCoordinate(Reader& in) { return std::bit_cast<int16_t>(in.U16()) / 4096.; }
+    inline double RelativeCoordinate(Reader& in) {
+        return std::bit_cast<int16_t>(in.U16()) / 4096.;
+    }
 
     enum class MetadataType : uint32_t {
-        Byte, VarInt, Float, String, Chat, Slot, Boolean, Rotation, Position,
-        OptionalPosition, Direction, OptionalUuid, BlockState, Nbt
+        Byte,
+        VarInt,
+        Float,
+        String,
+        Chat,
+        Slot,
+        Boolean,
+        Rotation,
+        Position,
+        OptionalPosition,
+        Direction,
+        OptionalUuid,
+        BlockState,
+        Nbt
     };
     struct MetadataValue {
         uint8_t index = 0;
@@ -152,15 +161,30 @@ namespace perlin::java::v1122 {
     inline constexpr uint8_t kBoatLeftPaddleMetadata = 250;
     inline constexpr uint8_t kBoatRightPaddleMetadata = 249;
     inline bool HasBabyMetadata(std::string_view type) {
-        constexpr std::string_view types[] = {"minecraft:zombie", "minecraft:zombie_pigman", "minecraft:husk",
-            "minecraft:zombie_villager", "minecraft:pig", "minecraft:sheep", "minecraft:cow", "minecraft:chicken",
-            "minecraft:villager", "minecraft:horse", "minecraft:donkey", "minecraft:mule", "minecraft:skeleton_horse",
-            "minecraft:zombie_horse", "minecraft:rabbit", "minecraft:mooshroom", "minecraft:ocelot", "minecraft:wolf",
-            "minecraft:polar_bear", "minecraft:llama"};
+        constexpr std::string_view types[] = {"minecraft:zombie",
+                                              "minecraft:zombie_pigman",
+                                              "minecraft:husk",
+                                              "minecraft:zombie_villager",
+                                              "minecraft:pig",
+                                              "minecraft:sheep",
+                                              "minecraft:cow",
+                                              "minecraft:chicken",
+                                              "minecraft:villager",
+                                              "minecraft:horse",
+                                              "minecraft:donkey",
+                                              "minecraft:mule",
+                                              "minecraft:skeleton_horse",
+                                              "minecraft:zombie_horse",
+                                              "minecraft:rabbit",
+                                              "minecraft:mooshroom",
+                                              "minecraft:ocelot",
+                                              "minecraft:wolf",
+                                              "minecraft:polar_bear",
+                                              "minecraft:llama"};
         return std::find(std::begin(types), std::end(types), type) != std::end(types);
     }
     inline std::vector<java::Metadata> SharedMetadata(const std::vector<MetadataValue>& values,
-                                                       std::string_view type, bool player, bool living) {
+                                                      std::string_view type, bool player, bool living) {
         std::vector<java::Metadata> result;
         for (const auto& m : values) {
             java::Metadata out;
@@ -182,13 +206,15 @@ namespace perlin::java::v1122 {
             } else if (m.index == 3 && m.type == MetadataType::Boolean) {
                 out.index = 3;
                 out.type = 0;
-            } else if (type == "minecraft:fireworks_rocket" && m.index == 7 && m.type == MetadataType::VarInt) {
+            } else if (type == "minecraft:fireworks_rocket" && m.index == 7 &&
+                       m.type == MetadataType::VarInt) {
                 out.index = kRocketAttachmentMetadata;
                 out.type = 1;
             } else if (type == "minecraft:boat" && m.index == 9 && m.type == MetadataType::VarInt) {
                 out.index = kBoatTypeMetadata;
                 out.type = 1;
-            } else if (type == "minecraft:boat" && (m.index == 10 || m.index == 11) && m.type == MetadataType::Boolean) {
+            } else if (type == "minecraft:boat" && (m.index == 10 || m.index == 11) &&
+                       m.type == MetadataType::Boolean) {
                 out.index = m.index == 10 ? kBoatLeftPaddleMetadata : kBoatRightPaddleMetadata;
                 out.type = 0;
             } else if (living && m.index == 6 && m.type == MetadataType::Byte) {
@@ -206,8 +232,8 @@ namespace perlin::java::v1122 {
             } else if (HasBabyMetadata(type) && m.index == 12 && m.type == MetadataType::Boolean) {
                 out.index = kBabyMetadata;
                 out.type = 0;
-            } else if ((type == "minecraft:slime" || type == "minecraft:magma_cube") &&
-                       m.index == 12 && m.type == MetadataType::VarInt) {
+            } else if ((type == "minecraft:slime" || type == "minecraft:magma_cube") && m.index == 12 &&
+                       m.type == MetadataType::VarInt) {
                 out.index = 16;
                 out.type = 0;
             } else if (type == "minecraft:sheep" && m.index == 13 && m.type == MetadataType::Byte) {
@@ -238,7 +264,9 @@ namespace perlin::java::v1122 {
         Packet packet{Serverbound::Ground, {}};
         auto& out = packet.body;
         switch (id) {
-        case 0x01: packet.id = Serverbound::Chat; break;
+        case 0x01:
+            packet.id = Serverbound::Chat;
+            break;
         case 0x02: {
             packet.id = Serverbound::UseEntity;
             out.Var(in.Var());
@@ -252,24 +280,52 @@ namespace perlin::java::v1122 {
                 out.Var(0);
             break;
         }
-        case 0x03: packet.id = Serverbound::Ground; break;
-        case 0x04: packet.id = Serverbound::Position; break;
-        case 0x05: packet.id = Serverbound::Look; break;
-        case 0x06: packet.id = Serverbound::PositionLook; break;
-        case 0x07: packet.id = Serverbound::Dig; break;
-        case 0x09: packet.id = Serverbound::HeldItem; break;
+        case 0x03:
+            packet.id = Serverbound::Ground;
+            break;
+        case 0x04:
+            packet.id = Serverbound::Position;
+            break;
+        case 0x05:
+            packet.id = Serverbound::Look;
+            break;
+        case 0x06:
+            packet.id = Serverbound::PositionLook;
+            break;
+        case 0x07:
+            packet.id = Serverbound::Dig;
+            break;
+        case 0x09:
+            packet.id = Serverbound::HeldItem;
+            break;
         case 0x0a:
             packet.id = Serverbound::Animation;
             out.Var(0);
             break;
-        case 0x0b: packet.id = Serverbound::EntityAction; break;
-        case 0x0c: packet.id = Serverbound::SteerVehicle; break;
-        case 0x0d: packet.id = Serverbound::CloseWindow; break;
-        case 0x0e: packet.id = Serverbound::ClickWindow; break;
-        case 0x0f: packet.id = Serverbound::ConfirmTransaction; break;
-        case 0x10: packet.id = Serverbound::CreativeSlot; break;
-        case 0x11: packet.id = Serverbound::EnchantItem; break;
-        case 0x13: packet.id = Serverbound::Abilities; break;
+        case 0x0b:
+            packet.id = Serverbound::EntityAction;
+            break;
+        case 0x0c:
+            packet.id = Serverbound::SteerVehicle;
+            break;
+        case 0x0d:
+            packet.id = Serverbound::CloseWindow;
+            break;
+        case 0x0e:
+            packet.id = Serverbound::ClickWindow;
+            break;
+        case 0x0f:
+            packet.id = Serverbound::ConfirmTransaction;
+            break;
+        case 0x10:
+            packet.id = Serverbound::CreativeSlot;
+            break;
+        case 0x11:
+            packet.id = Serverbound::EnchantItem;
+            break;
+        case 0x13:
+            packet.id = Serverbound::Abilities;
+            break;
         case 0x14: {
             packet.id = Serverbound::TabComplete;
             out.String(in.String());
@@ -287,9 +343,15 @@ namespace perlin::java::v1122 {
             out.Var(1); // right hand, matching the default vanilla setting.
             break;
         }
-        case 0x16: packet.id = Serverbound::ClientStatus; break;
-        case 0x17: packet.id = Serverbound::PluginMessage; break;
-        case 0x18: packet.id = Serverbound::Spectate; break;
+        case 0x16:
+            packet.id = Serverbound::ClientStatus;
+            break;
+        case 0x17:
+            packet.id = Serverbound::PluginMessage;
+            break;
+        case 0x18:
+            packet.id = Serverbound::Spectate;
+            break;
         case 0x19:
             packet.id = Serverbound::ResourcePackStatus;
             in.String(160); // 340 no longer includes the resource hash in the reply.

@@ -24,7 +24,7 @@ namespace perlin::ui::booklayout {
         std::vector<Line> lines;
     };
 
-    template<class Measure>
+    template <class Measure>
     Layout Wrap(const book::Page& page, float width, Measure measure, bool formatted = true) {
         Layout out;
         FormatState style;
@@ -36,7 +36,8 @@ namespace perlin::ui::booklayout {
                 continue;
             }
             const auto first = at++;
-            while (at < page.text.size() && (static_cast<unsigned char>(page.text[at]) & 0xc0) == 0x80) ++at;
+            while (at < page.text.size() && (static_cast<unsigned char>(page.text[at]) & 0xc0) == 0x80)
+                ++at;
             Glyph glyph;
             glyph.begin = first;
             glyph.end = at;
@@ -46,8 +47,10 @@ namespace perlin::ui::booklayout {
             glyph.italic = style.italic;
             glyph.underline = style.underline;
             glyph.strike = style.strike;
-            while (action < page.actions.size() && page.actions[action].end <= first) ++action;
-            if (action < page.actions.size() && first >= page.actions[action].begin && at <= page.actions[action].end)
+            while (action < page.actions.size() && page.actions[action].end <= first)
+                ++action;
+            if (action < page.actions.size() && first >= page.actions[action].begin &&
+                at <= page.actions[action].end)
                 glyph.action = static_cast<int>(action);
             glyph.width = glyph.text == "\n" ? 0 : std::max(0.f, measure(glyph.text, glyph.bold));
             out.glyphs.push_back(std::move(glyph));
@@ -58,27 +61,34 @@ namespace perlin::ui::booklayout {
             size_t i = first, lastSpace = std::numeric_limits<size_t>::max();
             for (; i < out.glyphs.size(); ++i) {
                 const auto& g = out.glyphs[i];
-                if (g.text == "\n") break;
-                if (used + g.width > width && i > first) break;
+                if (g.text == "\n")
+                    break;
+                if (used + g.width > width && i > first)
+                    break;
                 used += g.width;
-                if (g.text == " ") lastSpace = i;
+                if (g.text == " ")
+                    lastSpace = i;
             }
             const bool newline = i < out.glyphs.size() && out.glyphs[i].text == "\n";
-            if (!newline && i < out.glyphs.size() && lastSpace != std::numeric_limits<size_t>::max() && lastSpace >= first)
+            if (!newline && i < out.glyphs.size() && lastSpace != std::numeric_limits<size_t>::max() &&
+                lastSpace >= first)
                 i = lastSpace + 1;
             const size_t rawEnd = i > first ? out.glyphs[i - 1].end : rawStart;
             out.lines.push_back({first, i, rawStart, rawEnd});
             if (newline) {
                 rawStart = out.glyphs[i].end;
                 first = i + 1;
-                if (first == out.glyphs.size()) out.lines.push_back({first, first, rawStart, rawStart});
+                if (first == out.glyphs.size())
+                    out.lines.push_back({first, first, rawStart, rawStart});
             } else {
                 first = i;
                 rawStart = rawEnd;
             }
         }
-        if (out.lines.empty()) out.lines.push_back({0, 0, 0, page.text.size()});
-        else out.lines.back().end = page.text.size();
+        if (out.lines.empty())
+            out.lines.push_back({0, 0, 0, page.text.size()});
+        else
+            out.lines.back().end = page.text.size();
         return out;
     }
 }

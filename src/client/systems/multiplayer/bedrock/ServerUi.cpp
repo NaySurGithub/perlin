@@ -93,7 +93,9 @@ namespace perlin {
             std::lock_guard lock(serverUi.mutex);
             if (!serverUi.openDdui.erase(id))
                 return false;
-            std::erase_if(serverUi.pendingDdui, [&](const auto& s) { return s.formId == id; });
+            std::erase_if(serverUi.pendingDdui, [&](const auto& s) {
+                return s.formId == id;
+            });
         }
         ServerboundDataDrivenScreenClosedPacket p;
         p.formId = id;
@@ -239,7 +241,8 @@ namespace perlin {
 
     GameSession::FurnaceUiOptions GameSession::GetFurnaceUiOptions(int type) const {
         std::lock_guard lock(serverUi.mutex);
-        return type >= 1 && type <= 3 ? serverUi.furnaceUiOptions[static_cast<size_t>(type - 1)] : FurnaceUiOptions{};
+        return type >= 1 && type <= 3 ? serverUi.furnaceUiOptions[static_cast<size_t>(type - 1)]
+                                      : FurnaceUiOptions{};
     }
 
     std::shared_ptr<const GameSession::ScoreboardView> GameSession::ScoreboardSnapshot() const {
@@ -280,12 +283,13 @@ namespace perlin {
                     const auto raw = [&](int64_t id) -> std::string_view {
                         auto it = serverUi.scoreValues.find({activeObjective, id});
                         return it == serverUi.scoreValues.end() ? std::string_view{}
-                                                       : std::string_view(it->second.name);
+                                                                : std::string_view(it->second.name);
                     };
                     const auto l = raw(a.order), r = raw(b.order);
-                    return std::lexicographical_compare(
-                        l.begin(), l.end(), r.begin(), r.end(),
-                        [](unsigned char x, unsigned char y) { return std::tolower(x) < std::tolower(y); });
+                    return std::lexicographical_compare(l.begin(), l.end(), r.begin(), r.end(),
+                                                        [](unsigned char x, unsigned char y) {
+                                                            return std::tolower(x) < std::tolower(y);
+                                                        });
                 }
                 return a.order < b.order;
             });
@@ -384,11 +388,11 @@ namespace perlin {
                 return;
             std::lock_guard lock(serverUi.mutex);
             serverUi.inventoryUiOptions = {static_cast<int32_t>(p.leftTab),
-                                  static_cast<int32_t>(p.rightTab),
-                                  p.filtering,
-                                  static_cast<int32_t>(p.layout),
-                                  static_cast<int32_t>(p.craftingLayout),
-                                  serverUi.inventoryUiOptions.serial + 1};
+                                           static_cast<int32_t>(p.rightTab),
+                                           p.filtering,
+                                           static_cast<int32_t>(p.layout),
+                                           static_cast<int32_t>(p.craftingLayout),
+                                           serverUi.inventoryUiOptions.serial + 1};
         });
 
         On<SetPlayerFurnaceOptionsPacket>([this](const SetPlayerFurnaceOptionsPacket& p) {
@@ -425,8 +429,9 @@ namespace perlin {
 
         On<BossEventPacket>([this](const BossEventPacket& p) {
             std::lock_guard<std::mutex> lk(serverUi.mutex);
-            auto it =
-                std::ranges::find_if(serverUi.bossBars, [&](const BossBar& b) { return b.id == p.targetEntityId; });
+            auto it = std::ranges::find_if(serverUi.bossBars, [&](const BossBar& b) {
+                return b.id == p.targetEntityId;
+            });
             switch (p.type) {
             case BossEventPacketType::ShowBar: {
                 BossBar bar;
@@ -526,7 +531,8 @@ namespace perlin {
                     v.name = e.customName;
                 } else {
                     int64_t uid = e.entityUniqueId;
-                    if (const auto id = serverUi.scoreIdentities.find(e.scoreboardId); id != serverUi.scoreIdentities.end())
+                    if (const auto id = serverUi.scoreIdentities.find(e.scoreboardId);
+                        id != serverUi.scoreIdentities.end())
                         uid = id->second;
                     for (const TabPlayer& tp : players)
                         if (tp.uid == uid) {
@@ -547,8 +553,9 @@ namespace perlin {
                 serverUi.toasts.pop_front();
         });
 
-        On<UpdateClientInputLocksPacket>(
-            [this](const UpdateClientInputLocksPacket& p) { inputLocks = p.locks; });
+        On<UpdateClientInputLocksPacket>([this](const UpdateClientInputLocksPacket& p) {
+            inputLocks = p.locks;
+        });
 
         On<SetHealthPacket>([this](const SetHealthPacket& p) {
             std::lock_guard<std::mutex> lk(attrMutex);

@@ -33,7 +33,7 @@
 #include "util/Log.hpp"
 
 namespace perlin {
-using namespace block_textures;
+    using namespace block_textures;
     namespace {
 
         void WriteFile(const std::string& path, const char* content) {
@@ -53,7 +53,7 @@ using namespace block_textures;
 
     }
 
-namespace block_textures {
+    namespace block_textures {
         std::vector<std::string> BlockTextureCandidates(std::string stem, bool fancy) {
             if (stem.ends_with("_opaque"))
                 stem.resize(stem.size() - std::string_view("_opaque").size());
@@ -71,8 +71,8 @@ namespace block_textures {
             return cache;
         }
 
-}
-namespace {
+    }
+    namespace {
         void PrefetchTextures(const std::string& root, const std::string& terrainText) {
             namespace fs = std::filesystem;
             std::vector<std::string> paths;
@@ -95,8 +95,9 @@ namespace {
             std::vector<Texture> decoded(paths.size());
             std::vector<char> ok(paths.size(), 0);
             ThreadPool pool(BackgroundThreads(), true);
-            pool.ParallelFor(paths.size(),
-                             [&](size_t i) { ok[i] = LoadTexture(paths[i], decoded[i]) ? 1 : 0; });
+            pool.ParallelFor(paths.size(), [&](size_t i) {
+                ok[i] = LoadTexture(paths[i], decoded[i]) ? 1 : 0;
+            });
             auto& cache = PrefetchCache();
             cache.clear();
             cache.reserve(paths.size());
@@ -106,7 +107,9 @@ namespace {
         }
 
         struct PrefetchGuard {
-            ~PrefetchGuard() { std::unordered_map<std::string, Texture>().swap(PrefetchCache()); }
+            ~PrefetchGuard() {
+                std::unordered_map<std::string, Texture>().swap(PrefetchCache());
+            }
         };
     }
 
@@ -161,7 +164,8 @@ namespace {
             std::unordered_map<std::string, Tint> tints;
             std::vector<std::string> flatContains;
 
-            static std::optional<json::Document> ReadSeeded(const std::string& dir, const char* resourcePath) {
+            static std::optional<json::Document> ReadSeeded(const std::string& dir,
+                                                            const char* resourcePath) {
                 const std::string path = dir + "/" + std::filesystem::path(resourcePath).filename().string();
                 if (file::Read(path).empty())
                     SeedFromExeDir(resourcePath, path);
@@ -210,8 +214,12 @@ namespace {
 
         struct FaceNames {
             std::string top, side, bottom;
-            bool Empty() const { return top.empty() && side.empty() && bottom.empty(); }
-            bool PerFace() const { return !(top == side && side == bottom); }
+            bool Empty() const {
+                return top.empty() && side.empty() && bottom.empty();
+            }
+            bool PerFace() const {
+                return !(top == side && side == bottom);
+            }
         };
 
         FaceNames VanillaFaces(json::View vit) {
@@ -418,7 +426,8 @@ namespace {
     }
 
     void AppearanceBuilder::ResolveFaces(BlockAppearance& app, const FaceNames& names,
-                                         const std::string& bare, bool hasOverride, std::string* sidePath) const {
+                                         const std::string& bare, bool hasOverride,
+                                         std::string* sidePath) const {
         app.top = names.top.empty() ? 0 : textures.Resolve(names.top);
         app.side = names.side.empty() ? app.top : textures.Resolve(names.side, sidePath);
         app.bottom = names.bottom.empty() ? app.top : textures.Resolve(names.bottom);
@@ -471,8 +480,10 @@ namespace {
         // terrain_texture "tint_color" on the snow texture used to turn snow blocks and layers water-blue.
         const auto untinted = [](const std::string& t) {
             const auto slash = t.find_last_of('/');
-            const std::string_view base = slash == std::string::npos ? std::string_view(t) : std::string_view(t).substr(slash + 1);
-            return base.contains("snow") || base == "ice" || base.ends_with("_ice") || base.starts_with("ice_");
+            const std::string_view base =
+                slash == std::string::npos ? std::string_view(t) : std::string_view(t).substr(slash + 1);
+            return base.contains("snow") || base == "ice" || base.ends_with("_ice") ||
+                   base.starts_with("ice_");
         };
         if (untinted(names.top) && (names.side.empty() || untinted(names.side)))
             return;
@@ -580,7 +591,7 @@ namespace {
     }
 
     bool BlockLibrary::ApplyJavaGrassSide(BlockAppearance& app, const std::string& root,
-                                         const std::string& path) {
+                                          const std::string& path) {
         std::string_view stem(path);
         if (stem.ends_with("_opaque"))
             stem.remove_suffix(std::string_view("_opaque").size());
@@ -628,7 +639,8 @@ namespace {
         // Java's RGB base is already a complete side; never interpret its alpha
         // as Bedrock's grass mask. For an overlay-only pack, restore the alpha of
         // the underlying Bedrock base before applying the replacement overlay.
-        const bool nativeMask = !layers.baseIsJava && overlayMaskTiles.contains(app.side) && AlphaOf(app.side).holes;
+        const bool nativeMask =
+            !layers.baseIsJava && overlayMaskTiles.contains(app.side) && AlphaOf(app.side).holes;
         const std::string key = "__java_grass_overlay/" + std::string(stem);
         const std::string baseKey = "__java_grass_base/" + std::to_string(app.side);
         const int existingOverlay = tileByPng.contains(key) ? tileByPng.at(key) : 0;
@@ -860,8 +872,12 @@ namespace {
         PrefetchGuard prefetchGuard;
         // Do not retain pack misses or source pixels across a completed load.
         struct ClearReads {
-            BlockTextureReadCache& a; BlockTextureReadCache& b;
-            ~ClearReads() { a.Clear(); b.Clear(); }
+            BlockTextureReadCache& a;
+            BlockTextureReadCache& b;
+            ~ClearReads() {
+                a.Clear();
+                b.Clear();
+            }
         } clearReads{serverTextureReads, localTextureReads};
 
         VanillaDefinitions vanilla;
@@ -906,7 +922,8 @@ namespace {
             const auto own = appearances.find(name);
             if (own != appearances.end() && (own->second.top | own->second.side | own->second.bottom) != 0)
                 continue;
-            const auto plain = appearances.find("minecraft:" + name.substr(std::string("minecraft:hard_").size()));
+            const auto plain =
+                appearances.find("minecraft:" + name.substr(std::string("minecraft:hard_").size()));
             if (plain == appearances.end())
                 continue;
             appearances[name] = plain->second;
@@ -932,7 +949,9 @@ namespace {
         }
         Log("blocks", "appearances: {} names, {} without vanilla textures, {} atlas tiles", allNames.size(),
             noTexture, nextTile);
-        WriteBlockLog(allNames, appearances, nextTile, [this](int tile) { return TilePathOf(tile); });
+        WriteBlockLog(allNames, appearances, nextTile, [this](int tile) {
+            return TilePathOf(tile);
+        });
         return true;
     }
 

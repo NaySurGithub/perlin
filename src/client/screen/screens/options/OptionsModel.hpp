@@ -24,10 +24,11 @@ namespace perlin::screen {
 
     struct OptRow {
         OptRow(std::string label, std::string value, float fraction, std::function<void(float, bool)> apply,
-               bool header = false, bool locked = false, bool wide = false, int tab = 0, std::string icon = {},
-               bool formatted = false)
+               bool header = false, bool locked = false, bool wide = false, int tab = 0,
+               std::string icon = {}, bool formatted = false)
             : label(std::move(label)), value(std::move(value)), fraction(fraction), apply(std::move(apply)),
-              header(header), locked(locked), wide(wide), tab(tab), icon(std::move(icon)), formatted(formatted) {}
+              header(header), locked(locked), wide(wide), tab(tab), icon(std::move(icon)),
+              formatted(formatted) {}
 
         std::string label, value;
         float fraction;
@@ -66,7 +67,9 @@ namespace perlin::screen {
         }
         void Slider(const std::string& label, const std::string& value, float fraction,
                     std::function<void(float)> set) {
-            rows.push_back({label, value, fraction, [set = std::move(set)](float f, bool) { set(f); }});
+            rows.push_back({label, value, fraction, [set = std::move(set)](float f, bool) {
+                                set(f);
+                            }});
         }
         void Choice(const std::string& label, std::string& ref,
                     std::vector<std::pair<std::string, std::string>> values) {
@@ -87,7 +90,9 @@ namespace perlin::screen {
         void Volume(const char* key, const char* fallback, float& ref) {
             Slider(i18n::TrOr(key, fallback),
                    ref <= 0.001f ? i18n::TrOr("options.off", "OFF") : options_detail::Percent(ref), ref,
-                   [&ref](float f) { ref = options_detail::Snap(f, 100.0f); });
+                   [&ref](float f) {
+                       ref = options_detail::Snap(f, 100.0f);
+                   });
         }
     };
 

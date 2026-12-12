@@ -145,8 +145,9 @@ namespace perlin {
             std::lock_guard lock(tabMutex);
             for (uint32_t i = 0; i < count; i++) {
                 auto uuid = java_session_detail::HexUuid(in.Raw(16));
-                auto found = std::find_if(tabPlayers.begin(), tabPlayers.end(),
-                                          [&](const auto& p) { return p.uuid == uuid; });
+                auto found = std::find_if(tabPlayers.begin(), tabPlayers.end(), [&](const auto& p) {
+                    return p.uuid == uuid;
+                });
                 if (action == 0) {
                     auto name = in.String(16 * 4);
                     auto n = in.Var();
@@ -251,7 +252,9 @@ namespace perlin {
             const bool exists = serverUi.objectives.contains(name);
             if (mode == 1 && exists) {
                 serverUi.objectives.erase(name);
-                std::erase_if(serverUi.scoreValues, [&](const auto& p) { return p.first.objective == name; });
+                std::erase_if(serverUi.scoreValues, [&](const auto& p) {
+                    return p.first.objective == name;
+                });
                 if (serverUi.sidebarObjective == name)
                     serverUi.sidebarObjective.clear();
                 for (auto& slot : javaPlay.displayObjectives)
@@ -360,12 +363,14 @@ namespace perlin {
             auto action = in.Var();
             if (IsJava1122() && action == 2) {
                 auto message = Chat(in.String());
-                if (!java::v1122::Complete(in)) return false;
+                if (!java::v1122::Complete(in))
+                    return false;
                 std::lock_guard lock(statusMutex);
                 titleText.SetAction(std::move(message), TitleText::Clock::now());
                 return true;
             }
-            if (IsJava1122() && action > 2) --action;
+            if (IsJava1122() && action > 2)
+                --action;
             std::string text;
             int a = 0, b = 0, c = 0;
             if (action < 2)

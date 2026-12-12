@@ -15,8 +15,9 @@ namespace perlin {
                           bz = static_cast<int>(std::floor(p.position.z));
                 std::lock_guard lock(crackMutex);
                 const auto now = std::chrono::steady_clock::now();
-                const auto it = std::ranges::find_if(
-                    crackStates, [&](const CrackState& c) { return c.x == bx && c.y == by && c.z == bz; });
+                const auto it = std::ranges::find_if(crackStates, [&](const CrackState& c) {
+                    return c.x == bx && c.y == by && c.z == bz;
+                });
                 if (p.event == LevelEventPacketEvent::BlockStopBreak) {
                     if (it != crackStates.end())
                         crackStates.erase(it);
@@ -218,8 +219,7 @@ namespace perlin {
                     ++blockLogs;
                 Log("block", "update_block ({},{},{}) layer {} id {} {} afterAuthTick={}", p.position.x,
                     p.position.y, p.position.z, p.layer, static_cast<int32_t>(p.blockRuntimeId),
-                    blockPalette.Name(
-                        blockPalette.InternRuntime(static_cast<int32_t>(p.blockRuntimeId))),
+                    blockPalette.Name(blockPalette.InternRuntime(static_cast<int32_t>(p.blockRuntimeId))),
                     LastAuthTick());
             }
             NoteUnknownBlock(static_cast<int32_t>(p.blockRuntimeId));
@@ -227,16 +227,14 @@ namespace perlin {
                 ConfirmPlace(p.position.x, static_cast<int32_t>(p.position.y), p.position.z,
                              static_cast<int32_t>(p.blockRuntimeId));
             if (p.layer == 0) {
-                const uint16_t id =
-                    blockPalette.InternRuntime(static_cast<int32_t>(p.blockRuntimeId));
+                const uint16_t id = blockPalette.InternRuntime(static_cast<int32_t>(p.blockRuntimeId));
                 auto& mm = mods::ModManager::Instance();
                 if (mm.Wants(abi::Event::BlockChanged)) {
                     const uint16_t was = netLevel.GetBlock(lastBlockPos[0], lastBlockPos[1], lastBlockPos[2]);
                     if (was != id) {
                         abi::Writer w;
                         w.write(abi::EventBlockChanged{lastBlockPos[0], lastBlockPos[1], lastBlockPos[2],
-                                                       blockPalette.Name(was),
-                                                       blockPalette.Name(id)});
+                                                       blockPalette.Name(was), blockPalette.Name(id)});
                         mm.Queue(abi::Event::BlockChanged, std::move(w));
                     }
                 }
@@ -297,7 +295,8 @@ namespace perlin {
                 if (sane(b)) {
                     const uint16_t id = blockPalette.InternRuntime(static_cast<int32_t>(b.runtimeId));
                     netLevel.SetLiquid(b.position.x, static_cast<int32_t>(b.position.y), b.position.z, id);
-                    RecordChunkCellUpdate(b.position.x, static_cast<int32_t>(b.position.y), b.position.z, 1, id);
+                    RecordChunkCellUpdate(b.position.x, static_cast<int32_t>(b.position.y), b.position.z, 1,
+                                          id);
                 }
             for (const BlockUpdate& b : p.blocks) {
                 if (!sane(b))
@@ -316,8 +315,7 @@ namespace perlin {
             if (!ChunkInputCurrent())
                 return;
             const int x = p.position.x, y = static_cast<int32_t>(p.position.y), z = p.position.z;
-            const uint16_t id =
-                blockPalette.InternRuntime(static_cast<int32_t>(p.blockRuntimeId));
+            const uint16_t id = blockPalette.InternRuntime(static_cast<int32_t>(p.blockRuntimeId));
             if (p.layer == 0)
                 ConfirmPlace(x, y, z, static_cast<int32_t>(p.blockRuntimeId));
             if (p.layer == 0)

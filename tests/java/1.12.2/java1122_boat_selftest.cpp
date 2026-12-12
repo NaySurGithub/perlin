@@ -25,7 +25,9 @@ struct Terrain final : World {
         return it == blocks.end() ? 0 : it->second;
     }
     BlockShape Query(int x, int y, int z) const override {
-        return v::Collision(Raw(x, y, z), x, y, z, [&](int a, int b, int c) { return Raw(a, b, c); });
+        return v::Collision(Raw(x, y, z), x, y, z, [&](int a, int b, int c) {
+            return Raw(a, b, c);
+        });
     }
 };
 int main() {
@@ -54,7 +56,7 @@ int main() {
     submerged.vz = 1;
     v::AccelerateBoat(submerged, {}, {v::BoatMedium::Submerged, 1, 0});
     Check(submerged.vz == double(.45f), "submerged drag");
-    Check(std::abs(submerged.vy - (-double(.04f) + double(.01f)*.06153846016296973)*.75) < 1e-12,
+    Check(std::abs(submerged.vy - (-double(.04f) + double(.01f) * .06153846016296973) * .75) < 1e-12,
           "submerged buoyancy");
     v::BoatState flowing;
     flowing.medium = v::BoatMedium::FlowingWater;
@@ -73,7 +75,9 @@ int main() {
     v::TickBoat(boat, {}, world);
     Check(boat.onGround && boat.y == 1 && boat.vy == 0, "land collision and gravity");
     world.blocks[{0, 1, 1}] = 1 << 4;
-    boat.x = .5; boat.z = -.2; boat.vz = 1;
+    boat.x = .5;
+    boat.z = -.2;
+    boat.vz = 1;
     v::TickBoat(boat, {}, world);
     Check(boat.Bounds().z1 <= 1 && boat.vz == 0, "boat cannot step through wall");
     world.blocks.clear();
@@ -88,9 +92,11 @@ int main() {
     world.blocks[{0, 0, 0}] = (9 << 4) | 1;
     Check(v::SenseBoat(boat, world).medium == v::BoatMedium::FlowingWater, "under flowing water");
     world.blocks[{0, 1, 0}] = 9 << 4;
-    Check(v::BoatWaterHeight(world, 0, 0, 0, world.Query(0,0,0)) != 1.f, "nonzero water level remains partial");
+    Check(v::BoatWaterHeight(world, 0, 0, 0, world.Query(0, 0, 0)) != 1.f,
+          "nonzero water level remains partial");
     world.blocks[{0, 0, 0}] = 9 << 4;
-    Check(v::BoatWaterHeight(world, 0, 0, 0, world.Query(0,0,0)) == 1.f, "stacked source water full height");
+    Check(v::BoatWaterHeight(world, 0, 0, 0, world.Query(0, 0, 0)) == 1.f,
+          "stacked source water full height");
     boat.y = .8;
     boat.medium = v::BoatMedium::Air;
     boat.lastVerticalVelocity = -1.2;
@@ -103,9 +109,11 @@ int main() {
     const Box pad{0, 0, 0, 1, 1, 1};
     Check(java189::Collision(world, pad).size() == 1, "players collide with lily pads");
     Check(java189::Collision(world, pad, true).empty(), "boat ignores lily pad collision");
-    Check(world.Query(0,0,0).boxes[0].y1 == .09375, "1.12 lily pad thickness");
+    Check(world.Query(0, 0, 0).boxes[0].y1 == .09375, "1.12 lily pad thickness");
     boat = {};
-    boat.x = 10; boat.y = 64; boat.z = 20;
+    boat.x = 10;
+    boat.y = 64;
+    boat.z = 20;
     const auto first = v::BoatSeat(boat, 0, 2), second = v::BoatSeat(boat, 1, 2);
     Check(first[2] > 20 && second[2] < 20, "two rider positions separated");
     Check(first[1] == 64 + double(float(-.1 - .35)), "player mounted vertical offset");
@@ -116,6 +124,7 @@ int main() {
     Check(r.F64() == 12.125 && r.F64() == 64.03125 && r.F64() == -8.75, "double coordinates preserved");
     Check(r.F32() == 321.5f && r.F32() == -10.25f && r.Remaining() == 0, "vehicle rotation exact");
     for (size_t n = 0; n < p.body.bytes.size(); ++n)
-        Check(!wire::ValidateServerbound(uint32_t(p.id), std::span(p.body.bytes).first(n)), "reject truncated vehicle packet");
+        Check(!wire::ValidateServerbound(uint32_t(p.id), std::span(p.body.bytes).first(n)),
+              "reject truncated vehicle packet");
     std::cout << "java1122_boat_selftest: " << checks << " checks passed\n";
 }

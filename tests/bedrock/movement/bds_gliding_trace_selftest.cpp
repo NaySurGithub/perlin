@@ -11,7 +11,9 @@
 using namespace perlin::physics;
 
 struct EmptyWorld : World {
-    BlockShape Query(int, int, int) const override { return {}; }
+    BlockShape Query(int, int, int) const override {
+        return {};
+    }
 };
 
 int main(int argc, char** argv) {
@@ -41,7 +43,9 @@ int main(int argc, char** argv) {
         std::string extra;
         if (row >> extra)
             return 1;
-        const auto f = [&](int index) { return std::bit_cast<float>(words[index]); };
+        const auto f = [&](int index) {
+            return std::bit_cast<float>(words[index]);
+        };
         if (kind == 'B') {
             if (words[0] != static_cast<uint32_t>(scenarios) || ticks != scenarios * 96)
                 return 1;

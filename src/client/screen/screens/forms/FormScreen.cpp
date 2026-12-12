@@ -87,7 +87,8 @@ namespace perlin::screen {
                 Log("form", "preview answer: {}", (response ? *response : std::string("closed")));
         };
         const auto beginClose = [&] {
-            if (closing) return;
+            if (closing)
+                return;
             // Evaluate the actual exit event before moving the document. Never keep
             // a stale, fully opaque modal alive on a fallback timeout.
             model.focus = -1;
@@ -98,9 +99,11 @@ namespace perlin::screen {
                 float ch = 0, vh = 0;
                 if (ui.Build(model, gui.w, gui.h, scroll, doc, ch, vh) && ui.ExitAnimating() &&
                     ui.ExitDeadline() > std::chrono::steady_clock::now()) {
-                    closing = hud.Overlay().DetachOverlay(ui.ExitDeadline()) && hud.Overlay().SetExitOverlay(doc, error);
+                    closing = hud.Overlay().DetachOverlay(ui.ExitDeadline()) &&
+                              hud.Overlay().SetExitOverlay(doc, error);
                 }
-                if (!closing) hud.Overlay().ClearExitOverlay();
+                if (!closing)
+                    hud.Overlay().ClearExitOverlay();
                 lastAnim = now;
             }
             // Input ownership ends at dismissal, not at the end of a visual effect.
@@ -121,14 +124,14 @@ namespace perlin::screen {
         if (closing) {
             // No modal registration, hit tests, or input handling for an outgoing form.
             // A newer overlay may supersede it; the backend also expires it if updates stop.
-            if (!engine || !ui.Ready() || !hud.Overlay().HasExitOverlay() ||
-                host.screens.IsOpen(Id::Death) || host.screens.IsOpen(Id::Inventory) ||
-                host.screens.IsOpen(Id::Pause) || host.chat.IsOpen()) {
+            if (!engine || !ui.Ready() || !hud.Overlay().HasExitOverlay() || host.screens.IsOpen(Id::Death) ||
+                host.screens.IsOpen(Id::Inventory) || host.screens.IsOpen(Id::Pause) || host.chat.IsOpen()) {
                 closing = false;
                 hud.Overlay().ClearExitOverlay();
             } else if (now - lastAnim >= std::chrono::milliseconds(16)) {
                 const auto gui = ui::OverlayViewport(hud, fbW, fbH);
-                ui::SceneDoc doc; std::string error;
+                ui::SceneDoc doc;
+                std::string error;
                 float ch = 0, vh = 0;
                 lastAnim = now;
                 if (!ui.Build(model, gui.w, gui.h, scroll, doc, ch, vh) || !ui.ExitAnimating() ||
@@ -141,12 +144,14 @@ namespace perlin::screen {
             }
         }
         if (live && ddui && !live->DduiScreenIsOpen(ddui->formId)) {
-            if (IsOpen()) CloseOverlay(host, hud, *this);
+            if (IsOpen())
+                CloseOverlay(host, hud, *this);
             ddui.reset();
         }
         if (live && IsOpen()) {
             ui::DduiScreen extra;
-            while (live->TakeDduiScreen(extra)) live->CloseDduiScreen(extra.formId, "UserBusy");
+            while (live->TakeDduiScreen(extra))
+                live->CloseDduiScreen(extra.formId, "UserBusy");
         }
         if (uiRevision != ui.Revision()) {
             uiRevision = ui.Revision();
@@ -155,7 +160,8 @@ namespace perlin::screen {
             signature.clear();
             // A new resource stack can fix an earlier broken tree. Retain the
             // form model and its responses while its presentation is rebuilt.
-            if (IsOpen() && !ddui) ui.BeginForm();
+            if (IsOpen() && !ddui)
+                ui.BeginForm();
         }
         if (IsOpen() && !ddui && engine && !ui.Ready())
             engine = false;
@@ -163,10 +169,12 @@ namespace perlin::screen {
             engine = true;
 
         if (!IsOpen()) {
-            if (host.screens.IsOpen(Id::Death) || host.screens.IsOpen(Id::Inventory) || host.screens.IsOpen(Id::Pause) || host.chat.IsOpen()) {
+            if (host.screens.IsOpen(Id::Death) || host.screens.IsOpen(Id::Inventory) ||
+                host.screens.IsOpen(Id::Pause) || host.chat.IsOpen()) {
                 if (live) {
                     ui::DduiScreen extra;
-                    while (live->TakeDduiScreen(extra)) live->CloseDduiScreen(extra.formId, "UserBusy");
+                    while (live->TakeDduiScreen(extra))
+                        live->CloseDduiScreen(extra.formId, "UserBusy");
                 }
                 return;
             }
@@ -177,13 +185,15 @@ namespace perlin::screen {
                 json::Value root;
                 dduiRevision = UINT64_MAX;
                 model = {};
-                if (!live->ReadDduiScreen(incoming, root, dduiRevision) || !ui::ParseDdui(incoming, root, model)) {
+                if (!live->ReadDduiScreen(incoming, root, dduiRevision) ||
+                    !ui::ParseDdui(incoming, root, model)) {
                     live->CloseDduiScreen(incoming.formId, "InvalidForm");
                     return;
                 }
                 ddui = incoming;
                 sf.id = incoming.formId;
-            } else if (live && !live->TakeServerForm(sf)) return;
+            } else if (live && !live->TakeServerForm(sf))
+                return;
             if (!live) {
                 if (previewOpened)
                     return;
@@ -242,24 +252,33 @@ namespace perlin::screen {
             const uint64_t before = dduiRevision;
             if (!live->ReadDduiScreen(*ddui, root, dduiRevision)) {
                 live->CloseDduiScreen(ddui->formId, "InvalidForm");
-                ddui.reset(); CloseOverlay(host, hud, *this); return;
+                ddui.reset();
+                CloseOverlay(host, hud, *this);
+                return;
             }
             if (before != dduiRevision) {
-                if (!ui::ParseDdui(*ddui, root, model)) return respondAndClose(nullptr);
-                if (dragSlider >= 0 && static_cast<size_t>(dragSlider) >= model.elements.size()) dragSlider = -1;
+                if (!ui::ParseDdui(*ddui, root, model))
+                    return respondAndClose(nullptr);
+                if (dragSlider >= 0 && static_cast<size_t>(dragSlider) >= model.elements.size())
+                    dragSlider = -1;
                 this->signature.clear();
             }
         }
         std::vector<json::Value> prior;
-        if (ddui) for (const auto& e : model.elements) prior.push_back(ui::DduiControlValue(e));
+        if (ddui)
+            for (const auto& e : model.elements)
+                prior.push_back(ui::DduiControlValue(e));
         const auto flush = [&] {
-            if (!live || !ddui) return;
+            if (!live || !ddui)
+                return;
             for (size_t i = 0; i < model.elements.size() && i < prior.size(); ++i) {
                 const auto& e = model.elements[i];
-                if (e.disabled || !e.visible || e.wirePath.empty()) continue;
+                if (e.disabled || !e.visible || e.wirePath.empty())
+                    continue;
                 auto value = ui::DduiControlValue(e);
                 if (!value.IsNull() && value.Dump() != prior[i].Dump()) {
-                    if (!live->SendDduiUpdate(*ddui, e.wirePath, value)) dduiRevision = UINT64_MAX;
+                    if (!live->SendDduiUpdate(*ddui, e.wirePath, value))
+                        dduiRevision = UINT64_MAX;
                     prior[i] = std::move(value);
                 }
             }
@@ -278,10 +297,9 @@ namespace perlin::screen {
 
         const ui::GuiViewport gui = ui::OverlayViewport(hud, fbW, fbH);
         scroll = std::clamp(scroll, 0.0f, std::max(0.0f, contentH - viewH));
-        const std::string signature =
-            str::Key(model.id, model.focus, model.openDropdown,
-                     ui::FormCustomResponse(model), ui::FormImageVersion(), str::Cat(gui.w, "x", gui.h),
-                     static_cast<int>(scroll), engine ? "e" : "b");
+        const std::string signature = str::Key(
+            model.id, model.focus, model.openDropdown, ui::FormCustomResponse(model), ui::FormImageVersion(),
+            str::Cat(gui.w, "x", gui.h), static_cast<int>(scroll), engine ? "e" : "b");
 
         if (engine && ui.Animating() && now - lastAnim >= animDelay) {
             this->signature.clear();
@@ -300,7 +318,8 @@ namespace perlin::screen {
             }
             if (engine) {
                 const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
-                    std::chrono::steady_clock::now() - buildStart).count();
+                                         std::chrono::steady_clock::now() - buildStart)
+                                         .count();
                 // Target 60 Hz for inexpensive animations, with backpressure
                 // on expensive layouts. Animation time remains wall-clock based.
                 animDelay = std::chrono::milliseconds(std::clamp<int64_t>(elapsed * 2, 16, 66));
@@ -332,7 +351,8 @@ namespace perlin::screen {
             dragSlider = -1;
             dragScroll = false;
         } else {
-            const auto bar = engine ? ui.Thumb().Bar() : ui::FallbackFormScrollbar(gui.w, contentH, viewH, scroll);
+            const auto bar =
+                engine ? ui.Thumb().Bar() : ui::FallbackFormScrollbar(gui.w, contentH, viewH, scroll);
             const float gx = gui.ToGui(host.input.MouseX()), gy = gui.ToGui(host.input.MouseY());
             if (!leftDown && bar.Contains(gx, gy)) {
                 dragScroll = true;

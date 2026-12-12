@@ -18,25 +18,34 @@
 
 namespace perlin::screen {
     namespace {
-        constexpr const char* kTitles[12] = {"Building Blocks", "Decoration Blocks", "Redstone", "Transportation",
-                                             "Miscellaneous", "Search Items", "Foodstuffs", "Tools", "Combat",
-                                             "Brewing", "Materials", "Survival Inventory"};
+        constexpr const char* kTitles[12] = {
+            "Building Blocks", "Decoration Blocks", "Redstone",   "Transportation",
+            "Miscellaneous",   "Search Items",      "Foodstuffs", "Tools",
+            "Combat",          "Brewing",           "Materials",  "Survival Inventory"};
         // GuiContainerCreative.handleMouseClick targets (GameSession::JavaCreativeClick).
-        struct Target { int kind = 0, index = 0; };
-        Target TargetFor(const std::string& id, int tab, const std::vector<int>& shown, int firstRow, bool outside) {
-            if (id.empty()) return {outside ? 1 : 0, 0};
-            if (id == "del") return {5, 0};
+        struct Target {
+            int kind = 0, index = 0;
+        };
+        Target TargetFor(const std::string& id, int tab, const std::vector<int>& shown, int firstRow,
+                         bool outside) {
+            if (id.empty())
+                return {outside ? 1 : 0, 0};
+            if (id == "del")
+                return {5, 0};
             const int n = id.size() > 1 ? std::atoi(id.c_str() + 1) : -1;
             if (id[0] == 'g' && tab != 11) {
                 const int at = firstRow * 9 + n;
-                if (at < 0 || at >= static_cast<int>(shown.size())) return {0, 0}; // an empty tab slot
+                if (at < 0 || at >= static_cast<int>(shown.size()))
+                    return {0, 0}; // an empty tab slot
                 return {2, shown[static_cast<size_t>(at)]};
             }
             if (id[0] == 's' && n >= 0 && n < 36) {
-                if (tab != 11) return n < 9 ? Target{3, n} : Target{0, 0};
+                if (tab != 11)
+                    return n < 9 ? Target{3, n} : Target{0, 0};
                 return {4, n < 9 ? 36 + n : n};
             }
-            if (id[0] == 'a' && n >= 0 && n < 4 && tab == 11) return {4, 5 + n};
+            if (id[0] == 'a' && n >= 0 && n < 4 && tab == 11)
+                return {4, 5 + n};
             return {0, 0};
         }
     }
@@ -44,21 +53,29 @@ namespace perlin::screen {
     bool InventoryScreen::JavaCreativeKey(GameSession& live, const InputManager::Typed& t) {
         const auto is = [&](Action a) {
             const Binding& b = host.options.GetKey(a);
-            if (t.mouse >= 0) return b.device == Binding::Device::Mouse && b.code == t.mouse;
+            if (t.mouse >= 0)
+                return b.device == Binding::Device::Mouse && b.code == t.mouse;
             return !t.character && b.device == Binding::Device::Keyboard && t.key == b.code;
         };
-        const bool hoverSlot = !hoverId.empty() && hoverId != "del" && hoverId[0] != 't' && hoverId != "scroll" && hoverId != "sbar";
-        if (!hoverSlot) return false;
+        const bool hoverSlot = !hoverId.empty() && hoverId != "del" && hoverId[0] != 't' &&
+                               hoverId != "scroll" && hoverId != "sbar";
+        if (!hoverSlot)
+            return false;
         const auto inv = live.GetInventory();
-        const Target target = TargetFor(hoverId, javaTab, javaShown, creative_scroll::FirstRow(javaScroll, static_cast<int>((javaShown.size() + 8) / 9)), false);
-        if (target.kind < 2) return false;
+        const Target target = TargetFor(
+            hoverId, javaTab, javaShown,
+            creative_scroll::FirstRow(javaScroll, static_cast<int>((javaShown.size() + 8) / 9)), false);
+        if (target.kind < 2)
+            return false;
         // GuiContainer.checkHotbarKeys: only with an empty cursor.
         for (int h = 0; h < 9; h++)
             if (is(static_cast<Action>(static_cast<int>(Action::Hotbar1) + h))) {
-                if (inv.cursor.Empty()) live.JavaCreativeClick(javaTab, target.kind, target.index, h, 2);
+                if (inv.cursor.Empty())
+                    live.JavaCreativeClick(javaTab, target.kind, target.index, h, 2);
                 return true;
             }
-        if (javaTab == 5) return false; // the search field takes every other key
+        if (javaTab == 5)
+            return false; // the search field takes every other key
         if (is(Action::Drop)) {
             live.JavaCreativeClick(javaTab, target.kind, target.index, t.ctrl ? 1 : 0, 4);
             return true;
@@ -82,23 +99,32 @@ namespace perlin::screen {
             if (javaTab == 5 && !needle.empty()) {
                 const auto& e = java::creative189::kEntries[tabDef.first + i];
                 std::string text = str::Lower(e.name);
-                if (e.ench != 255) text += "\n" + str::Lower(ui::JavaEnchantmentName(e.ench, e.level));
-                if (!text.contains(needle)) continue;
+                if (e.ench != 255)
+                    text += "\n" + str::Lower(ui::JavaEnchantmentName(e.ench, e.level));
+                if (!text.contains(needle))
+                    continue;
             }
             javaShown.push_back(i);
         }
         const int rows = static_cast<int>((javaShown.size() + 8) / 9);
         const bool scrollable = javaTab != 11 && rows > 5;
-        if (!scrollable) javaScroll = 0.0f;
-        else javaScroll = creative_scroll::Wheel(javaScroll, host.inputManager.Scroll(), rows);
+        if (!scrollable)
+            javaScroll = 0.0f;
+        else
+            javaScroll = creative_scroll::Wheel(javaScroll, host.inputManager.Scroll(), rows);
         int firstRow = creative_scroll::FirstRow(javaScroll, rows);
 
         static std::vector<GameSession::ItemStackInfo> lists[12];
         static std::array<GameSession::ItemStackInfo, 12> icons;
         static bool iconsReady = false;
-        if (!iconsReady) { for (int t = 0; t < 12; ++t) icons[static_cast<size_t>(t)] = live.JavaCreativeIcon(t); iconsReady = true; }
+        if (!iconsReady) {
+            for (int t = 0; t < 12; ++t)
+                icons[static_cast<size_t>(t)] = live.JavaCreativeIcon(t);
+            iconsReady = true;
+        }
         auto& items = lists[javaTab];
-        if (items.empty() && tabDef.count) items = live.JavaCreativeItems(javaTab);
+        if (items.empty() && tabDef.count)
+            items = live.JavaCreativeItems(javaTab);
 
         ui::JavaCreativeView v;
         v.tab = javaTab;
@@ -112,9 +138,12 @@ namespace perlin::screen {
                 v.grid[static_cast<size_t>(i)] = ToHudItem(items[static_cast<size_t>(javaShown[at])]);
         }
         const auto inv = live.GetInventory();
-        for (int i = 0; i < 9; i++) v.slots[static_cast<size_t>(i)] = ToHudItem(inv.hotbar[i]);
-        for (int i = 0; i < 27; i++) v.slots[static_cast<size_t>(9 + i)] = ToHudItem(inv.main[i]);
-        for (int i = 0; i < 4; i++) v.armor[static_cast<size_t>(i)] = ToHudItem(inv.armor[i]);
+        for (int i = 0; i < 9; i++)
+            v.slots[static_cast<size_t>(i)] = ToHudItem(inv.hotbar[i]);
+        for (int i = 0; i < 27; i++)
+            v.slots[static_cast<size_t>(9 + i)] = ToHudItem(inv.main[i]);
+        for (int i = 0; i < 4; i++)
+            v.armor[static_cast<size_t>(i)] = ToHudItem(inv.armor[i]);
         v.cursor = ToHudItem(inv.cursor);
         v.search = creative.search;
         v.effects = host.hudState.effects;
@@ -136,23 +165,35 @@ namespace perlin::screen {
 
         const bool left = host.input.IsMouseDown(Mouse::Left), right = host.input.IsMouseDown(Mouse::Right);
         const bool middle = host.input.IsMouseDown(Mouse::Middle);
-        const bool leftEdge = left && !leftDown, rightEdge = right && !rightDown, middleEdge = middle && !middleDown;
+        const bool leftEdge = left && !leftDown, rightEdge = right && !rightDown,
+                   middleEdge = middle && !middleDown;
         const bool shift = host.input.IsKeyDown(Key::Shift);
         const Target target = TargetFor(hoverId, javaTab, javaShown, firstRow, outside);
         bool refresh = false;
-        if (leftEdge && hoverId.size() > 1 && hoverId[0] == 't' && std::isdigit(static_cast<unsigned char>(hoverId[1]))) {
+        if (leftEdge && hoverId.size() > 1 && hoverId[0] == 't' &&
+            std::isdigit(static_cast<unsigned char>(hoverId[1]))) {
             // setCurrentCreativeTab (on release in the reference client; no packets).
             const int t = std::atoi(hoverId.c_str() + 1);
-            if (t != javaTab) { javaTab = t; javaScroll = 0.0f; creative.search.clear(); }
+            if (t != javaTab) {
+                javaTab = t;
+                javaScroll = 0.0f;
+                creative.search.clear();
+            }
             refresh = true;
-        } else if (leftEdge && scrollable && gx >= px + 174 && gx < px + 190 && gy >= py + 18 && gy < py + 130) {
+        } else if (leftEdge && scrollable && gx >= px + 174 && gx < px + 190 && gy >= py + 18 &&
+                   gy < py + 130) {
             javaScrollDrag = true;
         } else if (leftEdge || rightEdge || middleEdge) {
             const int button = leftEdge ? 0 : rightEdge ? 1 : 2;
             if (inv.cursor.Empty()) {
                 // GuiContainer.mouseClicked without a held stack.
-                if (button == 2) live.JavaCreativeClick(javaTab, target.kind, target.index, 2, 3);
-                else live.JavaCreativeClick(javaTab, target.kind, target.index, button, target.kind != 1 && shift ? 1 : target.kind == 1 ? 4 : 0);
+                if (button == 2)
+                    live.JavaCreativeClick(javaTab, target.kind, target.index, 2, 3);
+                else
+                    live.JavaCreativeClick(javaTab, target.kind, target.index, button,
+                                           target.kind != 1 && shift ? 1
+                                           : target.kind == 1        ? 4
+                                                                     : 0);
             } else {
                 dragButton = button + 1;
                 dragSlots.clear();
@@ -164,20 +205,27 @@ namespace perlin::screen {
             const bool held = dragButton == 1 ? left : dragButton == 2 ? right : middle;
             if (held) {
                 if (target.kind == 3 || target.kind == 4) {
-                    if (std::ranges::find(dragSlots, target.index) == dragSlots.end()) dragSlots.push_back(target.index);
+                    if (std::ranges::find(dragSlots, target.index) == dragSlots.end())
+                        dragSlots.push_back(target.index);
                 }
             } else {
                 const int button = dragButton - 1;
-                if (dragSlots.size() > 1) live.JavaCreativeDrag(javaTab, dragSlots, button == 1 ? 2 : button == 2 ? 3 : 1);
-                else if (button == 2) live.JavaCreativeClick(javaTab, target.kind, target.index, 2, 3);
-                else live.JavaCreativeClick(javaTab, target.kind, target.index, button, target.kind != 1 && shift ? 1 : 0);
+                if (dragSlots.size() > 1)
+                    live.JavaCreativeDrag(javaTab, dragSlots, button == 1 ? 2 : button == 2 ? 3 : 1);
+                else if (button == 2)
+                    live.JavaCreativeClick(javaTab, target.kind, target.index, 2, 3);
+                else
+                    live.JavaCreativeClick(javaTab, target.kind, target.index, button,
+                                           target.kind != 1 && shift ? 1 : 0);
                 dragButton = 0;
                 dragSlots.clear();
                 refresh = true;
             }
         }
-        if (!left) javaScrollDrag = false;
-        if (javaScrollDrag && scrollable) javaScroll = creative_scroll::Track(gy, static_cast<float>(py + 18) + 7.5f, 97.0f);
+        if (!left)
+            javaScrollDrag = false;
+        if (javaScrollDrag && scrollable)
+            javaScroll = creative_scroll::Track(gy, static_cast<float>(py + 18) + 7.5f, 97.0f);
         leftDown = left;
         rightDown = right;
         middleDown = middle;
@@ -186,13 +234,20 @@ namespace perlin::screen {
         v.scrollable = scrollable;
         v.tab = javaTab;
 
-        std::string signature = std::to_string(guiW) + "x" + std::to_string(guiH) + "|" + hoverId + "|" + std::to_string(javaTab) + "|" +
+        std::string signature = std::to_string(guiW) + "x" + std::to_string(guiH) + "|" + hoverId + "|" +
+                                std::to_string(javaTab) + "|" +
                                 std::to_string(static_cast<int>(javaScroll * 1000)) + "|" + creative.search;
-        const auto sig = [&](const ui::HudItem& it) { signature += it.name + ":" + std::to_string(it.count) + ":" + std::to_string(it.aux) + (it.enchanted ? "g;" : ";"); };
-        for (const auto& it : v.slots) sig(it);
-        for (const auto& it : v.armor) sig(it);
+        const auto sig = [&](const ui::HudItem& it) {
+            signature += it.name + ":" + std::to_string(it.count) + ":" + std::to_string(it.aux) +
+                         (it.enchanted ? "g;" : ";");
+        };
+        for (const auto& it : v.slots)
+            sig(it);
+        for (const auto& it : v.armor)
+            sig(it);
         sig(v.cursor);
-        if (refresh) javaSignature.clear();
+        if (refresh)
+            javaSignature.clear();
         if (signature != javaSignature || !hud.Overlay().HasOverlay()) {
             javaSignature = signature;
             std::string error;

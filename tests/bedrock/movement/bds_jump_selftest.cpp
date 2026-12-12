@@ -37,7 +37,9 @@ int main(int argc, char** argv) {
         std::string extra;
         if (row >> extra)
             return 1;
-        auto f = [&](int i) { return std::bit_cast<float>(static_cast<uint32_t>(words[i])); };
+        auto f = [&](int i) {
+            return std::bit_cast<float>(static_cast<uint32_t>(words[i]));
+        };
         JumpParameters parameters;
         parameters.alternate = words[0] != 0;
         parameters.sprinting = words[1] & 8;

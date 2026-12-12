@@ -33,8 +33,8 @@
 #include "util/Platform.hpp"
 
 namespace perlin {
-using abi::Status;
-namespace {
+    using abi::Status;
+    namespace {
         abi::Item ToItem(const GameSession::ItemStackInfo& s) {
             abi::Item i;
             if (s.Empty())
@@ -322,7 +322,10 @@ namespace {
         const auto optionTable = [this]() {
             std::vector<OptionAccess> t;
             const auto boolean = [&](const char* key, bool& ref) {
-                t.push_back({key, [&ref] { return std::string(ref ? "true" : "false"); },
+                t.push_back({key,
+                             [&ref] {
+                                 return std::string(ref ? "true" : "false");
+                             },
                              [&ref](const std::string& v) {
                                  if (v != "true" && v != "false")
                                      return false;
@@ -331,7 +334,10 @@ namespace {
                              }});
             };
             const auto integer = [&](const char* key, int& ref, int lo, int hi) {
-                t.push_back({key, [&ref] { return std::to_string(ref); },
+                t.push_back({key,
+                             [&ref] {
+                                 return std::to_string(ref);
+                             },
                              [&ref, lo, hi](const std::string& v) {
                                  char* end = nullptr;
                                  const long n = std::strtol(v.c_str(), &end, 10);
@@ -342,7 +348,10 @@ namespace {
                              }});
             };
             const auto real = [&](const char* key, float& ref, float lo, float hi) {
-                t.push_back({key, [&ref] { return std::to_string(ref); },
+                t.push_back({key,
+                             [&ref] {
+                                 return std::to_string(ref);
+                             },
                              [&ref, lo, hi](const std::string& v) {
                                  char* end = nullptr;
                                  const float n = std::strtof(v.c_str(), &end);
@@ -353,7 +362,10 @@ namespace {
                              }});
             };
             const auto choice = [&](const char* key, std::string& ref, std::vector<std::string> allowed) {
-                t.push_back({key, [&ref] { return ref; },
+                t.push_back({key,
+                             [&ref] {
+                                 return ref;
+                             },
                              [&ref, allowed](const std::string& v) {
                                  if (std::ranges::find(allowed, v) == allowed.end())
                                      return false;
@@ -385,7 +397,10 @@ namespace {
             choice("dynamicLights", deps.options.dynamicLights, {"off", "fast", "fancy"});
             choice("upscaler", deps.options.upscaler,
                    {"off", "bilinear", "bicubic", "fsr1", "temporal", "taa"});
-            t.push_back({"antiAliasing", [this] { return std::to_string(deps.options.antiAliasing); },
+            t.push_back({"antiAliasing",
+                         [this] {
+                             return std::to_string(deps.options.antiAliasing);
+                         },
                          [this](const std::string& v) {
                              const int quality = antialiasing::Parse(v);
                              if (quality < 0)
@@ -396,18 +411,41 @@ namespace {
             choice("sprintMode", deps.options.sprintMode, {"hold", "toggle"});
             choice("sneakMode", deps.options.sneakMode, {"hold", "toggle"});
             choice("capePhysics", deps.options.capePhysics, {"off", "noshoulder", "shoulder"});
-            t.push_back({"renderer", [this] { return deps.options.renderer; }, nullptr});
-            t.push_back({"language", [this] { return deps.options.language; },
+            t.push_back({"renderer",
+                         [this] {
+                             return deps.options.renderer;
+                         },
+                         nullptr});
+            t.push_back({"language",
+                         [this] {
+                             return deps.options.language;
+                         },
                          [this](const std::string& v) {
                              if (v.empty() || v.size() > 16)
                                  return false;
                              deps.options.language = v;
                              return true;
                          }});
-            t.push_back({"playerName", [this] { return deps.options.playerName; }, nullptr});
-            t.push_back({"server", [this] { return deps.options.server; }, nullptr});
-            t.push_back({"texturePack", [this] { return deps.options.texturePack; }, nullptr});
-            t.push_back({"shaderPack", [this] { return deps.options.shaderPack; }, nullptr});
+            t.push_back({"playerName",
+                         [this] {
+                             return deps.options.playerName;
+                         },
+                         nullptr});
+            t.push_back({"server",
+                         [this] {
+                             return deps.options.server;
+                         },
+                         nullptr});
+            t.push_back({"texturePack",
+                         [this] {
+                             return deps.options.texturePack;
+                         },
+                         nullptr});
+            t.push_back({"shaderPack",
+                         [this] {
+                             return deps.options.shaderPack;
+                         },
+                         nullptr});
             for (const ShaderSetting& st : ShaderPack::Instance().Settings())
                 t.push_back({"shader." + st.id,
                              [this, st] {

@@ -9,8 +9,8 @@
 #include "client/ui/TextEdit.hpp"
 
 namespace perlin::ui {
-    OptionsLayout ComputeOptionsLayout(const std::vector<OptionsRow>& rows, int guiW, int guiH,
-                                       float scroll, int columns) {
+    OptionsLayout ComputeOptionsLayout(const std::vector<OptionsRow>& rows, int guiW, int guiH, float scroll,
+                                       int columns) {
         columns = std::clamp(columns, 1, 6);
         OptionsLayout l;
         l.count = static_cast<int>(rows.size());
@@ -114,8 +114,8 @@ namespace perlin::ui {
             if (!l.visible[k])
                 continue;
             if (row.header) {
-                kit::Label(b, 0, static_cast<float>(static_cast<int>(l.y[k])), static_cast<float>(guiW), "hdr",
-                           kit::Plain(row.label));
+                kit::Label(b, 0, static_cast<float>(static_cast<int>(l.y[k])), static_cast<float>(guiW),
+                           "hdr", kit::Plain(row.label));
                 continue;
             }
             if (row.label.empty() && row.value.empty())
@@ -181,8 +181,9 @@ namespace perlin::ui {
                     std::vector<SceneRun> runs = kit::Plain("Performance Impact: ");
                     for (SceneRun& run : kit::Plain(kNames[im], kColors[im]))
                         runs.push_back(std::move(run));
-                    kit::Label(b, tx + 4, ty + 4 + static_cast<float>(lines) * 10.0f + (lines > 0 ? 2.0f : 0.0f),
-                               tw - 8, "tipimp", std::move(runs), "23");
+                    kit::Label(b, tx + 4,
+                               ty + 4 + static_cast<float>(lines) * 10.0f + (lines > 0 ? 2.0f : 0.0f), tw - 8,
+                               "tipimp", std::move(runs), "23");
                 }
             }
         }
@@ -251,7 +252,9 @@ namespace perlin::ui {
             }
             kit::Label(b, l.labelX, y + 6.0f, 175, "row", kit::Plain(r.label));
             key(i, 0, l.keyX, l.keyW, r.value, false,
-                r.color == 1 ? "#ff5555" : r.color == 2 ? "#ffff55" : nullptr);
+                r.color == 1   ? "#ff5555"
+                : r.color == 2 ? "#ffff55"
+                               : nullptr);
             key(i, 1, l.resetX, l.resetW, reset, !r.canReset, nullptr);
         }
         b.End();
@@ -266,8 +269,8 @@ namespace perlin::ui {
             kit::Box(b, bar.x, bar.thumbY, bar.w, bar.thumbH, "thumb");
         }
         kit::Button(b, kKeybindDoneId, l.doneX, l.doneY, l.doneW, kit::Plain(done));
-        kit::Button(b, kKeybindUndoId, l.undoX, l.doneY, l.undoW, kit::Plain(undo.empty() ? std::string("Undo") : undo),
-                    !canUndo);
+        kit::Button(b, kKeybindUndoId, l.undoX, l.doneY, l.undoW,
+                    kit::Plain(undo.empty() ? std::string("Undo") : undo), !canUndo);
         return doc;
     }
 
@@ -428,7 +431,8 @@ namespace perlin::ui {
                 const float tx = r.on ? sx + 18.0f : sx + 1.0f;
                 kit::Box(b, tx, sy + 1.0f, 17, 14, "wknob0");
                 kit::Box(b, tx + 1.0f, sy + 1.0f, 15, 12, "wknob1");
-                kit::Label(b, r.on ? sx + 1.0f : sx + 18.0f, sy + 4.0f, 17, "seg", kit::Plain(r.on ? "I" : "O", "#ffffff"));
+                kit::Label(b, r.on ? sx + 1.0f : sx + 18.0f, sy + 4.0f, 17, "seg",
+                           kit::Plain(r.on ? "I" : "O", "#ffffff"));
                 break;
             }
             case WorldRow::Kind::Segmented: {
@@ -440,7 +444,8 @@ namespace perlin::ui {
                     const float bx = px + 8.0f + static_cast<float>(k) * segW;
                     kit::Box(b, bx, y + 16.0f, segW, 20, "wedge");
                     kit::Box(b, bx + 1.0f, y + 17.0f, segW - 2.0f, 18, sel ? "wseg on" : "wseg");
-                    kit::Label(b, bx, y + 22.0f, segW, "seg", kit::Plain(r.options[k], sel ? "#ffffff" : "#303030"));
+                    kit::Label(b, bx, y + 22.0f, segW, "seg",
+                               kit::Plain(r.options[k], sel ? "#ffffff" : "#303030"));
                 }
                 if (!r.desc.empty())
                     kit::Label(b, px + 8.0f, y + 40.0f, l.panelW - 16.0f, "wd clip", kit::Plain(r.desc));
@@ -460,7 +465,8 @@ namespace perlin::ui {
             }
             case WorldRow::Kind::Number: {
                 kit::Label(b, px + 8.0f, y + 5.0f, 0, "wl", kit::Plain(r.label, labelColor));
-                kit::Box(b, px + 8.0f, y + 16.0f, l.panelW - 16.0f, 20, r.editing ? "wedge editing" : "wedge");
+                kit::Box(b, px + 8.0f, y + 16.0f, l.panelW - 16.0f, 20,
+                         r.editing ? "wedge editing" : "wedge");
                 kit::Box(b, px + 9.0f, y + 17.0f, l.panelW - 18.0f, 18, "wfield");
                 kit::Label(b, px + 14.0f, y + 22.0f, 0, "wl",
                            r.editing ? TextFieldRuns(r.value, true) : kit::Plain(r.value));
@@ -468,7 +474,8 @@ namespace perlin::ui {
                 break;
             }
             case WorldRow::Kind::Button:
-                kit::Button(b, "wb" + std::to_string(i), px + 8.0f, y + 4.0f, 150.0f, kit::Plain(r.label), !r.enabled);
+                kit::Button(b, "wb" + std::to_string(i), px + 8.0f, y + 4.0f, 150.0f, kit::Plain(r.label),
+                            !r.enabled);
                 break;
             }
         }
@@ -494,13 +501,19 @@ namespace perlin::ui {
         kit::Dim(b, static_cast<float>(guiW), static_cast<float>(guiH), 64);
         kit::Heading(b, static_cast<float>(guiW), 40, t.title);
         kit::Button(b, "resume", xs1, static_cast<float>(top + 54), 204, kit::Plain(t.back));
-        kit::Button(b, t.showAdvancements ? "advancements" : t.showJavaStats ? "javastats" : "feedback",
+        kit::Button(b,
+                    t.showAdvancements ? "advancements"
+                    : t.showJavaStats  ? "javastats"
+                                       : "feedback",
                     xs1, static_cast<float>(top + 78), 100,
-                    kit::Plain(t.showAdvancements ? t.advancements : t.showJavaStats ? t.stats : t.feedback));
+                    kit::Plain(t.showAdvancements ? t.advancements
+                               : t.showJavaStats  ? t.stats
+                                                  : t.feedback));
         kit::Button(b, "players", xs2, static_cast<float>(top + 78), 100, kit::Plain(t.players));
         kit::Button(b, "options", xs1, static_cast<float>(top + 102), 100, kit::Plain(t.options));
         {
-            SceneNode& wardrobe = kit::Button(b, "wardrobe", static_cast<float>(x1 + 208), static_cast<float>(top + 102), 20, {});
+            SceneNode& wardrobe = kit::Button(b, "wardrobe", static_cast<float>(x1 + 208),
+                                              static_cast<float>(top + 102), 20, {});
             SceneNode glyph;
             glyph.kind = SceneNode::Image;
             glyph.x = 4;

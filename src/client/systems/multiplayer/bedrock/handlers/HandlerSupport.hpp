@@ -45,7 +45,9 @@ namespace perlin::handlers {
     std::shared_ptr<const entity::SkinData> ConvertSkin(const Skin& s);
 
     template <class P> void Trace(GameSession& session) {
-        session.OnPartial<P>([](const P& packet) { Log("trace", "{} {}", P::kName, net::Dump(packet)); });
+        session.OnPartial<P>([](const P& packet) {
+            Log("trace", "{} {}", P::kName, net::Dump(packet));
+        });
     }
 
     bool EqualsIgnoreCase(const std::string& a, std::string_view b);

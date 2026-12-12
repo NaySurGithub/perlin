@@ -323,8 +323,12 @@ namespace perlin::java {
     inline Properties LegacyProperties(uint16_t state) {
         const int id = state >> 4, m = state & 15;
         Properties p;
-        auto number = [&](const char* key, int value) { p.emplace_back(key, std::to_string(value)); };
-        auto text = [&](const char* key, const char* value) { p.emplace_back(key, value); };
+        auto number = [&](const char* key, int value) {
+            p.emplace_back(key, std::to_string(value));
+        };
+        auto text = [&](const char* key, const char* value) {
+            p.emplace_back(key, value);
+        };
         if (id == 17 || id == 162 || id == 170) {
             text("pillar_axis", (m & 12) == 4 ? "x" : (m & 12) == 8 ? "z" : "y");
         }
@@ -569,8 +573,9 @@ namespace perlin::java {
             key[4] = normalize(at(0, 0, 1));
         };
         if (Stair(id))
-            horizontal(
-                [](uint16_t raw) -> uint16_t { return Stair(BlockId(raw)) ? 53 * 16 + (Meta(raw) & 7) : 0; });
+            horizontal([](uint16_t raw) -> uint16_t {
+                return Stair(BlockId(raw)) ? 53 * 16 + (Meta(raw) & 7) : 0;
+            });
         else if (Door(id)) {
             if (m & 8) {
                 const auto low = at(0, -1, 0);
@@ -582,7 +587,9 @@ namespace perlin::java {
                     key[5] = id * 16 + (Meta(up) & 9);
             }
         } else if (Fence(id) || Pane(id) || id == 139) {
-            horizontal([&](uint16_t raw) -> uint16_t { return Connects(id, BlockId(raw)) ? 16 : 0; });
+            horizontal([&](uint16_t raw) -> uint16_t {
+                return Connects(id, BlockId(raw)) ? 16 : 0;
+            });
             if (id == 139)
                 key[5] = BlockId(at(0, 1, 0)) ? 16 : 0;
         } else if (id == 51) {
@@ -592,7 +599,9 @@ namespace perlin::java {
             horizontal(burn);
             key[5] = burn(at(0, 1, 0));
         } else if (Gate(id)) {
-            const auto wall = [](uint16_t raw) -> uint16_t { return BlockId(raw) == 139 ? 139 * 16 : 0; };
+            const auto wall = [](uint16_t raw) -> uint16_t {
+                return BlockId(raw) == 139 ? 139 * 16 : 0;
+            };
             if (m & 1) {
                 key[3] = wall(at(0, 0, -1));
                 key[4] = wall(at(0, 0, 1));
@@ -622,18 +631,26 @@ namespace perlin::java {
         const int id = BlockId(state), m = Meta(state);
         auto name = LegacyBlock(state);
         auto p = LegacyProperties(state);
-        auto set = [&](const char* k, std::string v) { Property(p, k, std::move(v)); };
-        auto bit = [&](const char* k, bool v) { set(k, v ? "1" : "0"); };
+        auto set = [&](const char* k, std::string v) {
+            Property(p, k, std::move(v));
+        };
+        auto bit = [&](const char* k, bool v) {
+            set(k, v ? "1" : "0");
+        };
         if (Stair(id)) {
             const auto facing = stairDir[m & 3];
-            const auto compatible = [&](uint16_t n) { return Stair(BlockId(n)) && ((Meta(n) ^ m) & 4) == 0; };
+            const auto compatible = [&](uint16_t n) {
+                return Stair(BlockId(n)) && ((Meta(n) ^ m) & 4) == 0;
+            };
             const auto same = [&](Horizontal d) {
                 auto n = at(d.x, 0, d.z);
                 return compatible(n) && ((Meta(n) ^ m) & 3) == 0;
             };
             const auto front = at(facing.x, 0, facing.z), back = at(-facing.x, 0, -facing.z);
             const auto f = stairDir[Meta(front) & 3], b = stairDir[Meta(back) & 3];
-            const auto left = [&](Horizontal v) { return v.x == facing.z && v.z == -facing.x; };
+            const auto left = [&](Horizontal v) {
+                return v.x == facing.z && v.z == -facing.x;
+            };
             if (compatible(front) && Perpendicular(facing, f) && !same(Neg(f)))
                 set("corner", left(f) ? "outer_left" : "outer_right");
             else if (compatible(back) && Perpendicular(facing, b) && !same(b))
@@ -648,7 +665,9 @@ namespace perlin::java {
             bit("open_bit", l & 4);
             bit("door_hinge_bit", u & 1);
         } else if (Fence(id) || Pane(id) || id == 139) {
-            const auto connects = [&](int other) { return Connects(id, other); };
+            const auto connects = [&](int other) {
+                return Connects(id, other);
+            };
             bool n = connects(BlockId(at(0, 0, -1))), e = connects(BlockId(at(1, 0, 0))),
                  s = connects(BlockId(at(0, 0, 1))), w = connects(BlockId(at(-1, 0, 0)));
             if (Pane(id) && !n && !e && !s && !w)
@@ -670,7 +689,9 @@ namespace perlin::java {
             bit("in_wall_bit", (m & 1) ? BlockId(at(0, 0, -1)) == 139 || BlockId(at(0, 0, 1)) == 139
                                        : BlockId(at(-1, 0, 0)) == 139 || BlockId(at(1, 0, 0)) == 139);
         } else if (id == 51) {
-            const auto burn = [](int b) { return FireConnects(b); };
+            const auto burn = [](int b) {
+                return FireConnects(b);
+            };
             bit("connection_north", burn(BlockId(at(0, 0, -1))));
             bit("connection_east", burn(BlockId(at(1, 0, 0))));
             bit("connection_south", burn(BlockId(at(0, 0, 1))));

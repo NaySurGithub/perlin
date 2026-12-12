@@ -62,7 +62,9 @@ int main(int argc, char** argv) {
                 if (block != 0x10000000ULL + 0x5000 + ((i + 1) % 8) * 8 || cell != expectedCells[i])
                     return 1;
             }
-            const auto f = [&](int i) { return std::bit_cast<float>(words[i]); };
+            const auto f = [&](int i) {
+                return std::bit_cast<float>(words[i]);
+            };
             const bool result = CollectInsideCells(
                 {f(3), f(4), f(5), f(6), f(7), f(8)}, f(2), words[0],
                 [&](const CollisionBox& box) {
@@ -72,7 +74,9 @@ int main(int argc, char** argv) {
                     regions.push_back(bits);
                     return words[1] != 0;
                 },
-                [&](int32_t x, int32_t y, int32_t z) { cells.push_back({x, y, z}); });
+                [&](int32_t x, int32_t y, int32_t z) {
+                    cells.push_back({x, y, z});
+                });
             equal = result == bool(words[9]) && regions == expectedRegions && cells == expectedCells;
             ++traversal;
         } else if (kind == 'R') {
@@ -90,7 +94,9 @@ int main(int argc, char** argv) {
                         return 1;
                     value = std::bit_cast<int32_t>(word);
                 }
-            const auto f = [&](int i) { return std::bit_cast<float>(words[i]); };
+            const auto f = [&](int i) {
+                return std::bit_cast<float>(words[i]);
+            };
             const bool result =
                 InsideRegionReady({f(2), f(3), f(4), f(5), f(6), f(7)}, words[1], [&](int32_t x, int32_t z) {
                     visited.push_back({x, z});

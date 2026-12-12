@@ -27,7 +27,9 @@ namespace perlin::java {
         std::string host, path, body;
     };
     struct OAuthClient {
-        static std::string Scope() { return "service::user.auth.xboxlive.com::MBI_SSL"; }
+        static std::string Scope() {
+            return "service::user.auth.xboxlive.com::MBI_SSL";
+        }
         static OAuthRequest DeviceCode() {
             return {"login.live.com", "/oauth20_connect.srf",
                     "client_id=" + OAuthForm(kJavaAppId) + "&scope=" + OAuthForm(Scope()) +
@@ -41,7 +43,9 @@ namespace perlin::java {
             return Token("grant_type=refresh_token&client_id=" + OAuthForm(kJavaAppId) +
                          "&refresh_token=" + OAuthForm(token) + "&scope=" + OAuthForm(Scope()));
         }
-        static std::string RpsTicket(std::string_view token) { return "t=" + std::string(token); }
+        static std::string RpsTicket(std::string_view token) {
+            return "t=" + std::string(token);
+        }
 
     private:
         static OAuthRequest Token(std::string body) {

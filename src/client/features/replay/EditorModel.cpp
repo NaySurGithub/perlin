@@ -33,8 +33,12 @@ namespace perlin::replay {
         public:
             explicit SideRows(std::vector<Row>& rows) : rows(rows) {}
 
-            void Header(const std::string& label) { Add(Row::Kind::Header, "", label); }
-            void Info(const std::string& label) { Add(Row::Kind::Info, "", label); }
+            void Header(const std::string& label) {
+                Add(Row::Kind::Header, "", label);
+            }
+            void Info(const std::string& label) {
+                Add(Row::Kind::Info, "", label);
+            }
             void Cycle(const std::string& id, const std::string& label, const std::string& value) {
                 Row& r = Add(Row::Kind::Cycle, id, label);
                 r.value = value;
@@ -247,6 +251,5 @@ namespace perlin::replay {
             std::clamp(e.sideScroll, 0, std::max(0, static_cast<int>(m.rows.size()) - f.lay.sideVisibleRows));
         m.sideScroll = e.sideScroll;
     }
-
 
 }

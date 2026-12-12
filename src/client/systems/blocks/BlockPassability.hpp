@@ -2,5 +2,5 @@
 #include <string>
 
 namespace perlin::collision {
-bool Passable(const std::string& n);
+    bool Passable(const std::string& n);
 }

@@ -35,9 +35,8 @@
 #include <unistd.h>
 #endif
 
-
 namespace perlin::auth_test {
-extern int failures;
+    extern int failures;
 #define CHECK(c)                                                                                             \
     do {                                                                                                     \
         if (!(c)) {                                                                                          \
@@ -114,5 +113,5 @@ extern int failures;
         bool Startup(const std::shared_ptr<auth::TokenStore>& store, std::string& err);
         std::optional<json::Document> Disk(const std::string& p = {});
     };
-void CheckAccountLifecycle();
+    void CheckAccountLifecycle();
 }

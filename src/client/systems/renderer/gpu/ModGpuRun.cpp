@@ -6,7 +6,7 @@
 #include <chrono>
 
 namespace perlin::gpu {
-using stream::Cmd;
+    using stream::Cmd;
 
     void ModGpu::UseBuffer(conduit::command_list& list, const std::string& plugin, uint32_t id, Buffer& b,
                            conduit::state want) {

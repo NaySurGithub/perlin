@@ -51,7 +51,8 @@ namespace perlin {
                 "Select a verified Java Account before joining a remote Java server. Offline accounts are for local testing.");
             return false;
         }
-        if (!javaSession) return false;
+        if (!javaSession)
+            return false;
         const auto javaVersion = javaSession->Protocol();
         serverAddress = host + ":" + std::to_string(port);
         lastHost = host;
@@ -71,7 +72,7 @@ namespace perlin {
         Log("java", "connecting to {} (protocol {})", serverAddress, static_cast<int>(javaVersion));
         if (!javaSession->Open(host, port, playerName, javaPlay.authorize)) {
             FailConnect(JavaTransport()->Error().empty() ? "Invalid Java address or username"
-                                                        : JavaTransport()->Error());
+                                                         : JavaTransport()->Error());
             return false;
         }
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(60);
@@ -88,7 +89,9 @@ namespace perlin {
     void GameSession::UpdateJava() {
         if (!JavaTransport() || state == State::Disconnected || state == State::Failed)
             return;
-        JavaTransport()->Poll([this](uint32_t id, java::Reader& p) { return HandleJavaPacket(id, p); });
+        JavaTransport()->Poll([this](uint32_t id, java::Reader& p) {
+            return HandleJavaPacket(id, p);
+        });
         if (JavaTransport()->GetState() == java::Connection::State::Play) {
             JavaInventoryPump();
             PumpJavaSkins();

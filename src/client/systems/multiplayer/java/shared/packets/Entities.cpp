@@ -243,7 +243,8 @@ namespace perlin {
             bool move = id != 0x16, look = id != 0x15;
             if (move) {
                 const auto coordinate = [&] {
-                    return IsJava1122() ? java::v1122::RelativeCoordinate(in) : static_cast<int8_t>(in.U8()) / 32.0;
+                    return IsJava1122() ? java::v1122::RelativeCoordinate(in)
+                                        : static_cast<int8_t>(in.U8()) / 32.0;
                 };
                 x = coordinate();
                 y = coordinate();
@@ -382,7 +383,9 @@ namespace perlin {
                 return false;
             if (eid == runtimeId) {
                 std::lock_guard lock(statusMutex);
-                std::erase_if(activeEffects, [&](const auto& e) { return e.id == effect; });
+                std::erase_if(activeEffects, [&](const auto& e) {
+                    return e.id == effect;
+                });
                 activeEffects.push_back(
                     {effect, amp, duration, static_cast<uint64_t>(authTick), false, particles});
             }
@@ -393,7 +396,9 @@ namespace perlin {
             auto effect = in.U8();
             if (in.ok && eid == runtimeId) {
                 std::lock_guard lock(statusMutex);
-                std::erase_if(activeEffects, [&](const auto& e) { return e.id == effect; });
+                std::erase_if(activeEffects, [&](const auto& e) {
+                    return e.id == effect;
+                });
             }
             return in.ok;
         }
