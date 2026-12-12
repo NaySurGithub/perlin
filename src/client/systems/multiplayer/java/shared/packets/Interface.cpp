@@ -1,15 +1,15 @@
 #include "client/systems/multiplayer/GameSession.hpp"
-#include "network/JavaChunks.hpp"
-#include "network/Java1122SessionWire.hpp"
-#include "network/Java1122Registry.hpp"
+#include "network/java/JavaChunks.hpp"
+#include "network/java/1.12.2/Java1122SessionWire.hpp"
+#include "network/java/1.12.2/Java1122Registry.hpp"
 #include "client/systems/multiplayer/java/shared/JavaSessionInternal.hpp"
-#include "network/JavaChat.hpp"
-#include "network/JavaLegacyText.hpp"
-#include "network/JavaEntityMetadata.hpp"
-#include "network/JavaLegacyBlocks.hpp"
-#include "network/JavaTarget.hpp"
-#include "network/JavaWorldEvents.hpp"
-#include "network/JavaWire.hpp"
+#include "network/java/JavaChat.hpp"
+#include "network/java/JavaLegacyText.hpp"
+#include "network/java/JavaEntityMetadata.hpp"
+#include "network/java/JavaLegacyBlocks.hpp"
+#include "network/java/JavaTarget.hpp"
+#include "network/java/JavaWorldEvents.hpp"
+#include "network/java/JavaWire.hpp"
 #include "util/JsonValue.hpp"
 #include "util/Log.hpp"
 #include "world/level/block/BlockPalette.hpp"
@@ -68,9 +68,9 @@ namespace perlin {
                 return in.ok;
             }
             std::lock_guard lock(worldExtraMutex);
-            if (maps.size() >= 256 && !maps.contains(patch.id))
-                maps.erase(maps.begin());
-            auto& m = maps[patch.id];
+            if (serverUi.maps.size() >= 256 && !serverUi.maps.contains(patch.id))
+                serverUi.maps.erase(serverUi.maps.begin());
+            auto& m = serverUi.maps[patch.id];
             m.javaScale = patch.scale;
             m.javaIcons = std::move(patch.icons);
             if (patch.width) {
@@ -142,11 +142,13 @@ namespace perlin {
             auto action = in.Var(), count = in.Var();
             if (!in.ok || action > 4 || count > in.Remaining() / 16)
                 return false;
-            std::lock_guard lock(tabMutex);
+            std::lock_guard lock(serverUi.tabMutex);
             for (uint32_t i = 0; i < count; i++) {
                 auto uuid = java_session_detail::HexUuid(in.Raw(16));
-                auto found = std::find_if(tabPlayers.begin(), tabPlayers.end(),
-                                          [&](const auto& p) { return p.uuid == uuid; });
+                auto found =
+                    std::find_if(serverUi.tabPlayers.begin(), serverUi.tabPlayers.end(), [&](const auto& p) {
+                        return p.uuid == uuid;
+                    });
                 if (action == 0) {
                     auto name = in.String(16 * 4);
                     auto n = in.Var();
@@ -169,14 +171,14 @@ namespace perlin {
                         display = Chat(in.String());
                     if (!in.ok)
                         return false;
-                    if (found == tabPlayers.end()) {
+                    if (found == serverUi.tabPlayers.end()) {
                         TabPlayer p;
                         p.uuid = uuid;
                         p.name = name;
                         p.javaGameMode = mode;
                         p.javaLatency = latency;
                         p.javaDisplayName = display;
-                        tabPlayers.push_back(std::move(p));
+                        serverUi.tabPlayers.push_back(std::move(p));
                     } else {
                         found->name = name;
                         found->javaGameMode = mode;
@@ -184,27 +186,27 @@ namespace perlin {
                         found->javaDisplayName = display;
                     }
                     entities.SetJavaPlayerInfo(uuid, name, mode);
-                    if (uuid == playerUuid && textures.Empty() && javaOwnTextures)
-                        textures = *javaOwnTextures;
+                    if (uuid == connectionState.playerUuid && textures.Empty() && javaPlay.ownTextures)
+                        textures = *javaPlay.ownTextures;
                     QueueJavaSkin(uuid, textures);
                 } else if (action == 1) {
                     int mode = static_cast<int>(in.Var());
-                    if (found != tabPlayers.end()) {
+                    if (found != serverUi.tabPlayers.end()) {
                         found->javaGameMode = mode;
                         entities.SetJavaPlayerInfo(uuid, found->name, mode);
                     }
                 } else if (action == 2) {
                     auto latency = static_cast<int32_t>(in.Var());
-                    if (found != tabPlayers.end())
+                    if (found != serverUi.tabPlayers.end())
                         found->javaLatency = latency;
                 } else if (action == 3) {
                     std::optional<std::string> display;
                     if (in.U8())
                         display = Chat(in.String());
-                    if (found != tabPlayers.end())
+                    if (found != serverUi.tabPlayers.end())
                         found->javaDisplayName = std::move(display);
-                } else if (found != tabPlayers.end())
-                    tabPlayers.erase(found);
+                } else if (found != serverUi.tabPlayers.end())
+                    serverUi.tabPlayers.erase(found);
                 if (!in.ok)
                     return false;
             }
@@ -215,15 +217,15 @@ namespace perlin {
             float fly = in.F32(), walk = in.F32();
             if (!in.ok)
                 return false;
-            javaInvulnerable = (f & 1) != 0;
-            isFlying = (f & 2) != 0;
-            mayFly = (f & 4) != 0;
-            instabuild = (f & 8) != 0;
+            javaPlay.invulnerable = (f & 1) != 0;
+            playerState.isFlying = (f & 2) != 0;
+            playerState.mayFly = (f & 4) != 0;
+            playerState.instabuild = (f & 8) != 0;
             if (std::isfinite(fly))
-                flySpeed = fly;
+                playerState.flySpeed = fly;
             if (std::isfinite(walk))
-                walkSpeed = walk;
-            ++abilitiesSeq;
+                playerState.walkSpeed = walk;
+            ++playerState.abilitiesSeq;
             return true;
         }
         case 0x3a: {
@@ -231,9 +233,9 @@ namespace perlin {
             if (!java::ReadStringList(in, values))
                 return false;
             std::lock_guard lock(worldExtraMutex);
-            if (javaCompletionPending) {
-                javaCompletion = std::pair{std::move(*javaCompletionPending), std::move(values)};
-                javaCompletionPending.reset();
+            if (javaPlay.completionPending) {
+                javaPlay.completion = std::pair{std::move(*javaPlay.completionPending), std::move(values)};
+                javaPlay.completionPending.reset();
             }
             return true;
         }
@@ -247,21 +249,23 @@ namespace perlin {
             }
             if (!in.ok)
                 return false;
-            std::lock_guard lock(serverUiMutex);
-            const bool exists = objectives.contains(name);
+            std::lock_guard lock(serverUi.mutex);
+            const bool exists = serverUi.objectives.contains(name);
             if (mode == 1 && exists) {
-                objectives.erase(name);
-                std::erase_if(scoreValues, [&](const auto& p) { return p.first.objective == name; });
-                if (sidebarObjective == name)
-                    sidebarObjective.clear();
-                for (auto& slot : javaDisplayObjectives)
+                serverUi.objectives.erase(name);
+                std::erase_if(serverUi.scoreValues, [&](const auto& p) {
+                    return p.first.objective == name;
+                });
+                if (serverUi.sidebarObjective == name)
+                    serverUi.sidebarObjective.clear();
+                for (auto& slot : javaPlay.displayObjectives)
                     if (slot == name)
                         slot.clear();
             } else if (mode == 0 && !exists)
-                objectives[name] = {name, display, 1};
+                serverUi.objectives[name] = {name, display, 1};
             else if (mode == 2 && exists)
-                objectives[name].display = display;
-            scoreboardCache.Invalidate();
+                serverUi.objectives[name].display = display;
+            serverUi.scoreboardCache.Invalidate();
             return true;
         }
         case 0x3c: {
@@ -275,16 +279,16 @@ namespace perlin {
                 return false;
             if (!in.ok)
                 return false;
-            std::lock_guard lock(serverUiMutex);
+            std::lock_guard lock(serverUi.mutex);
             auto [it, inserted] =
-                javaScoreIds.try_emplace(name, static_cast<int64_t>(javaScoreIds.size() + 1));
+                javaPlay.scoreIds.try_emplace(name, static_cast<int64_t>(javaPlay.scoreIds.size() + 1));
             if (action == 0)
-                scoreValues[{objective, it->second}] = {name, score, 0};
+                serverUi.scoreValues[{objective, it->second}] = {name, score, 0};
             else
-                std::erase_if(scoreValues, [&](const auto& p) {
+                std::erase_if(serverUi.scoreValues, [&](const auto& p) {
                     return p.first.id == it->second && (objective.empty() || p.first.objective == objective);
                 });
-            scoreboardCache.Invalidate();
+            serverUi.scoreboardCache.Invalidate();
             return true;
         }
         case 0x3d: {
@@ -292,12 +296,12 @@ namespace perlin {
             auto name = in.String(16 * 4);
             if (!in.ok)
                 return false;
-            if (slot >= javaDisplayObjectives.size())
+            if (slot >= javaPlay.displayObjectives.size())
                 return true;
-            std::lock_guard lock(serverUiMutex);
-            javaDisplayObjectives[slot] = objectives.contains(name) ? name : std::string{};
-            sidebarObjective = javaDisplayObjectives[1];
-            scoreboardCache.Invalidate();
+            std::lock_guard lock(serverUi.mutex);
+            javaPlay.displayObjectives[slot] = serverUi.objectives.contains(name) ? name : std::string{};
+            serverUi.sidebarObjective = javaPlay.displayObjectives[1];
+            serverUi.scoreboardCache.Invalidate();
             return true;
         }
         case 0x3e: {
@@ -308,16 +312,16 @@ namespace perlin {
                 // This packet is independently framed; an invalid cosmetic update must
                 // not disconnect the player or corrupt subsequent movement packets.
                 const auto now = std::chrono::steady_clock::now();
-                if (javaTeamWarningAt.time_since_epoch().count() == 0 ||
-                    now - javaTeamWarningAt >= std::chrono::seconds(5)) {
+                if (javaPlay.teamWarningAt.time_since_epoch().count() == 0 ||
+                    now - javaPlay.teamWarningAt >= std::chrono::seconds(5)) {
                     Log("java", "ignored scoreboard team update (0x3e, {} bytes): {}", bytes, reason);
-                    javaTeamWarningAt = now;
+                    javaPlay.teamWarningAt = now;
                 }
                 return in.ok;
             }
-            std::lock_guard lock(serverUiMutex);
-            javaTeams.Apply(update);
-            scoreboardCache.Invalidate();
+            std::lock_guard lock(serverUi.mutex);
+            javaPlay.teams.Apply(update);
+            serverUi.scoreboardCache.Invalidate();
             return true;
         }
         case 0x3f: {
@@ -326,7 +330,7 @@ namespace perlin {
                 return false;
             if (channel == "MC|Brand" || channel == "REGISTER" || channel == "UNREGISTER") {
                 std::lock_guard lock(worldExtraMutex);
-                return javaPlugins.Read(channel, in);
+                return javaPlay.plugins.Read(channel, in);
             }
             if (channel == "MC|TrList" || channel == "MC|BOpen")
                 return JavaCustomPayload(channel, in);
@@ -343,29 +347,31 @@ namespace perlin {
             auto target = in.Var();
             if (!in.ok || in.Remaining())
                 return false;
-            if (target == runtimeId) {
-                javaCameraEntity = 0;
+            if (target == motionState.runtimeId) {
+                javaPlay.cameraEntity = 0;
                 return true;
             }
             entity::Entity e;
             if (entities.Find(target, e))
-                javaCameraEntity = target;
+                javaPlay.cameraEntity = target;
             return true;
         }
         case 0x44: {
             std::lock_guard lock(worldExtraMutex);
-            return javaBorder.Read(in, java::WorldBorder::Clock::now());
+            return javaPlay.border.Read(in, java::WorldBorder::Clock::now());
         }
         case 0x45: {
             auto action = in.Var();
             if (IsJava1122() && action == 2) {
                 auto message = Chat(in.String());
-                if (!java::v1122::Complete(in)) return false;
+                if (!java::v1122::Complete(in))
+                    return false;
                 std::lock_guard lock(statusMutex);
-                titleText.SetAction(std::move(message), TitleText::Clock::now());
+                serverUi.titleText.SetAction(std::move(message), TitleText::Clock::now());
                 return true;
             }
-            if (IsJava1122() && action > 2) --action;
+            if (IsJava1122() && action > 2)
+                --action;
             std::string text;
             int a = 0, b = 0, c = 0;
             if (action < 2)
@@ -381,15 +387,15 @@ namespace perlin {
             std::lock_guard lock(statusMutex);
             auto now = TitleText::Clock::now();
             if (action == 0)
-                titleText.SetTitle(text, now);
+                serverUi.titleText.SetTitle(text, now);
             else if (action == 1)
-                titleText.SetSubtitle(text, now);
+                serverUi.titleText.SetSubtitle(text, now);
             else if (action == 2)
-                titleText.Durations(a, b, c, now);
+                serverUi.titleText.Durations(a, b, c, now);
             else if (action == 3)
-                titleText.Clear(now);
+                serverUi.titleText.Clear(now);
             else
-                titleText.Reset(now);
+                serverUi.titleText.Reset(now);
             return true;
         }
         case 0x47: {
@@ -397,9 +403,9 @@ namespace perlin {
             auto footer = Chat(in.String());
             if (!in.ok || in.Remaining())
                 return false;
-            std::lock_guard lock(tabMutex);
-            javaTabHeader = std::move(header);
-            javaTabFooter = std::move(footer);
+            std::lock_guard lock(serverUi.tabMutex);
+            serverUi.javaTabHeader = std::move(header);
+            serverUi.javaTabFooter = std::move(footer);
             return true;
         }
         case 0x48: { // NetHandlerPlayClient.handleResourcePack.
@@ -423,20 +429,20 @@ namespace perlin {
             auto difficulty = in.U8();
             if (!in.ok)
                 return false;
-            std::lock_guard lock(worldMutex);
-            world.difficulty = std::clamp<int>(difficulty, 0, 3);
+            std::lock_guard lock(worldState.settingsMutex);
+            worldState.settings.difficulty = std::clamp<int>(difficulty, 0, 3);
             return true;
         }
         case 0x42: {
             java::CombatEvent combat;
             if (!combat.Read(in))
                 return false;
-            if (combat.action == 2 && combat.player == runtimeId) {
-                std::lock_guard lock(deathMutex);
-                deathCause = Chat(combat.message);
+            if (combat.action == 2 && combat.player == motionState.runtimeId) {
+                std::lock_guard lock(playerState.deathMutex);
+                playerState.deathCause = Chat(combat.message);
             }
             std::lock_guard lock(worldExtraMutex);
-            javaCombat = std::move(combat);
+            javaPlay.combat = std::move(combat);
             return true;
         }
         case 0x49: {
@@ -453,9 +459,9 @@ namespace perlin {
                 if (auto* health = nbt.Find("Health"); health && health->IsNumber() &&
                                                        std::isfinite(health->number) && health->number >= 0 &&
                                                        health->number <= 1e6) {
-                    if (eid == runtimeId) {
+                    if (eid == motionState.runtimeId) {
                         std::lock_guard lock(statusMutex);
-                        vitals.health = float(health->number);
+                        playerState.vitals.health = float(health->number);
                     } else
                         entities.SetHealth(eid, float(health->number));
                 }

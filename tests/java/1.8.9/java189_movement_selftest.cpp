@@ -1,0 +1,318 @@
+#include "world/movement/java/1.8.9/Collision.hpp"
+#include "world/movement/java/1.8.9/Physics.hpp"
+#include "network/java/JavaMovement.hpp"
+#include <array>
+#include <cmath>
+#include <cstdlib>
+#include <iostream>
+#include <map>
+#include <limits>
+
+using namespace perlin::physics;
+using namespace perlin::physics::java189;
+using namespace perlin::java;
+static int checks = 0;
+static void Check(bool ok, const char* what) {
+    ++checks;
+    if (!ok) {
+        std::cerr << what << '\n';
+        std::abort();
+    }
+}
+struct Terrain : World {
+    std::map<std::array<int, 3>, uint16_t> blocks;
+    bool ground = true, walls = false, limited = false;
+    std::vector<Box> entities;
+    bool CollisionChunkReady(int x, int) const override {
+        return !limited || x < 1;
+    }
+    const std::vector<Box>* CollisionEntityBoxes() const override {
+        return &entities;
+    }
+    uint16_t Raw(int x, int y, int z) const {
+        if (auto i = blocks.find({x, y, z}); i != blocks.end())
+            return i->second;
+        if (ground && y == 0)
+            return 16;
+        if (walls && y > 0 && y < 20 && (x == 2 || z == 5))
+            return 16;
+        return 0;
+    }
+    BlockShape Query(int x, int y, int z) const override {
+        return LegacyCollision(Raw(x, y, z), x, y, z, [&](int a, int b, int c) {
+            return Raw(a, b, c);
+        });
+    }
+};
+static State Player(double x = .5, double y = 1, double z = .5) {
+    State s;
+    s.x = x;
+    s.y = y;
+    s.z = z;
+    s.onGround = true;
+    s.vy = -.0784000015258789;
+    return s;
+}
+int main() {
+    {
+        State motion = Player();
+        motion.jumpDelay = 4;
+        ApplyVelocity(motion, {-0.25, 0.5, 0.125}, false);
+        Check(motion.vx == -0.25 && motion.vy == 0.5 && motion.vz == 0.125 && motion.onGround &&
+                  motion.jumpDelay == 4,
+              "S12 replaces all three motion axes without touching contacts");
+        ApplyVelocity(motion, {0.125, 0.25, -0.5}, true);
+        Check(motion.vx == -0.125 && motion.vy == 0.75 && motion.vz == -0.375,
+              "S27 adds explosion motion to preceding S12");
+        bool sprint = true;
+        int duration = 347;
+        ApplyAttackSlowdown(motion, sprint, duration);
+        Check(motion.vx == -0.125 * 0.6 && motion.vz == -0.375 * 0.6 && motion.vy == 0.75 && !sprint &&
+                  !duration,
+              "knockback attack slows only horizontal motion and resets sprint timer");
+        ApplyPositionCorrection(motion, 10, 20, 30, 2);
+        Check(motion.vx == 0 && motion.vy == 0.75 && motion.vz == 0 && motion.jumpDelay == 4,
+              "S08 resets absolute axes but preserves relative velocity");
+        PositionLook p{{1234567.1234, 63.0, -1234567.5678}, 43200.0f, 90.0f, 0};
+        Check(ValidPositionLook(p), "Java keeps double position and unwrapped yaw");
+        p.position[0] = std::numeric_limits<double>::infinity();
+        Check(!ValidPositionLook(p), "reject nonfinite Java coordinate");
+    }
+    Terrain w;
+    double remainder = 0;
+    Check(AdvanceTickClock(remainder, .25) == 5 && std::abs(remainder) < 1e-10,
+          "five ticks after a 250 ms stall");
+    Check(AdvanceTickClock(remainder, .475) == 9 && std::abs(remainder - .025) < 1e-10,
+          "nine ticks with half a tick retained");
+    Check(AdvanceTickClock(remainder, .025) == 1 && std::abs(remainder) < 1e-10,
+          "fractional tick carried over");
+    Check(AdvanceTickClock(remainder, .825) == 10 && std::abs(remainder - .025) < 1e-10,
+          "vanilla ten-tick catch-up cap");
+    Check(AdvanceTickClock(remainder, 5) == 10 && std::abs(remainder - .025) < 1e-10,
+          "long stalls discard whole excess ticks");
+    Check(AdvanceTickClock(remainder, -1) == 0 && std::abs(remainder - .025) < 1e-10,
+          "negative elapsed time ignored");
+    Check(TrigIndex(std::numeric_limits<float>::infinity()) == 65535 &&
+              TrigIndex(-std::numeric_limits<float>::infinity()) == 0,
+          "Java saturated float-to-int casts");
+    Check(TrigIndex(std::numeric_limits<float>::quiet_NaN()) == 0 && TrigIndex(-1.9f) == 65535,
+          "Java NaN conversion and truncation");
+    w.blocks[{1, 2, 0}] = 79 * 16;
+    Check(WaterFlow(w, 0, 2, 0, 8).y == 0, "ordinary ice does not pull falling water downward");
+    w.blocks[{1, 2, 0}] = 16;
+    Check(WaterFlow(w, 0, 2, 0, 8).y == -1, "stone wall pulls falling water downward");
+    w.blocks.clear();
+    w.blocks[{1, 3, 0}] = 65 * 16 + 2;
+    Check(WaterFlow(w, 0, 2, 0, 8).y == 0, "ladder collision geometry is not solid material");
+    w.blocks[{1, 3, 0}] = 63 * 16;
+    Check(WaterFlow(w, 0, 2, 0, 8).y == -1,
+          "solid-material sign triggers downward flow even without collision");
+    w.blocks.clear();
+    w.blocks[{0, 255, 0}] = 16;
+    w.blocks[{0, 4095, 0}] = 16;
+    State boundedPlayer;
+    BorderedWorld bounded(w, {}, boundedPlayer);
+    Check(!bounded.Query(0, 255, 0).isAir && bounded.Query(0, -1, 0).isAir && bounded.Query(0, 4095, 0).isAir,
+          "Java world height bounds");
+    w.blocks.clear();
+    auto s = Player(.9);
+    w.blocks[{1, 1, 0}] = 16;
+    PushOutOfBlocks(s, w);
+    Check(s.vx == -double(.1f) && s.vz == 0, "stone overlap pushes west");
+    s = Player(.9);
+    w.blocks[{1, 1, 0}] = 20 * 16;
+    PushOutOfBlocks(s, w);
+    Check(s.vx == 0 && s.vz == 0, "glass has a collision box but is not a normal cube");
+    s = Player(.9);
+    w.blocks[{1, 2, 0}] = 16;
+    PushOutOfBlocks(s, w);
+    Check(s.vx == -double(.1f), "head obstruction is also tested");
+    w.blocks.clear();
+    Check(NormalCube(1) && NormalCube(166) && NormalCube(174) && !NormalCube(20) && !NormalCube(46) &&
+              !NormalCube(152),
+          "normal cube predicates");
+    Check(SolidMaterial(63) && SolidMaterial(70) && !SolidMaterial(65) && !SolidMaterial(171),
+          "material is independent of collision geometry");
+
+    s = Player();
+    s.onGround = false;
+    s.y = 10;
+    s.vx = s.vy = s.vz = 0;
+    Controls c;
+    c.forward = 1;
+    c.sprint = true;
+    Tick(s, c, w);
+    Check(std::abs(s.z - (.5 + double(.98f * .02f))) < 1e-12,
+          "first sprint air tick uses old jump movement factor");
+    const double oldZ = s.z, oldVz = s.vz;
+    c.sprint = false;
+    Tick(s, c, w);
+    Check(std::abs(s.z - (oldZ + oldVz +
+                          double(.98f * static_cast<float>(double(.02f) + double(.02f) * .3)))) < 1e-12,
+          "first non-sprint air tick uses previous sprint factor");
+    Check(s.javaAirSpeed == .02f, "air speed returns to walk factor");
+
+    s = Player(15.5, 10, .5);
+    s.onGround = false;
+    s.vx = 1;
+    s.vy = .2;
+    w.limited = true;
+    c = {};
+    w.blocks[{16, 10, 0}] = 16;
+    Tick(s, c, w);
+    Check(s.x > 16 && s.vy == -.1 * double(.98f),
+          "unloaded destination is not a solid barrier and uses unloaded gravity");
+    Check(!w.CollisionColumnPresent(16, 0), "column missing");
+    w.limited = false;
+    w.blocks.clear();
+
+    s = Player();
+    s.vx = .312625;
+    s.vy = -.091375;
+    s.vz = -.431125;
+    s.horizontalCollision = true;
+    s.verticalCollision = true;
+    s.javaWebPending = true;
+    s.fallDistance = 7;
+    s.jumpDelay = 8;
+    s.hasBox = true;
+    ApplyPositionCorrection(s, 12, 8, 7, 1 | 4);
+    Check(s.x == 12 && s.y == 8 && s.z == 7 && !s.hasBox, "S08 changes position and reconstructs box");
+    Check(s.vx == .312625 && s.vy == 0 && s.vz == -.431125, "S08 resets absolute velocity axes only");
+    Check(s.onGround && s.horizontalCollision && s.verticalCollision && s.javaWebPending &&
+              s.fallDistance == 7 && s.jumpDelay == 8,
+          "S08 preserves movement flags and timers");
+    ApplyPositionCorrection(s, 2, 3, 4, 0);
+    Check(s.vx == 0 && s.vy == 0 && s.vz == 0, "absolute correction clears motion");
+    Check(WireVelocity(1) == 1.0 / 8000 && WireVelocity(65535) == -1.0 / 8000 &&
+              WireVelocity(32768) == -32768.0 / 8000,
+          "S12 signed velocity decoding");
+    Check(WireVelocity(137) != double(float(WireVelocity(137))), "S12 motion is not rounded to float");
+    MovementAttribute attr;
+    attr.withoutSprint = .1234567890123;
+    attr.SetSprinting(true);
+    Check(attr.Speed() == float(.1234567890123 * 1.300000011920929),
+          "movement modifier before float conversion");
+    attr.SetSprinting(false);
+    Check(attr.Speed() == float(.1234567890123), "remove sprint modifier");
+    attr = {2000, 1};
+    Check(attr.Speed() == 1024.f, "vanilla speed attribute limit");
+
+    // Vec3.normalize rounds the length to float before division.
+    const auto diagonal = Normalize({1, 0, 1});
+    Check(diagonal.x == 1.0 / double(float(std::sqrt(2.0))) && diagonal.z == diagonal.x,
+          "Java water current normalization precision");
+    w.blocks.clear();
+    w.ground = false;
+    w.blocks[{1, 1, 0}] = 8 * 16;
+    w.blocks[{2, 1, 0}] = 8 * 16 + 3;
+    s = Player();
+    s.onGround = false;
+    s.vx = .45;
+    s.vy = 0;
+    s.fallDistance = 9;
+    Check(!SenseWater(w, s).water, "player starts outside flowing water");
+    Move(s, w, s.vx, 0, 0, false, false);
+    Check(s.inWater && s.fallDistance == 0 && std::abs(s.vx - (.45 + .014)) < 1e-15,
+          "entering water applies current immediately");
+    const double enteredVx = s.vx;
+    Move(s, w, 0, 0, 0, false, false);
+    Check(s.vx == enteredVx, "already-wet player does not receive current twice during one move");
+    s = Player();
+    s.onGround = false;
+    s.vx = .45;
+    s.vy = 0;
+    s.fallDistance = 9;
+    Move(s, w, s.vx, 0, 0, false, false, false);
+    Check(s.inWater && s.vx == .45 && s.fallDistance == 0, "flight enters water without current push");
+    w.blocks.clear();
+    s = Player(.5, 10, .5);
+    s.onGround = false;
+    s.fallDistance = 1;
+    Move(s, w, 0, -(0x1p-24 + 0x1p-50), 0, false, false);
+    Check(s.fallDistance == std::nextafter(1.0f, 2.0f),
+          "fall distance subtracts double before rounding float");
+    w.blocks[{0, 10, 0}] = 65 * 16 + 2;
+    s = Player(.5, 10, .5);
+    s.onGround = false;
+    s.vx = .4;
+    s.vy = -.4;
+    c = {};
+    c.flying = true;
+    c.noClip = true;
+    Tick(s, c, w);
+    Check(!s.onClimbable && std::abs(s.x - .9) < 1e-12 && std::abs(s.y - 9.6) < 1e-12,
+          "spectator passes through ladder without climb velocity cap");
+    s = Player(.5, 10, .5);
+    s.onGround = false;
+    s.vx = .4;
+    s.vy = -.4;
+    c.noClip = false;
+    Tick(s, c, w);
+    Check(s.onClimbable && std::abs(s.x - (.5 + double(.15f))) < 1e-12 && std::abs(s.y - 9.85) < 1e-12,
+          "ordinary flight retains ladder velocity clamp");
+    w.blocks.clear();
+    State borderPlayer = Player(21.5, 64, -5);
+    BorderBounds limits{0, -20, 20, 0, true};
+    BorderedWorld borderWorld(w, limits, borderPlayer);
+    Check(borderWorld.CollisionQuery(20, 64, -5).Empty() && borderPlayer.javaOutsideBorder,
+          "border marks player outside beyond one-block margin");
+    borderPlayer.x = 19.5;
+    Check(borderWorld.CollisionQuery(20, 64, -5).Empty(), "outside player stays outside near inner edge");
+    borderPlayer.x = 18.5;
+    Check(!borderWorld.CollisionQuery(20, 64, -5).Empty() && !borderPlayer.javaOutsideBorder,
+          "border collision restored after inward margin");
+    borderPlayer.x = 20.5;
+    Check(!borderWorld.CollisionQuery(20, 64, -5).Empty() && !borderPlayer.javaOutsideBorder,
+          "inside player remains inside near outer edge");
+    ApplyPositionCorrection(borderPlayer, 21.5, 64, -5, 0);
+    Check(!borderPlayer.javaOutsideBorder,
+          "position correction preserves border hysteresis until collision query");
+    Check(borderWorld.CollisionQuery(20, 64, -5).Empty() && borderPlayer.javaOutsideBorder,
+          "border state updates at next collision query");
+    w.ground = true;
+
+    // Repeatedly jump into walls and the inside corner with sprint held. Use
+    // exact AABB faces and assert wall-axis motion, collision, and sprint state.
+    w.walls = true;
+    int contacts = 0, landings = 0, jumps = 0, stops = 0;
+    s = Player();
+    bool sprint = false;
+    int duration = 0, tap = 0;
+    for (int i = 0; i < 240; ++i) {
+        const bool wall = s.horizontalCollision, wasGround = s.onGround;
+        UpdateSprint(sprint, duration, tap, false, i != 0, 1, s.onGround, wall, true, true, false, false);
+        if (wall) {
+            Check(!sprint, "wall collision cancels sprint on next tick");
+            ++stops;
+        }
+        c = {};
+        c.forward = 1;
+        c.jump = true;
+        c.sprint = sprint;
+        c.speed = sprint ? float(double(.1f) * 1.300000011920929) : .1f;
+        s.yaw = i < 80 ? -45.f : i < 160 ? 0.f : -90.f;
+        if (Tick(s, c, w))
+            ++jumps;
+        if (!wasGround && s.onGround)
+            ++landings;
+        auto b = Body(s);
+        Check(b.x1 <= 2 && b.z1 <= 5 && b.y0 >= 1, "no wall, corner or floor penetration");
+        if (s.horizontalCollisionX) {
+            Check(s.vx == 0, "wall clips X motion");
+            ++contacts;
+        }
+        if (s.horizontalCollisionZ) {
+            Check(s.vz == 0, "wall clips Z motion");
+            ++contacts;
+        }
+    }
+    Check(contacts > 100 && stops > 50 && jumps > 10 && landings > 10,
+          "repeated sprint-jump wall scenario exercised");
+    // No artificial living entity or minecart push. Boat remains collidable.
+    for (auto type : {"minecraft:player", "minecraft:zombie", "minecraft:armor_stand", "minecraft:minecart"})
+        Check(!SolidEntityBox(type, 1, 1, 1), "ordinary entities have no client solid box");
+    Check(SolidEntityBox("minecraft:boat", 1, 1, 1).has_value(), "boats keep their solid box");
+    std::cout << checks << " Java movement regression checks passed; " << contacts << " wall contacts, "
+              << jumps << " jumps, " << landings << " landings\n";
+}

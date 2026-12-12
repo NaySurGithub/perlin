@@ -10,9 +10,16 @@ import sys
 
 SOURCES = (
     "src/world/movement/PlayerPhysics.cpp",
+    "src/world/movement/PlayerCollision.cpp",
     "src/world/movement/VehiclePhysics.cpp",
     "src/client/systems/player/LocalPlayer.cpp",
+    "src/client/systems/player/PlayerCorrections.cpp",
+    "src/client/systems/player/JavaMovement.cpp",
+    "src/client/systems/player/BedrockMovement.cpp",
     "src/client/systems/multiplayer/java/shared/JavaSession.cpp",
+    "src/client/systems/multiplayer/java/shared/packets/Dispatch.cpp",
+    "src/client/systems/multiplayer/java/shared/PlayState.cpp",
+    "src/client/systems/multiplayer/java/shared/PlayerSettings.cpp",
     "src/client/systems/multiplayer/java/shared/packets/Player.cpp",
     "src/client/systems/multiplayer/java/shared/packets/Entities.cpp",
     "src/client/systems/multiplayer/java/shared/packets/World.cpp",

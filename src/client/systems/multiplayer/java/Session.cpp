@@ -3,6 +3,10 @@
 #include "client/systems/multiplayer/java/1.12.2/Session.hpp"
 
 namespace perlin::java::session {
+    Connection* Session::Transport() const {
+        return connection.get();
+    }
+
     bool Session::Open(const std::string& host, uint16_t port, const std::string& username,
                        const Connection::Authorize& authorize) {
         connection = std::make_unique<Connection>();
@@ -17,15 +21,24 @@ namespace perlin::java::session {
         return packet && SendNative(*packet);
     }
     bool Session::SendMovement(const PositionLook& pose, bool ground, bool& emitted) {
-        return EmitMovement(pose, ground, [this](const Packet& p) { return SendNative(p); }, emitted);
+        return EmitMovement(
+            pose, ground,
+            [this](const Packet& p) {
+                return SendNative(p);
+            },
+            emitted);
     }
     bool Session::SendCorrection(const Correction& correction) {
-        return EmitCorrection(correction, [this](const Packet& p) { return SendNative(p); });
+        return EmitCorrection(correction, [this](const Packet& p) {
+            return SendNative(p);
+        });
     }
     std::unique_ptr<Session> Create(Version version) {
         switch (version) {
-        case Version::Release189: return std::make_unique<v189::Session>();
-        case Version::Release1122: return std::make_unique<v1122::Session>();
+        case Version::Release189:
+            return std::make_unique<v189::Session>();
+        case Version::Release1122:
+            return std::make_unique<v1122::Session>();
         }
         return nullptr;
     }

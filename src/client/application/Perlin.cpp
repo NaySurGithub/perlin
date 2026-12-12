@@ -8,7 +8,7 @@
 #include "client/systems/storage/CacheStorage.hpp"
 #include "client/services/update/Updater.hpp"
 #include "network/Http.hpp"
-#include "network/JavaTarget.hpp"
+#include "network/java/JavaTarget.hpp"
 #include "client/services/account/JavaLogin.hpp"
 #include "util/Log.hpp"
 #include "util/AndroidPerformance.hpp"
@@ -82,11 +82,14 @@ namespace perlin {
     }
 
     void Perlin::BindClipboard() {
-        ui::TextEdit::SetClipboard([this] { return platform ? platform->GetClipboard() : std::string(); },
-                                   [this](const std::string& text) {
-                                       if (platform)
-                                           platform->SetClipboard(text);
-                                   });
+        ui::TextEdit::SetClipboard(
+            [this] {
+                return platform ? platform->GetClipboard() : std::string();
+            },
+            [this](const std::string& text) {
+                if (platform)
+                    platform->SetClipboard(text);
+            });
     }
 
     void Perlin::LoadConfiguration() {
@@ -179,7 +182,7 @@ namespace perlin {
                 if (Module.perlinSaveState)
                     Module.perlinSaveState();
             });
-            // clang-format on
+        // clang-format on
 #endif
         LoadConfiguration();
         StartMods();
@@ -248,8 +251,11 @@ namespace perlin {
             if (MojangFonts::Ensure(paths::DataDir()))
                 fontsDownloaded = true;
         });
-        workers->Submit(
-            [this] { themefonts::Ensure(paths::DataDir(), [this] { themeFontsDownloaded = true; }); });
+        workers->Submit([this] {
+            themefonts::Ensure(paths::DataDir(), [this] {
+                themeFontsDownloaded = true;
+            });
+        });
     }
 
     void Perlin::ResetLoadingForConnect() {
@@ -387,14 +393,20 @@ namespace perlin {
         for (auto& old : retiredSessions)
             retired.push_back(old.get());
         connectsInFlight++;
-        const bool accepted = connectionWorker && connectionWorker->TrySubmit(
-            [this, host, port, gen, s = session.get(), connect = connectLogin, retired = std::move(retired)] {
+        const bool accepted =
+            connectionWorker &&
+            connectionWorker->TrySubmit([this, host, port, gen, s = session.get(), connect = connectLogin,
+                                         retired = std::move(retired)] {
                 struct InFlight {
                     std::atomic<int>& n;
-                    ~InFlight() { n--; }
+                    ~InFlight() {
+                        n--;
+                    }
                 } inFlight{connectsInFlight};
                 std::lock_guard serial(connectWorkMutex);
-                const auto current = [&] { return connectGeneration.load() == gen && !s->Cancelled(); };
+                const auto current = [&] {
+                    return connectGeneration.load() == gen && !s->Cancelled();
+                };
                 if (!current())
                     return;
                 // The objects remain owned by retiredSessions while connectsInFlight is nonzero.
@@ -529,13 +541,19 @@ namespace perlin {
     void Perlin::Shutdown() {
         controlBridge.Stop();
         StopRenderThread();
-        if (session) session->CancelConnect();
-        for (auto& old : retiredSessions) old->CancelConnect();
+        if (session)
+            session->CancelConnect();
+        for (auto& old : retiredSessions)
+            old->CancelConnect();
         StopServices();
-        if (connectionWorker) connectionWorker->Stop();
-        if (workers) workers->Stop();
-        if (session) session->Retire();
-        for (auto& old : retiredSessions) old->Retire();
+        if (connectionWorker)
+            connectionWorker->Stop();
+        if (workers)
+            workers->Stop();
+        if (session)
+            session->Retire();
+        for (auto& old : retiredSessions)
+            old->Retire();
         options.Save();
     }
 
@@ -735,7 +753,8 @@ namespace perlin {
             extra += extraConfig;
             // The embedding host supplies only enabled, approved server mods, never a remote server.
             const std::string config =
-                "{" + threads + extra + ",\"max_view_distance\":0,\"block_data_dir\":" + json::Value(dir).Dump() +
+                "{" + threads + extra +
+                ",\"max_view_distance\":0,\"block_data_dir\":" + json::Value(dir).Dump() +
                 ",\"host_plugins\":" + mods::ModManager::Instance().LocalServerPluginsJson() + "}";
             // World load and plugin initialization run on the local server thread.
             singleplayerServer->StartAsync(dir, config);
