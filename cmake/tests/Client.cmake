@@ -70,6 +70,20 @@ target_include_directories(font_cache_selftest PRIVATE src "${stb_SOURCE_DIR}")
 target_compile_features(font_cache_selftest PRIVATE cxx_std_23)
 add_test(NAME font_cache_selftest COMMAND font_cache_selftest)
 
+add_executable(glyph_page_shadow_selftest
+    tests/glyph_page_shadow_selftest.cpp
+    src/client/ui/draw/Text.cpp
+    src/client/ui/draw/Color.cpp
+    src/client/ui/TenFont.cpp
+    src/client/systems/text/McFont.cpp
+    src/client/systems/text/FontProviderTables.cpp
+    src/util/JsonValue.cpp
+    src/util/Resources.cpp
+    src/util/Paths.cpp)
+target_include_directories(glyph_page_shadow_selftest PRIVATE src "${stb_SOURCE_DIR}")
+target_compile_features(glyph_page_shadow_selftest PRIVATE cxx_std_23)
+add_test(NAME glyph_page_shadow_selftest COMMAND glyph_page_shadow_selftest)
+
 add_executable(ui_library_selftest tests/ui_library_selftest.cpp src/util/JsonValue.cpp
     src/client/ui/UiExpr.cpp ${PERLIN_JSON_UI_SOURCES})
 target_include_directories(ui_library_selftest PRIVATE src)

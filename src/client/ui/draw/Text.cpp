@@ -81,11 +81,16 @@ namespace perlin::ui::draw {
             return p & 0xFF000000u;
         }
 
-        uint32_t Ink(uint32_t p, bool colored) {
+        // How a pass is tinted: the main pass draws a coloured glyph (a private-use glyph page) in its own colours,
+        // the shadow pass at a quarter brightness and the outline pass in black, as the text colour would be.
+        enum class Pass { Main, Shadow, Outline };
+
+        uint32_t Ink(uint32_t p, bool colored, Pass pass = Pass::Main) {
             if (!colored)
                 return p;
             const uint32_t a = p >> 24;
-            return (a << 24) | (a << 16) | (a << 8) | a;
+            const uint32_t v = pass == Pass::Main ? a : pass == Pass::Shadow ? a / 4 : 0;
+            return (a << 24) | (v << 16) | (v << 8) | v;
         }
 
         float EmitBitmap(const Face& f, const std::string& text, float x, float baseline, uint32_t main,
@@ -104,7 +109,7 @@ namespace perlin::ui::draw {
             const auto snap = [&](float v) {
                 return std::round(v * device) / device;
             };
-            const auto quads = [&](float ox, float oy, uint32_t c) {
+            const auto quads = [&](float ox, float oy, uint32_t c, Pass kind) {
                 float pen = 0;
                 size_t i = 0;
                 uint32_t cp;
@@ -114,7 +119,7 @@ namespace perlin::ui::draw {
                         const float gx = x + pen + ox + g.left * kGeo;
                         const float gy = baseline - 7.0f * kGeo + oy + g.top * kGeo;
                         const float w = g.width * kGeo, h = g.height * kGeo;
-                        const uint32_t ink = Ink(c, g.colored);
+                        const uint32_t ink = Ink(c, g.colored, kind);
                         for (int pass = 0; pass < (f.bold ? 2 : 1); pass++) {
                             const float bx = gx + pass * kGeo;
                             if (!f.italic) {
@@ -142,15 +147,15 @@ namespace perlin::ui::draw {
                 return pen;
             };
             if (f.shadow)
-                quads(kGeo, kGeo, Shade(main));
+                quads(kGeo, kGeo, Shade(main), Pass::Shadow);
             if (f.outline) {
                 const uint32_t black = Black(main);
-                quads(kGeo, 0, black);
-                quads(-kGeo, 0, black);
-                quads(0, kGeo, black);
-                quads(0, -kGeo, black);
+                quads(kGeo, 0, black, Pass::Outline);
+                quads(-kGeo, 0, black, Pass::Outline);
+                quads(0, kGeo, black, Pass::Outline);
+                quads(0, -kGeo, black, Pass::Outline);
             }
-            return quads(0, 0, main);
+            return quads(0, 0, main, Pass::Main);
         }
 
         float EmitTen(const Face& f, const std::string& text, float x, float baseline, uint32_t main,
@@ -176,7 +181,7 @@ namespace perlin::ui::draw {
             const auto snap = [&](float v) {
                 return std::round(v * device) / device;
             };
-            const auto quads = [&](float ox, float oy, uint32_t c) {
+            const auto quads = [&](float ox, float oy, uint32_t c, Pass kind) {
                 const float baseX = x + ox;
                 const float baseY = baseline + oy;
                 float pen = 0;
@@ -199,7 +204,7 @@ namespace perlin::ui::draw {
                         sink.Quad(fallback, snap(baseX + pen + mg.left * ks),
                                   snap(baseY - 7.0f * ks + mg.top * ks), static_cast<float>(mg.width) * ks,
                                   static_cast<float>(mg.height) * ks, mg.u0, mg.v0, mg.u1, mg.v1,
-                                  Ink(c, mg.colored));
+                                  Ink(c, mg.colored, kind));
                         pen += static_cast<float>(mg.advance) * ks;
                         continue;
                     }
@@ -208,15 +213,15 @@ namespace perlin::ui::draw {
                 return pen;
             };
             if (f.shadow)
-                quads(k, k, Shade(main));
+                quads(k, k, Shade(main), Pass::Shadow);
             if (f.outline) {
                 const uint32_t black = Black(main);
-                quads(k, 0, black);
-                quads(-k, 0, black);
-                quads(0, k, black);
-                quads(0, -k, black);
+                quads(k, 0, black, Pass::Outline);
+                quads(-k, 0, black, Pass::Outline);
+                quads(0, k, black, Pass::Outline);
+                quads(0, -k, black, Pass::Outline);
             }
-            return quads(0, 0, main);
+            return quads(0, 0, main, Pass::Main);
         }
     }
 
