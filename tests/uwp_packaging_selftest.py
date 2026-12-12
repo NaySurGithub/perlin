@@ -220,6 +220,7 @@ assert 'PresentClearImage(*list, image)' in init and 'gpu.EndFrame();' in init
 frame = (root / 'src/client/application/PerlinFrame.cpp').read_text()
 assert frame.index('RoInitialize(RO_INIT_MULTITHREADED)') < frame.index('renderer->Initialize(*platform, options)')
 assert 'first game frame: HUD initialization' in frame
-assert 'first game swapchain Present returned' in rhi
+presentation = (root / 'src/client/systems/renderer/gpu/passes/Frame.cpp').read_text()
+assert 'first game swapchain Present returned' in presentation
 assert 'iphlpapi winhttp xaudio2)' in (root / 'CMakeLists.txt').read_text()
 print('UWP startup, native playback and first-present source contracts: passed')
