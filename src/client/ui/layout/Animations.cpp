@@ -1,3 +1,4 @@
+#include "client/ui/layout/Dimensions.hpp"
 #include "client/ui/layout/Evaluator.hpp"
 #include "client/ui/UiLayout.hpp"
 #include "client/ui/BackdropPolicy.hpp"
