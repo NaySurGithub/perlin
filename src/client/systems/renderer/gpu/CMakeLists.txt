@@ -50,6 +50,9 @@ if(NOT TARGET perlin_gpu)
         ModGpuHub.cpp
         ModGpu.cpp
         ModGpuRun.cpp
+        ModGpuBindings.cpp
+        ModGpuPass.cpp
+        ModGpuCommands.cpp
         ChunkMeshStore.cpp
         terrain/ChunkUploads.cpp
         terrain/ChunkSelection.cpp
