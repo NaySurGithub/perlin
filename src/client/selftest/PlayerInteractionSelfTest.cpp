@@ -423,7 +423,7 @@ void InteractionRig::Update(GameSession* live, bool preview) {
             r.hudState.mode = ui::GameMode::Survival;
             r.hudState.food = 20;
             r.input.SetCaptured(true);
-            r.input.OnMouseDown(Mouse::InteractionRight);
+            r.input.OnMouseDown(Mouse::Right);
             struct Air final : physics::World {
                 physics::BlockShape Query(int, int, int) const override { return {}; }
             } air;
@@ -467,7 +467,7 @@ void InteractionRig::Update(GameSession* live, bool preview) {
                     "held food can restart through ordinary air use after the first timer completes");
             t.Equal(legacyConsumes, 0,
                     "client food continuation does not invent the server-only legacy Consume transaction");
-            r.input.OnMouseUp(Mouse::InteractionRight);
+            r.input.OnMouseUp(Mouse::Right);
             frame();
             t.Check(releases == 1 && !r.interactionPlayer.usingItem,
                     "releasing during the restarted use sends one cancellation and stops local use");
@@ -534,24 +534,24 @@ void InteractionRig::Update(GameSession* live, bool preview) {
                     r.interactionPlayer, context, r.View(false), r.hudState.hotbar[0]);
             };
             r.input.SetCaptured(true);
-            r.input.OnMouseDown(Mouse::InteractionRight);
+            r.input.OnMouseDown(Mouse::Right);
             frame(2);
             t.Check(placements.size() == 1 &&
                         placements[0].triggerType == proto::TransactionUseItemTriggerType::PlayerInput &&
                         session.GetInventory().hotbar[0].count == 63,
                     "one right-button press emits one placement and predicts one item decrement");
-            r.input.OnMouseDown(Mouse::InteractionRight);
+            r.input.OnMouseDown(Mouse::Right);
             frame(4);
             t.Check(placements.size() == 1 && session.GetInventory().hotbar[0].count == 63,
                     "duplicate down notification while held cannot place a second block");
-            r.input.OnMouseUp(Mouse::InteractionRight);
+            r.input.OnMouseUp(Mouse::Right);
             frame(4);
             t.Equal(placements.size(), size_t{1}, "releasing the button never places a block");
-            r.input.OnMouseDown(Mouse::InteractionRight);
+            r.input.OnMouseDown(Mouse::Right);
             frame(6);
             t.Check(placements.size() == 2 && session.GetInventory().hotbar[0].count == 62,
                     "a genuine second press remains responsive without a blanket click cooldown");
-            r.input.OnMouseUp(Mouse::InteractionRight);
+            r.input.OnMouseUp(Mouse::Right);
             frame(6);
             const int32_t chestHash = BlockPalette::HashState("minecraft:chest", {});
             palette.LearnName(chestHash, "minecraft:chest");
@@ -570,7 +570,7 @@ void InteractionRig::Update(GameSession* live, bool preview) {
             r.hudState.mode = ui::GameMode::Survival;
             t.Check(!detail::HasAmmo(r.hudState, &session, "minecraft:bow"),
                     "the interaction fixture holds a bow with no ammunition");
-            r.input.OnMouseDown(Mouse::InteractionRight);
+            r.input.OnMouseDown(Mouse::Right);
             frame(8);
             t.Check(placements.size() == 3 && placements.back().blockPosition.x == 8 &&
                         placements.back().clientPrediction == proto::TransactionUseItemClientPrediction::Success,

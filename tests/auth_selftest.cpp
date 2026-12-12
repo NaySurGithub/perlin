@@ -348,6 +348,10 @@ static void TestFlow() {
     fs::remove_all(dir);
 }
 
+static std::vector<uint8_t> Bytes(const std::string& s) {
+    return std::vector<uint8_t>(s.begin(), s.end());
+}
+
 static void TestCipher() {
     uint8_t key[32];
     for (int i = 0; i < 32; i++)

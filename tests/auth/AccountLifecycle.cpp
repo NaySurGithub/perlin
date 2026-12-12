@@ -558,10 +558,6 @@ static void TestCancellationAndShutdown() {
     CHECK(rig.mock.sisuCalls == 1);
 }
 
-static std::vector<uint8_t> Bytes(const std::string& s) {
-    return std::vector<uint8_t>(s.begin(), s.end());
-}
-
 static void TestPlayFabRelyingPartyIsPinned() {
     CHECK(std::string(xbox::rp::kPlayFab) == "http://playfab.xboxlive.com/");
     CHECK(xbox::rp::IsRejected("rp://playfabapi.com/"));
