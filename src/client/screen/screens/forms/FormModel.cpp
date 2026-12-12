@@ -309,6 +309,7 @@ namespace perlin::ui {
             const std::string path = base.empty() ? key : base + "." + key;
             return DduiState::At(root, path) ? path : std::string{};
         }
+}
         // Decode the built-in modalForm data contract, not arbitrary Ore UI compositions.
         bool ParseDdui(const DduiScreen& screen, const json::Value& root, FormModel& model) {
             if (screen.StoreName().empty() || !root.IsObject()) return false;
@@ -410,9 +411,8 @@ namespace perlin::ui {
                 default: return {};
             }
         }
-    }
 
-    static Scrollbar FallbackFormScrollbar(int guiW, float contentHeight, float viewHeight, float scroll) {
+    Scrollbar FallbackFormScrollbar(int guiW, float contentHeight, float viewHeight, float scroll) {
         const float panelW = static_cast<float>(std::min(guiW - 16, 260));
         return MakeScrollbar((guiW + panelW) / 2.0f - 8.0f, 30.0f, std::min(contentHeight, viewHeight),
                              contentHeight, scroll, contentHeight - viewHeight);

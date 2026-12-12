@@ -1,3 +1,4 @@
+#include "client/screen/screens/forms/FormValues.hpp"
 #include "client/ui/GuiViewport.hpp"
 #include "client/screen/screens/forms/FormScreen.hpp"
 #include "client/screen/screens/ScreenSupport.hpp"

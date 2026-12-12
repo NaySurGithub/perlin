@@ -21,8 +21,6 @@ namespace perlin::replay {
 
     namespace {
         using Clock = std::chrono::steady_clock;
-        constexpr double kSpeedSteps[] = {0.1, 0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0};
-        constexpr int kSpeedStepCount = static_cast<int>(std::size(kSpeedSteps));
         constexpr double kSeekDragMinMs = 40.0;
         constexpr auto kSeekDragMinInterval = std::chrono::milliseconds(70);
         constexpr auto kClickGrace = std::chrono::milliseconds(150);
