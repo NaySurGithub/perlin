@@ -272,7 +272,6 @@ namespace perlin {
         using ScriptMessage = ModChannelQueue::Message;
         bool SendScriptMessage(const std::string& id, const std::string& data);
         std::vector<ScriptMessage> TakeScriptMessages();
-        std::mutex scriptMutex;
         ModChannelQueue scriptMessages; // received, not yet taken by the mod host
         float TransportPingMs() const;
         uint64_t PacketsSent() const;

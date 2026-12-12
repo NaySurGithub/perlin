@@ -749,9 +749,6 @@ namespace perlin {
         // Kept for the mod host (the Perlin mod channel); only "perlin:" messages, and a bounded
         // number, so a server flooding them costs nothing.
         game.On<ScriptMessagePacket>([&game](const ScriptMessagePacket& p) {
-            if (!p.messageId.starts_with("perlin:"))
-                return;
-            std::lock_guard<std::mutex> lk(game.scriptMutex);
             game.scriptMessages.Push(p.messageId, p.data);
         });
         auto accept = [&game]<class... T>() {

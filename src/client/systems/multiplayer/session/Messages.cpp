@@ -115,7 +115,6 @@ namespace perlin {
     }
 
     std::vector<GameSession::ScriptMessage> GameSession::TakeScriptMessages() {
-        std::lock_guard<std::mutex> lk(scriptMutex);
         return scriptMessages.Take();
     }
 

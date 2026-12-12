@@ -77,10 +77,7 @@ namespace perlin {
             javaPlay.Transport()->Close();
         bedrockSession.StopBatchPipeline();
         bedrockSession.Disconnect();
-        {
-            std::lock_guard<std::mutex> lk(scriptMutex);
-            scriptMessages.Clear();
-        }
+        scriptMessages.Clear();
         entities.ClearServerAnimations();
         bedrockSession.ResetNegotiation();
         SetEmbeddedPaused(false);

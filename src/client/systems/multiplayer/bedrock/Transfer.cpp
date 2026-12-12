@@ -68,10 +68,7 @@ namespace perlin {
         auto& motion = game.motionState;
 
         StopBatchPipeline();
-        {
-            std::lock_guard<std::mutex> lk(game.scriptMutex);
-            game.scriptMessages.Clear();
-        }
+        game.scriptMessages.Clear();
         loading.grantedRadius.store(0);
         loading.viewRadiusChunks = 0;
         Disconnect();
