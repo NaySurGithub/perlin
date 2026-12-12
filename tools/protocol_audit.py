@@ -19,7 +19,12 @@ from pathlib import Path
 
 
 def load_generator(root: Path):
-    spec = importlib.util.spec_from_file_location("perlin_protogen", root / "tools/protogen/protogen.py")
+    directory = root / "tools/protogen"
+    schema = directory / "schema.py"
+    # Historical checkouts kept the schema implementation in the CLI.
+    if not schema.is_file():
+        schema = directory / "protogen.py"
+    spec = importlib.util.spec_from_file_location("perlin_protogen", schema)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module

@@ -40,6 +40,8 @@ add_custom_command(
             --version ${PERLIN_PROTOCOL_VERSION}
             ${PERLIN_PROTOCOL_LEGACY_ARGS}
     DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tools/protogen/protogen.py"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/protogen/bridge.py"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/protogen/schema.py"
             "${CMAKE_CURRENT_SOURCE_DIR}/tools/protogen/specs/bedrock-1.26.70.json"
             "${CMAKE_CURRENT_SOURCE_DIR}/tools/protogen/specs/overrides.json"
             ${PERLIN_PROTOCOL_LEGACY_SPECS}

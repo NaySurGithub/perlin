@@ -12,9 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location("protocol_audit", ROOT / "tools/protocol_audit.py")
 AUDIT = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(AUDIT)
-GENERATOR_SPEC = importlib.util.spec_from_file_location("protogen", ROOT / "tools/protogen/protogen.py")
-PROTOGEN = importlib.util.module_from_spec(GENERATOR_SPEC)
-GENERATOR_SPEC.loader.exec_module(PROTOGEN)
+PROTOGEN = AUDIT.load_generator(ROOT)
 
 
 def switch_fixture():
