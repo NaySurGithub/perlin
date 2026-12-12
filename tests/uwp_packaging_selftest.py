@@ -163,7 +163,7 @@ print('LevelDB target scoping and link-signature contracts (desktop + Xbox): pas
 
 # The shared API fix must be present before a long Xbox build starts. The
 # actual compiler check is a separate object target, built before the game.
-assert 'include(cmake/PerlinUwpApiCheck.cmake)' in (root / 'cmake/PerlinLink.cmake').read_text()
+assert 'include(cmake/PerlinUwpApiCheck.cmake)' in (root / 'CMakeLists.txt').read_text()
 assert script.index('--target perlin_uwp_api_check') < script.index('--target perlin_uwp_stage')
 assert '-DPERLIN_API_SOURCE_DIR="$apiSource"' in script
 assert '$ApiDir' in script
