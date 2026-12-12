@@ -644,14 +644,19 @@ namespace perlin::servers {
         });
     }
 
+    bool ServerBrowser::CheckBedrockAccount() {
+        if (!accountEditionError)
+            return true;
+        const auto error = accountEditionError(false);
+        if (error.empty())
+            return true;
+        SetJoinMessage(error);
+        return false;
+    }
+
     void ServerBrowser::AddRealm(const std::string& code) {
-        if (accountEditionError) {
-            auto error = accountEditionError(false);
-            if (!error.empty()) {
-                SetJoinMessage(error);
-                return;
-            }
-        }
+        if (!CheckBedrockAccount())
+            return;
         if (!activeIsMicrosoft()) {
             SetJoinMessage("Sign in with a Microsoft account to add a Realm");
             return;
@@ -676,13 +681,8 @@ namespace perlin::servers {
     }
 
     void ServerBrowser::JoinRealm(long long id) {
-        if (accountEditionError) {
-            auto error = accountEditionError(false);
-            if (!error.empty()) {
-                SetJoinMessage(error);
-                return;
-            }
-        }
+        if (!CheckBedrockAccount())
+            return;
         if (!activeIsMicrosoft()) {
             SetJoinMessage("Sign in with a Microsoft account to join a Realm");
             return;
@@ -719,13 +719,8 @@ namespace perlin::servers {
     }
 
     void ServerBrowser::JoinFriend(const ui::ServerEntry& entry) {
-        if (accountEditionError) {
-            auto error = accountEditionError(false);
-            if (!error.empty()) {
-                SetJoinMessage(error);
-                return;
-            }
-        }
+        if (!CheckBedrockAccount())
+            return;
         if (!entry.hosting) {
             SetJoinMessage(entry.name +
                            (entry.offline ? " is offline" : " isn't hosting a world you can join"));
@@ -762,13 +757,8 @@ namespace perlin::servers {
     }
 
     void ServerBrowser::JoinLanGame(const ui::ServerEntry& entry) {
-        if (accountEditionError) {
-            auto error = accountEditionError(false);
-            if (!error.empty()) {
-                SetJoinMessage(error);
-                return;
-            }
-        }
+        if (!CheckBedrockAccount())
+            return;
         if (!activeIsMicrosoft()) {
             SetJoinMessage("Sign in with a Microsoft account to join a LAN game");
             return;

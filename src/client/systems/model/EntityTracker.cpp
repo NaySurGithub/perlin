@@ -345,216 +345,162 @@ namespace perlin::entity {
 
     void EntityTracker::SetFlags(uint64_t rid, uint64_t flags) {
         std::lock_guard lock(mutex);
-        Entity* entity = FindLocked(rid);
-        if (!entity)
-            return;
-        Entity& e = *entity;
-        e.flags = flags;
-        e.flagsKnown = true;
+        if (auto* entity = FindLocked(rid)) {
+            entity->flags = flags;
+            entity->flagsKnown = true;
+        }
     }
 
     void EntityTracker::SetFlagsExtended(uint64_t rid, uint64_t flags) {
         std::lock_guard lock(mutex);
-        Entity* entity = FindLocked(rid);
-        if (!entity)
-            return;
-        Entity& e = *entity;
-        e.flagsExtended = flags;
+        if (auto* entity = FindLocked(rid))
+            entity->flagsExtended = flags;
     }
 
     void EntityTracker::SetCrawling(uint64_t rid, bool crawling) {
         std::lock_guard lock(mutex);
-        Entity* entity = FindLocked(rid);
-        if (!entity)
-            return;
-        Entity& e = *entity;
-        e.crawling = crawling;
+        if (auto* entity = FindLocked(rid))
+            entity->crawling = crawling;
     }
 
     void EntityTracker::SetScale(uint64_t rid, float scale) {
         std::lock_guard lock(mutex);
-        Entity* entity = FindLocked(rid);
-        if (!entity)
-            return;
-        Entity& e = *entity;
-        e.scale = scale;
+        if (auto* entity = FindLocked(rid))
+            entity->scale = scale;
     }
 
     void EntityTracker::SetBoundingBox(uint64_t rid, float width, float height) {
         std::lock_guard lock(mutex);
-        Entity* entity = FindLocked(rid);
-        if (!entity)
-            return;
-        Entity& e = *entity;
-        if (width >= 0.0f)
-            e.boxWidth = width;
-        if (height >= 0.0f)
-            e.boxHeight = height;
-        e.boxSent = true;
+        if (auto* entity = FindLocked(rid)) {
+            if (width >= 0.0f)
+                entity->boxWidth = width;
+            if (height >= 0.0f)
+                entity->boxHeight = height;
+            entity->boxSent = true;
+        }
     }
 
     void EntityTracker::SetNameTag(uint64_t rid, const std::string& nameTag) {
         std::lock_guard lock(mutex);
-        Entity* entity = FindLocked(rid);
-        if (!entity)
-            return;
-        Entity& e = *entity;
-        e.nameTag = nameTag;
-        e.nameTagKnown = true;
+        if (auto* entity = FindLocked(rid)) {
+            entity->nameTag = nameTag;
+            entity->nameTagKnown = true;
+        }
     }
 
     void EntityTracker::SetAlwaysShowNameTag(uint64_t rid, bool alwaysShow) {
         std::lock_guard lock(mutex);
-        Entity* entity = FindLocked(rid);
-        if (!entity)
-            return;
-        Entity& e = *entity;
-        e.alwaysShowNameTag = alwaysShow;
+        if (auto* entity = FindLocked(rid))
+            entity->alwaysShowNameTag = alwaysShow;
     }
 
     void EntityTracker::SetScoreTag(uint64_t rid, const std::string& scoreTag) {
         std::lock_guard lock(mutex);
-        Entity* entity = FindLocked(rid);
-        if (!entity)
-            return;
-        Entity& e = *entity;
-        e.scoreTag = scoreTag;
+        if (auto* entity = FindLocked(rid))
+            entity->scoreTag = scoreTag;
     }
 
     void EntityTracker::SetVariant(uint64_t rid, std::optional<int> variant, std::optional<int> markVariant,
                                    std::optional<int> color) {
         std::lock_guard lock(mutex);
-        Entity* entity = FindLocked(rid);
-        if (!entity)
-            return;
-        Entity& e = *entity;
-        if (variant)
-            e.variant = *variant;
-        if (markVariant)
-            e.markVariant = *markVariant;
-        if (color)
-            e.color = *color;
+        if (auto* entity = FindLocked(rid)) {
+            if (variant)
+                entity->variant = *variant;
+            if (markVariant)
+                entity->markVariant = *markVariant;
+            if (color)
+                entity->color = *color;
+        }
     }
 
     void EntityTracker::SetHealth(uint64_t rid, float health) {
         std::lock_guard lock(mutex);
-        Entity* entity = FindLocked(rid);
-        if (!entity)
-            return;
-        Entity& e = *entity;
-        e.health = health;
-        if (health <= 0.0f && !e.isItem)
-            MarkDyingLocked(e);
-        else if (health > 0.0f && !corpses.contains(rid))
-            ReviveLocked(e);
+        if (auto* entity = FindLocked(rid)) {
+            entity->health = health;
+            if (health <= 0.0f && !entity->isItem)
+                MarkDyingLocked(*entity);
+            else if (health > 0.0f && !corpses.contains(rid))
+                ReviveLocked(*entity);
+        }
     }
 
     void EntityTracker::SetAttribute(uint64_t rid, const std::string& name, float min, float value,
                                      float max) {
         std::lock_guard lock(mutex);
-        Entity* entity = FindLocked(rid);
-        if (!entity)
-            return;
-        Entity& e = *entity;
-        if (e.attributes.size() < 64 || e.attributes.count(name))
-            (e.attributes[name] = Entity::Attribute{min, value, max});
+        if (auto* entity = FindLocked(rid)) {
+            if (entity->attributes.size() < 64 || entity->attributes.count(name))
+                entity->attributes[name] = Entity::Attribute{min, value, max};
+        }
     }
 
     void EntityTracker::SetTarget(uint64_t rid, int64_t targetUid) {
         std::lock_guard lock(mutex);
-        Entity* entity = FindLocked(rid);
-        if (!entity)
-            return;
-        Entity& e = *entity;
-        e.targetUid = targetUid;
+        if (auto* entity = FindLocked(rid))
+            entity->targetUid = targetUid;
     }
 
     void EntityTracker::SetOwner(uint64_t rid, int64_t ownerUid) {
         std::lock_guard lock(mutex);
-        Entity* entity = FindLocked(rid);
-        if (!entity)
-            return;
-        Entity& e = *entity;
-        e.ownerUid = ownerUid;
+        if (auto* entity = FindLocked(rid))
+            entity->ownerUid = ownerUid;
     }
 
     void EntityTracker::Die(uint64_t rid) {
         std::lock_guard lock(mutex);
-        Entity* entity = FindLocked(rid);
-        if (!entity)
-            return;
-        Entity& e = *entity;
-        MarkDyingLocked(e);
+        if (auto* entity = FindLocked(rid))
+            MarkDyingLocked(*entity);
     }
 
     void EntityTracker::SetHeld(uint64_t rid, const std::string& item, int aux) {
         std::lock_guard lock(mutex);
-        Entity* entity = FindLocked(rid);
-        if (!entity)
-            return;
-        Entity& e = *entity;
-        e.mainHand = item;
-        e.mainHandAux = aux;
+        if (auto* entity = FindLocked(rid)) {
+            entity->mainHand = item;
+            entity->mainHandAux = aux;
+        }
     }
 
     void EntityTracker::SetOffHand(uint64_t rid, const std::string& item, int aux) {
         std::lock_guard lock(mutex);
-        Entity* entity = FindLocked(rid);
-        if (!entity)
-            return;
-        Entity& e = *entity;
-        e.offHand = item;
-        e.offHandAux = aux;
+        if (auto* entity = FindLocked(rid)) {
+            entity->offHand = item;
+            entity->offHandAux = aux;
+        }
     }
 
     void EntityTracker::SetArmor(uint64_t rid, int slot, const std::string& item, int64_t color,
                                  bool enchanted) {
         std::lock_guard lock(mutex);
-        Entity* entity = FindLocked(rid);
-        if (!entity)
-            return;
-        Entity& e = *entity;
-        if (slot >= 0 && slot < 4) {
-            e.armor[slot] = item;
-            e.armorColor[slot] = color;
-            e.armorEnchanted[slot] = !item.empty() && enchanted;
-        };
+        if (auto* entity = FindLocked(rid)) {
+            if (slot >= 0 && slot < 4) {
+                entity->armor[slot] = item;
+                entity->armorColor[slot] = color;
+                entity->armorEnchanted[slot] = !item.empty() && enchanted;
+            }
+        }
     }
 
     void EntityTracker::Hurt(uint64_t rid) {
         std::lock_guard lock(mutex);
-        Entity* entity = FindLocked(rid);
-        if (!entity)
-            return;
-        Entity& e = *entity;
-        e.hurtSerial++;
+        if (auto* entity = FindLocked(rid))
+            entity->hurtSerial++;
     }
 
     void EntityTracker::Swing(uint64_t rid) {
         std::lock_guard lock(mutex);
-        Entity* entity = FindLocked(rid);
-        if (!entity)
-            return;
-        Entity& e = *entity;
-        e.swingSerial++;
+        if (auto* entity = FindLocked(rid))
+            entity->swingSerial++;
     }
 
     void EntityTracker::SetProperty(uint64_t rid, const std::string& key, float value) {
         std::lock_guard lock(mutex);
-        Entity* entity = FindLocked(rid);
-        if (!entity)
-            return;
-        Entity& e = *entity;
-        e.props[key] = value;
+        if (auto* entity = FindLocked(rid))
+            entity->props[key] = value;
     }
 
     void EntityTracker::SetPropertyText(uint64_t rid, const std::string& key, const std::string& text) {
         std::lock_guard lock(mutex);
-        Entity* entity = FindLocked(rid);
-        if (!entity)
-            return;
-        Entity& e = *entity;
-        e.propText[key] = text;
+        if (auto* entity = FindLocked(rid))
+            entity->propText[key] = text;
     }
 
     void EntityTracker::SetSkin(const std::string& uuid, std::shared_ptr<const SkinData> skin, bool listed) {

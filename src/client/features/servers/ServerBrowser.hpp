@@ -72,6 +72,7 @@ namespace perlin::servers {
         using Clock = std::chrono::steady_clock;
         using TimePoint = Clock::time_point;
 
+        bool CheckBedrockAccount();
         void BeginLeaseJoin(const std::string& text);
         void FailLeaseJoin(const std::string& text);
         void RebuildFriendSections(ui::TitleModel& title);
