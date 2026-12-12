@@ -111,7 +111,7 @@ bool GameSession::BedrockSendUseItemOnBlock(int bx, int by, int bz, int face, co
         if (predictSuccess && !itemUseOnActive.exchange(true)) {
             PlayerActionPacket start;
             start.runtimeEntityId = runtimeId;
-            start.action = Action::StartItemUseOn;
+            start.action = proto::Action::StartItemUseOn;
             start.position = {bx, by, bz};
             start.resultPosition = {dest[0], dest[1], dest[2]};
             start.face = face;
@@ -717,7 +717,7 @@ namespace perlin {
             return;
         PlayerActionPacket stop;
         stop.runtimeEntityId = runtimeId;
-        stop.action = Action::StopItemUseOn;
+        stop.action = proto::Action::StopItemUseOn;
         stop.position = {itemUseDest[0], itemUseDest[1], itemUseDest[2]};
         stop.resultPosition = {0, 0u, 0};
         stop.face = 0;

@@ -57,7 +57,6 @@ namespace perlin::entity {
     using molang::Value;
 
     namespace {
-        constexpr int kDeathPoofEvent = 2007;
 
         void ApplyJavaCrouch(attachable::Pose& pose, const attachable::Geometry* g) {
             static const float zs = PERLIN_ENV("PERLIN_ZSIGN")
