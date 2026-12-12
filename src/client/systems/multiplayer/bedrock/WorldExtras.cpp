@@ -303,7 +303,7 @@ namespace perlin {
         On<TickSyncPacket>([this](const TickSyncPacket& p) {
             TickSyncPacket reply;
             reply.requestTime = p.requestTime;
-            reply.responseTime = static_cast<int64_t>(serverTick);
+            reply.responseTime = static_cast<int64_t>(motionState.serverTick);
             Send(reply);
         });
 
@@ -371,7 +371,7 @@ namespace perlin {
         });
 
         On<ClientboundControlsSchemePacket>([this](const ClientboundControlsSchemePacket& p) {
-            if (runtimeId != 0)
+            if (motionState.runtimeId != 0)
                 cameraEffects.SetControlScheme(static_cast<int>(p.scheme));
         });
 

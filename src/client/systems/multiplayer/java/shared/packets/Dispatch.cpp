@@ -11,7 +11,8 @@ namespace perlin {
     }
     bool GameSession::ReadJavaEntityMetadata(java::Reader& in, uint64_t eid, std::string_view type,
                                              bool player, bool living, std::vector<java::Metadata>& out) {
-        return javaSession && javaSession->ReadMetadata(in, type, player, living || eid == runtimeId, out);
+        return javaSession &&
+               javaSession->ReadMetadata(in, type, player, living || eid == motionState.runtimeId, out);
     }
     bool GameSession::HandleJavaPacket(uint32_t id, java::Reader& in) {
         if (!javaSession || !java::RegisteredPlay(javaSession->Protocol(), id, true))

@@ -2,32 +2,32 @@
 
 namespace perlin {
     void GameSession::SetSentTap(SentTap t) {
-        std::lock_guard<std::mutex> lk(tapMutex);
-        sentTap = std::move(t);
-        sentTapActive.store(static_cast<bool>(sentTap), std::memory_order_release);
+        std::lock_guard<std::mutex> lk(observers.tapMutex);
+        observers.sentTap = std::move(t);
+        observers.sentTapActive.store(static_cast<bool>(observers.sentTap), std::memory_order_release);
     }
 
     void GameSession::BeginReplayMode(const std::string& name, uint64_t localRuntimeId, int protocol) {
         cameraEffects.Reset();
         ResetPlayerAbilities();
         ResetPlayerAttributes();
-        chargedItemUseReset = false;
-        serverUsingItem = false;
-        serverStoppedUsingItem = false;
+        playerState.chargedItemUseReset = false;
+        playerState.serverUsingItem = false;
+        playerState.serverStoppedUsingItem = false;
         {
             std::lock_guard lock(statusMutex);
-            ++itemStateRevision;
-            itemSlotRevisions.fill(0);
-            itemCooldownRevisions.clear();
-            itemCooldowns.Clear();
+            ++inventoryState.itemStateRevision;
+            inventoryState.itemSlotRevisions.fill(0);
+            inventoryState.itemCooldownRevisions.clear();
+            inventoryState.itemCooldowns.Clear();
             ResetContainerStateLocked();
             ForgetInventoryRequestsLocked(false);
         }
-        replayMode = true;
+        observers.replayMode = true;
         playerName = name;
-        runtimeId = localRuntimeId;
-        serverProtocol = protocol;
-        shieldItemId = -1;
+        motionState.runtimeId = localRuntimeId;
+        connectionState.serverProtocol = protocol;
+        connectionState.shieldItemId = -1;
         net::context::SetProtocol(protocol);
         state = State::InGame;
         netLevel.EnableUndo(static_cast<size_t>(768) << 20);
@@ -93,7 +93,7 @@ namespace perlin {
     }
 
     bool GameSession::IsReplay() const {
-        return replayMode;
+        return observers.replayMode;
     }
 
     void GameSession::ReplaySelectSlot(int slot) {
@@ -102,8 +102,8 @@ namespace perlin {
     }
 
     void GameSession::TakeReplayClientEvents(std::vector<ReplayClientEvent>& out) {
-        out.insert(out.end(), replayClientEvents.begin(), replayClientEvents.end());
-        replayClientEvents.clear();
+        out.insert(out.end(), observers.replayClientEvents.begin(), observers.replayClientEvents.end());
+        observers.replayClientEvents.clear();
     }
 
     bool GameSession::ChunkWorkIdle() {
@@ -112,11 +112,11 @@ namespace perlin {
     }
 
     std::string GameSession::ServerAddress() const {
-        return serverAddress;
+        return connectionState.serverAddress;
     }
 
     std::string GameSession::GameVersion() const {
-        return gameVersion;
+        return connectionState.gameVersion;
     }
 
     GameSession::State GameSession::GetState() const {
@@ -124,7 +124,7 @@ namespace perlin {
     }
 
     PackDownloader::Progress GameSession::PackProgress() const {
-        return packs.GetProgress();
+        return connectionState.packs.GetProgress();
     }
 
     std::string GameSession::LastError() const {
@@ -132,135 +132,136 @@ namespace perlin {
     }
 
     GameSession::DisconnectInfo GameSession::GetDisconnectInfo() const {
-        std::lock_guard<std::mutex> lk(disconnectMutex);
-        return disconnectInfo;
+        std::lock_guard<std::mutex> lk(connectionState.disconnectMutex);
+        return connectionState.disconnectInfo;
     }
 
     int GameSession::ServerProtocol() const {
-        return serverProtocol;
+        return connectionState.serverProtocol;
     }
 
     bool GameSession::MayFly() const {
-        return mayFly;
+        return playerState.mayFly;
     }
 
     bool GameSession::Instabuild() const {
-        return instabuild;
+        return playerState.instabuild;
     }
 
     bool GameSession::MayMine() const {
-        return mayMine;
+        return playerState.mayMine;
     }
 
     bool GameSession::TakeChargedItemUseReset() {
-        return chargedItemUseReset.exchange(false);
+        return playerState.chargedItemUseReset.exchange(false);
     }
 
     bool GameSession::TakeServerStoppedUsingItem() {
-        return serverStoppedUsingItem.exchange(false);
+        return playerState.serverStoppedUsingItem.exchange(false);
     }
 
     bool GameSession::IsFlying() const {
-        return isFlying;
+        return playerState.isFlying;
     }
 
     uint32_t GameSession::AbilitiesSeq() const {
-        return abilitiesSeq;
+        return playerState.abilitiesSeq;
     }
 
     void GameSession::ApplyGameTypeAbilities(int worldGameType) {
-        const int mode = gameType.load();
+        const int mode = playerState.gameType.load();
         const int type = mode == 5 ? worldGameType : mode;
         if (type == 1) {
-            mayFly = true;
-            instabuild = true;
-            noClip = false;
+            playerState.mayFly = true;
+            playerState.instabuild = true;
+            playerState.noClip = false;
         } else if (type == 0 || type == 2) {
-            mayFly = false;
-            instabuild = false;
-            isFlying = false;
-            noClip = false;
+            playerState.mayFly = false;
+            playerState.instabuild = false;
+            playerState.isFlying = false;
+            playerState.noClip = false;
         }
     }
 
     bool GameSession::Invisible() const {
-        std::lock_guard lock(attrMutex);
-        return (ownFlagWords[0] & (1ull << 5)) != 0;
+        std::lock_guard lock(playerState.attrMutex);
+        return (playerState.ownFlagWords[0] & (1ull << 5)) != 0;
     }
 
     bool GameSession::Sleeping() const {
-        std::lock_guard lock(attrMutex);
-        return (ownFlagWords[1] & proto::FlagsMetadataFlags2::Sleeping) != 0 || (ownPlayerFlags & 2) != 0;
+        std::lock_guard lock(playerState.attrMutex);
+        return (playerState.ownFlagWords[1] & proto::FlagsMetadataFlags2::Sleeping) != 0 ||
+               (playerState.ownPlayerFlags & 2) != 0;
     }
 
     bool GameSession::ServerGliding() const {
-        std::lock_guard<std::mutex> lk(attrMutex);
-        return ((ownFlagWords[0] >> 32) & 1ull) != 0;
+        std::lock_guard<std::mutex> lk(playerState.attrMutex);
+        return ((playerState.ownFlagWords[0] >> 32) & 1ull) != 0;
     }
 
     bool GameSession::PushTowardsClosestSpace() const {
-        std::lock_guard<std::mutex> lk(attrMutex);
-        return (ownFlagWords[1] & proto::FlagsMetadataFlags2::PushTowardsClosestSpace) != 0;
+        std::lock_guard<std::mutex> lk(playerState.attrMutex);
+        return (playerState.ownFlagWords[1] & proto::FlagsMetadataFlags2::PushTowardsClosestSpace) != 0;
     }
 
     std::array<uint64_t, 2> GameSession::OwnActorFlags() const {
-        std::lock_guard lock(attrMutex);
-        auto flags = ownFlagWords;
-        if (!ownFlagWordsKnown[0])
+        std::lock_guard lock(playerState.attrMutex);
+        auto flags = playerState.ownFlagWords;
+        if (!playerState.ownFlagWordsKnown[0])
             flags[0] |= proto::FlagsMetadataFlags1::AffectedByGravity;
         return flags;
     }
 
     int GameSession::GameType() const {
-        const int mode = gameType.load();
+        const int mode = playerState.gameType.load();
         if (mode != 5)
             return mode;
-        std::lock_guard<std::mutex> lk(worldMutex);
-        return world.worldGameMode == 5 ? 0 : world.worldGameMode;
+        std::lock_guard<std::mutex> lk(worldState.settingsMutex);
+        return worldState.settings.worldGameMode == 5 ? 0 : worldState.settings.worldGameMode;
     }
 
     bool GameSession::Spectator() const {
         const int mode = GameType();
-        return mode == 6 || mode == 3 || mode == 4 || noClip;
+        return mode == 6 || mode == 3 || mode == 4 || playerState.noClip;
     }
 
     bool GameSession::NoClip() const {
-        return noClip || GameType() == 6;
+        return playerState.noClip || GameType() == 6;
     }
 
     float GameSession::FlySpeed() const {
-        return flySpeed;
+        return playerState.flySpeed;
     }
 
     float GameSession::VFlySpeed() const {
-        return vFlySpeed;
+        return playerState.vFlySpeed;
     }
 
     float GameSession::WalkSpeed() const {
-        return walkSpeed;
+        return playerState.walkSpeed;
     }
 
     uint64_t GameSession::CurrentServerTick() const {
-        return serverTick;
+        return motionState.serverTick;
     }
 
     bool GameSession::HaveStartPos() const {
-        return haveStartPos;
+        return loadProgress.haveStartPos;
     }
 
     void GameSession::GetStartPos(float out[3]) const {
-        out[0] = startPos[0];
-        out[1] = startPos[1];
-        out[2] = startPos[2];
+        out[0] = loadProgress.startPos[0];
+        out[1] = loadProgress.startPos[1];
+        out[2] = loadProgress.startPos[2];
     }
 
     bool GameSession::HaveWorldSpawn() const {
-        return haveWorldSpawn;
+        return worldState.haveWorldSpawn;
     }
 
     void GameSession::GetWorldSpawn(int out[3]) const {
-        out[0] = worldSpawn[0];
-        out[1] = worldSpawn[1];
-        out[2] = worldSpawn[2];
+        out[0] = worldState.spawn[0];
+        out[1] = worldState.spawn[1];
+        out[2] = worldState.spawn[2];
     }
 }

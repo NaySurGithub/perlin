@@ -21,7 +21,7 @@ namespace perlin {
         int window = -1, kind = -1;
         {
             std::lock_guard lock(statusMutex);
-            window = chestWindow;
+            window = inventoryState.chestWindow;
             kind = inventory.furnaceKind;
         }
         if (kind < 0 || window < 0)
@@ -44,15 +44,15 @@ namespace perlin {
 
     bool GameSession::TakeChestOpened() {
         std::lock_guard lock(statusMutex);
-        const bool v = chestJustOpened;
-        chestJustOpened = false;
+        const bool v = inventoryState.chestJustOpened;
+        inventoryState.chestJustOpened = false;
         return v;
     }
 
     bool GameSession::TakeWorkbenchOpened() {
         std::lock_guard lock(statusMutex);
-        const bool v = workbenchJustOpened;
-        workbenchJustOpened = false;
+        const bool v = inventoryState.workbenchJustOpened;
+        inventoryState.workbenchJustOpened = false;
         return v;
     }
 
@@ -60,7 +60,7 @@ namespace perlin {
         std::lock_guard lock(statusMutex);
         std::vector<EffectState> out;
         const uint64_t now = LastAuthTick();
-        for (const ActiveEffect& e : activeEffects) {
+        for (const ActiveEffect& e : playerState.activeEffects) {
             EffectState s;
             s.id = e.id;
             s.amplifier = e.amplifier;

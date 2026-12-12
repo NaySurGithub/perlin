@@ -32,18 +32,21 @@ namespace perlin {
             const ItemV4& sRaw = InvRawLocked(addr);
             const ItemV4& cRaw = InvRawLocked(kInvCursor);
             if (addr == kInvOutput) {
-                if (S.Empty() || craftedRecipe < 0 || craftedRecipe >= static_cast<int>(recipes.size()))
+                if (S.Empty() || inventoryState.craftedRecipe < 0 ||
+                    inventoryState.craftedRecipe >= static_cast<int>(inventoryState.recipes.size()))
                     return false;
                 if (!C.Empty() && (!SameStack(cRaw, sRaw) || C.count + S.count > MaxStack(C.name)))
                     return false;
                 const ItemStackInfo outInfo = S;
                 const ItemV4 outRaw = sRaw;
-                mover.CraftPrelude(outInfo, outRaw, recipes[static_cast<size_t>(craftedRecipe)].netId,
-                                   workbenchOpen);
+                mover.CraftPrelude(
+                    outInfo, outRaw,
+                    inventoryState.recipes[static_cast<size_t>(inventoryState.craftedRecipe)].netId,
+                    inventoryState.workbenchOpen);
                 inventory.output = outInfo;
-                extraRaw[kInvOutput - 36] = outRaw;
-                extraRaw[kInvOutput - 36].stackId = r.requestId;
-                extraRaw[kInvOutput - 36].hasStackId = true;
+                inventoryState.extraRaw[kInvOutput - 36] = outRaw;
+                inventoryState.extraRaw[kInvOutput - 36].stackId = r.requestId;
+                inventoryState.extraRaw[kInvOutput - 36].hasStackId = true;
                 const bool moved = mover.Move(kInvOutput, kInvCursor, outInfo.count);
                 InvRecomputeOutputLocked();
                 return moved;
@@ -116,7 +119,8 @@ namespace perlin {
             const std::vector<std::pair<int, int>> mainThenHotbar = {{9, 35}, {0, 8}};
             bool ok = false;
             if (addr == kInvOutput) {
-                if (craftedRecipe < 0 || craftedRecipe >= static_cast<int>(recipes.size()))
+                if (inventoryState.craftedRecipe < 0 ||
+                    inventoryState.craftedRecipe >= static_cast<int>(inventoryState.recipes.size()))
                     return false;
                 ItemStackInfo outInfo = S;
                 ItemV4 outRaw = InvRawLocked(addr);
@@ -131,8 +135,8 @@ namespace perlin {
                 // Perlite accepts up to 64 recipe executions in one request. A
                 // normal crafting-grid stack also holds at most 64 ingredients.
                 int crafts = std::min(64, room / outInfo.count);
-                for (int i = 0; i < (workbenchOpen ? 9 : 4); ++i) {
-                    const int input = CraftGridAddress(workbenchOpen, i);
+                for (int i = 0; i < (inventoryState.workbenchOpen ? 9 : 4); ++i) {
+                    const int input = CraftGridAddress(inventoryState.workbenchOpen, i);
                     const auto& stack = InvInfoLocked(input);
                     if (!stack.Empty()) {
                         const auto& raw = InvRawLocked(input);
@@ -143,17 +147,19 @@ namespace perlin {
                 }
                 if (crafts == 0)
                     return false;
-                mover.CraftPrelude(outInfo, outRaw, recipes[static_cast<size_t>(craftedRecipe)].netId,
-                                   workbenchOpen, static_cast<uint8_t>(crafts));
+                mover.CraftPrelude(
+                    outInfo, outRaw,
+                    inventoryState.recipes[static_cast<size_t>(inventoryState.craftedRecipe)].netId,
+                    inventoryState.workbenchOpen, static_cast<uint8_t>(crafts));
                 outInfo.count *= crafts;
                 outRaw.count = static_cast<uint16_t>(outInfo.count);
                 inventory.output = outInfo;
-                extraRaw[kInvOutput - 36] = outRaw;
-                extraRaw[kInvOutput - 36].stackId = r.requestId;
-                extraRaw[kInvOutput - 36].hasStackId = true;
+                inventoryState.extraRaw[kInvOutput - 36] = outRaw;
+                inventoryState.extraRaw[kInvOutput - 36].stackId = r.requestId;
+                inventoryState.extraRaw[kInvOutput - 36].hasStackId = true;
                 ok = mover.QuickMove(kInvOutput, {{0, 8}, {9, 35}}) && inventory.output.Empty();
                 inventory.output = ItemStackInfo{};
-                extraRaw[kInvOutput - 36] = ItemV4{};
+                inventoryState.extraRaw[kInvOutput - 36] = ItemV4{};
                 InvRecomputeOutputLocked();
                 return ok;
             }
@@ -210,22 +216,25 @@ namespace perlin {
             if (addrEmpty && hotbarEmpty)
                 return false;
             if (addr == kInvOutput) {
-                if (addrEmpty || craftedRecipe < 0 || craftedRecipe >= static_cast<int>(recipes.size()))
+                if (addrEmpty || inventoryState.craftedRecipe < 0 ||
+                    inventoryState.craftedRecipe >= static_cast<int>(inventoryState.recipes.size()))
                     return false;
                 if ((!hotbarEmpty && !SameStack(InvRawLocked(hotbar), InvRawLocked(kInvOutput))) ||
                     H.count + A.count > MaxStack(A.name) || LockedInSlot(InvRawLocked(hotbar)))
                     return false;
                 const ItemStackInfo outInfo = A;
                 ItemV4 outRaw = InvRawLocked(addr);
-                mover.CraftPrelude(outInfo, outRaw, recipes[static_cast<size_t>(craftedRecipe)].netId,
-                                   workbenchOpen);
+                mover.CraftPrelude(
+                    outInfo, outRaw,
+                    inventoryState.recipes[static_cast<size_t>(inventoryState.craftedRecipe)].netId,
+                    inventoryState.workbenchOpen);
                 inventory.output = outInfo;
-                extraRaw[kInvOutput - 36] = outRaw;
-                extraRaw[kInvOutput - 36].stackId = r.requestId;
-                extraRaw[kInvOutput - 36].hasStackId = true;
+                inventoryState.extraRaw[kInvOutput - 36] = outRaw;
+                inventoryState.extraRaw[kInvOutput - 36].stackId = r.requestId;
+                inventoryState.extraRaw[kInvOutput - 36].hasStackId = true;
                 const bool ok = mover.QuickMove(kInvOutput, {{hotbar, hotbar}});
                 inventory.output = ItemStackInfo{};
-                extraRaw[kInvOutput - 36] = ItemV4{};
+                inventoryState.extraRaw[kInvOutput - 36] = ItemV4{};
                 InvRecomputeOutputLocked();
                 return ok;
             }

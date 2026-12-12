@@ -6,8 +6,8 @@ namespace perlin {
     }
 
     std::string GameSession::WorldName() const {
-        std::lock_guard lock(worldNameMutex);
-        return worldName;
+        std::lock_guard lock(worldState.nameMutex);
+        return worldState.name;
     }
 
     void GameSession::SetPlayerName(const std::string& name) {
@@ -28,7 +28,7 @@ namespace perlin {
     }
 
     void GameSession::SetFriendLease(std::shared_ptr<friendworld::Lease> lease) {
-        friendLease = std::move(lease);
+        connectionState.friendLease = std::move(lease);
     }
 
     void GameSession::SetSkin(LoadedSkin loaded) {
@@ -45,7 +45,7 @@ namespace perlin {
 
     void GameSession::SetAccount(std::shared_ptr<xbox::Account> a, std::string loginKey) {
         account = std::move(a);
-        accountKey = std::move(loginKey);
+        connectionState.accountKey = std::move(loginKey);
     }
 
     void GameSession::SetEmbeddedAccountCacheKey(std::string loginKey) {
@@ -53,21 +53,21 @@ namespace perlin {
     }
 
     void GameSession::SetJoinOlderServers(bool on) {
-        joinOlderServers = on;
+        connectionState.joinOlderServers = on;
     }
 
     void GameSession::SetChunkRadius(int r) {
-        chunkRadius =
+        loadProgress.chunkRadius =
             platform::kAndroidArm32 ? std::clamp(r, 2, platform::kAndroidArm32MaxRenderDistance) : r;
     }
 
     int GameSession::RequestedRadius() const {
-        return chunkRadius;
+        return loadProgress.chunkRadius;
     }
 
     void GameSession::SetProtocolOverride(int protocol, std::string version) {
-        protocolOverride = protocol;
-        versionOverride = std::move(version);
+        connectionState.protocolOverride = protocol;
+        connectionState.versionOverride = std::move(version);
     }
 
     void GameSession::RequestChunkRadiusNow() {
@@ -83,10 +83,10 @@ namespace perlin {
     }
 
     void GameSession::SetMaxViewDistance(int r) {
-        maxViewDistance = r;
+        loadProgress.maxViewDistance = r;
     }
 
     int GameSession::GrantedRadius() const {
-        return grantedRadius.load();
+        return loadProgress.grantedRadius.load();
     }
 }

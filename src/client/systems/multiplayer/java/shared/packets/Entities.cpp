@@ -44,7 +44,7 @@ namespace perlin {
                 return false;
             SetJavaSleeping(eid, true);
             const double bx = x + .5, by = y + .6875, bz = z + .5;
-            if (eid == runtimeId) {
+            if (eid == motionState.runtimeId) {
                 ServerMotion m;
                 m.poseChanged = true;
                 m.teleport = true;
@@ -68,7 +68,7 @@ namespace perlin {
             if (action == 0)
                 entities.Swing(eid);
             else if (action == 1) {
-                if (eid == runtimeId)
+                if (eid == motionState.runtimeId)
                     NoteHurt();
                 else
                     entities.Hurt(eid);
@@ -88,8 +88,8 @@ namespace perlin {
             std::string name;
             int mode = -1;
             {
-                std::lock_guard lock(tabMutex);
-                for (auto& p : tabPlayers)
+                std::lock_guard lock(serverUi.tabMutex);
+                for (auto& p : serverUi.tabPlayers)
                     if (p.uuid == uuid) {
                         name = p.name;
                         p.uid = eid;
@@ -200,7 +200,7 @@ namespace perlin {
                    z = java::WireVelocity(in.U16());
             if (!in.ok)
                 return false;
-            if (eid == runtimeId) {
+            if (eid == motionState.runtimeId) {
                 ServerMotion m;
                 m.hasVelocity = true;
                 m.javaVelocity = {x, y, z};
@@ -217,10 +217,10 @@ namespace perlin {
                 const auto eid = in.Var();
                 if (!in.ok)
                     return false;
-                if (static_cast<int64_t>(eid) == ridingUid.load()) {
-                    ridingUid = 0;
-                    ridingDriver = false;
-                    javaPassengerIndex = javaPassengerCount = 0;
+                if (static_cast<int64_t>(eid) == motionState.ridingUid.load()) {
+                    motionState.ridingUid = 0;
+                    motionState.ridingDriver = false;
+                    motionState.javaPassengerIndex = motionState.javaPassengerCount = 0;
                 }
                 if (IsJava1122()) {
                     std::lock_guard lock(worldExtraMutex);
@@ -283,7 +283,7 @@ namespace perlin {
             const auto eid = event.entity;
             const auto action = event.status;
             if (action == 2 || action == 3) {
-                const bool self = eid == runtimeId;
+                const bool self = eid == motionState.runtimeId;
                 entity::Entity e;
                 const bool known = !self && entities.Find(eid, e);
                 // EntityLivingBase.handleStatusUpdate plays the player's sound at
@@ -309,8 +309,8 @@ namespace perlin {
                         entities.Hurt(eid);
                 } else
                     entities.Die(eid);
-            } else if (action == 9 && eid == runtimeId)
-                serverStoppedUsingItem = true;
+            } else if (action == 9 && eid == motionState.runtimeId)
+                playerState.serverStoppedUsingItem = true;
             return true;
         }
         case 0x1b: {
@@ -322,17 +322,17 @@ namespace perlin {
                 return true;
             entity::Entity mount;
             const bool known = vehicle >= 0 && entities.Find(static_cast<uint64_t>(vehicle), mount);
-            if (static_cast<uint64_t>(static_cast<uint32_t>(eid)) == runtimeId) {
-                const int64_t old = ridingUid.load();
+            if (static_cast<uint64_t>(static_cast<uint32_t>(eid)) == motionState.runtimeId) {
+                const int64_t old = motionState.ridingUid.load();
                 if (known) {
-                    ridingUid = vehicle;
+                    motionState.ridingUid = vehicle;
                     if (!old) {
                         std::lock_guard lock(statusMutex);
-                        titleText.SetAction("Press LSHIFT to dismount", TitleText::Clock::now());
+                        serverUi.titleText.SetAction("Press LSHIFT to dismount", TitleText::Clock::now());
                     }
                 } else if (old) {
                     // Dismounting places the rider on top of the old vehicle.
-                    ridingUid = 0;
+                    motionState.ridingUid = 0;
                     entity::Entity previous;
                     if (entities.FindUnique(old, previous)) {
                         ServerMotion m;
@@ -350,8 +350,8 @@ namespace perlin {
                         m.pos[0] = previous.pos.x;
                         m.pos[1] = previous.pos.y + height;
                         m.pos[2] = previous.pos.z;
-                        m.yaw = pose.yaw;
-                        m.pitch = pose.pitch;
+                        m.yaw = motionState.pose.yaw;
+                        m.pitch = motionState.pose.pitch;
                         QueueServerMotion(m);
                         javaPlay.position = {m.pos[0], m.pos[1], m.pos[2]};
                     }
@@ -365,7 +365,7 @@ namespace perlin {
             std::vector<java::Metadata> meta;
             entity::Entity e;
             const bool known = entities.Find(eid, e);
-            const bool player = eid == runtimeId || (known && e.isPlayer);
+            const bool player = eid == motionState.runtimeId || (known && e.isPlayer);
             if (!ReadJavaEntityMetadata(in, eid, known ? std::string_view(e.type) : std::string_view{},
                                         player, player || (known && !e.isItem), meta))
                 return false;
@@ -381,22 +381,22 @@ namespace perlin {
             bool particles = IsJava1122() ? (effectFlags & 2) != 0 : effectFlags != 0;
             if (!in.ok)
                 return false;
-            if (eid == runtimeId) {
+            if (eid == motionState.runtimeId) {
                 std::lock_guard lock(statusMutex);
-                std::erase_if(activeEffects, [&](const auto& e) {
+                std::erase_if(playerState.activeEffects, [&](const auto& e) {
                     return e.id == effect;
                 });
-                activeEffects.push_back(
-                    {effect, amp, duration, static_cast<uint64_t>(authTick), false, particles});
+                playerState.activeEffects.push_back(
+                    {effect, amp, duration, static_cast<uint64_t>(motionState.authTick), false, particles});
             }
             return true;
         }
         case 0x1e: {
             auto eid = in.Var();
             auto effect = in.U8();
-            if (in.ok && eid == runtimeId) {
+            if (in.ok && eid == motionState.runtimeId) {
                 std::lock_guard lock(statusMutex);
-                std::erase_if(activeEffects, [&](const auto& e) {
+                std::erase_if(playerState.activeEffects, [&](const auto& e) {
                     return e.id == effect;
                 });
             }
@@ -411,8 +411,8 @@ namespace perlin {
             if (!std::isfinite(progress))
                 progress = 0;
             std::lock_guard lock(statusMutex);
-            vitals.level = level;
-            vitals.xpProgress = progress;
+            playerState.vitals.level = level;
+            playerState.vitals.xpProgress = progress;
             return true;
         }
         case 0x20: {
@@ -434,7 +434,7 @@ namespace perlin {
                     auto op = in.U8();
                     if (!in.ok || op > 2)
                         return false; // AttributeModifier rejects other operations.
-                    if (eid == runtimeId && name == "generic.movementSpeed" &&
+                    if (eid == motionState.runtimeId && name == "generic.movementSpeed" &&
                         uuid == "662a6b8d-da3e-4c1c-8813-96ea6097278d" && op == 2) {
                         sprintMult = 1 + amount;
                         continue;
@@ -447,19 +447,19 @@ namespace perlin {
                 double value = java::AttributeValue(base, sum, mult);
                 if (!std::isfinite(value))
                     continue;
-                if (eid == runtimeId && name == "generic.movementSpeed") {
-                    std::lock_guard lock(attrMutex);
+                if (eid == motionState.runtimeId && name == "generic.movementSpeed") {
+                    std::lock_guard lock(playerState.attrMutex);
                     if (std::isfinite(sprintMult)) {
                         javaPlay.movementAttribute = {value, sprintMult};
-                        ownAttributes["minecraft:movement"] =
+                        playerState.ownAttributes["minecraft:movement"] =
                             static_cast<float>(std::clamp(value, 0.0, 1024.0));
                     }
-                } else if (IsJava1122() && eid == runtimeId && name == "generic.attackSpeed") {
-                    std::lock_guard lock(attrMutex);
+                } else if (IsJava1122() && eid == motionState.runtimeId && name == "generic.attackSpeed") {
+                    std::lock_guard lock(playerState.attrMutex);
                     javaPlay.attackCooldown.speed = std::clamp(value, 0.0, 1024.0);
-                } else if (eid == runtimeId && name == "generic.maxHealth") {
+                } else if (eid == motionState.runtimeId && name == "generic.maxHealth") {
                     std::lock_guard lock(statusMutex);
-                    vitals.maxHealth = static_cast<float>(std::clamp(value, 1.0, 1024.0));
+                    playerState.vitals.maxHealth = static_cast<float>(std::clamp(value, 1.0, 1024.0));
                 } else if (name == "generic.maxHealth")
                     entities.SetAttribute(eid, "minecraft:health", 0,
                                           static_cast<float>(std::clamp(value, 1.0, 1024.0)),

@@ -208,7 +208,7 @@ namespace perlin {
             RefreshJavaColumnBorder(x, z);
             netLevel.SetJavaLighting(x, z, std::move(lighting), full);
             netLevel.MarkComplete(x, z);
-            ++chunksReceived;
+            ++loadProgress.chunksReceived;
         }
         return ok;
     }

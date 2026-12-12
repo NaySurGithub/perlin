@@ -1,4 +1,7 @@
 #pragma once
+#include "client/systems/model/CommandInfo.hpp"
+#include "client/systems/multiplayer/TitleTextState.hpp"
+#include "network/java/JavaChat.hpp"
 
 #include "client/systems/multiplayer/session/Views.hpp"
 #include "client/systems/multiplayer/BookDocument.hpp"
@@ -73,5 +76,34 @@ namespace perlin::session {
         GuiDataState guiData;
         InventoryUiOptions inventoryUiOptions;
         std::array<FurnaceUiOptions, 3> furnaceUiOptions{};
+
+        std::atomic<uint32_t> hiddenHud{0};
+
+        mutable std::mutex tabMutex;
+
+        std::vector<TabPlayer> tabPlayers;
+        std::string javaTabHeader, javaTabFooter;
+        std::map<int64_t, int> permByUid;
+
+        mutable std::mutex commandMutex;
+        std::vector<ui::CommandInfo> commands;
+        uint32_t commandVersion = 0;
+
+        mutable std::mutex commandResultMutex;
+        CommandResult commandResult;
+
+        mutable std::mutex locatorMutex;
+        std::vector<LocatorWaypoint> locatorWaypoints;
+        std::map<int64_t, std::optional<glm::vec3>> trackedPlayerLocations;
+
+        TitleTextState titleText;
+
+        std::mutex chatMutex;
+        std::vector<java::RichChat> chatInbox;
+
+        std::mutex soundMutex;
+        std::vector<SoundRequest> soundInbox;
+        std::mutex particleMutex;
+        std::vector<ParticleEvent> particleInbox;
     };
 }

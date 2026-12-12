@@ -55,28 +55,29 @@ namespace perlin {
         if (state == State::InGame) {
             InvPump();
             UpdateColumnLod();
-            if (clientGen)
+            if (worldState.clientGen)
                 FillUnstreamedColumns();
         }
-        if (startGameSeen && !initializedSent)
+        if (loadProgress.startGameSeen && !loadProgress.initializedSent)
             FinishLoadingIfReady();
-        if (initializedSent && spawnPlacementPending && (!spawnPlacementNeedsPose || spawnPoseConfirmed)) {
+        if (loadProgress.initializedSent && loadProgress.spawnPlacementPending &&
+            (!loadProgress.spawnPlacementNeedsPose || loadProgress.spawnPoseConfirmed)) {
             const auto current = GetPose();
             if (current.known &&
                 session::TerrainFootprintReady(current.x, current.z, 0.5, [&](int cx, int cz) {
                     return ColumnSettled(cx, cz) && netLevel.ColumnReady(cx, cz);
                 })) {
-                spawnPlacementPending = false;
+                loadProgress.spawnPlacementPending = false;
                 Log("bedrock", "spawn terrain ready at ({},{},{})", current.x, current.y, current.z);
             }
         }
-        if (!IsReplay() && state == State::InGame && startGameSeen &&
-            lastRequestedChunkRadius.load() !=
-                session::RequestedStreamingRadius(chunkRadius,
+        if (!IsReplay() && state == State::InGame && loadProgress.startGameSeen &&
+            loadProgress.lastRequestedChunkRadius.load() !=
+                session::RequestedStreamingRadius(loadProgress.chunkRadius,
                                                   bedrockSession.net && bedrockSession.net->IsLocalLoopback(),
-                                                  initializedSent.load()))
+                                                  loadProgress.initializedSent.load()))
             SendRequestChunkRadius();
-        if (dimAckPending) {
+        if (worldState.dimAckPending) {
             const auto destination = GetPose();
             const bool local = bedrockSession.net && bedrockSession.net->IsLocalLoopback();
             // Perlite resumes interactions after the ack. Wait for the
@@ -86,11 +87,12 @@ namespace perlin {
                                    destination.x, destination.z, local ? 0.5 : 16.0, [&](int cx, int cz) {
                                        return ColumnSettled(cx, cz) && (!local || netLevel.HasChunk(cx, cz));
                                    });
-            if (ready || std::chrono::steady_clock::now() - dimAckSince > std::chrono::seconds(4))
+            if (ready || std::chrono::steady_clock::now() - worldState.dimAckSince > std::chrono::seconds(4))
                 FinishDimensionChange();
         }
-        if (!replayMode && state == State::InGame && !transferring && !transferRequested &&
-            !networkStats.diagLostLogged && networkStats.lastPacketMs.load() != 0 && bedrockSession.net &&
+        if (!observers.replayMode && state == State::InGame && !connectionState.transferring &&
+            !connectionState.transferRequested && !networkStats.diagLostLogged &&
+            networkStats.lastPacketMs.load() != 0 && bedrockSession.net &&
             !bedrockSession.net->HasLivenessTimeout()) {
             const int64_t nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
                                       std::chrono::steady_clock::now().time_since_epoch())
@@ -100,7 +102,7 @@ namespace perlin {
                 networkStats.diagLostLogged = true;
                 std::string why = "The server stopped responding (no data for 2 minutes).";
                 {
-                    std::lock_guard<std::mutex> lk(disconnectMutex);
+                    std::lock_guard<std::mutex> lk(connectionState.disconnectMutex);
                     if (!networkStats.lastViolation.empty())
                         why += "\nThe server had just reported: " + networkStats.lastViolation;
                 }
@@ -112,12 +114,12 @@ namespace perlin {
         }
         if (!bedrockSession.net || state == State::Disconnected || state == State::Failed)
             return;
-        if (state == State::InGame && !bedrockSession.batchPipelineAttempted && !transferring)
+        if (state == State::InGame && !bedrockSession.batchPipelineAttempted && !connectionState.transferring)
             StartBatchPipeline();
-        if (NetworkClock::now() >= nextTransportSample) {
+        if (NetworkClock::now() >= networkStats.nextTransportSample) {
             const auto stats = bedrockSession.net->Stats();
-            transportPingMs.store(static_cast<float>(stats.rttMs), std::memory_order_relaxed);
-            nextTransportSample = NetworkClock::now() + std::chrono::seconds(1);
+            networkStats.transportPingMs.store(static_cast<float>(stats.rttMs), std::memory_order_relaxed);
+            networkStats.nextTransportSample = NetworkClock::now() + std::chrono::seconds(1);
         }
         if (!bedrockSession.net->IsConnected()) {
             // The transport can close immediately after queueing a Bedrock
@@ -142,7 +144,8 @@ namespace perlin {
                     static_cast<int>(state.load()), lastError, why);
                 // During a normal transfer, the old connection may close. A
                 // failed destination connection still must terminate the join.
-                if (state != State::InGame || (!transferring && !transferRequested)) {
+                if (state != State::InGame ||
+                    (!connectionState.transferring && !connectionState.transferRequested)) {
                     SetDisconnectInfo(-1, why, true);
                     lastError = "connection lost: " + why;
                     state = State::Failed;
@@ -159,21 +162,22 @@ namespace perlin {
                 uint64_t n = networkStats.diagPackets;
                 bool known;
                 {
-                    std::lock_guard<std::mutex> lk(timeMutex);
-                    known = timeTotal >= 0;
+                    std::lock_guard<std::mutex> lk(worldState.timeMutex);
+                    known = worldState.timeTotal >= 0;
                 }
                 Log("net", "5s: {} packets (last id {} {}), state={}, time {}, chunks={}",
                     (n - networkStats.diagPrevPackets), networkStats.diagLastId.load(),
                     PacketName(networkStats.diagLastId), static_cast<int>(state.load()),
-                    (known ? "known" : "UNKNOWN"), chunksReceived.load());
+                    (known ? "known" : "UNKNOWN"), loadProgress.chunksReceived.load());
                 const auto stats = bedrockSession.net->Stats();
-                const auto queue = receiveLatency.Read(), codec = codecLatency.Read(),
-                           dispatch = dispatchLatency.Read();
+                const auto queue = networkStats.receiveLatency.Read(),
+                           codec = networkStats.codecLatency.Read(),
+                           dispatch = networkStats.dispatchLatency.Read();
                 LatencySamples txSnapshot;
                 {
                     std::unique_lock lock(bedrockSession.txMutex, std::try_to_lock);
                     if (lock.owns_lock())
-                        txSnapshot = transmitLatency;
+                        txSnapshot = networkStats.transmitLatency;
                 }
                 const auto tx = txSnapshot.Read();
                 Log("net-latency",
@@ -206,7 +210,7 @@ namespace perlin {
                 Log("net", "latency requests={} replies={} failed={} txPackets={} initialized={}",
                     networkStats.latencyRequests.load(), networkStats.latencyReplies.load(),
                     networkStats.latencyReplyFailures.load(), networkStats.txPackets.load(),
-                    initializedSent.load());
+                    loadProgress.initializedSent.load());
             }
         }
         PreparedBatch msg;
@@ -230,7 +234,7 @@ namespace perlin {
             }
         }
         if (state == State::ResourcePacks) {
-            const auto again = packs.Tick();
+            const auto again = connectionState.packs.Tick();
             if (again.step == PackDownloader::Step::Failed) {
                 lastError = "resource pack download failed: " + again.message;
                 state = State::Failed;

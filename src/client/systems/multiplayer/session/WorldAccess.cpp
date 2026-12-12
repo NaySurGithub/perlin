@@ -2,48 +2,48 @@
 
 namespace perlin {
     void GameSession::CancelConnect() noexcept {
-        cancelled.store(true, std::memory_order_release);
+        connectionState.cancelled.store(true, std::memory_order_release);
     }
 
     bool GameSession::Cancelled() const noexcept {
-        return cancelled.load(std::memory_order_acquire);
+        return connectionState.cancelled.load(std::memory_order_acquire);
     }
 
     void GameSession::SetPackDirectory(const std::string& dir) {
-        packs.SetDirectory(dir);
+        connectionState.packs.SetDirectory(dir);
     }
 
     std::vector<PackDownloader::PackFile> GameSession::ServerPackFiles() const {
-        return packs.Files();
+        return connectionState.packs.Files();
     }
 
     bool GameSession::Transferring() const {
-        return transferring;
+        return connectionState.transferring;
     }
 
     bool GameSession::FlatWorld() const {
-        return flatWorld;
+        return worldState.flatWorld;
     }
 
     uint64_t GameSession::WorldSerial() const {
-        return worldSerial.load(std::memory_order_acquire);
+        return worldState.serial.load(std::memory_order_acquire);
     }
 
     bool GameSession::Hardcore() const {
-        return hardcore;
+        return worldState.hardcore;
     }
 
     GameSession::PlayerPose GameSession::GetPose() const {
-        return pose;
+        return motionState.pose;
     }
 
     uint64_t GameSession::GetRuntimeId() const {
-        return runtimeId;
+        return motionState.runtimeId;
     }
 
     void GameSession::EndBlockActionTick() {
-        std::lock_guard lock(pendingInputMutex);
-        blockActionGroup++;
+        std::lock_guard lock(motionState.pendingInputMutex);
+        motionState.blockActionGroup++;
     }
 
     bool GameSession::TakeBlockNamesLearned() {
@@ -68,53 +68,53 @@ namespace perlin {
     }
 
     uint32_t GameSession::InputLocks() const {
-        return inputLocks.load();
+        return playerState.inputLocks.load();
     }
 
     bool GameSession::IsImmobile() const {
-        return immobile.load();
+        return playerState.immobile.load();
     }
 
     uint32_t GameSession::HiddenHud() const {
-        return hiddenHud.load();
+        return serverUi.hiddenHud.load();
     }
 
     std::optional<std::array<float, 3>> GameSession::OwnSeatOffset() const {
-        std::lock_guard lock(attrMutex);
-        return ownSeatOffset;
+        std::lock_guard lock(playerState.attrMutex);
+        return motionState.ownSeatOffset;
     }
 
     std::string GameSession::OwnNameTag() const {
-        std::lock_guard lock(attrMutex);
-        return ownNameTag;
+        std::lock_guard lock(playerState.attrMutex);
+        return playerState.ownNameTag;
     }
 
     bool GameSession::RidingAsDriver() const {
-        return ridingDriver.load();
+        return motionState.ridingDriver.load();
     }
 
     int GameSession::JavaPassengerIndex() const {
-        return javaPassengerIndex.load();
+        return motionState.javaPassengerIndex.load();
     }
 
     int GameSession::JavaPassengerCount() const {
-        return javaPassengerCount.load();
+        return motionState.javaPassengerCount.load();
     }
 
     void GameSession::SetPredictedVehicle(uint64_t runtime) {
-        predictedVehicleRuntime = runtime;
+        motionState.predictedVehicleRuntime = runtime;
     }
 
     uint64_t GameSession::LastAuthTick() const {
-        return authTick;
+        return motionState.authTick;
     }
 
     uint64_t GameSession::CorrectionCount() const {
-        return correctionsReceived.load();
+        return motionState.correctionsReceived.load();
     }
 
     GameSession::CommandResult GameSession::LastCommandResult() const {
-        std::lock_guard lock(commandResultMutex);
-        return commandResult;
+        std::lock_guard lock(serverUi.commandResultMutex);
+        return serverUi.commandResult;
     }
 }

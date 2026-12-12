@@ -109,7 +109,7 @@ namespace perlin {
                                                 : C::FurnaceIngredient;
             slot = f == 0 ? 0 : f == 1 ? 1 : 2;
         } else if (a >= GameSession::kInvChest0 && a < GameSession::kInvTotal) {
-            type = chestSlotType;
+            type = inventoryState.chestSlotType;
             slot = a - GameSession::kInvChest0;
         } else if (a >= GameSession::kInvHorse0 && a < GameSession::kInvChest0) {
             const int h = a - GameSession::kInvHorse0;

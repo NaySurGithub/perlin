@@ -42,7 +42,7 @@ namespace perlin {
         if (!JavaRidingHorse())
             return false;
         java::Writer p;
-        p.Var(static_cast<uint32_t>(runtimeId));
+        p.Var(static_cast<uint32_t>(motionState.runtimeId));
         p.Var(6);
         p.Var(0);
         return SendJava(0x0b, p);

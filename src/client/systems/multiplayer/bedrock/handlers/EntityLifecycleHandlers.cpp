@@ -39,18 +39,18 @@ namespace perlin {
             return LevelCollision::ShapeOf(id).fluid != 0;
         });
         On<AddPlayerPacket>([this](const AddPlayerPacket& p) {
-            if (runtimeId != 0 && p.runtimeId == runtimeId)
+            if (motionState.runtimeId != 0 && p.runtimeId == motionState.runtimeId)
                 return;
             {
-                std::lock_guard<std::mutex> lk(tabMutex);
-                permByUid[p.uniqueId] = static_cast<int>(p.permissionLevel);
-                for (TabPlayer& t : tabPlayers)
+                std::lock_guard<std::mutex> lk(serverUi.tabMutex);
+                serverUi.permByUid[p.uniqueId] = static_cast<int>(p.permissionLevel);
+                for (TabPlayer& t : serverUi.tabPlayers)
                     if (t.uid == p.uniqueId)
                         t.perm = static_cast<int>(p.permissionLevel);
             }
             std::string held;
-            if (const auto it = itemNames.find(p.heldItem.networkId);
-                p.heldItem.networkId != 0 && it != itemNames.end())
+            if (const auto it = inventoryState.itemNames.find(p.heldItem.networkId);
+                p.heldItem.networkId != 0 && it != inventoryState.itemNames.end())
                 held = it->second;
             entities.AddPlayer(p.runtimeId, p.uniqueId, UuidKey(p.uuid), p.username,
                                {p.position.x, p.position.y, p.position.z}, p.pitch, p.yaw, p.headYaw,
@@ -76,7 +76,7 @@ namespace perlin {
         });
 
         On<AddEntityPacket>([this](const AddEntityPacket& p) {
-            if (runtimeId != 0 && p.runtimeId == runtimeId)
+            if (motionState.runtimeId != 0 && p.runtimeId == motionState.runtimeId)
                 return;
             entities.AddEntity(p.runtimeId, p.uniqueId, p.entityType,
                                {p.position.x, p.position.y, p.position.z}, p.pitch, p.yaw, p.headYaw,
@@ -97,12 +97,12 @@ namespace perlin {
         });
 
         On<AddItemEntityPacket>([this](const AddItemEntityPacket& p) {
-            const auto it = itemNames.find(p.item.networkId);
-            if (p.item.networkId == 0 || it == itemNames.end() || p.item.count == 0)
+            const auto it = inventoryState.itemNames.find(p.item.networkId);
+            if (p.item.networkId == 0 || it == inventoryState.itemNames.end() || p.item.count == 0)
                 return;
-            if (droppedRaw.size() > 1024)
-                droppedRaw.clear();
-            droppedRaw[p.runtimeEntityId] = p.item;
+            if (inventoryState.droppedRaw.size() > 1024)
+                inventoryState.droppedRaw.clear();
+            inventoryState.droppedRaw[p.runtimeEntityId] = p.item;
             entities.AddItem(p.runtimeEntityId, p.entityIdSelf, {p.position.x, p.position.y, p.position.z},
                              it->second, p.item.count, static_cast<int>(p.item.metadata),
                              p.item.blockRuntimeId, false);
@@ -113,7 +113,7 @@ namespace perlin {
         });
 
         On<TakeItemEntityPacket>([this](const TakeItemEntityPacket& p) {
-            droppedRaw.erase(p.runtimeEntityId);
+            inventoryState.droppedRaw.erase(p.runtimeEntityId);
             entity::Entity taken;
             const bool found = entities.Find(p.runtimeEntityId, taken);
             if (found && taken.type != "minecraft:xp_orb") {
@@ -125,7 +125,7 @@ namespace perlin {
                 r.y = static_cast<float>(taken.pos.y);
                 r.z = static_cast<float>(taken.pos.z);
                 PushSound(std::move(r));
-            } else if (found && runtimeId != 0 && p.target == runtimeId) {
+            } else if (found && motionState.runtimeId != 0 && p.target == motionState.runtimeId) {
                 SoundRequest r;
                 r.kind = SoundRequest::Kind::Named;
                 r.name = "random.orb";
@@ -151,14 +151,14 @@ namespace perlin {
         });
 
         const auto placeLocalActor = [this](float x, float y, float z, bool onGround) {
-            if (!pose.known || !SaneWorldPos(x, y, z))
+            if (!motionState.pose.known || !SaneWorldPos(x, y, z))
                 return;
-            spawnPoseConfirmed = true;
-            pose.x = x;
-            pose.y = y - kPlayerEyeHeight;
-            pose.z = z;
-            pose.onGround = onGround;
-            haveLastAuthPos = false;
+            loadProgress.spawnPoseConfirmed = true;
+            motionState.pose.x = x;
+            motionState.pose.y = y - kPlayerEyeHeight;
+            motionState.pose.z = z;
+            motionState.pose.onGround = onGround;
+            motionState.haveLastAuthPos = false;
             ServerMotion motion;
             motion.poseChanged = true;
             motion.onGround = onGround;
@@ -166,13 +166,13 @@ namespace perlin {
             Log("move", "server actor placement pos=({},{},{}) afterAuthTick={}", x, y, z, LastAuthTick());
         };
         On<MoveEntityPacket>([this, placeLocalActor](const MoveEntityPacket& p) {
-            if (runtimeId != 0 && p.runtimeEntityId == runtimeId) {
+            if (motionState.runtimeId != 0 && p.runtimeEntityId == motionState.runtimeId) {
                 constexpr uint8_t teleport = 1u << 1, forceLocal = 1u << 2;
                 if (p.flags & (teleport | forceLocal))
                     placeLocalActor(p.position.x, p.position.y, p.position.z, (p.flags & 1u) != 0);
                 return;
             }
-            if (p.runtimeEntityId == predictedVehicleRuntime.load())
+            if (p.runtimeEntityId == motionState.predictedVehicleRuntime.load())
                 return;
             constexpr float kByte = 360.0f / 256.0f;
             entities.Move(p.runtimeEntityId, {p.position.x, p.position.y, p.position.z},
@@ -183,13 +183,14 @@ namespace perlin {
         });
 
         On<MoveEntityDeltaPacket>([this, placeLocalActor](const MoveEntityDeltaPacket& p) {
-            if (runtimeId != 0 && p.runtimeEntityId == runtimeId) {
+            if (motionState.runtimeId != 0 && p.runtimeEntityId == motionState.runtimeId) {
                 if ((p.forceMove || p.forceMoveLocalEntity) && (p.x || p.y || p.z))
-                    placeLocalActor(p.x.value_or(pose.x), p.y.value_or(pose.y + kPlayerEyeHeight),
-                                    p.z.value_or(pose.z), p.onGround);
+                    placeLocalActor(p.x.value_or(motionState.pose.x),
+                                    p.y.value_or(motionState.pose.y + kPlayerEyeHeight),
+                                    p.z.value_or(motionState.pose.z), p.onGround);
                 return;
             }
-            if (p.runtimeEntityId == predictedVehicleRuntime.load())
+            if (p.runtimeEntityId == motionState.predictedVehicleRuntime.load())
                 return;
             constexpr float kByte = 360.0f / 256.0f;
             double x = 0, y = 0, z = 0;
@@ -212,7 +213,7 @@ namespace perlin {
         });
 
         On<MovePlayerPacket>([this](const MovePlayerPacket& p) {
-            if (runtimeId != 0 && p.runtimeId == runtimeId)
+            if (motionState.runtimeId != 0 && p.runtimeId == motionState.runtimeId)
                 return;
             if (!SanePlayerMove(p))
                 return;
@@ -227,44 +228,44 @@ namespace perlin {
         });
 
         On<SetEntityDataPacket>([this](const SetEntityDataPacket& p) {
-            if (runtimeId != 0 && p.runtimeEntityId == runtimeId) {
-                std::lock_guard lk(attrMutex);
+            if (motionState.runtimeId != 0 && p.runtimeEntityId == motionState.runtimeId) {
+                std::lock_guard lk(playerState.attrMutex);
                 for (const MetadataDictionaryEntry& m : p.metadata) {
                     int64_t integer = 0;
                     if (m.key == MetadataDictionaryEntryKey::Flags ||
                         m.key == MetadataDictionaryEntryKey::FlagsExtended) {
                         if (MetaInt(m, integer)) {
                             const size_t word = m.key == MetadataDictionaryEntryKey::Flags ? 0 : 1;
-                            ownFlagWords[word] = static_cast<uint64_t>(integer);
-                            ownFlagWordsKnown[word] = true;
+                            playerState.ownFlagWords[word] = static_cast<uint64_t>(integer);
+                            playerState.ownFlagWordsKnown[word] = true;
                         }
                         continue;
                     }
                     if (m.key == MetadataDictionaryEntryKey::RiderSeatPosition) {
                         if (const auto* inner = std::get_if<4>(&m.value))
                             if (const auto* seat = std::get_if<9>(inner))
-                                ownSeatOffset = std::array<float, 3>{seat->x, seat->y, seat->z};
+                                motionState.ownSeatOffset = std::array<float, 3>{seat->x, seat->y, seat->z};
                         continue;
                     }
                     if (m.key == MetadataDictionaryEntryKey::Nametag) {
                         if (const auto* inner = std::get_if<4>(&m.value))
                             if (const auto* str = std::get_if<5>(inner))
-                                ownNameTag = *str;
+                                playerState.ownNameTag = *str;
                         continue;
                     }
                     double n = 0;
                     if (!MetaNumber(m, n))
                         continue;
                     if (m.key == MetadataDictionaryEntryKey::PlayerFlags)
-                        ownPlayerFlags = static_cast<int64_t>(n);
+                        playerState.ownPlayerFlags = static_cast<int64_t>(n);
                     else if (m.key == MetadataDictionaryEntryKey::FreezingEffectStrength)
-                        freezeUpdates.push_back({p.tick, static_cast<float>(n)});
+                        playerState.freezeUpdates.push_back({p.tick, static_cast<float>(n)});
                     else if (m.key == MetadataDictionaryEntryKey::Scale)
-                        ownScale = static_cast<float>(n);
+                        playerState.ownScale = static_cast<float>(n);
                     else if (m.key == MetadataDictionaryEntryKey::BoundingboxWidth)
-                        ownWidth = static_cast<float>(n);
+                        playerState.ownWidth = static_cast<float>(n);
                     else if (m.key == MetadataDictionaryEntryKey::BoundingboxHeight)
-                        ownHeight = static_cast<float>(n);
+                        playerState.ownHeight = static_cast<float>(n);
                 }
                 return;
             }

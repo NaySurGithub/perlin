@@ -6,13 +6,13 @@ namespace perlin {
     }
 
     std::vector<GameSession::LocatorWaypoint> GameSession::GetLocatorWaypoints() const {
-        std::lock_guard lock(locatorMutex);
-        return locatorWaypoints;
+        std::lock_guard lock(serverUi.locatorMutex);
+        return serverUi.locatorWaypoints;
     }
 
     std::map<int64_t, std::optional<glm::vec3>> GameSession::GetTrackedPlayerLocations() const {
-        std::lock_guard lock(locatorMutex);
-        return trackedPlayerLocations;
+        std::lock_guard lock(serverUi.locatorMutex);
+        return serverUi.trackedPlayerLocations;
     }
 
     EquipmentSnapshot<GameSession::ItemStackInfo> GameSession::GetEquipment() const {
@@ -48,16 +48,16 @@ namespace perlin {
     }
 
     int64_t GameSession::RidingUid() const {
-        return ridingUid.load();
+        return motionState.ridingUid.load();
     }
 
     int64_t GameSession::SelfUid() const {
-        return uniqueId;
+        return motionState.uniqueId;
     }
 
     bool GameSession::WorkbenchOpen() const {
         std::lock_guard lock(statusMutex);
-        return workbenchOpen;
+        return inventoryState.workbenchOpen;
     }
 
     bool GameSession::ChestOpen() const {
@@ -72,7 +72,7 @@ namespace perlin {
 
     bool GameSession::InventoryIsOpen() const {
         std::lock_guard lock(statusMutex);
-        return inventoryOpen;
+        return inventoryState.inventoryOpen;
     }
 
     CameraEffects& GameSession::Camera() {
@@ -111,11 +111,11 @@ namespace perlin {
     }
 
     bool GameSession::HasSpawn() const {
-        return gotSpawn;
+        return loadProgress.gotSpawn;
     }
 
     int GameSession::ChunksReceived() const {
-        return chunksReceived;
+        return loadProgress.chunksReceived;
     }
 
     java::Connection* GameSession::JavaTransport() const {
@@ -123,12 +123,13 @@ namespace perlin {
     }
 
     proto::Vec3F GameSession::HeadPos(const float fallback[3]) const {
-        if (!haveLastAuthPos)
+        if (!motionState.haveLastAuthPos)
             return {fallback[0], fallback[1], fallback[2]};
-        return {lastAuthHead[0], lastAuthHead[1], lastAuthHead[2]};
+        return {motionState.lastAuthHead[0], motionState.lastAuthHead[1], motionState.lastAuthHead[2]};
     }
 
     net::context::Settings GameSession::PacketCodecSettings() const {
-        return {serverProtocol.load(std::memory_order_relaxed), shieldItemId.load(std::memory_order_relaxed)};
+        return {connectionState.serverProtocol.load(std::memory_order_relaxed),
+                connectionState.shieldItemId.load(std::memory_order_relaxed)};
     }
 }

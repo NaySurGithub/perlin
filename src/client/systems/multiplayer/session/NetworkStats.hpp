@@ -32,5 +32,9 @@ namespace perlin::session {
         uint64_t diagPrevPackets = 0;
         uint64_t diagPrevOtherSubClientPackets = 0;
         bool diagLostLogged = false;
+
+        LatencySamples receiveLatency, codecLatency, dispatchLatency, transmitLatency;
+        std::atomic<float> transportPingMs{-1.0f};
+        std::chrono::steady_clock::time_point nextTransportSample{};
     };
 }

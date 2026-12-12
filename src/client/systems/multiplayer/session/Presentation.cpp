@@ -2,23 +2,23 @@
 
 namespace perlin {
     uint32_t GameSession::CommandsVersion() const {
-        std::lock_guard<std::mutex> lk(commandMutex);
-        return commandVersion;
+        std::lock_guard<std::mutex> lk(serverUi.commandMutex);
+        return serverUi.commandVersion;
     }
 
     std::vector<ui::CommandInfo> GameSession::Commands() const {
-        std::lock_guard<std::mutex> lk(commandMutex);
-        return commands;
+        std::lock_guard<std::mutex> lk(serverUi.commandMutex);
+        return serverUi.commands;
     }
 
     std::vector<GameSession::TabPlayer> GameSession::PlayerList() const {
-        std::lock_guard<std::mutex> lk(tabMutex);
-        return tabPlayers;
+        std::lock_guard<std::mutex> lk(serverUi.tabMutex);
+        return serverUi.tabPlayers;
     }
 
     std::pair<std::string, std::string> GameSession::JavaTabDecoration() const {
-        std::lock_guard lock(tabMutex);
-        return {javaTabHeader, javaTabFooter};
+        std::lock_guard lock(serverUi.tabMutex);
+        return {serverUi.javaTabHeader, serverUi.javaTabFooter};
     }
 
     std::vector<GameSession::TabPlayer> GameSession::JavaTabPlayers() const {
@@ -38,110 +38,110 @@ namespace perlin {
     }
 
     std::vector<std::string> GameSession::PlayerNames() const {
-        std::lock_guard<std::mutex> lk(tabMutex);
+        std::lock_guard<std::mutex> lk(serverUi.tabMutex);
         std::vector<std::string> out;
-        out.reserve(tabPlayers.size());
-        for (const auto& p : tabPlayers)
+        out.reserve(serverUi.tabPlayers.size());
+        for (const auto& p : serverUi.tabPlayers)
             out.push_back(p.name);
         return out;
     }
 
     bool GameSession::DeathPending() const {
-        std::lock_guard<std::mutex> lk(deathMutex);
-        return deathPending;
+        std::lock_guard<std::mutex> lk(playerState.deathMutex);
+        return playerState.deathPending;
     }
 
     void GameSession::ClearDeath() {
-        std::lock_guard<std::mutex> lk(deathMutex);
-        deathPending = false;
+        std::lock_guard<std::mutex> lk(playerState.deathMutex);
+        playerState.deathPending = false;
     }
 
     std::string GameSession::DeathCause() const {
-        std::lock_guard<std::mutex> lk(deathMutex);
-        return deathCause;
+        std::lock_guard<std::mutex> lk(playerState.deathMutex);
+        return playerState.deathCause;
     }
 
     bool GameSession::HaveBlockPos() const {
-        return haveBlockPos;
+        return loadProgress.haveBlockPos;
     }
 
     bool GameSession::IsEmbeddedPaused() const {
-        return embeddedPaused.load();
+        return worldState.embeddedPaused.load();
     }
 
     GameSession::ScreenAnimation GameSession::TakeScreenAnimation() {
-        std::lock_guard<std::mutex> lk(worldMutex);
-        return std::exchange(screenAnimation, ScreenAnimation{});
+        std::lock_guard<std::mutex> lk(worldState.settingsMutex);
+        return std::exchange(worldState.screenAnimation, ScreenAnimation{});
     }
 
     bool GameSession::TakeCreditsRequest() {
-        return creditsRequested.exchange(false);
+        return worldState.creditsRequested.exchange(false);
     }
 
     GameSession::AdventureSettings GameSession::Adventure() const {
-        std::lock_guard<std::mutex> lk(worldMutex);
-        return adventure;
+        std::lock_guard<std::mutex> lk(worldState.settingsMutex);
+        return worldState.adventure;
     }
 
     GameSession::WorldSettings GameSession::World() const {
-        std::lock_guard<std::mutex> lk(worldMutex);
-        return world;
+        std::lock_guard<std::mutex> lk(worldState.settingsMutex);
+        return worldState.settings;
     }
 
     int GameSession::OwnPermission() const {
-        std::lock_guard<std::mutex> lk(tabMutex);
-        const auto it = permByUid.find(uniqueId);
-        return it == permByUid.end() ? -1 : it->second;
+        std::lock_guard<std::mutex> lk(serverUi.tabMutex);
+        const auto it = serverUi.permByUid.find(motionState.uniqueId);
+        return it == serverUi.permByUid.end() ? -1 : it->second;
     }
 
     int GameSession::DimensionId() const {
-        return dimensionId;
+        return worldState.dimensionId;
     }
 
     bool GameSession::DimensionChanging() const {
-        return dimAckPending.load();
+        return worldState.dimAckPending.load();
     }
 
     uint32_t GameSession::HurtCount() const {
-        return hurtCounter.load();
+        return playerState.hurtCounter.load();
     }
 
     GameSession::HurtSource GameSession::LatestHurtSource() const {
-        std::lock_guard lock(hurtMutex);
-        return hurtSource;
+        std::lock_guard lock(playerState.hurtMutex);
+        return playerState.hurtSource;
     }
 
     float GameSession::RainTarget() const {
-        return rainTarget;
+        return worldState.rainTarget;
     }
 
     float GameSession::ThunderTarget() const {
-        return thunderTarget;
+        return worldState.thunderTarget;
     }
 
     void GameSession::GetBlockPos(int out[3]) const {
-        out[0] = lastBlockPos[0];
-        out[1] = lastBlockPos[1];
-        out[2] = lastBlockPos[2];
+        out[0] = loadProgress.lastBlockPos[0];
+        out[1] = loadProgress.lastBlockPos[1];
+        out[2] = loadProgress.lastBlockPos[2];
     }
 
     bool GameSession::GetSpawn(float out[3]) const {
-        if (!pose.known)
+        if (!motionState.pose.known)
             return false;
-        out[0] = pose.x;
-        out[1] = pose.y;
-        out[2] = pose.z;
+        out[0] = motionState.pose.x;
+        out[1] = motionState.pose.y;
+        out[2] = motionState.pose.z;
         return true;
     }
 
     void GameSession::SetPacketHandler(PacketHandler h) {
-        onPacket = std::move(h);
+        observers.onPacket = std::move(h);
     }
 
     void GameSession::SetDroppedPackets(std::vector<uint32_t> ids) {
-        std::lock_guard<std::mutex> lk(dropMutex);
-        dropped.assign(ids.begin(), ids.end());
-        dropActive.store(!dropped.empty(), std::memory_order_release);
+        std::lock_guard<std::mutex> lk(observers.dropMutex);
+        observers.dropped.assign(ids.begin(), ids.end());
+        observers.dropActive.store(!observers.dropped.empty(), std::memory_order_release);
     }
 
     std::vector<std::pair<uint32_t, uint32_t>> GameSession::PacketCounts() {
@@ -159,14 +159,14 @@ namespace perlin {
     }
 
     void GameSession::SetDroppedOutgoing(std::vector<uint32_t> ids) {
-        std::lock_guard<std::mutex> lk(dropMutex);
-        droppedOut.assign(ids.begin(), ids.end());
-        dropOutActive.store(!droppedOut.empty(), std::memory_order_release);
+        std::lock_guard<std::mutex> lk(observers.dropMutex);
+        observers.droppedOut.assign(ids.begin(), ids.end());
+        observers.dropOutActive.store(!observers.droppedOut.empty(), std::memory_order_release);
     }
 
     void GameSession::SetRecordTap(RecordTap t) {
-        std::lock_guard<std::mutex> lk(tapMutex);
-        recordTap = std::move(t);
-        tapActive.store(static_cast<bool>(recordTap), std::memory_order_release);
+        std::lock_guard<std::mutex> lk(observers.tapMutex);
+        observers.recordTap = std::move(t);
+        observers.tapActive.store(static_cast<bool>(observers.recordTap), std::memory_order_release);
     }
 }

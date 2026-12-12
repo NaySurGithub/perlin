@@ -63,21 +63,21 @@ namespace perlin {
     }
 
     void GameSession::InvRecomputeOutputLocked() {
-        craftedRecipe = -1;
+        inventoryState.craftedRecipe = -1;
         inventory.output = ItemStackInfo{};
-        extraRaw[kInvOutput - 36] = ItemV4{};
-        const int side = workbenchOpen ? 3 : 2;
+        inventoryState.extraRaw[kInvOutput - 36] = ItemV4{};
+        const int side = inventoryState.workbenchOpen ? 3 : 2;
         const int cells = side * side;
         const auto cell = [&](int i) -> const ItemStackInfo& {
-            return workbenchOpen ? inventory.work[i] : inventory.craft[i];
+            return inventoryState.workbenchOpen ? inventory.work[i] : inventory.craft[i];
         };
         int filled = 0;
         for (int i = 0; i < cells; i++)
             filled += cell(i).Empty() ? 0 : 1;
         if (filled == 0)
             return;
-        for (size_t ri = 0; ri < recipes.size(); ri++) {
-            const RecipeInfo& r = recipes[ri];
+        for (size_t ri = 0; ri < inventoryState.recipes.size(); ri++) {
+            const RecipeInfo& r = inventoryState.recipes[ri];
             bool ok = false;
             if (r.shaped) {
                 if (r.w > side || r.h > side)
@@ -131,9 +131,9 @@ namespace perlin {
                 ok = place(0);
             }
             if (ok) {
-                craftedRecipe = static_cast<int>(ri);
+                inventoryState.craftedRecipe = static_cast<int>(ri);
                 inventory.output = r.outInfo;
-                extraRaw[kInvOutput - 36] = r.out;
+                inventoryState.extraRaw[kInvOutput - 36] = r.out;
                 return;
             }
         }
@@ -141,19 +141,19 @@ namespace perlin {
 
     bool GameSession::RecipeBookUsesUnlocks() const {
         const WorldSettings settings = World();
-        const int rawMode = gameType.load();
+        const int rawMode = playerState.gameType.load();
         const int mode = rawMode == 5 ? settings.worldGameMode : rawMode;
         const auto rule = settings.rules.find("recipesunlock");
         return mode != 1 && mode != 6 && (rule == settings.rules.end() || rule->second != 0);
     }
 
     bool GameSession::RecipeOutputUnlockedLocked(const RecipeInfo& recipe) const {
-        return std::ranges::any_of(recipes, [&](const RecipeInfo& candidate) {
+        return std::ranges::any_of(inventoryState.recipes, [&](const RecipeInfo& candidate) {
             return candidate.outInfo.name == recipe.outInfo.name &&
                    candidate.outInfo.aux == recipe.outInfo.aux &&
                    candidate.outInfo.blockRuntimeId == recipe.outInfo.blockRuntimeId &&
                    candidate.outInfo.count == recipe.outInfo.count &&
-                   recipeUnlocks.Allows(candidate.id, candidate.alwaysUnlocked);
+                   inventoryState.recipeUnlocks.Allows(candidate.id, candidate.alwaysUnlocked);
         });
     }
 
@@ -163,8 +163,8 @@ namespace perlin {
         std::vector<RecipeEntry> out;
         std::vector<bool> unlocked;
         std::map<std::string, size_t> byKey;
-        for (size_t ri = 0; ri < recipes.size(); ri++) {
-            const RecipeInfo& r = recipes[ri];
+        for (size_t ri = 0; ri < inventoryState.recipes.size(); ri++) {
+            const RecipeInfo& r = inventoryState.recipes[ri];
             if (r.shaped ? (r.w > side || r.h > side) : (static_cast<int>(r.in.size()) > side * side))
                 continue;
             int counts[36];
@@ -193,7 +193,7 @@ namespace perlin {
                                     std::to_string(r.outInfo.count);
             if (const auto seen = byKey.find(key); seen != byKey.end()) {
                 unlocked[seen->second] =
-                    unlocked[seen->second] || recipeUnlocks.Allows(r.id, r.alwaysUnlocked);
+                    unlocked[seen->second] || inventoryState.recipeUnlocks.Allows(r.id, r.alwaysUnlocked);
                 RecipeEntry& prev = out[seen->second];
                 if (craftable && !prev.craftable) {
                     prev.craftable = true;
@@ -207,7 +207,7 @@ namespace perlin {
             e.craftable = craftable;
             e.out = r.outInfo;
             out.push_back(std::move(e));
-            unlocked.push_back(recipeUnlocks.Allows(r.id, r.alwaysUnlocked));
+            unlocked.push_back(inventoryState.recipeUnlocks.Allows(r.id, r.alwaysUnlocked));
         }
         if (filterLocked) {
             std::vector<RecipeEntry> visible;
@@ -225,12 +225,12 @@ namespace perlin {
         RecipeInfo recipe;
         {
             std::lock_guard lock(statusMutex);
-            if (index < 0 || index >= static_cast<int>(recipes.size()))
+            if (index < 0 || index >= static_cast<int>(inventoryState.recipes.size()))
                 return;
-            recipe = recipes[static_cast<size_t>(index)];
+            recipe = inventoryState.recipes[static_cast<size_t>(index)];
             if (filterLocked && !RecipeOutputUnlockedLocked(recipe))
                 return;
-            big = workbenchOpen;
+            big = inventoryState.workbenchOpen;
         }
         const int side = big ? 3 : 2;
         for (int c = 0; c < side * side; c++) {

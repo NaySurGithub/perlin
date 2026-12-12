@@ -705,8 +705,8 @@ namespace perlin {
         });
 
         On<UpdateSoftEnumPacket>([this](const UpdateSoftEnumPacket& p) {
-            std::lock_guard lock(commandMutex);
-            for (ui::CommandInfo& command : commands)
+            std::lock_guard lock(serverUi.commandMutex);
+            for (ui::CommandInfo& command : serverUi.commands)
                 for (auto& overload : command.overloads)
                     for (ui::CommandParam& param : overload) {
                         if (param.softEnum != p.enumType)
@@ -723,7 +723,7 @@ namespace perlin {
                                                    param.values.end());
                         }
                     }
-            commandVersion++;
+            serverUi.commandVersion++;
         });
 
         On<BlockEventPacket>([this](const BlockEventPacket& p) {
@@ -731,11 +731,11 @@ namespace perlin {
                 blockEntities.SetLidOpen(p.position.x, p.position.y, p.position.z, p.data > 0);
         });
         On<MotionPredictionHintsPacket>([this](const MotionPredictionHintsPacket& p) {
-            if (runtimeId != 0 && p.entityRuntimeId == runtimeId) {
+            if (motionState.runtimeId != 0 && p.entityRuntimeId == motionState.runtimeId) {
                 NoteKnockback(p.velocity.x, p.velocity.z);
                 return;
             }
-            if (p.entityRuntimeId != predictedVehicleRuntime.load())
+            if (p.entityRuntimeId != motionState.predictedVehicleRuntime.load())
                 entities.SetMotion(p.entityRuntimeId, {p.velocity.x, p.velocity.y, p.velocity.z}, p.onGround);
         });
     }

@@ -115,7 +115,8 @@ namespace perlin {
             const float yaw = in.F32(), pitch = in.F32();
             if (!java::v1122::Complete(in) || !std::isfinite(yaw) || !std::isfinite(pitch))
                 return false;
-            if (const auto vehicle = ridingUid.load(); vehicle && ridingDriver.load()) {
+            if (const auto vehicle = motionState.ridingUid.load();
+                vehicle && motionState.ridingDriver.load()) {
                 entities.CorrectJavaVehicle(vehicle, {pos[0], pos[1], pos[2]}, yaw, pitch);
                 return SendJava1122(java::v1122::VehiclePosition({pos, yaw, pitch}));
             }
@@ -178,18 +179,18 @@ namespace perlin {
             for (auto eid : old)
                 entities.SetVehicle(eid, 0);
             for (auto eid : update.riders)
-                if (eid != runtimeId)
+                if (eid != motionState.runtimeId)
                     entities.SetVehicle(eid, update.vehicle);
-            const auto self = std::ranges::find(update.riders, runtimeId);
+            const auto self = std::ranges::find(update.riders, motionState.runtimeId);
             if (self != update.riders.end()) {
-                javaPassengerIndex = static_cast<int>(self - update.riders.begin());
-                javaPassengerCount = static_cast<int>(update.riders.size());
-                ridingUid = update.vehicle;
-                ridingDriver = self == update.riders.begin();
-            } else if (ridingUid.load() == update.vehicle) {
-                ridingUid = 0;
-                ridingDriver = false;
-                javaPassengerIndex = javaPassengerCount = 0;
+                motionState.javaPassengerIndex = static_cast<int>(self - update.riders.begin());
+                motionState.javaPassengerCount = static_cast<int>(update.riders.size());
+                motionState.ridingUid = update.vehicle;
+                motionState.ridingDriver = self == update.riders.begin();
+            } else if (motionState.ridingUid.load() == update.vehicle) {
+                motionState.ridingUid = 0;
+                motionState.ridingDriver = false;
+                motionState.javaPassengerIndex = motionState.javaPassengerCount = 0;
             }
             return true;
         }

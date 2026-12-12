@@ -57,23 +57,23 @@ namespace perlin {
             return false;
         // Every caller binds the settings for these bytes. Keep that snapshot
         // through taps and logging even if a reconnect changes the session.
-        if (sentTapActive.load(std::memory_order_acquire)) {
-            std::lock_guard<std::mutex> tl(tapMutex);
-            if (sentTap)
-                sentTap(packetId, body);
+        if (observers.sentTapActive.load(std::memory_order_acquire)) {
+            std::lock_guard<std::mutex> tl(observers.tapMutex);
+            if (observers.sentTap)
+                observers.sentTap(packetId, body);
         }
-        if (replayMode)
+        if (observers.replayMode)
             return true;
         packetlog::Record(true, packetId, body.data(), body.size());
         if ((packetId == 144 || packetId == 36 || packetId == 44 || packetId == 31) &&
-            tapActive.load(std::memory_order_acquire)) {
-            std::lock_guard<std::mutex> tl(tapMutex);
-            if (recordTap)
-                recordTap(1, packetId, body);
+            observers.tapActive.load(std::memory_order_acquire)) {
+            std::lock_guard<std::mutex> tl(observers.tapMutex);
+            if (observers.recordTap)
+                observers.recordTap(1, packetId, body);
         }
-        if (dropOutActive.load(std::memory_order_acquire)) {
-            std::lock_guard<std::mutex> lk(dropMutex);
-            if (std::ranges::find(droppedOut, packetId) != droppedOut.end())
+        if (observers.dropOutActive.load(std::memory_order_acquire)) {
+            std::lock_guard<std::mutex> lk(observers.dropMutex);
+            if (std::ranges::find(observers.droppedOut, packetId) != observers.droppedOut.end())
                 return true;
         }
         const auto started = NetworkClock::now();
@@ -88,12 +88,13 @@ namespace perlin {
             networkStats.txPackets++;
             networkStats.txBytes += body.size();
         }
-        transmitLatency.Add(std::chrono::duration<double, std::milli>(NetworkClock::now() - started).count());
+        networkStats.transmitLatency.Add(
+            std::chrono::duration<double, std::milli>(NetworkClock::now() - started).count());
         return sent;
     }
 
     void GameSession::StartBatchPipeline() {
-        if (!replayMode && bedrockSession.StartReceive())
+        if (!observers.replayMode && bedrockSession.StartReceive())
             Log("net", "ordered asynchronous receive codec enabled");
         else
             bedrockSession.batchPipelineAttempted = true;
@@ -101,7 +102,7 @@ namespace perlin {
 
     void GameSession::StopBatchPipeline() {
         bedrockSession.StopReceive();
-        transportPingMs = -1.0f;
+        networkStats.transportPingMs = -1.0f;
     }
 
     bool GameSession::NextBatch(PreparedBatch& out) {
@@ -113,17 +114,18 @@ namespace perlin {
             return;
         const auto dispatchStarted = NetworkClock::now();
         if (batch.received != NetworkClock::time_point{})
-            receiveLatency.Add(
+            networkStats.receiveLatency.Add(
                 std::chrono::duration<double, std::milli>(dispatchStarted - batch.received).count());
         if (batch.decoding != NetworkClock::time_point{} && batch.ready >= batch.decoding)
-            codecLatency.Add(std::chrono::duration<double, std::milli>(batch.ready - batch.decoding).count());
+            networkStats.codecLatency.Add(
+                std::chrono::duration<double, std::milli>(batch.ready - batch.decoding).count());
         struct DispatchTimer {
             LatencySamples& samples;
             NetworkClock::time_point start;
             ~DispatchTimer() {
                 samples.Add(std::chrono::duration<double, std::milli>(NetworkClock::now() - start).count());
             }
-        } timer{dispatchLatency, dispatchStarted};
+        } timer{networkStats.dispatchLatency, dispatchStarted};
         if (!batch.error.empty()) {
             lastError = std::move(batch.error);
             state = State::Failed;

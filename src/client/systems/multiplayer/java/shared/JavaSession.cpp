@@ -54,22 +54,23 @@ namespace perlin {
         if (!javaSession)
             return false;
         const auto javaVersion = javaSession->Protocol();
-        serverAddress = host + ":" + std::to_string(port);
-        lastHost = host;
-        lastPort = port;
+        connectionState.serverAddress = host + ":" + std::to_string(port);
+        connectionState.lastHost = host;
+        connectionState.lastPort = port;
         const auto* profile = java::FindVersion(javaVersion);
         if (!profile) {
             FailConnect("Unsupported Java protocol");
             return false;
         }
-        gameVersion = std::string(profile->name);
-        serverProtocol = static_cast<int>(javaVersion);
+        connectionState.gameVersion = std::string(profile->name);
+        connectionState.serverProtocol = static_cast<int>(javaVersion);
         netLevel.SetJavaProtocol(static_cast<uint32_t>(javaVersion));
-        grantedRadius = chunkRadius;
+        loadProgress.grantedRadius = loadProgress.chunkRadius;
         ResetJavaConnection();
         blockPalette.SetSequential(false);
         state = State::Connecting;
-        Log("java", "connecting to {} (protocol {})", serverAddress, static_cast<int>(javaVersion));
+        Log("java", "connecting to {} (protocol {})", connectionState.serverAddress,
+            static_cast<int>(javaVersion));
         if (!javaSession->Open(host, port, playerName, javaPlay.authorize)) {
             FailConnect(JavaTransport()->Error().empty() ? "Invalid Java address or username"
                                                          : JavaTransport()->Error());

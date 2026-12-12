@@ -69,32 +69,32 @@ namespace perlin {
     }
 
     bool GameSession::RequestReconnect() {
-        if (IsJava() || lastHost.empty() || transferring ||
+        if (IsJava() || connectionState.lastHost.empty() || connectionState.transferring ||
             (bedrockSession.net && bedrockSession.net->IsLocalLoopback()))
             return false;
-        transferHost = lastHost;
-        transferPort = lastPort;
+        connectionState.transferHost = connectionState.lastHost;
+        connectionState.transferPort = connectionState.lastPort;
         {
-            std::lock_guard<std::mutex> lk(disconnectMutex);
-            disconnectInfo = DisconnectInfo{};
+            std::lock_guard<std::mutex> lk(connectionState.disconnectMutex);
+            connectionState.disconnectInfo = DisconnectInfo{};
         }
-        transferRequested = true;
+        connectionState.transferRequested = true;
         return true;
     }
 
     void GameSession::BeginTransfer() {
-        transferRequested = false;
+        connectionState.transferRequested = false;
         if (Cancelled())
             return;
-        if (transferThread.joinable())
-            transferThread.join();
-        transferring = true;
-        const std::string host = transferHost;
-        const uint16_t port = transferPort;
+        if (connectionState.transferThread.joinable())
+            connectionState.transferThread.join();
+        connectionState.transferring = true;
+        const std::string host = connectionState.transferHost;
+        const uint16_t port = connectionState.transferPort;
         try {
-            transferThread = std::thread([this, host, port] {
+            connectionState.transferThread = std::thread([this, host, port] {
                 NameThisThread("perlin-transfer");
-                TransferScope scope(this, transferring);
+                TransferScope scope(this, connectionState.transferring);
                 try {
                     Log("bedrock", "transferring to {}:{}", host, port);
                     if (Cancelled())
@@ -112,7 +112,7 @@ namespace perlin {
                 }
             });
         } catch (...) {
-            transferring.store(false, std::memory_order_release);
+            connectionState.transferring.store(false, std::memory_order_release);
             FailConnect("could not start server transfer worker");
         }
     }
@@ -123,30 +123,30 @@ namespace perlin {
             std::lock_guard<std::mutex> lk(scriptMutex);
             scriptMessages.Clear();
         }
-        grantedRadius.store(0);
-        viewRadiusChunks = 0;
+        loadProgress.grantedRadius.store(0);
+        loadProgress.viewRadiusChunks = 0;
         bedrockSession.Disconnect();
         ResetWorldForDimension();
         entities.Clear();
-        cacheStatusSent = false;
-        packsCompletedSent = false;
-        lastRequestedChunkRadius = 0;
+        loadProgress.cacheStatusSent = false;
+        loadProgress.packsCompletedSent = false;
+        loadProgress.lastRequestedChunkRadius = 0;
         SetEmbeddedPaused(false);
-        startGameSeen = false;
-        spawnSeen = false;
-        repeatSpawn = false;
-        initializedSent = false;
-        gotSpawn = false;
-        runtimeId = 0;
-        uniqueId = 0;
+        loadProgress.startGameSeen = false;
+        loadProgress.spawnSeen = false;
+        loadProgress.repeatSpawn = false;
+        loadProgress.initializedSent = false;
+        loadProgress.gotSpawn = false;
+        motionState.runtimeId = 0;
+        motionState.uniqueId = 0;
         ResetPlayerState();
-        pose = PlayerPose{};
-        haveLastAuthPos = false;
-        haveStartPos = false;
+        motionState.pose = PlayerPose{};
+        motionState.haveLastAuthPos = false;
+        loadProgress.haveStartPos = false;
         ResetMovementProtocolState();
-        dimAckPending = false;
+        worldState.dimAckPending = false;
         networkStats.diagLostLogged = false;
-        chunksReceived = 0;
+        loadProgress.chunksReceived = 0;
         state = State::Connecting;
     }
 }

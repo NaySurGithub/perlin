@@ -97,20 +97,20 @@ namespace perlin {
         if (!mm.Wants(event))
             return;
         abi::Writer w;
-        w.write(abi::EventChunk{x, z, static_cast<abi::Dimension>(dimensionId.load())});
+        w.write(abi::EventChunk{x, z, static_cast<abi::Dimension>(worldState.dimensionId.load())});
         mm.Queue(event, std::move(w));
     }
 
     void GameSession::HandleLevelChunk(const LevelChunkPacket& pkt, std::optional<ChunkLoadContext> resumed) {
         const uint64_t generation = ReceivedChunkGeneration(netLevel);
         const bool requestMode = IsRequestMode(pkt);
-        const bool distant =
-            requestMode && std::max(std::abs(pkt.x - viewCenterChunk[0]),
-                                    std::abs(pkt.z - viewCenterChunk[1])) > chunkPipeline.nearRadius;
+        const bool distant = requestMode && std::max(std::abs(pkt.x - loadProgress.viewCenterChunk[0]),
+                                                     std::abs(pkt.z - loadProgress.viewCenterChunk[1])) >
+                                                chunkPipeline.nearRadius;
         ChunkLoadContext context;
         {
             std::lock_guard commitLock(chunkPipeline.commitMutex);
-            if (generation != netLevel.IngestGeneration() || pkt.dimension != dimensionId)
+            if (generation != netLevel.IngestGeneration() || pkt.dimension != worldState.dimensionId)
                 return;
             chunkPipeline.loadOrder.Synchronize(generation);
             if (resumed) {
@@ -128,12 +128,12 @@ namespace perlin {
                 chunkPipeline.changes.erase({pkt.x, pkt.z});
                 context.target = netLevel.CaptureChunkWriteTarget(pkt.x, pkt.z);
                 {
-                    std::lock_guard lock(reqMutex);
-                    seenColumns.insert({pkt.x, pkt.z});
+                    std::lock_guard lock(loadProgress.reqMutex);
+                    loadProgress.seenColumns.insert({pkt.x, pkt.z});
                 }
-                chunksReceived++;
-                statLevelChunks++;
-                lastColumnMs = static_cast<int64_t>(Level::NowMs());
+                loadProgress.chunksReceived++;
+                loadProgress.statLevelChunks++;
+                loadProgress.lastColumnMs = static_cast<int64_t>(Level::NowMs());
             }
         }
         static int logged = 0;
@@ -166,7 +166,7 @@ namespace perlin {
                 if (!ChunkContextCurrent(context, false))
                     return;
                 {
-                    std::lock_guard lock(reqMutex);
+                    std::lock_guard lock(loadProgress.reqMutex);
                     ColumnInfo& c = chunkPipeline.columns[ChunkPos{pkt.x, pkt.z}];
                     c.dim = pkt.dimension;
                     c.firstSubY = dim.MinSubChunk();
@@ -228,7 +228,7 @@ namespace perlin {
                 if (netLevel.SetPreparedSubChunk(pkt.x, pkt.z, result.chunk.absY,
                                                  std::move(result.chunk.storage), context.target)) {
                     chunkPipeline.loadOrder.RecordSectionWrite(context.order, result.chunk.absY);
-                    statSubChunksApplied++;
+                    loadProgress.statSubChunksApplied++;
                 }
             }
             if (left > 0)
@@ -241,7 +241,7 @@ namespace perlin {
             ApplyBiomeColumn(pkt.x, pkt.z, pkt.payload);
             const int slots = RequestSlots(pkt, dim.slots);
             {
-                std::lock_guard lock(reqMutex);
+                std::lock_guard lock(loadProgress.reqMutex);
                 ColumnInfo& c = chunkPipeline.columns[ChunkPos{pkt.x, pkt.z}];
                 c.dim = pkt.dimension;
                 c.firstSubY = dim.MinSubChunk();
@@ -291,7 +291,7 @@ namespace perlin {
     }
 
     void GameSession::ApplyBiomeColumn(int cx, int cz, const std::vector<uint8_t>& payload) {
-        const DimensionInfo& dim = ChunkCodec::Dimension(dimensionId);
+        const DimensionInfo& dim = ChunkCodec::Dimension(worldState.dimensionId);
         size_t off = 0;
         int parsed = 0;
         for (int i = 0; i < dim.slots; i++) {
@@ -378,11 +378,11 @@ namespace perlin {
         const uint64_t generation = ReceivedChunkGeneration(netLevel);
         {
             std::lock_guard commitLock(chunkPipeline.commitMutex);
-            if (generation != netLevel.IngestGeneration() || pkt.dimension != dimensionId)
+            if (generation != netLevel.IngestGeneration() || pkt.dimension != worldState.dimensionId)
                 return;
             chunkPipeline.loadOrder.Synchronize(generation);
         }
-        statSubChunkReplies++;
+        loadProgress.statSubChunkReplies++;
         std::vector<SubChunkBody> bodies;
         bodies.reserve(pkt.entries.size());
         std::vector<uint64_t> missing, have;
@@ -403,7 +403,7 @@ namespace perlin {
             // this job's empty owned vector and never refers to a loop temporary.
             body.borrowed = e.payload ? &*e.payload : nullptr;
             const unsigned resultId = static_cast<unsigned>(e.result);
-            statResult[resultId < 7 ? resultId : 7]++;
+            loadProgress.statResult[resultId < 7 ? resultId : 7]++;
             {
                 static int shown = 0;
                 if (shown++ < 12)
@@ -504,7 +504,7 @@ namespace perlin {
                 continue;
             chunkPipeline.loadOrder.RecordSectionWrite(body.context.order, result.chunk.absY);
             if (!body.allAir)
-                statSubChunksApplied++;
+                loadProgress.statSubChunksApplied++;
             CompleteRequest(body.key, false);
             const auto& bytes = body.Bytes();
             if (!body.allAir && result.consumed < bytes.size())
@@ -717,7 +717,7 @@ namespace perlin {
             for (const auto& [context, dimension] : droppedColumns) {
                 const DimensionInfo info = ChunkCodec::Dimension(dimension);
                 {
-                    std::lock_guard lock(reqMutex);
+                    std::lock_guard lock(loadProgress.reqMutex);
                     ColumnInfo& column = chunkPipeline.columns[{context.order.x, context.order.z}];
                     column.dim = dimension;
                     column.firstSubY = info.MinSubChunk();

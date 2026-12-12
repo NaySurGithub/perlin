@@ -51,8 +51,8 @@ namespace perlin {
                     (info.name != "minecraft:writable_book" && info.name != "minecraft:written_book"))
                     return false;
                 state.original.editable = info.name == "minecraft:writable_book";
-                state.revision = itemSlotRevisions[state.slot];
-                state.epoch = itemStateRevision;
+                state.revision = inventoryState.itemSlotRevisions[state.slot];
+                state.epoch = inventoryState.itemStateRevision;
                 if (const auto* bytes = BookNbt(InvRawLocked(state.slot))) {
                     auto nbt = ParseItemNbt(*bytes, true);
                     if (!nbt.ok) {
@@ -133,7 +133,8 @@ namespace perlin {
             if (IsJava()) {
                 if (javaPlay.inventory.player[36 + state.slot] != state.javaBook.stack)
                     return false;
-            } else if (state.epoch != itemStateRevision || state.revision != itemSlotRevisions[state.slot] ||
+            } else if (state.epoch != inventoryState.itemStateRevision ||
+                       state.revision != inventoryState.itemSlotRevisions[state.slot] ||
                        inventory.hotbar[state.slot].name != "minecraft:writable_book")
                 return false;
         }
@@ -191,7 +192,7 @@ namespace perlin {
                 packet.type = proto::BookEditPacketType::Sign;
                 packet.title = document.title;
                 packet.author = playerName;
-                packet.xuid = onlineCreds.xuid;
+                packet.xuid = connectionState.onlineCreds.xuid;
                 ok = state.world == WorldSerial() && Send(packet);
             }
         }

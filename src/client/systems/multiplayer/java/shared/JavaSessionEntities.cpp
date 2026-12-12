@@ -84,19 +84,19 @@ namespace perlin {
         const bool known = entities.Find(eid, e);
         uint64_t flags = known ? e.flags : 0;
         const bool modern = IsJava1122();
-        const bool local = eid == runtimeId;
+        const bool local = eid == motionState.runtimeId;
         const uint64_t baseMask =
             modern ? (63ull & ~uint64_t(entity::flag::UsingItem)) | entity::flag::Gliding : 63ull;
         uint64_t touched = 0;
         if (local && modern) {
-            std::lock_guard lock(attrMutex);
-            flags = ownFlagWords[0];
+            std::lock_guard lock(playerState.attrMutex);
+            flags = playerState.ownFlagWords[0];
         }
         bool changed = false;
         for (const auto& m : metadata) {
             if (modern && m.index == java::v1122::kRocketAttachmentMetadata && m.type == 1) {
                 std::lock_guard lock(worldExtraMutex);
-                if (m.integer > 0 && uint64_t(m.integer) == runtimeId)
+                if (m.integer > 0 && uint64_t(m.integer) == motionState.runtimeId)
                     javaPlay.attachedRockets.insert(eid);
                 else
                     javaPlay.attachedRockets.erase(eid);
@@ -119,7 +119,7 @@ namespace perlin {
                     flags |= entity::flag::Gliding;
                 touched |= baseMask;
                 changed = true;
-                if (eid == runtimeId)
+                if (eid == motionState.runtimeId)
                     javaPlay.sprintState = (m.integer & 8) ? 1 : 0;
             } // EntityPlayerSP.isSprinting reads this flag.
             if (modern && m.index == java::v1122::kActiveHandMetadata && m.type == 0) {
@@ -128,16 +128,16 @@ namespace perlin {
                 touched |= entity::flag::UsingItem;
                 changed = true;
                 if (local) {
-                    const bool wasActive = serverUsingItem.exchange(active);
+                    const bool wasActive = playerState.serverUsingItem.exchange(active);
                     if (wasActive && !active)
-                        serverStoppedUsingItem = true;
+                        playerState.serverStoppedUsingItem = true;
                 } else {
                     entities.SetProperty(eid, "java_active_hand", (m.integer & 2) ? 1.f : 0.f);
                 }
             }
-            if (m.index == 1 && m.type == 1 && eid == runtimeId) {
+            if (m.index == 1 && m.type == 1 && eid == motionState.runtimeId) {
                 std::lock_guard lock(statusMutex);
-                vitals.air = std::max(0, m.integer);
+                playerState.vitals.air = std::max(0, m.integer);
             }
             if (m.index == 2 && m.type == 4 && (!e.isPlayer || !m.text.empty()))
                 entities.SetNameTag(eid, m.text);
@@ -163,9 +163,9 @@ namespace perlin {
             if (m.index == 10 && m.type == 0 && e.isPlayer)
                 entities.SetJavaSkinParts(eid, static_cast<uint8_t>(m.integer));
             if (m.index == 6 && m.type == 3 && std::isfinite(m.real)) {
-                if (eid == runtimeId) {
+                if (eid == motionState.runtimeId) {
                     std::lock_guard lock(statusMutex);
-                    vitals.health = std::max(0.f, m.real);
+                    playerState.vitals.health = std::max(0.f, m.real);
                 } else
                     entities.SetHealth(eid, m.real);
             }
@@ -215,11 +215,11 @@ namespace perlin {
             }
         }
         if (changed) {
-            if (eid == runtimeId) {
-                std::lock_guard lock(attrMutex);
+            if (eid == motionState.runtimeId) {
+                std::lock_guard lock(playerState.attrMutex);
                 const uint64_t mask = modern ? touched : 63ull;
-                ownFlagWords[0] = (ownFlagWords[0] & ~mask) | (flags & mask);
-                ownFlagWordsKnown[0] = true;
+                playerState.ownFlagWords[0] = (playerState.ownFlagWords[0] & ~mask) | (flags & mask);
+                playerState.ownFlagWordsKnown[0] = true;
             } else
                 entities.SetFlags(eid, flags);
         }

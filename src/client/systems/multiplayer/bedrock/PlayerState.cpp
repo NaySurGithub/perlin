@@ -110,87 +110,87 @@ namespace perlin {
 
     }
     void GameSession::ResetPlayerAbilities() {
-        mayFly = noClip = instabuild = isFlying = false;
-        mayMine = true;
-        flySpeed = 0.05f;
-        vFlySpeed = 1.0f;
-        walkSpeed = 0.1f;
-        ++abilitiesSeq;
+        playerState.mayFly = playerState.noClip = playerState.instabuild = playerState.isFlying = false;
+        playerState.mayMine = true;
+        playerState.flySpeed = 0.05f;
+        playerState.vFlySpeed = 1.0f;
+        playerState.walkSpeed = 0.1f;
+        ++playerState.abilitiesSeq;
     }
 
     void GameSession::ResetPlayerAttributes() {
-        std::lock_guard lock(attrMutex);
-        ownFlagWords = {};
-        ownFlagWordsKnown = {};
-        ownPlayerFlags = 0;
-        inputLocks = 0;
-        immobile = false;
-        ownAttributes.clear();
-        movementAttribute.reset();
-        movementState = {};
-        pendingAttributeUpdates.clear();
-        freezeUpdates.clear();
-        ownScale = 1.0f;
-        ownWidth = 0.6f;
-        ownHeight = 1.8f;
-        ownNameTag.clear();
-        ownSeatOffset.reset();
+        std::lock_guard lock(playerState.attrMutex);
+        playerState.ownFlagWords = {};
+        playerState.ownFlagWordsKnown = {};
+        playerState.ownPlayerFlags = 0;
+        playerState.inputLocks = 0;
+        playerState.immobile = false;
+        playerState.ownAttributes.clear();
+        playerState.movementAttribute.reset();
+        playerState.movementState = {};
+        playerState.pendingAttributeUpdates.clear();
+        playerState.freezeUpdates.clear();
+        playerState.ownScale = 1.0f;
+        playerState.ownWidth = 0.6f;
+        playerState.ownHeight = 1.8f;
+        playerState.ownNameTag.clear();
+        motionState.ownSeatOffset.reset();
     }
 
     void GameSession::ResetPlayerState() {
         ResetPlayerAbilities();
         ResetPlayerAttributes();
-        chargedItemUseReset = false;
-        serverUsingItem = false;
-        serverStoppedUsingItem = false;
-        shieldItemId = -1;
+        playerState.chargedItemUseReset = false;
+        playerState.serverUsingItem = false;
+        playerState.serverStoppedUsingItem = false;
+        connectionState.shieldItemId = -1;
         ResetServerGui();
         cameraEffects.Reset();
         {
-            std::lock_guard locatorLock(locatorMutex);
-            locatorWaypoints.clear();
-            trackedPlayerLocations.clear();
+            std::lock_guard locatorLock(serverUi.locatorMutex);
+            serverUi.locatorWaypoints.clear();
+            serverUi.trackedPlayerLocations.clear();
         }
         {
-            std::lock_guard lock(worldMutex);
-            screenAnimation = {};
+            std::lock_guard lock(worldState.settingsMutex);
+            worldState.screenAnimation = {};
         }
         std::lock_guard lock(statusMutex);
-        ++itemStateRevision;
-        itemSlotRevisions.fill(0);
-        itemCooldownRevisions.clear();
-        vitals = Vitals{};
-        activeEffects.clear();
-        itemCooldowns.Clear();
-        itemCooldownDefinitions.clear();
-        pendingEffectUpdates.clear();
-        serverMotions.clear();
-        pendingMovementEffects.clear();
+        ++inventoryState.itemStateRevision;
+        inventoryState.itemSlotRevisions.fill(0);
+        inventoryState.itemCooldownRevisions.clear();
+        playerState.vitals = Vitals{};
+        playerState.activeEffects.clear();
+        inventoryState.itemCooldowns.Clear();
+        inventoryState.itemCooldownDefinitions.clear();
+        playerState.pendingEffectUpdates.clear();
+        motionState.serverMotions.clear();
+        playerState.pendingMovementEffects.clear();
         inventory = InventoryView{};
         ResetContainerStateLocked();
-        for (ItemV4& raw : inventoryRaw)
+        for (ItemV4& raw : inventoryState.inventoryRaw)
             raw = ItemV4{};
-        for (ItemV4& raw : extraRaw)
+        for (ItemV4& raw : inventoryState.extraRaw)
             raw = ItemV4{};
         ForgetInventoryRequestsLocked(false);
-        ridingUid = 0;
-        immobile = false;
-        recipes.clear();
-        recipeUnlocks.Clear();
+        motionState.ridingUid = 0;
+        playerState.immobile = false;
+        inventoryState.recipes.clear();
+        inventoryState.recipeUnlocks.Clear();
         creative.groups.clear();
         creative.items.clear();
         ++creative.version;
-        creativeRaw.clear();
-        craftedRecipe = -1;
-        titleText = TitleText{};
+        inventoryState.creativeRaw.clear();
+        inventoryState.craftedRecipe = -1;
+        serverUi.titleText = TitleText{};
     }
 
     GameSession::Vitals GameSession::GetVitals() const {
         std::lock_guard lock(statusMutex);
-        Vitals current = vitals;
+        Vitals current = playerState.vitals;
         current.regeneration = current.hungerEffect = current.poison = current.wither = false;
         const uint64_t now = LastAuthTick();
-        for (const ActiveEffect& effect : activeEffects) {
+        for (const ActiveEffect& effect : playerState.activeEffects) {
             if (physics::bds::StatusEffectTicksAt(effect.duration, effect.appliedTick, now) == 0)
                 continue;
             switch (effect.id) {
@@ -220,7 +220,7 @@ namespace perlin {
 
     void GameSession::TickItemCooldowns() {
         std::lock_guard lock(statusMutex);
-        itemCooldowns.Tick();
+        inventoryState.itemCooldowns.Tick();
         for (auto it = javaPlay.cooldowns1122.begin(); it != javaPlay.cooldowns1122.end();) {
             if (--it->second <= 0)
                 it = javaPlay.cooldowns1122.erase(it);
@@ -237,17 +237,20 @@ namespace perlin {
                     return ticks;
             return 0;
         }
-        const auto it = itemCooldownDefinitions.find(itemName);
-        return it == itemCooldownDefinitions.end() ? 0 : itemCooldowns.Remaining(it->second.category);
+        const auto it = inventoryState.itemCooldownDefinitions.find(itemName);
+        return it == inventoryState.itemCooldownDefinitions.end()
+                   ? 0
+                   : inventoryState.itemCooldowns.Remaining(it->second.category);
     }
 
     bool GameSession::ItemUseOnCooldown(std::string_view itemName) const {
         if (IsJava1122())
             return ItemCooldownTicks(itemName) > 0;
         std::lock_guard lock(statusMutex);
-        const auto it = itemCooldownDefinitions.find(itemName);
-        return it != itemCooldownDefinitions.end() && it->second.type == itemcooldown::Type::Use &&
-               itemCooldowns.Active(it->second.category);
+        const auto it = inventoryState.itemCooldownDefinitions.find(itemName);
+        return it != inventoryState.itemCooldownDefinitions.end() &&
+               it->second.type == itemcooldown::Type::Use &&
+               inventoryState.itemCooldowns.Active(it->second.category);
     }
 
     bool GameSession::HeldItemUseOnCooldown() const {
@@ -260,7 +263,8 @@ namespace perlin {
             return false;
         std::lock_guard lock(statusMutex);
         const int selected = std::clamp(inventory.selected, 0, 8);
-        const ItemV4& item = useOffhand ? extraRaw[kInvOffhand - kInvArmor0] : inventoryRaw[selected];
+        const ItemV4& item = useOffhand ? inventoryState.extraRaw[kInvOffhand - kInvArmor0]
+                                        : inventoryState.inventoryRaw[selected];
         return ItemOnCooldownLocked(item, itemcooldown::Type::Use);
     }
 
@@ -268,7 +272,7 @@ namespace perlin {
         std::lock_guard lock(statusMutex);
         const auto& item =
             useOffhand ? inventory.offhand : inventory.hotbar[std::clamp(inventory.selected, 0, 8)];
-        return IsChargedCrossbow(item, itemNames);
+        return IsChargedCrossbow(item, inventoryState.itemNames);
     }
 
     bool GameSession::CanStartUsingHeldItem(bool inWaterOrRain) const {
@@ -278,10 +282,11 @@ namespace perlin {
         if (item.Empty())
             return false;
         if (item.name == "minecraft:crossbow")
-            return !IsChargedCrossbow(item, itemNames);
+            return !IsChargedCrossbow(item, inventoryState.itemNames);
         if (item.name != "minecraft:trident")
             return true;
-        const ItemV4& raw = useOffhand ? extraRaw[kInvOffhand - kInvArmor0] : inventoryRaw[selected];
+        const ItemV4& raw = useOffhand ? inventoryState.extraRaw[kInvOffhand - kInvArmor0]
+                                       : inventoryState.inventoryRaw[selected];
         const auto* nbt = bedrock::actions::NbtOf(raw);
         if (!nbt)
             return true;
@@ -311,7 +316,8 @@ namespace perlin {
                     return level;
             return 0;
         }
-        const ItemV4& raw = useOffhand ? extraRaw[kInvOffhand - kInvArmor0] : inventoryRaw[selected];
+        const ItemV4& raw = useOffhand ? inventoryState.extraRaw[kInvOffhand - kInvArmor0]
+                                       : inventoryState.inventoryRaw[selected];
         if (raw.networkId == 0 || raw.count == 0)
             return 0;
         const auto* nbt = bedrock::actions::NbtOf(raw);
@@ -329,26 +335,26 @@ namespace perlin {
                                            std::optional<itemcooldown::Type> action) const {
         if (item.networkId == 0 || item.count == 0)
             return false;
-        const auto name = itemNames.find(item.networkId);
-        if (name == itemNames.end())
+        const auto name = inventoryState.itemNames.find(item.networkId);
+        if (name == inventoryState.itemNames.end())
             return false;
-        const auto definition = itemCooldownDefinitions.find(name->second);
-        return definition != itemCooldownDefinitions.end() &&
+        const auto definition = inventoryState.itemCooldownDefinitions.find(name->second);
+        return definition != inventoryState.itemCooldownDefinitions.end() &&
                (!action || definition->second.type == *action) &&
-               itemCooldowns.Active(definition->second.category);
+               inventoryState.itemCooldowns.Active(definition->second.category);
     }
 
     std::vector<GameSession::ServerMovementEffect> GameSession::TakeMovementEffects() {
         std::lock_guard lock(statusMutex);
         std::vector<ServerMovementEffect> effects;
-        effects.swap(pendingMovementEffects);
+        effects.swap(playerState.pendingMovementEffects);
         return effects;
     }
 
     std::vector<GameSession::EffectUpdate> GameSession::TakeEffectUpdates() {
         std::lock_guard lock(statusMutex);
         std::vector<EffectUpdate> updates;
-        updates.swap(pendingEffectUpdates);
+        updates.swap(playerState.pendingEffectUpdates);
         return updates;
     }
 
@@ -405,17 +411,17 @@ namespace perlin {
     }
 
     void GameSession::ApplyMovementAttribute(const PlayerAttributesEntry& entry) {
-        ApplyMovementAttribute(movementState, entry);
+        ApplyMovementAttribute(playerState.movementState, entry);
     }
 
     void GameSession::ApplyAttributeUpdate(const AttributeUpdate& update) {
-        std::lock_guard lock(attrMutex);
+        std::lock_guard lock(playerState.attrMutex);
         for (const PlayerAttributesEntry& entry : update.attributes) {
             if (!IsMovementAttribute(entry.name))
                 continue;
-            ownAttributes[entry.name] = entry.current;
+            playerState.ownAttributes[entry.name] = entry.current;
             if (entry.name == "minecraft:movement") {
-                movementAttribute = entry;
+                playerState.movementAttribute = entry;
                 ApplyMovementAttribute(entry);
             }
         }
@@ -423,16 +429,17 @@ namespace perlin {
 
     float GameSession::PredictedMovementSpeed(bool sprinting, std::optional<float> freezeStrength,
                                               std::span<const EffectState> effects) {
-        std::lock_guard lock(attrMutex);
-        return PredictedMovementSpeed(movementState, sprinting, freezeStrength, effects);
+        std::lock_guard lock(playerState.attrMutex);
+        return PredictedMovementSpeed(playerState.movementState, sprinting, freezeStrength, effects);
     }
 
     float GameSession::PredictedMovementSpeed(bool sprinting, std::optional<float> freezeStrength,
                                               MovementAttributeState& snapshot,
                                               std::span<const EffectState> effects) {
-        std::lock_guard lock(attrMutex);
-        const float result = PredictedMovementSpeed(movementState, sprinting, freezeStrength, effects);
-        snapshot = movementState;
+        std::lock_guard lock(playerState.attrMutex);
+        const float result =
+            PredictedMovementSpeed(playerState.movementState, sprinting, freezeStrength, effects);
+        snapshot = playerState.movementState;
         return result;
     }
 
@@ -518,7 +525,7 @@ namespace perlin {
 
     GameSession::TitleText GameSession::GetTitleText() const {
         std::lock_guard lock(statusMutex);
-        return titleText.Snapshot(TitleText::Clock::now());
+        return serverUi.titleText.Snapshot(TitleText::Clock::now());
     }
 
     bool GameSession::SelectHotbarSlot(int slot) {
@@ -535,9 +542,9 @@ namespace perlin {
         {
             std::lock_guard lock(statusMutex);
             inventory.selected = slot;
-            p.item = inventoryRaw[slot];
+            p.item = inventoryState.inventoryRaw[slot];
         }
-        p.runtimeEntityId = runtimeId;
+        p.runtimeEntityId = motionState.runtimeId;
         p.slot = static_cast<uint8_t>(slot);
         p.selectedSlot = static_cast<uint8_t>(slot);
         p.windowId = WindowID::Inventory;
@@ -548,12 +555,12 @@ namespace perlin {
         if (IsJava())
             return SendJavaSwing();
         const auto now = std::chrono::steady_clock::now();
-        if (now - lastSwingAt < std::chrono::milliseconds(150))
+        if (now - motionState.lastSwingAt < std::chrono::milliseconds(150))
             return false;
-        lastSwingAt = now;
+        motionState.lastSwingAt = now;
         AnimatePacket p;
         p.actionId = AnimatePacketActionId::SwingArm;
-        p.runtimeEntityId = runtimeId;
+        p.runtimeEntityId = motionState.runtimeId;
         p.hasSwingSource = true;
         p.swingSource = source;
         p.hand = useOffhand || attackOffhand ? 1 : 0;
@@ -562,24 +569,24 @@ namespace perlin {
 
     void GameSession::InjectClientPacket(uint32_t id, const std::vector<uint8_t>& body) {
         const net::context::ScopedSettings codecScope(PacketCodecSettings());
-        if (!replayMode)
+        if (!observers.replayMode)
             return;
-        if (!replayClientReady) {
-            replayClientReady = true;
-            replayClientDispatcher.On<AnimatePacket>([this](const AnimatePacket& p) {
+        if (!observers.replayClientReady) {
+            observers.replayClientReady = true;
+            observers.replayClientDispatcher.On<AnimatePacket>([this](const AnimatePacket& p) {
                 if (p.actionId != AnimatePacketActionId::SwingArm)
                     return;
                 ReplayClientEvent e;
                 e.kind = ReplayClientEvent::Kind::Swing;
-                replayClientEvents.push_back(e);
+                observers.replayClientEvents.push_back(e);
             });
-            replayClientDispatcher.On<MobEquipmentPacket>([this](const MobEquipmentPacket& p) {
+            observers.replayClientDispatcher.On<MobEquipmentPacket>([this](const MobEquipmentPacket& p) {
                 ReplayClientEvent e;
                 e.kind = ReplayClientEvent::Kind::Hotbar;
                 e.slot = p.selectedSlot;
-                replayClientEvents.push_back(e);
+                observers.replayClientEvents.push_back(e);
             });
-            replayClientDispatcher.On<PlayerActionPacket>([this](const PlayerActionPacket& p) {
+            observers.replayClientDispatcher.On<PlayerActionPacket>([this](const PlayerActionPacket& p) {
                 ReplayClientEvent e;
                 e.kind = ReplayClientEvent::Kind::BlockAction;
                 e.action = static_cast<uint32_t>(p.action);
@@ -587,9 +594,9 @@ namespace perlin {
                 e.y = p.position.y;
                 e.z = p.position.z;
                 e.face = p.face;
-                replayClientEvents.push_back(e);
+                observers.replayClientEvents.push_back(e);
             });
-            replayClientDispatcher.On<PlayerAuthInputPacket>([this](const auto& p) {
+            observers.replayClientDispatcher.On<PlayerAuthInputPacket>([this](const auto& p) {
                 const auto each = [&](const auto& list) {
                     for (const auto& a : list) {
                         ReplayClientEvent e;
@@ -599,7 +606,7 @@ namespace perlin {
                         e.y = a.position.y;
                         e.z = a.position.z;
                         e.face = a.face;
-                        replayClientEvents.push_back(e);
+                        observers.replayClientEvents.push_back(e);
                     }
                 };
                 if constexpr (requires { p.blockAction.has_value(); }) {
@@ -610,26 +617,26 @@ namespace perlin {
                 }
             });
         }
-        replayClientDispatcher.Dispatch(id, body.data(), body.size());
+        observers.replayClientDispatcher.Dispatch(id, body.data(), body.size());
     }
 
     GameSession::ItemStackInfo GameSession::ConvertItemStack(const ItemV4& raw) {
         ItemStackInfo info;
         if (raw.networkId == 0 || raw.count == 0)
             return info;
-        auto it = itemNames.find(raw.networkId);
-        info.name = it == itemNames.end() ? std::string("minecraft:unknown") : it->second;
-        if (it == itemNames.end()) {
+        auto it = inventoryState.itemNames.find(raw.networkId);
+        info.name = it == inventoryState.itemNames.end() ? std::string("minecraft:unknown") : it->second;
+        if (it == inventoryState.itemNames.end()) {
             static std::set<int> reported;
             if (reported.insert(raw.networkId).second)
                 Log("items", "unknown network id {} (registry has {} items)", raw.networkId,
-                    itemNames.size());
+                    inventoryState.itemNames.size());
         }
         info.networkId = raw.networkId;
         info.count = raw.count;
         info.aux = static_cast<int>(raw.metadata);
         info.blockRuntimeId = raw.blockRuntimeId;
-        if (raw.blockRuntimeId != 0 && it != itemNames.end()) {
+        if (raw.blockRuntimeId != 0 && it != inventoryState.itemNames.end()) {
             auto& pal = BlockPalette::Instance();
             const uint16_t local = pal.InternRuntime(static_cast<int32_t>(raw.blockRuntimeId));
             const int32_t hash = pal.NetworkId(local);
@@ -685,24 +692,24 @@ namespace perlin {
 
 namespace perlin {
     void GameSession::ClearCrack(int x, int y, int z) {
-        std::lock_guard lock(crackMutex);
-        std::erase_if(crackStates, [&](const CrackState& c) {
+        std::lock_guard lock(blockChanges.crackMutex);
+        std::erase_if(blockChanges.crackStates, [&](const CrackState& c) {
             return c.x == x && c.y == y && c.z == z;
         });
-        lastClearedCrack[0] = x;
-        lastClearedCrack[1] = y;
-        lastClearedCrack[2] = z;
-        lastClearedAt = std::chrono::steady_clock::now();
+        blockChanges.lastClearedCrack[0] = x;
+        blockChanges.lastClearedCrack[1] = y;
+        blockChanges.lastClearedCrack[2] = z;
+        blockChanges.lastClearedAt = std::chrono::steady_clock::now();
     }
 
     std::vector<GameSession::BlockCrack> GameSession::Cracks() {
-        std::lock_guard lock(crackMutex);
+        std::lock_guard lock(blockChanges.crackMutex);
         const auto now = std::chrono::steady_clock::now();
         std::vector<BlockCrack> out;
-        for (auto it = crackStates.begin(); it != crackStates.end();) {
+        for (auto it = blockChanges.crackStates.begin(); it != blockChanges.crackStates.end();) {
             const double age = std::chrono::duration<double>(now - it->since).count();
             if (age > (it->javaBreaker ? 20.0 : 15.0)) {
-                it = crackStates.erase(it);
+                it = blockChanges.crackStates.erase(it);
                 continue;
             }
             if (it->javaBreaker) {
@@ -712,7 +719,7 @@ namespace perlin {
             }
             const double raw = it->progress + it->perSecond * age;
             if (raw > 1.25) {
-                it = crackStates.erase(it);
+                it = blockChanges.crackStates.erase(it);
                 continue;
             }
             const double progress = std::clamp(raw, 0.0, 1.0);

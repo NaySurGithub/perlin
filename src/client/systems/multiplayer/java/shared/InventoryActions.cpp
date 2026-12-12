@@ -8,7 +8,7 @@ namespace perlin {
     }
 
     void GameSession::JavaInvCreativeClone(int addr) {
-        if (gameType == 1)
+        if (playerState.gameType == 1)
             JavaClick(addr, 2, 3);
     }
 
@@ -69,7 +69,7 @@ namespace perlin {
     void GameSession::JavaInvSpread(const std::vector<int>& slots, int mode) {
         {
             std::lock_guard lock(statusMutex);
-            if (!inventoryOpen || javaPlay.closeWanted || javaPlay.awaitWindowSync ||
+            if (!inventoryState.inventoryOpen || javaPlay.closeWanted || javaPlay.awaitWindowSync ||
                 javaPlay.awaitCursorSync || java::Empty(javaPlay.inventory.cursor))
                 return;
             std::vector<int> wire;

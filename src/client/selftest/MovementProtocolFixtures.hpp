@@ -5,46 +5,46 @@
 namespace perlin {
     struct MovementProtocolTestAccess {
         static void Initialize(GameSession& session) {
-            session.initializedSent = true;
+            session.loadProgress.initializedSent = true;
         }
         static void SetUniqueId(GameSession& session, int64_t id) {
-            session.uniqueId = id;
+            session.motionState.uniqueId = id;
         }
         static void ResetPlayerState(GameSession& session) {
             session.ResetPlayerState();
         }
         static void SetAuthTick(GameSession& session, uint64_t tick) {
-            session.authTick = tick;
+            session.motionState.authTick = tick;
         }
         static void SettleColumn(GameSession& session, int x, int z) {
-            std::lock_guard lock(session.reqMutex);
-            session.seenColumns.insert({x, z});
+            std::lock_guard lock(session.loadProgress.reqMutex);
+            session.loadProgress.seenColumns.insert({x, z});
             session.chunkPipeline.colPending.erase({x, z});
         }
         static void ReplayTransport(GameSession& session, bool available) {
-            session.replayMode = available;
+            session.observers.replayMode = available;
         }
         static void Reset(GameSession& session) {
             session.ResetMovementProtocolState();
         }
         static bool HasSentPosition(const GameSession& session) {
-            return session.haveLastAuthPos;
+            return session.motionState.haveLastAuthPos;
         }
         static bool SendInitialized(GameSession& session) {
             return session.SendSetLocalPlayerAsInitialized();
         }
         static void MarkInitialSpawn(GameSession& session) {
-            session.spawnSeen = true;
-            session.startGameSeen = true;
+            session.loadProgress.spawnSeen = true;
+            session.loadProgress.startGameSeen = true;
         }
         static void FinishSpawn(GameSession& session) {
             session.FinishLoadingIfReady();
         }
         static bool RepeatedSpawn(const GameSession& session) {
-            return session.repeatSpawn;
+            return session.loadProgress.repeatSpawn;
         }
         static auto SpawnTime(const GameSession& session) {
-            return session.spawnAt;
+            return session.loadProgress.spawnAt;
         }
         static void Place(LocalPlayer& player, const physics::State& state) {
             player.state = state;

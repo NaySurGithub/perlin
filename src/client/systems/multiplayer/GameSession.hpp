@@ -1,4 +1,12 @@
 #pragma once
+#include "client/systems/multiplayer/session/InventoryState.hpp"
+#include "client/systems/multiplayer/session/LocalPlayerState.hpp"
+#include "client/systems/multiplayer/session/MovementState.hpp"
+#include "client/systems/multiplayer/session/BlockChanges.hpp"
+#include "client/systems/multiplayer/session/WorldState.hpp"
+#include "client/systems/multiplayer/session/LoadingProgress.hpp"
+#include "client/systems/multiplayer/session/PacketObservers.hpp"
+#include "client/systems/multiplayer/session/ConnectionState.hpp"
 #include "client/systems/multiplayer/java/shared/PlayState.hpp"
 #include "client/systems/multiplayer/bedrock/ChunkPipeline.hpp"
 #include "client/systems/multiplayer/session/ServerUiState.hpp"
@@ -10,59 +18,38 @@
 #include "network/java/JavaChat.hpp"
 #include "network/java/JavaMovement.hpp"
 #include "network/java/1.12.2/Java1122Wire.hpp"
-#include "network/java/1.12.2/Java1122Combat.hpp"
 #include "network/java/1.12.2/Java1122Chunks.hpp"
-#include "network/java/1.12.2/Java1122Extras.hpp"
 #include "network/java/JavaEntityMetadata.hpp"
 #include "network/java/JavaInventory.hpp"
-#include "network/java/JavaTeams.hpp"
 #include "network/java/JavaTextures.hpp"
 #include "network/java/JavaWorldEvents.hpp"
-#include "network/java/JavaPlayState.hpp"
 #include "client/systems/multiplayer/SessionPolicy.hpp"
 #include "client/systems/multiplayer/TitleTextState.hpp"
-#include "network/FriendWorld.hpp"
-#include "client/systems/model/CommandInfo.hpp"
 #include "world/level/Level.hpp"
-#include "world/level/chunk/ChunkLoadOrder.hpp"
 #include "network/bedrock/PacketDispatcher.hpp"
 #include "protocol/Packets.hpp"
 #include "client/systems/resources/SkinLoader.hpp"
 #include "client/systems/model/EntityTracker.hpp"
 #include "network/XboxAuth.hpp"
 #include "network/Transport.hpp"
-#include "network/bedrock/BatchPipeline.hpp"
-#include "network/LatencySamples.hpp"
-#include "util/ThreadPool.hpp"
 #include "util/Platform.hpp"
-#include "util/SnapshotCache.hpp"
-#include "network/bedrock/PacketCipher.hpp"
 #include "network/bedrock/PlayerConstants.hpp"
 #include "client/systems/multiplayer/MoveInput.hpp"
 #include "client/systems/multiplayer/MovementSpeedEffect.hpp"
 #include "client/systems/multiplayer/InventorySlots.hpp"
-#include "client/systems/multiplayer/InventoryTransactions.hpp"
 #include "client/systems/multiplayer/InventorySnapshots.hpp"
 #include "network/java/JavaWindows.hpp"
 #include "client/systems/multiplayer/ItemCooldowns.hpp"
-#include "client/systems/multiplayer/RecipeUnlocks.hpp"
-#include "client/systems/multiplayer/GuiDataState.hpp"
 #include "client/systems/multiplayer/DduiState.hpp"
-#include "client/systems/multiplayer/BookDocument.hpp"
 #include "client/systems/multiplayer/ModChannelQueue.hpp"
-
-using EC_KEY = struct ec_key_st;
-#include "client/systems/multiplayer/PackDownloader.hpp"
 
 #include "client/systems/model/BlockEntities.hpp"
 #include "client/systems/camera/CameraEffects.hpp"
 #include <array>
 #include <utility>
-#include <condition_variable>
 #include <deque>
 #include <optional>
 #include <atomic>
-#include <future>
 #include <iostream>
 #include <chrono>
 #include <cstdint>
@@ -70,7 +57,6 @@ using EC_KEY = struct ec_key_st;
 #include <map>
 #include <memory>
 #include <mutex>
-#include <queue>
 #include <set>
 #include <span>
 #include <string>
@@ -100,7 +86,7 @@ namespace perlin {
             Failed,
         };
 
-        using PacketHandler = std::function<void(uint32_t id, const std::vector<uint8_t>& body)>;
+        using PacketHandler = session::PacketObservers::PacketHandler;
 
         GameSession();
         explicit GameSession(BlockPalette& palette);
@@ -435,9 +421,9 @@ namespace perlin {
         std::optional<entity::LocalActor> FindLocalActor(const std::string& owner, uint64_t id) const;
         void SweepLocalActors(const std::set<std::string>& running);
         void ClearLocalActors();
-        using RecordTap = std::function<void(int dir, uint32_t id, const std::vector<uint8_t>& body)>;
+        using RecordTap = session::PacketObservers::RecordTap;
         void SetRecordTap(RecordTap t);
-        using SentTap = std::function<void(uint32_t id, const std::vector<uint8_t>& body)>;
+        using SentTap = session::PacketObservers::SentTap;
         void SetSentTap(SentTap t);
         void BeginReplayMode(const std::string& name, uint64_t localRuntimeId, int protocol);
         void AdoptWorld(GameSession& old);
@@ -738,11 +724,13 @@ namespace perlin {
         using ScoreValue = session::ServerUiState::ScoreValue;
         session::ServerUiState serverUi;
 
-        std::atomic<uint32_t> inputLocks{0};
-        std::atomic<bool> immobile{false};
-        std::atomic<bool> legacyInventory{false};
-        std::vector<proto::ItemV4> legacyDrops;
-        std::atomic<uint32_t> hiddenHud{0};
+        using ActiveEffect = session::LocalPlayerState::ActiveEffect;
+        session::LocalPlayerState playerState;
+        using PendingWindow = session::InventoryState::PendingWindow;
+        using RecipeIngredientInfo = session::InventoryState::RecipeIngredientInfo;
+        using RecipeInfo = session::InventoryState::RecipeInfo;
+        using InvSnapshot = session::InventoryState::InvSnapshot;
+        session::InventoryState inventoryState;
         net::PacketDispatcher dispatcher;
         bool SendRequestNetworkSettings();
         bool SendLogin();
@@ -771,15 +759,8 @@ namespace perlin {
         void QueueSubChunkRequests(int dim, int cx, int cz, int firstSubY, int count, bool distant = false);
         void UpdateColumnLod();
         void FillUnstreamedColumns();
-        bool clientGen = false;
-        bool flatWorld = false;
-        std::atomic<uint64_t> worldSerial{0};
-        bool hardcore = false;
-        int maxViewDistance = 32;
-        std::atomic<int> grantedRadius{0};
-        std::atomic<int64_t> lastColumnMs{0};
-        std::chrono::steady_clock::time_point lastFill;
-        uint64_t statFilled = 0;
+        session::WorldState worldState;
+        session::LoadingProgress loadProgress;
         bool PrepareSubChunk(int cx, int cz, int absSubY, const SubChunkData& sc, PreparedSubChunk& prepared);
         bool ChunkContextCurrent(const ChunkLoadContext& context, bool requireSlot) const;
         bool ChunkInputCurrent() const;
@@ -802,25 +783,11 @@ namespace perlin {
         bool ConnectWithRetry(const std::string& host, uint16_t port, bool transfer);
         bool ConnectImpl(const std::string& host, uint16_t port, const nethernet::JoinPreference& preference);
         bool FinishAuthentication();
-        session::OutdatedSide loginRejection = session::OutdatedSide::None;
+        session::ConnectionState connectionState;
         void BeginTransfer();
         void ResetForTransfer();
-        PackDownloader packs;
-        std::future<std::pair<bool, std::string>> authTask;
-        size_t packsExpected = 0;
-        std::atomic<bool> cancelled{false};
-        std::atomic<bool> transferring{false};
-        std::atomic<bool> transferRequested{false};
-        std::thread transferThread;
         bool IsTransferWorker() const;
         void UpdateBedrock();
-        std::mutex updateMutex;
-        std::string transferHost;
-        uint16_t transferPort = 0;
-        std::string lastHost;
-        uint16_t lastPort = 0;
-        mutable std::mutex disconnectMutex;
-        DisconnectInfo disconnectInfo;
         void SetDisconnectInfo(int reason, const std::string& message, bool lost);
         void SetOutdated(int who);
 
@@ -890,77 +857,21 @@ namespace perlin {
         void RefreshJavaColumnBorder(int x, int z);
         void SetJavaWorldBlock(int x, int y, int z, uint16_t state);
         void QueueSignEditor(int x, int y, int z, bool front);
-        LatencySamples receiveLatency, codecLatency, dispatchLatency, transmitLatency;
-        std::atomic<float> transportPingMs{-1.0f};
-        std::chrono::steady_clock::time_point nextTransportSample{};
         SignalingRoute signalingRoute;
         std::unique_ptr<ClientIdentity> identity;
         std::atomic<State> state{State::Disconnected};
         std::string lastError;
-        PacketHandler onPacket;
-        RecordTap recordTap;
-        SentTap sentTap;
-        std::atomic<bool> sentTapActive{false};
-        std::mutex tapMutex;
-        std::atomic<bool> tapActive{false};
-        bool replayMode = false;
-        net::PacketDispatcher replayClientDispatcher;
-        bool replayClientReady = false;
-        std::vector<ReplayClientEvent> replayClientEvents;
-        std::mutex dropMutex;
-        std::vector<uint32_t> dropped;
-        std::atomic<bool> dropActive{false};
-        std::vector<uint32_t> droppedOut;
-        std::atomic<bool> dropOutActive{false};
+        session::PacketObservers observers;
 
         Level netLevel;
         std::atomic<bool> blockNamesLearned{false};
-        std::atomic<bool> itemUseOnActive{false};
-        int itemUseDest[3] = {0, 0, 0};
-        std::atomic<bool> haveLoggedInteraction{false};
-        mutable std::mutex placeMutex;
-        PendingPlace pendingPlace;
+        using PredictedPlace = session::BlockChanges::PredictedPlace;
+        using CrackState = session::BlockChanges::CrackState;
+        using BrokenSupport = session::BlockChanges::BrokenSupport;
+        session::BlockChanges blockChanges;
         void ConfirmPlace(int x, int y, int z, int32_t runtimeId);
-        struct PredictedPlace {
-            int x = 0, y = 0, z = 0;
-            uint16_t id = 0, previous = 0;
-            std::chrono::steady_clock::time_point at;
-            uint64_t generation = 0;
-        };
-        std::mutex predictMutex;
-        std::vector<PredictedPlace> predictedPlaces;
         void ExpirePredictions();
         void NoteUnknownBlock(int32_t networkId);
-        std::atomic<bool> gotSpawn{false};
-        std::atomic<int> chunksReceived{0};
-        std::mutex reqMutex;
-        mutable std::mutex tabMutex;
-        mutable std::mutex deathMutex;
-        std::string deathCause;
-        bool deathPending = false;
-        std::vector<TabPlayer> tabPlayers;
-        std::string javaTabHeader, javaTabFooter;
-        std::map<int64_t, int> permByUid;
-        mutable std::mutex worldMutex;
-        WorldSettings world;
-        AdventureSettings adventure;
-        ScreenAnimation screenAnimation;
-        std::atomic<bool> creditsRequested{false};
-        mutable std::mutex commandMutex;
-        std::vector<ui::CommandInfo> commands;
-        uint32_t commandVersion = 0;
-        struct CrackState {
-            int x = 0, y = 0, z = 0;
-            double progress = 0.0;
-            double perSecond = 0.0;
-            std::chrono::steady_clock::time_point since;
-            std::optional<uint32_t> javaBreaker;
-            int javaStage = 0;
-        };
-        std::mutex crackMutex;
-        std::vector<CrackState> crackStates;
-        int lastClearedCrack[3] = {0, 0, 0};
-        std::chrono::steady_clock::time_point lastClearedAt;
         void ForgetColumnRequestsIf(const std::function<bool(const ChunkPos&)>& discard,
                                     bool forgetLoadOrder = true);
         void CompleteRequest(const std::tuple<int, int, int, int>& key, bool retry);
@@ -975,8 +886,6 @@ namespace perlin {
         void RetryBlobWaits();
 
         std::string playerName = "Perlin";
-        mutable std::mutex worldNameMutex;
-        std::string worldName;
         LoadedSkin skin;
         entity::EntityTracker entities;
         mutable std::mutex localActorMutex;
@@ -987,130 +896,20 @@ namespace perlin {
         std::map<uint64_t, OwnedLocalActor> localActors;
         void RecordLocalActor(uint64_t id, bool removed, const entity::LocalActor& actor = {});
         std::shared_ptr<xbox::Account> account;
-        std::shared_ptr<friendworld::Lease> friendLease;
-        xbox::Credentials onlineCreds;
-        std::string accountKey;
-        std::shared_ptr<EC_KEY> swapKey;
-        std::string playerUuid;
-        std::string serverAddress;
-        std::string gameVersion;
-        int protocolOverride = 0;
-        std::atomic<bool> joinOlderServers{true};
-        std::string versionOverride;
-        PlayerPose pose;
-        uint64_t runtimeId = 0;
-        int64_t uniqueId = 0;
-        uint64_t authTick = 0;
-        uint64_t serverTick = 0;
-        float lastAuthPos[3] = {0, 0, 0};
-        float lastAuthHead[3] = {0, 0, 0};
-        bool haveLastAuthPos = false;
+        session::MovementState motionState;
         proto::Vec3F HeadPos(const float fallback[3]) const;
-        bool pendingTeleportAck = false;
-        uint64_t pendingTeleportSerial = 0;
-        uint64_t movementInputEpoch = 0;
-        std::vector<uint32_t> pendingInputFlags;
-        std::mutex pendingInputMutex;
-        struct BrokenSupport {
-            int x, y, z;
-            std::vector<std::pair<int, uint16_t>> above;
-            std::chrono::steady_clock::time_point at;
-        };
-        std::vector<BrokenSupport> brokenSupports;
-        std::mutex supportMutex;
-        std::chrono::steady_clock::time_point lastSwingAt;
-        std::deque<BlockActionData> pendingBlockActions;
-        uint32_t blockActionGroup = 0;
-        std::deque<ServerMotion> serverMotions;
         void QueueServerMotion(ServerMotion motion);
-        mutable std::mutex attrMutex;
-        std::map<std::string, float> ownAttributes;
-        std::array<uint64_t, 2> ownFlagWords{};
-        std::array<bool, 2> ownFlagWordsKnown{};
-        std::optional<proto::PlayerAttributesEntry> movementAttribute;
-        MovementAttributeState movementState;
-        std::vector<AttributeUpdate> pendingAttributeUpdates;
-        std::vector<FreezeUpdate> freezeUpdates;
         void ApplyMovementAttribute(const proto::PlayerAttributesEntry& entry);
-        int64_t ownPlayerFlags = 0;
-        float ownScale = 1.0f, ownWidth = 0.6f, ownHeight = 1.8f;
-        int predictionSyncCountdown = -1;
-        bool flying = false;
-        std::atomic<bool> initializedSent{false};
-        bool startGameSeen = false;
-        bool spawnSeen = false;
-        bool repeatSpawn = false;
-        bool spawnPoseConfirmed = false;
-        bool spawnPlacementNeedsPose = false;
-        std::atomic<bool> spawnPlacementPending{false};
-        std::chrono::steady_clock::time_point spawnAt;
-        std::chrono::steady_clock::time_point startGameAt;
-        std::atomic<int> viewCenterChunk[2] = {0, 0};
-        int viewRadiusChunks = 0;
-        uint64_t movePacketsSent = 0;
-        std::atomic<uint64_t> correctionsReceived{0};
-        mutable std::mutex commandResultMutex;
-        CommandResult commandResult;
-        uint64_t statLevelChunks = 0, statRequestsSent = 0, statSubChunkReplies = 0, statSubChunksFailed = 0;
-        std::atomic<uint64_t> statSubChunksApplied{0};
-        std::chrono::steady_clock::time_point lastStatLog;
-        float startPos[3] = {0, 0, 0};
-        bool haveStartPos = false;
-        SeenChunkColumns seenColumns;
-        uint64_t statResult[8] = {};
         void LogChunkStats();
-        int lastBlockPos[3] = {0, 0, 0};
-        bool haveBlockPos = false;
-        int chunkRadius = 8;
-        std::atomic<int> serverProtocol{0};
-        std::atomic<int32_t> shieldItemId{-1};
         net::context::Settings PacketCodecSettings() const;
 
-        bool mayFly = false;
-        bool noClip = false;
-        bool instabuild = false;
-        bool mayMine = true;
-        std::atomic<bool> chargedItemUseReset{false};
-        std::atomic<bool> serverUsingItem{false};
-        std::atomic<bool> serverStoppedUsingItem{false};
-        std::atomic<int> gameType{0};
-        bool isFlying = false;
-        uint32_t abilitiesSeq = 0;
-        float flySpeed = 0.05f;
-        float vFlySpeed = 1.0f;
-        float walkSpeed = 0.1f;
-
-        int worldSpawn[3] = {0, 0, 0};
-        bool haveWorldSpawn = false;
-
-        mutable std::mutex timeMutex;
-        int64_t timeTotal = -1;
-        bool clockPaused = false;
-        std::atomic<bool> embeddedPaused{false}; // changes serialized by timeMutex
-        uint64_t overworldClockId = 0x63d7ede73c38f916ULL;
-        std::atomic<int> dimensionId{0};
-        std::atomic<uint32_t> hurtCounter{0};
-        float lastHealth = -1.0f;
-        std::chrono::steady_clock::time_point lastHurtAt;
         void NoteHurt();
         void NoteKnockback(float vx, float vz);
-        mutable std::mutex hurtMutex;
-        HurtSource hurtSource;
-        float knockX = 0, knockZ = 0;
-        std::chrono::steady_clock::time_point knockAt;
-        std::atomic<bool> dimAckPending{false};
-        std::chrono::steady_clock::time_point dimAckSince;
-        std::optional<uint32_t> dimLoadingId;
         void ResetWorldForDimension();
         void DropFormsForWorldChange();
         void FinishDimensionChange();
-        std::atomic<float> rainTarget{0.0f};
-        std::atomic<float> thunderTarget{0.0f};
-        std::atomic<bool> dayCycleRunning{true};
 
         session::NetworkStats networkStats;
-
-        std::chrono::steady_clock::time_point timeAt;
 
         void RegisterPlayerStateHandlers();
         void RegisterInventoryHandlers();
@@ -1125,138 +924,29 @@ namespace perlin {
         void ResetPlayerAbilities();
         void ResetPlayerAttributes();
         mutable std::mutex statusMutex;
-        mutable std::mutex locatorMutex;
-        std::vector<LocatorWaypoint> locatorWaypoints;
-        std::map<int64_t, std::optional<glm::vec3>> trackedPlayerLocations;
-        Vitals vitals;
         InventoryView inventory;
-        proto::ItemV4 inventoryRaw[36];
-        std::atomic<int64_t> ridingUid{0};
-        std::atomic<int> javaPassengerIndex{0}, javaPassengerCount{0};
-        std::atomic<bool> ridingDriver{false};
-        std::atomic<uint64_t> predictedVehicleRuntime{0};
-        std::optional<std::array<float, 3>> ownSeatOffset;
-        std::string ownNameTag;
-        std::mutex vehicleCorrectionMutex;
-        std::deque<VehicleCorrection> vehicleCorrections;
-        proto::ItemV4 extraRaw[20];
-        proto::ItemV4 horseRaw[17];
-        int horseWindow = -1;
-        proto::ItemV4 chestRaw[54];
-        // Contents a server sent for a container window before (or between) its ContainerOpen.
-        // Some servers send InventoryContent first; the open would otherwise wipe it.
-        struct PendingWindow {
-            std::map<int, proto::ItemV4> slots;
-            int size = 0;
-            std::chrono::steady_clock::time_point at;
-        };
-        std::map<int, PendingWindow> pendingWindows;
-        int chestWindow = -1;
-        bool chestJustOpened = false;
-        proto::ContainerSlotType chestSlotType = proto::ContainerSlotType::Container;
-        // Session of the open 26.70 virtual container (VirtualContainerOpen), closed with
-        // VirtualContainerClose instead of ContainerClose; set when the server asked to close it.
-        std::optional<uint64_t> virtualContainerSession;
-        bool virtualCloseRequested = false;
-        std::chrono::steady_clock::time_point invServerAt[36]{};
-        struct RecipeIngredientInfo {
-            bool empty = true;
-            std::string name, tag;
-            int meta = 0;
-        };
-        struct RecipeInfo {
-            bool shaped = false;
-            bool alwaysUnlocked = true;
-            std::string id;
-            int w = 0, h = 0;
-            std::vector<RecipeIngredientInfo> in;
-            proto::ItemV4 out;
-            ItemStackInfo outInfo;
-            uint32_t netId = 0;
-        };
-        std::vector<RecipeInfo> recipes;
-        perlin::recipes::Unlocks recipeUnlocks;
         bool RecipeBookUsesUnlocks() const;
         bool RecipeOutputUnlockedLocked(const RecipeInfo& recipe) const;
-        std::map<int32_t, std::string> invSummaries;
-        struct InvSnapshot {
-            InventoryView view;
-            proto::ItemV4 raw[36];
-            proto::ItemV4 extra[20];
-            proto::ItemV4 chest[54];
-            proto::ItemV4 horse[17];
-            uint64_t containerGeneration = 0, stateRevision = 0;
-            perlin::inventory::PredictionJournal<kInvTotal> journal;
-            const proto::ItemV4& Raw(int address) const;
-            const ItemStackInfo& Info(int address) const;
-        };
-        uint64_t invContainerGeneration = 0;
         InvSnapshot CaptureInventoryLocked() const;
         void RecordInventoryPredictionLocked(InvSnapshot& snapshot);
         void RollbackInventoryLocked(const InvSnapshot& snapshot);
         void ForgetInventoryRequestsLocked(bool rollback);
-        std::map<int32_t, InvSnapshot> invSnapshots;
-        // Authoritative write generations distinguish even byte-identical
-        // corrections from unrelated slot/category updates during a send.
-        uint64_t itemStateRevision = 0;
-        std::array<uint64_t, kInvTotal> itemSlotRevisions{};
-        std::map<std::string, uint64_t, std::less<>> itemCooldownRevisions;
         bool BuildLegacyInventoryLocked(const InvSnapshot& before, proto::InventoryTransactionPacket& packet);
         int WearableSwapSlotLocked(int heldAddress, bool creative);
-        int craftedRecipe = -1;
-        std::atomic_flag invPumping = ATOMIC_FLAG_INIT;
-        std::deque<std::function<bool(proto::ItemStackRequest&)>> invQueue;
-        bool invCloseWanted = false;
-        std::map<int32_t, std::chrono::steady_clock::time_point> invInFlight;
         void InvRecomputeOutputLocked();
         ItemStackInfo& InvInfoLocked(int addr);
         proto::ItemV4& InvRawLocked(int addr);
         void InvEnqueue(std::function<bool(proto::ItemStackRequest&)> op);
         bool SendCloseNow();
         void ResetContainerStateLocked();
-        struct ActiveEffect {
-            int id = 0;
-            int amplifier = 0;
-            int32_t duration = 0;
-            uint64_t appliedTick = 0;
-            bool ambient = false, particles = true;
-        };
-        std::vector<ActiveEffect> activeEffects;
-        std::vector<EffectUpdate> pendingEffectUpdates;
-        std::vector<ServerMovementEffect> pendingMovementEffects;
-        bool inventoryOpen = false, serverClosedInventory = false, workbenchOpen = false,
-             workbenchJustOpened = false;
-        bool horseJustOpened = false;
-        int inventoryWindow = 0;
-        proto::WindowType inventoryWindowType = proto::WindowType::Inventory;
-        proto::WindowType serverCloseWindowType = proto::WindowType::None;
-        std::atomic<int64_t> ownInventoryAskedAt{0};
-        static constexpr int32_t kFirstStackRequestId = -3;
-        int32_t nextStackRequestId = kFirstStackRequestId;
         bool SendDropRequest(int slot, int count);
-        std::map<int, std::string> itemNames;
-        std::map<std::string, itemcooldown::Definition, std::less<>> itemCooldownDefinitions;
-        itemcooldown::State itemCooldowns;
         bool ItemOnCooldownLocked(const proto::ItemV4& item,
                                   std::optional<itemcooldown::Type> action = std::nullopt) const;
         CreativeCatalog creative;
-        std::map<uint32_t, proto::ItemV4> creativeRaw;
-        std::map<uint64_t, proto::ItemV4> droppedRaw;
-        TitleText titleText;
         void PushChat(const std::string& line);
         void PushJavaChat(java::RichChat line);
-        std::mutex chatMutex;
-        std::vector<java::RichChat> chatInbox;
         void PushSound(SoundRequest request);
-        std::mutex soundMutex;
-        std::vector<SoundRequest> soundInbox;
-        std::mutex particleMutex;
-        std::vector<ParticleEvent> particleInbox;
         void PushParticle(ParticleEvent event);
-
-        bool cacheStatusSent = false;
-        bool packsCompletedSent = false;
-        std::atomic<int> lastRequestedChunkRadius{0};
     };
 
 }

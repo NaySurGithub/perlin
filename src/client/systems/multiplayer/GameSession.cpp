@@ -24,27 +24,27 @@ namespace perlin {
     }
 
     void GameSession::SetDisconnectInfo(int reason, const std::string& message, bool lost) {
-        std::lock_guard<std::mutex> lk(disconnectMutex);
-        if (disconnectInfo.happened && !lost)
+        std::lock_guard<std::mutex> lk(connectionState.disconnectMutex);
+        if (connectionState.disconnectInfo.happened && !lost)
             return;
-        disconnectInfo.happened = true;
-        disconnectInfo.reason = reason;
-        disconnectInfo.message = message;
-        disconnectInfo.connectionLost = lost;
+        connectionState.disconnectInfo.happened = true;
+        connectionState.disconnectInfo.reason = reason;
+        connectionState.disconnectInfo.message = message;
+        connectionState.disconnectInfo.connectionLost = lost;
     }
 
     void GameSession::Retire() {
         CancelConnect();
         Disconnect();
-        if (authTask.valid())
-            authTask.wait();
+        if (connectionState.authTask.valid())
+            connectionState.authTask.wait();
         StopChunkWorker();
     }
 
     void GameSession::Disconnect() {
-        transferRequested = false;
-        if (transferThread.joinable() && !IsTransferWorker())
-            transferThread.join();
+        connectionState.transferRequested = false;
+        if (connectionState.transferThread.joinable() && !IsTransferWorker())
+            connectionState.transferThread.join();
         state = State::Disconnected;
         if (JavaTransport())
             JavaTransport()->Close();
@@ -55,27 +55,28 @@ namespace perlin {
             scriptMessages.Clear();
         }
         entities.ClearServerAnimations();
-        cacheStatusSent = false;
-        packsCompletedSent = false;
-        lastRequestedChunkRadius = 0;
+        loadProgress.cacheStatusSent = false;
+        loadProgress.packsCompletedSent = false;
+        loadProgress.lastRequestedChunkRadius = 0;
         SetEmbeddedPaused(false);
     }
 
     bool GameSession::CanUpdate() const {
-        return !Cancelled() && (!transferring.load(std::memory_order_acquire) || IsTransferWorker());
+        return !Cancelled() &&
+               (!connectionState.transferring.load(std::memory_order_acquire) || IsTransferWorker());
     }
 
     void GameSession::Update() {
         if (!CanUpdate())
             return;
-        std::lock_guard lock(updateMutex);
+        std::lock_guard lock(connectionState.updateMutex);
         if (!CanUpdate())
             return;
         if (IsJava()) {
             UpdateJava();
             return;
         }
-        if (transferRequested && !transferring && !IsTransferWorker()) {
+        if (connectionState.transferRequested && !connectionState.transferring && !IsTransferWorker()) {
             BeginTransfer();
             return;
         }

@@ -105,7 +105,7 @@ namespace perlin {
             if (javaPlay.inventory.kind != java::WindowKind::Anvil || slot != 2)
                 return true;
             const int cost = javaPlay.inventory.property[0];
-            return (instabuild || vitals.level >= cost) && cost > 0 &&
+            return (playerState.instabuild || playerState.vitals.level >= cost) && cost > 0 &&
                    !java::Empty(javaPlay.inventory.container[2]);
         };
         javaPlay.inventory.pickupHook = [this](int slot, const java::Slot&) {
@@ -113,8 +113,9 @@ namespace perlin {
             if (javaPlay.inventory.kind == java::WindowKind::Anvil && slot == 2) {
                 // ContainerRepair's output slot: the level cost, then both inputs (the material
                 // count is only known to the server, which resends slot 1).
-                if (!instabuild)
-                    vitals.level = std::max(0, vitals.level - javaPlay.inventory.property[0]);
+                if (!playerState.instabuild)
+                    playerState.vitals.level =
+                        std::max(0, playerState.vitals.level - javaPlay.inventory.property[0]);
                 c[0] = {};
                 c[1] = {};
                 javaPlay.inventory.property[0] = 0;
@@ -197,11 +198,12 @@ namespace perlin {
         const auto& inv = javaPlay.inventory;
         v.kind = static_cast<int>(inv.kind);
         std::copy(std::begin(inv.property), std::end(inv.property), v.property.begin());
-        v.xpLevel = vitals.level;
-        v.creative = instabuild;
+        v.xpLevel = playerState.vitals.level;
+        v.creative = playerState.instabuild;
         if (inv.kind == java::WindowKind::Enchanting)
             for (int k = 0; k < 3; ++k)
-                v.enchantOk[static_cast<size_t>(k)] = java::CanEnchant(inv, k, vitals.level, instabuild);
+                v.enchantOk[static_cast<size_t>(k)] =
+                    java::CanEnchant(inv, k, playerState.vitals.level, playerState.instabuild);
         if (inv.kind == java::WindowKind::Anvil) {
             v.anvilText = javaPlay.anvil.text;
             v.anvilEnabled = javaPlay.anvil.enabled;
@@ -236,7 +238,7 @@ namespace perlin {
     // GuiEnchantment.mouseClicked: ContainerEnchantment.enchantItem, then C11.
     void GameSession::JavaEnchant(int option) {
         std::lock_guard lock(statusMutex);
-        if (!java::CanEnchant(javaPlay.inventory, option, vitals.level, instabuild))
+        if (!java::CanEnchant(javaPlay.inventory, option, playerState.vitals.level, playerState.instabuild))
             return;
         java::Writer p;
         p.U8(javaPlay.inventory.window);
@@ -393,7 +395,7 @@ namespace perlin {
             if (same)
                 continue;
             seen = now;
-            if (gameType == 1)
+            if (playerState.gameType == 1)
                 SendJavaCreativeSlotRaw(i, now);
         }
     }
@@ -405,12 +407,12 @@ namespace perlin {
     }
     // PlayerControllerMP.sendPacketDropItem.
     void GameSession::JavaCreativeDropLocked(const java::Slot& stack) {
-        if (gameType == 1 && !java::Empty(stack))
+        if (playerState.gameType == 1 && !java::Empty(stack))
             SendJavaCreativeSlotRaw(-1, stack);
     }
     void GameSession::JavaCreativeOpened() {
         std::lock_guard lock(statusMutex);
-        if (gameType != 1)
+        if (playerState.gameType != 1)
             return;
         JavaCreativeSyncLocked(); // onCraftGuiOpened
     }
@@ -419,7 +421,7 @@ namespace perlin {
     // 4 player container slot of the inventory tab (0..44), 5 the destroy slot.
     void GameSession::JavaCreativeClick(int tab, int target, int index, int button, int clickType) {
         std::lock_guard lock(statusMutex);
-        if (gameType != 1)
+        if (playerState.gameType != 1)
             return;
         const bool inventoryTab = tab == 11;
         const bool shift = clickType == 1;
@@ -577,7 +579,7 @@ namespace perlin {
     }
     // CommandBlockLogic.tryOpenEditCommandBlock for a block (GuiCommandBlock).
     void GameSession::JavaOpenCommandBlock(int x, int y, int z) {
-        if (!instabuild)
+        if (!playerState.instabuild)
             return;
         java::CommandBlockEdit e;
         e.x = x;
@@ -599,7 +601,7 @@ namespace perlin {
         JavaShowCommandBlock(std::move(e));
     }
     void GameSession::JavaOpenCommandMinecart(uint64_t eid) {
-        if (!instabuild)
+        if (!playerState.instabuild)
             return;
         java::CommandBlockEdit e;
         e.minecart = true;
@@ -697,7 +699,7 @@ namespace perlin {
                 status(2);
             return;
         }
-        const std::string key = LowerAscii(serverAddress);
+        const std::string key = LowerAscii(connectionState.serverAddress);
         const json::Value modes = LoadModes();
         const auto* mode = modes.Find(key);
         const std::string m = mode && mode->IsString() ? mode->string : "prompt";
@@ -923,7 +925,8 @@ namespace perlin {
             const std::string& url = f.actions[0];
             const std::string& hash = f.actions[1];
             json::Value modes = LoadModes();
-            modes.Set(LowerAscii(serverAddress), json::Value(answer.boolean ? "enabled" : "disabled"));
+            modes.Set(LowerAscii(connectionState.serverAddress),
+                      json::Value(answer.boolean ? "enabled" : "disabled"));
             { std::ofstream(ModesFile()) << modes.Dump(2); }
             java::Writer p;
             p.String(hash);

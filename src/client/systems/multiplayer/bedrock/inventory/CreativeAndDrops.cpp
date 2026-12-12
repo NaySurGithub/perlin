@@ -57,8 +57,8 @@ namespace perlin {
             const auto found = std::ranges::find_if(creative.items, [&](const CreativeItem& c) {
                 return c.entryId == entry;
             });
-            const auto rawIt = creativeRaw.find(entry);
-            if (found == creative.items.end() || rawIt == creativeRaw.end())
+            const auto rawIt = inventoryState.creativeRaw.find(entry);
+            if (found == creative.items.end() || rawIt == inventoryState.creativeRaw.end())
                 return false;
             auto& dst = InvInfoLocked(addr);
             ItemStackInfo out = found->info;
@@ -75,13 +75,13 @@ namespace perlin {
             craft.timesCrafted = 1;
             r.actions.push_back(craft);
             inventory.output = out;
-            extraRaw[kInvOutput - 36] = raw;
-            extraRaw[kInvOutput - 36].stackId = r.requestId;
-            extraRaw[kInvOutput - 36].hasStackId = true;
+            inventoryState.extraRaw[kInvOutput - 36] = raw;
+            inventoryState.extraRaw[kInvOutput - 36].stackId = r.requestId;
+            inventoryState.extraRaw[kInvOutput - 36].hasStackId = true;
             const int room = out.count - dst.count;
             const bool moved = room > 0 && mover.Move(kInvOutput, addr, room);
             inventory.output = ItemStackInfo{};
-            extraRaw[kInvOutput - 36] = ItemV4{};
+            inventoryState.extraRaw[kInvOutput - 36] = ItemV4{};
             return moved;
         });
     }
@@ -91,8 +91,8 @@ namespace perlin {
             const auto found = std::ranges::find_if(creative.items, [&](const CreativeItem& c) {
                 return c.entryId == entryId;
             });
-            const auto rawIt = creativeRaw.find(entryId);
-            if (found == creative.items.end() || rawIt == creativeRaw.end())
+            const auto rawIt = inventoryState.creativeRaw.find(entryId);
+            if (found == creative.items.end() || rawIt == inventoryState.creativeRaw.end())
                 return false;
             ItemStackInfo out = found->info;
             out.count = mode == 1 ? 1 : MaxStack(out.name);
@@ -110,9 +110,9 @@ namespace perlin {
             craft.timesCrafted = 1;
             r.actions.push_back(craft);
             inventory.output = out;
-            extraRaw[kInvOutput - 36] = raw;
-            extraRaw[kInvOutput - 36].stackId = r.requestId;
-            extraRaw[kInvOutput - 36].hasStackId = true;
+            inventoryState.extraRaw[kInvOutput - 36] = raw;
+            inventoryState.extraRaw[kInvOutput - 36].stackId = r.requestId;
+            inventoryState.extraRaw[kInvOutput - 36].hasStackId = true;
             bool ok = true;
             if (mode == 2) {
                 ok = mover.QuickMove(kInvOutput, {{0, 8}, {9, 35}});
@@ -120,7 +120,7 @@ namespace perlin {
                 ok = mover.Move(kInvOutput, kInvCursor, out.count);
             }
             inventory.output = ItemStackInfo{};
-            extraRaw[kInvOutput - 36] = ItemV4{};
+            inventoryState.extraRaw[kInvOutput - 36] = ItemV4{};
             return ok;
         });
     }
@@ -155,10 +155,10 @@ namespace perlin {
             a.count = static_cast<uint8_t>(whole ? std::min(C.count, 255) : 1);
             StackAddress(a.source, kInvCursor, raw);
             r.actions.push_back(a);
-            if (legacyInventory) {
+            if (inventoryState.legacyInventory) {
                 ItemV4 dropped = raw;
                 dropped.count = static_cast<decltype(dropped.count)>(a.count);
-                legacyDrops.push_back(std::move(dropped));
+                inventoryState.legacyDrops.push_back(std::move(dropped));
             }
             C.count -= a.count;
             raw.count = static_cast<uint16_t>(raw.count - a.count);
@@ -190,10 +190,10 @@ namespace perlin {
             action.randomly = false;
             StackAddress(action.source, slot, raw);
             r.actions.push_back(action);
-            if (legacyInventory) {
+            if (inventoryState.legacyInventory) {
                 ItemV4 dropped = raw;
                 dropped.count = action.count;
-                legacyDrops.push_back(std::move(dropped));
+                inventoryState.legacyDrops.push_back(std::move(dropped));
             }
             shown.count -= action.count;
             raw.count = static_cast<uint16_t>(raw.count - action.count);
@@ -248,8 +248,8 @@ namespace perlin {
 namespace perlin {
     bool GameSession::TakeHorseOpened() {
         std::lock_guard lock(statusMutex);
-        const bool v = horseJustOpened;
-        horseJustOpened = false;
+        const bool v = inventoryState.horseJustOpened;
+        inventoryState.horseJustOpened = false;
         return v;
     }
 

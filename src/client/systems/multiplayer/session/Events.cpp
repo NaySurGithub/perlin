@@ -53,12 +53,12 @@ namespace perlin {
     using namespace batchcodec;
 
     void GameSession::RecordLocalActor(uint64_t id, bool removed, const entity::LocalActor& actor) {
-        if (!tapActive.load(std::memory_order_acquire))
+        if (!observers.tapActive.load(std::memory_order_acquire))
             return;
         const auto data = entity::EncodeLocalActor(id, removed, actor);
-        std::lock_guard lock(tapMutex);
-        if (recordTap)
-            recordTap(0, entity::kLocalActorRecord, data);
+        std::lock_guard lock(observers.tapMutex);
+        if (observers.recordTap)
+            observers.recordTap(0, entity::kLocalActorRecord, data);
     }
 
     void GameSession::InjectIncoming(uint32_t id, const std::vector<uint8_t>& body) {
@@ -165,46 +165,46 @@ namespace perlin {
     }
 
     void GameSession::PushChat(const std::string& line) {
-        std::lock_guard lock(chatMutex);
-        if (chatInbox.size() < 256)
-            chatInbox.push_back({line, {}});
+        std::lock_guard lock(serverUi.chatMutex);
+        if (serverUi.chatInbox.size() < 256)
+            serverUi.chatInbox.push_back({line, {}});
     }
 
     void GameSession::PushSound(SoundRequest request) {
-        std::lock_guard lock(soundMutex);
-        if (soundInbox.size() < 256)
-            soundInbox.push_back(std::move(request));
+        std::lock_guard lock(serverUi.soundMutex);
+        if (serverUi.soundInbox.size() < 256)
+            serverUi.soundInbox.push_back(std::move(request));
     }
 
     std::vector<GameSession::SoundRequest> GameSession::TakeSounds() {
-        std::lock_guard lock(soundMutex);
+        std::lock_guard lock(serverUi.soundMutex);
         std::vector<SoundRequest> out;
-        out.swap(soundInbox);
+        out.swap(serverUi.soundInbox);
         return out;
     }
 
     void GameSession::PushParticle(ParticleEvent event) {
-        std::lock_guard lock(particleMutex);
-        if (particleInbox.size() < 512)
-            particleInbox.push_back(std::move(event));
+        std::lock_guard lock(serverUi.particleMutex);
+        if (serverUi.particleInbox.size() < 512)
+            serverUi.particleInbox.push_back(std::move(event));
     }
 
     std::vector<GameSession::ParticleEvent> GameSession::TakeParticles() {
-        std::lock_guard lock(particleMutex);
+        std::lock_guard lock(serverUi.particleMutex);
         std::vector<ParticleEvent> out;
-        out.swap(particleInbox);
+        out.swap(serverUi.particleInbox);
         return out;
     }
 
     void GameSession::PushJavaChat(java::RichChat line) {
-        std::lock_guard lock(chatMutex);
-        if (chatInbox.size() < 256)
-            chatInbox.push_back(std::move(line));
+        std::lock_guard lock(serverUi.chatMutex);
+        if (serverUi.chatInbox.size() < 256)
+            serverUi.chatInbox.push_back(std::move(line));
     }
     std::vector<java::RichChat> GameSession::TakeChat() {
-        std::lock_guard lock(chatMutex);
+        std::lock_guard lock(serverUi.chatMutex);
         std::vector<java::RichChat> out;
-        out.swap(chatInbox);
+        out.swap(serverUi.chatInbox);
         return out;
     }
 
@@ -284,7 +284,7 @@ namespace perlin {
             return false;
         proto::PlayerSkinPacket p;
         std::string hex;
-        for (char c : playerUuid)
+        for (char c : connectionState.playerUuid)
             if (c != '-')
                 hex += c;
         for (size_t i = 0; i < 16 && i * 2 + 1 < hex.size(); i++)
@@ -322,60 +322,66 @@ namespace perlin {
     }
 
     void GameSession::NoteTime(int64_t v) {
-        std::lock_guard<std::mutex> lk(timeMutex);
-        timeTotal = v >= 0 ? v : ((v % 24000) + 24000) % 24000;
-        timeAt = SimClock::Now();
+        std::lock_guard<std::mutex> lk(worldState.timeMutex);
+        worldState.timeTotal = v >= 0 ? v : ((v % 24000) + 24000) % 24000;
+        worldState.timeAt = SimClock::Now();
     }
 
     void GameSession::NoteClock(int64_t time, bool paused) {
-        std::lock_guard<std::mutex> lk(timeMutex);
-        timeTotal = time;
-        clockPaused = paused;
-        timeAt = SimClock::Now();
+        std::lock_guard<std::mutex> lk(worldState.timeMutex);
+        worldState.timeTotal = time;
+        worldState.clockPaused = paused;
+        worldState.timeAt = SimClock::Now();
     }
 
     void GameSession::SetEmbeddedPaused(bool paused) {
-        std::lock_guard<std::mutex> lk(timeMutex);
-        if (embeddedPaused == paused)
+        std::lock_guard<std::mutex> lk(worldState.timeMutex);
+        if (worldState.embeddedPaused == paused)
             return;
         const auto now = SimClock::Now();
-        if (timeTotal >= 0 && dayCycleRunning && !clockPaused && !embeddedPaused &&
-            timeAt.time_since_epoch().count() != 0)
-            timeTotal += std::chrono::duration_cast<std::chrono::milliseconds>(now - timeAt).count() / 50;
-        timeAt = now;
-        embeddedPaused = paused;
+        if (worldState.timeTotal >= 0 && worldState.dayCycleRunning && !worldState.clockPaused &&
+            !worldState.embeddedPaused && worldState.timeAt.time_since_epoch().count() != 0)
+            worldState.timeTotal +=
+                std::chrono::duration_cast<std::chrono::milliseconds>(now - worldState.timeAt).count() / 50;
+        worldState.timeAt = now;
+        worldState.embeddedPaused = paused;
     }
 
     void GameSession::SetDayCycle(bool running) {
-        std::lock_guard<std::mutex> lk(timeMutex);
+        std::lock_guard<std::mutex> lk(worldState.timeMutex);
         const auto now = SimClock::Now();
-        if (timeTotal >= 0 && dayCycleRunning && !clockPaused && !embeddedPaused &&
-            timeAt.time_since_epoch().count() != 0)
-            timeTotal += std::chrono::duration_cast<std::chrono::milliseconds>(now - timeAt).count() / 50;
-        timeAt = now;
-        dayCycleRunning = running;
+        if (worldState.timeTotal >= 0 && worldState.dayCycleRunning && !worldState.clockPaused &&
+            !worldState.embeddedPaused && worldState.timeAt.time_since_epoch().count() != 0)
+            worldState.timeTotal +=
+                std::chrono::duration_cast<std::chrono::milliseconds>(now - worldState.timeAt).count() / 50;
+        worldState.timeAt = now;
+        worldState.dayCycleRunning = running;
     }
 
     bool GameSession::GetWorldTicks(double& outTicks) const {
-        std::lock_guard<std::mutex> lk(timeMutex);
-        if (timeTotal < 0)
+        std::lock_guard<std::mutex> lk(worldState.timeMutex);
+        if (worldState.timeTotal < 0)
             return false;
         double advance = 0.0;
-        if (dayCycleRunning && !clockPaused && !embeddedPaused && timeAt.time_since_epoch().count() != 0)
-            advance = std::chrono::duration<double, std::milli>(SimClock::Now() - timeAt).count() / 50.0;
-        outTicks = static_cast<double>(timeTotal) + advance;
+        if (worldState.dayCycleRunning && !worldState.clockPaused && !worldState.embeddedPaused &&
+            worldState.timeAt.time_since_epoch().count() != 0)
+            advance =
+                std::chrono::duration<double, std::milli>(SimClock::Now() - worldState.timeAt).count() / 50.0;
+        outTicks = static_cast<double>(worldState.timeTotal) + advance;
         return true;
     }
 
     bool GameSession::GetWorldTime(int64_t& outDay, int& outTicksOfDay) const {
-        std::lock_guard<std::mutex> lk(timeMutex);
-        if (timeTotal < 0)
+        std::lock_guard<std::mutex> lk(worldState.timeMutex);
+        if (worldState.timeTotal < 0)
             return false;
         int64_t adv =
-            dayCycleRunning && !clockPaused && !embeddedPaused
-                ? std::chrono::duration_cast<std::chrono::milliseconds>(SimClock::Now() - timeAt).count() / 50
+            worldState.dayCycleRunning && !worldState.clockPaused && !worldState.embeddedPaused
+                ? std::chrono::duration_cast<std::chrono::milliseconds>(SimClock::Now() - worldState.timeAt)
+                          .count() /
+                      50
                 : 0;
-        int64_t total = timeTotal + adv;
+        int64_t total = worldState.timeTotal + adv;
         outDay = total / 24000;
         outTicksOfDay = static_cast<int>(total % 24000);
         return true;

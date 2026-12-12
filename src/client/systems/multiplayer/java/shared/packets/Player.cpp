@@ -54,36 +54,36 @@ namespace perlin {
             // GameType.getByID(mode & ~8): unknown ids are Survival.
             const int baseMode = mode & ~8;
             const int joinType = baseMode == 3 ? 6 : (baseMode >= 0 && baseMode <= 2 ? baseMode : 0);
-            runtimeId = eid;
-            uniqueId = eid;
-            hardcore = (mode & 8) != 0;
-            isFlying = false;
+            motionState.runtimeId = eid;
+            motionState.uniqueId = eid;
+            worldState.hardcore = (mode & 8) != 0;
+            playerState.isFlying = false;
             JavaApplyGameType(joinType);
             javaPlay.skyLight = dim == 0;
             javaPlay.wireDimension = dim;
-            dimensionId = Dimension(dim);
-            flatWorld = type == "flat";
-            ridingUid = 0;
-            ridingDriver = false;
-            javaPassengerIndex = javaPassengerCount = 0;
+            worldState.dimensionId = Dimension(dim);
+            worldState.flatWorld = type == "flat";
+            motionState.ridingUid = 0;
+            motionState.ridingDriver = false;
+            motionState.javaPassengerIndex = motionState.javaPassengerCount = 0;
             javaPlay.cameraEntity = 0;
             {
-                std::lock_guard lock(worldMutex);
-                world.known = true;
-                world.difficulty = difficulty;
-                world.worldGameMode = gameType;
+                std::lock_guard lock(worldState.settingsMutex);
+                worldState.settings.known = true;
+                worldState.settings.difficulty = difficulty;
+                worldState.settings.worldGameMode = playerState.gameType;
             }
             playerName = JavaTransport()->Username();
-            playerUuid = java::CanonicalUuid(JavaTransport()->UUID());
-            entities.SetSelf(runtimeId, playerUuid);
+            connectionState.playerUuid = java::CanonicalUuid(JavaTransport()->UUID());
+            entities.SetSelf(motionState.runtimeId, connectionState.playerUuid);
             {
-                std::lock_guard lock(tabMutex);
+                std::lock_guard lock(serverUi.tabMutex);
                 auto textures = javaPlay.ownTextures.value_or(java::Textures{});
                 if (!javaPlay.ownTextures)
-                    textures.slim = java::DefaultSlim(playerUuid);
-                QueueJavaSkin(playerUuid, textures);
+                    textures.slim = java::DefaultSlim(connectionState.playerUuid);
+                QueueJavaSkin(connectionState.playerUuid, textures);
             }
-            worldSerial = NextJavaWorld();
+            worldState.serial = NextJavaWorld();
             javaPlay.joined = true;
             JavaSendClientSettings();
             java::Writer brand;
@@ -98,14 +98,14 @@ namespace perlin {
             if (in.ok) {
                 if (where == 2) {
                     std::lock_guard lock(statusMutex);
-                    titleText.SetAction(text.text, TitleText::Clock::now());
+                    serverUi.titleText.SetAction(text.text, TitleText::Clock::now());
                 } else
                     PushJavaChat(std::move(text));
             }
             return in.ok;
         }
         case 0x03: {
-            serverTick = in.U64();
+            motionState.serverTick = in.U64();
             auto ticks = static_cast<int64_t>(in.U64());
             if (in.ok) {
                 NoteTime(ticks == INT64_MIN ? 0 : std::abs(ticks));
@@ -117,10 +117,10 @@ namespace perlin {
             int x, y, z;
             in.Position(x, y, z);
             if (in.ok) {
-                worldSpawn[0] = x;
-                worldSpawn[1] = y;
-                worldSpawn[2] = z;
-                haveWorldSpawn = true;
+                worldState.spawn[0] = x;
+                worldState.spawn[1] = y;
+                worldState.spawn[2] = z;
+                worldState.haveWorldSpawn = true;
             }
             return in.ok;
         }
@@ -136,15 +136,15 @@ namespace perlin {
                 saturation = 0;
             {
                 std::lock_guard lock(statusMutex);
-                vitals.health = health;
-                vitals.hunger = float(hunger);
-                vitals.saturation = saturation;
-                vitals.known = true;
+                playerState.vitals.health = health;
+                playerState.vitals.hunger = float(hunger);
+                playerState.vitals.saturation = saturation;
+                playerState.vitals.known = true;
             }
             if (health <= 0) {
-                std::lock_guard lock(deathMutex);
-                deathCause = "";
-                deathPending = true;
+                std::lock_guard lock(playerState.deathMutex);
+                playerState.deathCause = "";
+                playerState.deathPending = true;
             }
             return true;
         }
@@ -158,12 +158,12 @@ namespace perlin {
             const bool dimensionChanged = javaPlay.wireDimension != dim;
             Log("java", "respawn dimension {} -> {} (reload={})", javaPlay.wireDimension, dim,
                 dimensionChanged);
-            initializedSent = false;
-            gotSpawn = false;
-            haveStartPos = false;
+            loadProgress.initializedSent = false;
+            loadProgress.gotSpawn = false;
+            loadProgress.haveStartPos = false;
             {
-                std::lock_guard lock(crackMutex);
-                crackStates.clear();
+                std::lock_guard lock(blockChanges.crackMutex);
+                blockChanges.crackStates.clear();
             }
             DropFormsForWorldChange();
             ResetJavaPlayExtras(false);
@@ -173,21 +173,21 @@ namespace perlin {
                 netLevel.Clear();
                 blockEntities.Clear();
                 entities.Clear();
-                entities.SetSelf(runtimeId, playerUuid);
-                haveWorldSpawn = false;
+                entities.SetSelf(motionState.runtimeId, connectionState.playerUuid);
+                worldState.haveWorldSpawn = false;
                 for (const auto& [uuid, texture] : javaPlay.skinRequests) {
                     if (auto cached = javaPlay.skinCache.find(SkinCacheKey(texture));
                         cached != javaPlay.skinCache.end())
                         entities.SetSkin(uuid, cached->second);
                 }
             }
-            serverMotions.clear();
+            motionState.serverMotions.clear();
             // Minecraft.setDimensionAndSpawnPlayer creates a new EntityPlayerSP: empty inventory,
             // hotbar slot 0, a new player container, default attributes and no vehicle. The
             // controller (and the hotbar slot it last reported) is kept.
             {
                 std::lock_guard lock(statusMutex);
-                const bool wasOpen = inventoryOpen || javaPlay.inventory.window;
+                const bool wasOpen = inventoryState.inventoryOpen || javaPlay.inventory.window;
                 ResetJavaWindowLocked();
                 javaPlay.inventory.ResetPlayer();
                 javaPlay.creativeSnapshot = {};
@@ -195,49 +195,50 @@ namespace perlin {
                 javaPlay.slotViewCache = {};
                 SyncJavaInventoryLocked();
                 javaPlay.serverClosed = wasOpen;
-                activeEffects.clear();
+                playerState.activeEffects.clear();
                 javaPlay.cooldowns1122.clear();
-                vitals.maxHealth = 20;
+                playerState.vitals.maxHealth = 20;
             }
             {
-                std::lock_guard lock(attrMutex);
-                ownAttributes["minecraft:movement"] = 0.1f;
+                std::lock_guard lock(playerState.attrMutex);
+                playerState.ownAttributes["minecraft:movement"] = 0.1f;
                 javaPlay.movementAttribute = {};
                 javaPlay.attackCooldown = {};
-                ownFlagWords[0] &= ~(uint64_t(entity::flag::Gliding) | uint64_t(entity::flag::UsingItem));
-                serverUsingItem = false;
-                serverStoppedUsingItem = false;
+                playerState.ownFlagWords[0] &=
+                    ~(uint64_t(entity::flag::Gliding) | uint64_t(entity::flag::UsingItem));
+                playerState.serverUsingItem = false;
+                playerState.serverStoppedUsingItem = false;
             }
             javaPlay.sprintState = -1;
-            ridingUid = 0;
-            ridingDriver = false;
-            javaPassengerIndex = javaPassengerCount = 0;
+            motionState.ridingUid = 0;
+            motionState.ridingDriver = false;
+            motionState.javaPassengerIndex = motionState.javaPassengerCount = 0;
             javaPlay.cameraEntity = 0;
-            SetJavaSleeping(runtimeId, false);
-            pose = {};
+            SetJavaSleeping(motionState.runtimeId, false);
+            motionState.pose = {};
             javaSession->ResetMovement();
             javaPlay.position = {};
             javaPlay.sentSprint = javaPlay.sentSneak = false;
             javaPlay.skyLight = dim == 0;
             javaPlay.wireDimension = dim;
-            dimensionId = Dimension(dim);
-            flatWorld = type == "flat";
-            isFlying = false;
+            worldState.dimensionId = Dimension(dim);
+            worldState.flatWorld = type == "flat";
+            playerState.isFlying = false;
             JavaApplyGameType(mode == 3 ? 6 : (mode <= 2 ? static_cast<int>(mode) : 0));
-            worldSerial = NextJavaWorld();
+            worldState.serial = NextJavaWorld();
             {
-                std::lock_guard lock(worldMutex);
-                world.difficulty = difficulty;
-                world.worldGameMode = gameType;
+                std::lock_guard lock(worldState.settingsMutex);
+                worldState.settings.difficulty = difficulty;
+                worldState.settings.worldGameMode = playerState.gameType;
             }
             {
-                std::lock_guard lock(deathMutex);
-                deathPending = false;
+                std::lock_guard lock(playerState.deathMutex);
+                playerState.deathPending = false;
             }
             return true;
         }
         case 0x08: { // NetHandlerPlayClient.handlePlayerPosLook (relative to the current client pose).
-            java::PositionLook previous{javaPlay.position, pose.yaw, pose.pitch, 0};
+            java::PositionLook previous{javaPlay.position, motionState.pose.yaw, motionState.pose.pitch, 0};
             java::session::Correction correction;
             if (!javaPlay.joined || !javaSession->ReadCorrection(in, previous, correction))
                 return false;
@@ -245,14 +246,15 @@ namespace perlin {
             const auto [x, y, z] = next.position;
             // Entity.setPositionAndRotation stores yaw % 360 and pitch % 360 (Java float remainder).
             const float yaw = std::fmod(next.yaw, 360.0f), pitch = std::fmod(next.pitch, 360.0f);
-            const bool initial = !pose.known;
+            const bool initial = !motionState.pose.known;
             javaPlay.position = next.position;
-            pose = {float(x), float(y), float(z), yaw, pitch, yaw, pose.onGround, true};
+            motionState.pose = {float(x), float(y), float(z), yaw, pitch, yaw, motionState.pose.onGround,
+                                true};
             if (initial) {
-                startPos[0] = float(x);
-                startPos[1] = float(y);
-                startPos[2] = float(z);
-                haveStartPos = true;
+                loadProgress.startPos[0] = float(x);
+                loadProgress.startPos[1] = float(y);
+                loadProgress.startPos[2] = float(z);
+                loadProgress.haveStartPos = true;
             }
             ServerMotion motion;
             motion.poseChanged = true;
@@ -271,12 +273,12 @@ namespace perlin {
             correction.pose.pitch = pitch;
             if (!javaSession->SendCorrection(correction))
                 return false;
-            gotSpawn = true;
-            initializedSent = true;
+            loadProgress.gotSpawn = true;
+            loadProgress.initializedSent = true;
             state = State::InGame;
             if (initial)
                 Log("java", "initial position acknowledged in dimension {} ({} columns received)",
-                    javaPlay.wireDimension, chunksReceived.load());
+                    javaPlay.wireDimension, loadProgress.chunksReceived.load());
             return true;
         }
         case 0x09: {

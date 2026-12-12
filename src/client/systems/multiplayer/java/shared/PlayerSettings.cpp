@@ -42,8 +42,8 @@ namespace perlin {
     }
 
     void GameSession::JavaAdjustFlySpeed(float delta) {
-        flySpeed = std::clamp(flySpeed + delta, 0.0f, 0.2f);
-        ++abilitiesSeq;
+        playerState.flySpeed = std::clamp(playerState.flySpeed + delta, 0.0f, 0.2f);
+        ++playerState.abilitiesSeq;
     }
 
     int GameSession::TakeJavaSprintState() {
@@ -51,12 +51,12 @@ namespace perlin {
     }
 
     float GameSession::JavaMovementSpeed() const {
-        std::lock_guard lock(attrMutex);
+        std::lock_guard lock(playerState.attrMutex);
         return javaPlay.movementAttribute.Speed();
     }
 
     void GameSession::SetJavaSprintingAttribute(bool sprint) {
-        std::lock_guard lock(attrMutex);
+        std::lock_guard lock(playerState.attrMutex);
         javaPlay.movementAttribute.SetSprinting(sprint);
     }
 

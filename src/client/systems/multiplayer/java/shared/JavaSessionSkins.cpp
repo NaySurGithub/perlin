@@ -18,11 +18,11 @@ namespace perlin {
                                       const std::shared_ptr<const entity::SkinData>& data) {
         if (!data)
             return;
-        for (auto& p : tabPlayers)
+        for (auto& p : serverUi.tabPlayers)
             if (p.uuid == uuid)
                 p.skin = data;
         entities.SetSkin(uuid, data);
-        if (uuid == playerUuid && !javaPlay.localAppearance && !data->skinRgba.empty()) {
+        if (uuid == connectionState.playerUuid && !javaPlay.localAppearance && !data->skinRgba.empty()) {
             LoadedSkin loaded;
             loaded.skinWidth = data->skinWidth;
             loaded.skinHeight = data->skinHeight;
@@ -67,7 +67,7 @@ namespace perlin {
             return req.uuid == uuid;
         });
         if (javaPlay.skinQueue.size() < 512) {
-            if (uuid == playerUuid)
+            if (uuid == connectionState.playerUuid)
                 javaPlay.skinQueue.push_front({uuid, textures});
             else
                 javaPlay.skinQueue.push_back({uuid, textures});
@@ -84,7 +84,7 @@ namespace perlin {
             it = javaPlay.skinJobs.erase(it);
             if (!result)
                 continue;
-            std::lock_guard lock(tabMutex);
+            std::lock_guard lock(serverUi.tabMutex);
             auto current = javaPlay.skinRequests.find(request.uuid);
             if (current == javaPlay.skinRequests.end() || current->second != request.textures)
                 continue;
@@ -101,7 +101,7 @@ namespace perlin {
                 continue;
             if (auto cached = javaPlay.skinCache.find(SkinCacheKey(request.textures));
                 cached != javaPlay.skinCache.end()) {
-                std::lock_guard lock(tabMutex);
+                std::lock_guard lock(serverUi.tabMutex);
                 PublishJavaSkin(request.uuid, cached->second);
                 continue;
             }

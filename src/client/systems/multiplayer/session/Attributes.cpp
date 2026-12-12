@@ -2,22 +2,22 @@
 
 namespace perlin {
     float GameSession::MovementSpeedAttribute() const {
-        std::lock_guard lock(attrMutex);
-        const auto it = ownAttributes.find("minecraft:movement");
-        return it == ownAttributes.end() ? 0.1f : it->second;
+        std::lock_guard lock(playerState.attrMutex);
+        const auto it = playerState.ownAttributes.find("minecraft:movement");
+        return it == playerState.ownAttributes.end() ? 0.1f : it->second;
     }
 
     GameSession::MovementAttributeState GameSession::CaptureMovementAttribute() const {
-        std::lock_guard lock(attrMutex);
-        return movementState;
+        std::lock_guard lock(playerState.attrMutex);
+        return playerState.movementState;
     }
 
     std::array<bool, 4> GameSession::MovementAttributePresence() const {
-        std::lock_guard lock(attrMutex);
-        return {ownAttributes.contains("minecraft:movement"),
-                ownAttributes.contains("minecraft:underwater_movement"),
-                ownAttributes.contains("minecraft:lava_movement"),
-                ownAttributes.contains("minecraft:air_drag_modifier")};
+        std::lock_guard lock(playerState.attrMutex);
+        return {playerState.ownAttributes.contains("minecraft:movement"),
+                playerState.ownAttributes.contains("minecraft:underwater_movement"),
+                playerState.ownAttributes.contains("minecraft:lava_movement"),
+                playerState.ownAttributes.contains("minecraft:air_drag_modifier")};
     }
 
     bool GameSession::IsMovementAttribute(std::string_view name) {
@@ -26,79 +26,79 @@ namespace perlin {
     }
 
     std::vector<GameSession::AttributeUpdate> GameSession::TakeAttributeUpdates() {
-        std::lock_guard lock(attrMutex);
+        std::lock_guard lock(playerState.attrMutex);
         std::vector<AttributeUpdate> updates;
-        updates.swap(pendingAttributeUpdates);
+        updates.swap(playerState.pendingAttributeUpdates);
         return updates;
     }
 
     std::vector<GameSession::FreezeUpdate> GameSession::TakeFreezeUpdates() {
-        std::lock_guard lock(attrMutex);
+        std::lock_guard lock(playerState.attrMutex);
         std::vector<FreezeUpdate> updates;
-        updates.swap(freezeUpdates);
+        updates.swap(playerState.freezeUpdates);
         return updates;
     }
 
     std::optional<proto::PlayerAttributesEntry> GameSession::MovementAttribute() const {
-        std::lock_guard lock(attrMutex);
-        return movementAttribute;
+        std::lock_guard lock(playerState.attrMutex);
+        return playerState.movementAttribute;
     }
 
     bool GameSession::ServerSprinting() const {
-        std::lock_guard lock(attrMutex);
-        return (ownFlagWords[0] & proto::FlagsMetadataFlags1::Sprinting) != 0;
+        std::lock_guard lock(playerState.attrMutex);
+        return (playerState.ownFlagWords[0] & proto::FlagsMetadataFlags1::Sprinting) != 0;
     }
 
     bool GameSession::ServerSwimming() const {
-        std::lock_guard lock(attrMutex);
-        return (ownFlagWords[0] & proto::FlagsMetadataFlags1::Swimming) != 0;
+        std::lock_guard lock(playerState.attrMutex);
+        return (playerState.ownFlagWords[0] & proto::FlagsMetadataFlags1::Swimming) != 0;
     }
 
     std::array<float, 2> GameSession::ActorSize() const {
-        std::lock_guard lock(attrMutex);
-        return {ownWidth * ownScale, ownHeight * ownScale};
+        std::lock_guard lock(playerState.attrMutex);
+        return {playerState.ownWidth * playerState.ownScale, playerState.ownHeight * playerState.ownScale};
     }
 
     float GameSession::OwnScale() const {
-        std::lock_guard lock(attrMutex);
-        return ownScale;
+        std::lock_guard lock(playerState.attrMutex);
+        return playerState.ownScale;
     }
 
     float GameSession::UnderwaterMovementSpeedAttribute() const {
-        std::lock_guard lock(attrMutex);
-        const auto it = ownAttributes.find("minecraft:underwater_movement");
-        return it == ownAttributes.end() ? 0.02f : it->second;
+        std::lock_guard lock(playerState.attrMutex);
+        const auto it = playerState.ownAttributes.find("minecraft:underwater_movement");
+        return it == playerState.ownAttributes.end() ? 0.02f : it->second;
     }
 
     float GameSession::LavaMovementSpeedAttribute() const {
-        std::lock_guard lock(attrMutex);
-        const auto it = ownAttributes.find("minecraft:lava_movement");
-        return it == ownAttributes.end() ? 0.02f : it->second;
+        std::lock_guard lock(playerState.attrMutex);
+        const auto it = playerState.ownAttributes.find("minecraft:lava_movement");
+        return it == playerState.ownAttributes.end() ? 0.02f : it->second;
     }
 
     std::optional<float> GameSession::AirDragAttribute() const {
-        std::lock_guard lock(attrMutex);
-        const auto it = ownAttributes.find("minecraft:air_drag_modifier");
-        return it == ownAttributes.end() ? std::nullopt : std::optional<float>(it->second);
+        std::lock_guard lock(playerState.attrMutex);
+        const auto it = playerState.ownAttributes.find("minecraft:air_drag_modifier");
+        return it == playerState.ownAttributes.end() ? std::nullopt : std::optional<float>(it->second);
     }
 
     void GameSession::ArmPredictionSync() {
-        if (predictionSyncCountdown < 0)
-            predictionSyncCountdown = 200;
+        if (playerState.predictionSyncCountdown < 0)
+            playerState.predictionSyncCountdown = 200;
     }
 
     bool GameSession::Initialized() const {
-        return initializedSent && !spawnPlacementPending.load();
+        return loadProgress.initializedSent && !loadProgress.spawnPlacementPending.load();
     }
 
     void GameSession::NoteBrokenSupport(int x, int y, int z, std::vector<std::pair<int, uint16_t>> above) {
-        std::lock_guard lock(supportMutex);
-        brokenSupports.push_back({x, y, z, std::move(above), std::chrono::steady_clock::now()});
+        std::lock_guard lock(blockChanges.supportMutex);
+        blockChanges.brokenSupports.push_back({x, y, z, std::move(above), std::chrono::steady_clock::now()});
     }
 
     void GameSession::QueueInputFlag(uint32_t flag) {
-        std::lock_guard lock(pendingInputMutex);
-        pendingInputFlags.push_back(flag);
+        std::lock_guard lock(motionState.pendingInputMutex);
+        motionState.pendingInputFlags.push_back(flag);
     }
 
     std::vector<GameSession::ScriptMessage> GameSession::TakeScriptMessages() {
@@ -107,7 +107,7 @@ namespace perlin {
     }
 
     float GameSession::TransportPingMs() const {
-        return transportPingMs.load(std::memory_order_relaxed);
+        return networkStats.transportPingMs.load(std::memory_order_relaxed);
     }
 
     uint64_t GameSession::PacketsSent() const {
@@ -125,8 +125,8 @@ namespace perlin {
     std::vector<std::string> GameSession::ItemNameList() {
         std::lock_guard<std::mutex> lk(statusMutex);
         std::vector<std::string> out;
-        out.reserve(itemNames.size());
-        for (const auto& [id, name] : itemNames)
+        out.reserve(inventoryState.itemNames.size());
+        for (const auto& [id, name] : inventoryState.itemNames)
             out.push_back(name);
         return out;
     }

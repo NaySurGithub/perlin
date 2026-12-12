@@ -42,22 +42,23 @@ namespace perlin {
         javaPlay.skinQueue.clear();
         javaPlay.skinCache.clear();
         {
-            std::lock_guard lock(crackMutex);
-            crackStates.clear();
+            std::lock_guard lock(blockChanges.crackMutex);
+            blockChanges.crackStates.clear();
         }
         {
-            std::lock_guard lock(tabMutex);
-            tabPlayers.clear();
-            javaTabHeader.clear();
-            javaTabFooter.clear();
+            std::lock_guard lock(serverUi.tabMutex);
+            serverUi.tabPlayers.clear();
+            serverUi.javaTabHeader.clear();
+            serverUi.javaTabFooter.clear();
         }
         {
-            std::lock_guard lock(attrMutex);
+            std::lock_guard lock(playerState.attrMutex);
             javaPlay.movementAttribute = {};
             javaPlay.attackCooldown = {};
-            ownFlagWords[0] &= ~(uint64_t(entity::flag::Gliding) | uint64_t(entity::flag::UsingItem));
-            serverUsingItem = false;
-            serverStoppedUsingItem = false;
+            playerState.ownFlagWords[0] &=
+                ~(uint64_t(entity::flag::Gliding) | uint64_t(entity::flag::UsingItem));
+            playerState.serverUsingItem = false;
+            playerState.serverStoppedUsingItem = false;
         }
         javaPlay.sprintState = -1;
         javaPlay.blocksKnown.fill(false);
@@ -70,9 +71,9 @@ namespace perlin {
         javaPlay.sentHeldSlot = 0;
         javaPlay.sentViewDistance = -1;
         javaPlay.invulnerable = false;
-        ridingUid = 0;
-        ridingDriver = false;
-        javaPassengerIndex = javaPassengerCount = 0;
+        motionState.ridingUid = 0;
+        motionState.ridingDriver = false;
+        motionState.javaPassengerIndex = motionState.javaPassengerCount = 0;
         {
             std::lock_guard lock(worldExtraMutex);
             javaPlay.lookBlock.reset();
@@ -110,7 +111,7 @@ namespace perlin {
 
     void GameSession::ResetJavaPlayExtras(bool newConnection) {
         javaPlay.cameraEntity = 0;
-        SetJavaSleeping(runtimeId, false);
+        SetJavaSleeping(motionState.runtimeId, false);
         for (const auto& [eid, at] : javaPlay.lightning)
             entities.RemoveRuntime(eid);
         javaPlay.lightning.clear();
@@ -127,14 +128,14 @@ namespace perlin {
         }
     }
     void GameSession::SetJavaSleeping(uint64_t eid, bool asleep) {
-        if (eid == runtimeId) {
-            std::lock_guard lock(attrMutex);
+        if (eid == motionState.runtimeId) {
+            std::lock_guard lock(playerState.attrMutex);
             const auto flag = proto::FlagsMetadataFlags2::Sleeping;
             if (asleep)
-                ownFlagWords[1] |= flag;
+                playerState.ownFlagWords[1] |= flag;
             else
-                ownFlagWords[1] &= ~static_cast<uint64_t>(flag);
-            ownFlagWordsKnown[1] = true;
+                playerState.ownFlagWords[1] &= ~static_cast<uint64_t>(flag);
+            playerState.ownFlagWordsKnown[1] = true;
         }
         entities.SetSleeping(eid, asleep, true);
     }
@@ -142,7 +143,7 @@ namespace perlin {
         if (!IsJava())
             return SendPlayerAction(6, 0, 0, 0, 0);
         java::Writer p;
-        p.Var(static_cast<uint32_t>(runtimeId));
+        p.Var(static_cast<uint32_t>(motionState.runtimeId));
         p.Var(2);
         p.Var(0);
         return SendJava(0x0b, p);
@@ -184,20 +185,20 @@ namespace perlin {
     }
     // PlayerCapabilities follow the game type (WorldSettings.GameType.configurePlayerCapabilities).
     void GameSession::JavaApplyGameType(int type) {
-        gameType = type;
+        playerState.gameType = type;
         ApplyGameTypeAbilities(type);
         if (type == 1) {
             javaPlay.invulnerable = true;
         } else if (type == 6) {
-            mayFly = true;
-            isFlying = true;
-            noClip = true;
-            instabuild = false;
+            playerState.mayFly = true;
+            playerState.isFlying = true;
+            playerState.noClip = true;
+            playerState.instabuild = false;
             javaPlay.invulnerable = true;
         } else {
             javaPlay.invulnerable = false;
         }
-        ++abilitiesSeq;
+        ++playerState.abilitiesSeq;
     }
 
 }

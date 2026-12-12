@@ -127,13 +127,14 @@ namespace perlin {
             java::BlockBreakAnimation animation;
             if (!java::ReadBreakAnimation(in, animation))
                 return false;
-            if (animation.entity == runtimeId)
+            if (animation.entity == motionState.runtimeId)
                 return true;
-            std::lock_guard lock(crackMutex);
-            std::erase_if(crackStates, [&](const CrackState& c) {
+            std::lock_guard lock(blockChanges.crackMutex);
+            std::erase_if(blockChanges.crackStates, [&](const CrackState& c) {
                 return c.javaBreaker == animation.entity;
             });
-            if (!animation.Clear() && animation.y >= 0 && animation.y < 256 && crackStates.size() < 1024) {
+            if (!animation.Clear() && animation.y >= 0 && animation.y < 256 &&
+                blockChanges.crackStates.size() < 1024) {
                 CrackState c{};
                 c.x = animation.x;
                 c.y = animation.y;
@@ -141,7 +142,7 @@ namespace perlin {
                 c.javaBreaker = animation.entity;
                 c.javaStage = animation.stage;
                 c.since = std::chrono::steady_clock::now();
-                crackStates.push_back(c);
+                blockChanges.crackStates.push_back(c);
             }
             return true;
         }
@@ -376,15 +377,15 @@ namespace perlin {
             if (reason == 0)
                 PushJavaChat(java::ReadRichChat(R"({"translate":"tile.bed.notValid"})"));
             else if (reason == 1)
-                rainTarget = 1;
+                worldState.rainTarget = 1;
             else if (reason == 2)
-                rainTarget = 0; // 1: WorldInfo.setRaining(true), 2: false
+                worldState.rainTarget = 0; // 1: WorldInfo.setRaining(true), 2: false
             else if (reason == 3) {
                 const int m = std::isfinite(value) ? static_cast<int>(std::floor(value + 0.5f)) : 0;
                 JavaApplyGameType(m == 3 ? 6 : (m >= 0 && m <= 2 ? m : 0));
             } // MathHelper.floor_float(f + 0.5F)
             else if (reason == 4)
-                creditsRequested = true; // GuiWinGame; C16 PERFORM_RESPAWN when it closes.
+                worldState.creditsRequested = true; // GuiWinGame; C16 PERFORM_RESPAWN when it closes.
             else if (reason == 6) {
                 SoundRequest r;
                 r.name = "random.successful_hit";
@@ -396,9 +397,9 @@ namespace perlin {
                 r.serverInitiated = true;
                 PushSound(std::move(r));
             } else if (reason == 7 && std::isfinite(value))
-                rainTarget = std::clamp(value, 0.f, 1.f);
+                worldState.rainTarget = std::clamp(value, 0.f, 1.f);
             else if (reason == 8 && std::isfinite(value))
-                thunderTarget = std::clamp(value, 0.f, 1.f);
+                worldState.thunderTarget = std::clamp(value, 0.f, 1.f);
             else if (reason == 10) {
                 SoundRequest r;
                 r.name = "mob.guardian.curse";

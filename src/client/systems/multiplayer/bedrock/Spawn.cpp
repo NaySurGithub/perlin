@@ -76,41 +76,44 @@ namespace perlin {
     void GameSession::FinishLoadingIfReady() {
         const auto now = std::chrono::steady_clock::now();
         const auto current = GetPose();
-        const bool initialRemoteSpawn = spawnSeen && !repeatSpawn && !dimAckPending && bedrockSession.net &&
+        const bool initialRemoteSpawn = loadProgress.spawnSeen && !loadProgress.repeatSpawn &&
+                                        !worldState.dimAckPending && bedrockSession.net &&
                                         !bedrockSession.net->IsLocalLoopback() &&
-                                        now - spawnAt >= std::chrono::seconds(1);
+                                        now - loadProgress.spawnAt >= std::chrono::seconds(1);
         const auto ready = session::SelectSpawnTerrain(
-            current.x, current.z, current.known, initialRemoteSpawn && !spawnPoseConfirmed,
-            viewCenterChunk[0], viewCenterChunk[1], viewRadiusChunks, [&](int cx, int cz) {
+            current.x, current.z, current.known, initialRemoteSpawn && !loadProgress.spawnPoseConfirmed,
+            loadProgress.viewCenterChunk[0], loadProgress.viewCenterChunk[1], loadProgress.viewRadiusChunks,
+            [&](int cx, int cz) {
                 return ColumnSettled(cx, cz) && netLevel.ColumnReady(cx, cz);
             });
         const bool waitingForTerrain = ready == session::SpawnTerrain::Wait;
         // Some proxies send PlayerSpawn and wait for its ACK before sending any terrain.
-        if (waitingForTerrain && !session::CanAcknowledgeSpawnBeforeTerrain(
-                                     initialRemoteSpawn, current.known, ChunksReceived(), viewRadiusChunks))
+        if (waitingForTerrain &&
+            !session::CanAcknowledgeSpawnBeforeTerrain(initialRemoteSpawn, current.known, ChunksReceived(),
+                                                       loadProgress.viewRadiusChunks))
             return;
         // Some older proxies omit PlayerSpawn; tolerate that only after terrain actually exists.
-        if (!spawnSeen && now - startGameAt <= std::chrono::seconds(8))
+        if (!loadProgress.spawnSeen && now - loadProgress.startGameAt <= std::chrono::seconds(8))
             return;
         // The initial StartGame starts a loading screen. A subsequent
         // PlayerSpawn on the same connection does not necessarily do so.
-        if (!repeatSpawn)
+        if (!loadProgress.repeatSpawn)
             SendLoadingScreen(false);
         const bool publisher = ready == session::SpawnTerrain::Publisher;
         // The ACK carries only the runtime ID. A publisher fallback also needs
         // authoritative placement before the collision footprint can be checked.
-        spawnPlacementNeedsPose = publisher;
-        spawnPlacementPending = publisher || waitingForTerrain;
+        loadProgress.spawnPlacementNeedsPose = publisher;
+        loadProgress.spawnPlacementPending = publisher || waitingForTerrain;
         if (SendSetLocalPlayerAsInitialized()) {
-            repeatSpawn = false;
+            loadProgress.repeatSpawn = false;
             if (publisher)
                 Log("bedrock",
                     "initialization ACK at streamed publisher column ({},{}); waiting for authoritative player placement",
-                    viewCenterChunk[0].load(), viewCenterChunk[1].load());
+                    loadProgress.viewCenterChunk[0].load(), loadProgress.viewCenterChunk[1].load());
             else if (waitingForTerrain)
                 Log("bedrock", "initialization ACK sent before terrain; waiting for spawn columns");
         } else {
-            spawnPlacementPending = false;
+            loadProgress.spawnPlacementPending = false;
         }
     }
 
@@ -121,30 +124,31 @@ namespace perlin {
     bool GameSession::SendRequestChunkRadius() {
         if (IsJava()) {
             // JavaTickStart sends C15 when the clamped view distance changes.
-            grantedRadius = chunkRadius;
+            loadProgress.grantedRadius = loadProgress.chunkRadius;
             return true;
         }
         proto::RequestChunkRadiusPacket p;
-        const int requested = chunkRadius;
+        const int requested = loadProgress.chunkRadius;
         p.chunkRadius = session::RequestedStreamingRadius(
-            requested, bedrockSession.net && bedrockSession.net->IsLocalLoopback(), initializedSent.load());
-        p.maxRadius = std::max(requested, maxViewDistance);
+            requested, bedrockSession.net && bedrockSession.net->IsLocalLoopback(),
+            loadProgress.initializedSent.load());
+        p.maxRadius = std::max(requested, loadProgress.maxViewDistance);
         Log("bedrock", "RequestChunkRadius {}", p.chunkRadius);
         if (!Send(p))
             return false;
-        lastRequestedChunkRadius = p.chunkRadius;
+        loadProgress.lastRequestedChunkRadius = p.chunkRadius;
         return true;
     }
 
     bool GameSession::SendSetLocalPlayerAsInitialized() {
-        if (runtimeId == 0)
+        if (motionState.runtimeId == 0)
             return false;
         proto::SetLocalPlayerAsInitializedPacket p;
-        p.runtimeEntityId = runtimeId;
+        p.runtimeEntityId = motionState.runtimeId;
         Log("bedrock", "SetLocalPlayerAsInitialized");
         if (!Send(p))
             return false;
-        initializedSent = true;
+        loadProgress.initializedSent = true;
         return true;
     }
 
@@ -156,20 +160,20 @@ namespace perlin {
     }
 
     void GameSession::FinishDimensionChange() {
-        if (!dimAckPending.exchange(false))
+        if (!worldState.dimAckPending.exchange(false))
             return;
-        Log("bedrock", "dimension {} loaded, acknowledging", dimensionId.load());
+        Log("bedrock", "dimension {} loaded, acknowledging", worldState.dimensionId.load());
         if (PERLIN_ENV("PERLIN_BLOCK_DEBUG")) {
             const auto current = GetPose();
             const bool settled = ColumnSettled(static_cast<int>(std::floor(current.x)) >> 4,
                                                static_cast<int>(std::floor(current.z)) >> 4);
             const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
-                                     std::chrono::steady_clock::now() - dimAckSince)
+                                     std::chrono::steady_clock::now() - worldState.dimAckSince)
                                      .count();
             Log("bedrock", "dimension_ack afterAuthTick={} elapsedMs={} columnSettled={} pos=({},{},{})",
                 LastAuthTick(), elapsed, settled, current.x, current.y, current.z);
         }
         SendPlayerAction(static_cast<uint32_t>(proto::Action::DimensionChangeAck), 0, 0, 0, 0);
-        SendLoadingScreen(false, dimLoadingId);
+        SendLoadingScreen(false, worldState.dimLoadingId);
     }
 }

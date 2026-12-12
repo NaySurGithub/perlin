@@ -64,7 +64,7 @@ namespace perlin {
     void GameSession::QueueSubChunkRequests(int dim, int cx, int cz, int firstSubY, int count, bool distant) {
         bool idle = false;
         {
-            std::lock_guard<std::mutex> lk(reqMutex);
+            std::lock_guard<std::mutex> lk(loadProgress.reqMutex);
             for (int i = 0; i < count; i++) {
                 auto key = std::make_tuple(dim, cx, firstSubY + i, cz);
                 if (!chunkPipeline.requestedSlots.insert(key).second)
@@ -84,7 +84,7 @@ namespace perlin {
         chunkPipeline.loadOrder.Synchronize(netLevel.IngestGeneration());
         std::vector<std::pair<ChunkPos, ColumnInfo>> cols;
         {
-            std::lock_guard<std::mutex> lk(reqMutex);
+            std::lock_guard<std::mutex> lk(loadProgress.reqMutex);
             for (const auto& [pos, info] : chunkPipeline.columns)
                 cols.emplace_back(pos, ColumnInfo{info.dim, info.firstSubY, info.slots, {}});
             chunkPipeline.requestedSlots.clear();
@@ -95,10 +95,11 @@ namespace perlin {
             chunkPipeline.reqQueueFar = {};
         }
         for (const auto& [pos, info] : cols) {
-            if (info.dim != dimensionId)
+            if (info.dim != worldState.dimensionId)
                 continue;
-            const bool distant = std::max(std::abs(pos.x - viewCenterChunk[0]),
-                                          std::abs(pos.z - viewCenterChunk[1])) > chunkPipeline.nearRadius;
+            const bool distant =
+                std::max(std::abs(pos.x - loadProgress.viewCenterChunk[0]),
+                         std::abs(pos.z - loadProgress.viewCenterChunk[1])) > chunkPipeline.nearRadius;
             if (distant) {
                 const int take = std::min(info.slots, 3);
                 QueueSubChunkRequests(info.dim, pos.x, pos.z, info.firstSubY + info.slots - take, take, true);
@@ -128,10 +129,10 @@ namespace perlin {
     }
 
     bool GameSession::ColumnSettled(int cx, int cz) const {
-        std::lock_guard<std::mutex> lk(const_cast<std::mutex&>(reqMutex));
+        std::lock_guard<std::mutex> lk(const_cast<std::mutex&>(loadProgress.reqMutex));
         if (IsJava())
             return netLevel.ColumnReady(cx, cz);
-        if (!seenColumns.contains({cx, cz}))
+        if (!loadProgress.seenColumns.contains({cx, cz}))
             return false;
         return chunkPipeline.colPending.find({cx, cz}) == chunkPipeline.colPending.end();
     }
@@ -139,7 +140,7 @@ namespace perlin {
     void GameSession::CompleteRequest(const std::tuple<int, int, int, int>& key, bool retry) {
         std::vector<std::pair<int, int>> completed;
         {
-            std::lock_guard<std::mutex> lk(reqMutex);
+            std::lock_guard<std::mutex> lk(loadProgress.reqMutex);
             chunkPipeline.inflight.erase(key);
             if (retry && chunkPipeline.requestedSlots.contains(key) &&
                 ++chunkPipeline.retries[key] <= bedrock::ChunkPipeline::kMaxSubChunkRetries) {
@@ -153,7 +154,7 @@ namespace perlin {
     }
 
     int GameSession::PendingSubChunkRequests() const {
-        std::lock_guard<std::mutex> lk(const_cast<std::mutex&>(reqMutex));
+        std::lock_guard<std::mutex> lk(const_cast<std::mutex&>(loadProgress.reqMutex));
         return static_cast<int>(chunkPipeline.reqQueue.size());
     }
 
@@ -161,29 +162,30 @@ namespace perlin {
         std::lock_guard commitLock(chunkPipeline.commitMutex);
         chunkPipeline.loadOrder.Synchronize(netLevel.IngestGeneration());
         const auto now = std::chrono::steady_clock::now();
-        if (now - lastFill < std::chrono::milliseconds(750))
+        if (now - loadProgress.lastFill < std::chrono::milliseconds(750))
             return;
-        if (static_cast<int64_t>(Level::NowMs()) - lastColumnMs.load() < 1500 || lastColumnMs.load() == 0)
+        if (static_cast<int64_t>(Level::NowMs()) - loadProgress.lastColumnMs.load() < 1500 ||
+            loadProgress.lastColumnMs.load() == 0)
             return;
-        lastFill = now;
-        const int cx = viewCenterChunk[0], cz = viewCenterChunk[1];
-        int radius = chunkRadius;
-        if (const int granted = grantedRadius.load(); granted > 0)
+        loadProgress.lastFill = now;
+        const int cx = loadProgress.viewCenterChunk[0], cz = loadProgress.viewCenterChunk[1];
+        int radius = loadProgress.chunkRadius;
+        if (const int granted = loadProgress.grantedRadius.load(); granted > 0)
             radius = std::min(radius, granted);
-        if (viewRadiusChunks > 0)
-            radius = std::min(radius, viewRadiusChunks);
-        const DimensionInfo& dim = ChunkCodec::Dimension(dimensionId);
+        if (loadProgress.viewRadiusChunks > 0)
+            radius = std::min(radius, loadProgress.viewRadiusChunks);
+        const DimensionInfo& dim = ChunkCodec::Dimension(worldState.dimensionId);
         constexpr size_t kPerScan = 48;
         std::vector<ChunkPos> missing;
         {
-            std::lock_guard<std::mutex> lk(reqMutex);
+            std::lock_guard<std::mutex> lk(loadProgress.reqMutex);
             for (int ring = 0; ring <= radius && missing.size() < kPerScan; ring++) {
                 for (int dx = -ring; dx <= ring && missing.size() < kPerScan; dx++) {
                     for (int dz = -ring; dz <= ring && missing.size() < kPerScan; dz++) {
                         if (std::max(std::abs(dx), std::abs(dz)) != ring ||
                             dx * dx + dz * dz > radius * radius)
                             continue;
-                        if (!seenColumns.contains({cx + dx, cz + dz}))
+                        if (!loadProgress.seenColumns.contains({cx + dx, cz + dz}))
                             missing.push_back({cx + dx, cz + dz});
                     }
                 }
@@ -195,30 +197,30 @@ namespace perlin {
             const bool distant = std::max(std::abs(p.x - cx), std::abs(p.z - cz)) > chunkPipeline.nearRadius;
             netLevel.EnsureChunk(p.x, p.z, true, distant);
             {
-                std::lock_guard<std::mutex> lk(reqMutex);
-                seenColumns.insert({p.x, p.z});
+                std::lock_guard<std::mutex> lk(loadProgress.reqMutex);
+                loadProgress.seenColumns.insert({p.x, p.z});
                 ColumnInfo& c = chunkPipeline.columns[p];
-                c.dim = dimensionId;
+                c.dim = worldState.dimensionId;
                 c.firstSubY = dim.MinSubChunk();
                 c.slots = dim.slots;
             }
             if (distant) {
-                QueueSubChunkRequests(dimensionId, p.x, p.z, dim.MinSubChunk() + 6, 8, true);
+                QueueSubChunkRequests(worldState.dimensionId, p.x, p.z, dim.MinSubChunk() + 6, 8, true);
             } else {
-                QueueSubChunkRequests(dimensionId, p.x, p.z, dim.MinSubChunk(), dim.slots, false);
+                QueueSubChunkRequests(worldState.dimensionId, p.x, p.z, dim.MinSubChunk(), dim.slots, false);
             }
         }
-        statFilled += missing.size();
+        loadProgress.statFilled += missing.size();
         static int logged = 0;
         if (logged++ < 8)
             Log("chunk",
                 "client-side generation: requesting {} columns the server did not stream ({} so far, radius "
                 "{})",
-                missing.size(), statFilled, radius);
+                missing.size(), loadProgress.statFilled, radius);
     }
 
     void GameSession::UpdateColumnLod() {
-        const int cx = viewCenterChunk[0], cz = viewCenterChunk[1];
+        const int cx = loadProgress.viewCenterChunk[0], cz = loadProgress.viewCenterChunk[1];
         if (cx == chunkPipeline.lodScanCentre[0] && cz == chunkPipeline.lodScanCentre[1] &&
             chunkPipeline.nearRadius == chunkPipeline.lodScanRadius)
             return;
@@ -230,7 +232,7 @@ namespace perlin {
         std::vector<ChunkPos> candidates, demote;
         std::unordered_set<ChunkPos, ChunkPosHash> recoverable;
         {
-            std::lock_guard<std::mutex> lk(reqMutex);
+            std::lock_guard<std::mutex> lk(loadProgress.reqMutex);
             // Inline (server-supplied) columns are not recoverable LOD work.
             // When there are none, the full level walk below cannot demote
             // anything and there are no promotion candidates.
@@ -262,7 +264,7 @@ namespace perlin {
         }
         std::vector<std::pair<ChunkPos, ColumnInfo>> promote;
         {
-            std::lock_guard<std::mutex> lk(reqMutex);
+            std::lock_guard<std::mutex> lk(loadProgress.reqMutex);
             for (const ChunkPos& p : candidates)
                 if (const auto found = chunkPipeline.columns.find(p); found != chunkPipeline.columns.end())
                     promote.emplace_back(p, found->second);
@@ -273,7 +275,7 @@ namespace perlin {
             NoteModChunk(false, p.x, p.z);
         }
         if (!demote.empty()) {
-            std::lock_guard<std::mutex> lk(reqMutex);
+            std::lock_guard<std::mutex> lk(loadProgress.reqMutex);
             const std::unordered_set<ChunkPos, ChunkPosHash> discarded(demote.begin(), demote.end());
             ForgetColumnRequestsIf([&](const ChunkPos& p) {
                 return discarded.contains(p);
@@ -284,8 +286,8 @@ namespace perlin {
                 continue;
             if (!netLevel.PromoteLodOnly(pos.x, pos.z)) {
                 netLevel.EnsureChunk(pos.x, pos.z, true, false);
-                std::lock_guard<std::mutex> lk(reqMutex);
-                seenColumns.insert({pos.x, pos.z});
+                std::lock_guard<std::mutex> lk(loadProgress.reqMutex);
+                loadProgress.seenColumns.insert({pos.x, pos.z});
             }
             ApplyBiomeColumn(pos.x, pos.z, info.biomes);
             QueueSubChunkRequests(info.dim, pos.x, pos.z, info.firstSubY, info.slots, false);
@@ -298,7 +300,7 @@ namespace perlin {
         auto now = std::chrono::steady_clock::now();
         std::vector<std::pair<int, int>> completed;
         {
-            std::lock_guard<std::mutex> lk(reqMutex);
+            std::lock_guard<std::mutex> lk(loadProgress.reqMutex);
             for (auto it = chunkPipeline.inflight.begin(); it != chunkPipeline.inflight.end();) {
                 if (now - it->second < std::chrono::seconds(5)) {
                     ++it;
@@ -320,11 +322,13 @@ namespace perlin {
         for (int i = 0; i < budget && (i == 0 || std::chrono::steady_clock::now() < deadline); i++) {
             int dimension = 0, cx = 0, cz = 0, firstY = 0, count = 0;
             {
-                std::lock_guard<std::mutex> lk(reqMutex);
+                std::lock_guard<std::mutex> lk(loadProgress.reqMutex);
                 const bool farOk =
                     netLevel.lodOnlyCount.load() < 1500 && chunkPipeline.inflight.size() < 3000;
-                chunkPipeline.reqQueue.SetCenter(viewCenterChunk[0], viewCenterChunk[1]);
-                chunkPipeline.reqQueueFar.SetCenter(viewCenterChunk[0], viewCenterChunk[1]);
+                chunkPipeline.reqQueue.SetCenter(loadProgress.viewCenterChunk[0],
+                                                 loadProgress.viewCenterChunk[1]);
+                chunkPipeline.reqQueueFar.SetCenter(loadProgress.viewCenterChunk[0],
+                                                    loadProgress.viewCenterChunk[1]);
                 const auto discardStale = [&](NearestQueue& q) {
                     while (!q.empty() && !chunkPipeline.requestedSlots.contains(q.front()))
                         q.pop();
@@ -374,24 +378,26 @@ namespace perlin {
             for (int i = 0; i < count; i++)
                 req.requests.push_back({0, static_cast<int8_t>(firstY + i), 0});
             Send(req);
-            statRequestsSent += count;
+            loadProgress.statRequestsSent += count;
         }
         LogChunkStats();
     }
 
     void GameSession::LogChunkStats() {
         auto now = std::chrono::steady_clock::now();
-        if (now - lastStatLog < std::chrono::seconds(3))
+        if (now - loadProgress.lastStatLog < std::chrono::seconds(3))
             return;
-        lastStatLog = now;
-        if (statLevelChunks == 0 && statRequestsSent == 0)
+        loadProgress.lastStatLog = now;
+        if (loadProgress.statLevelChunks == 0 && loadProgress.statRequestsSent == 0)
             return;
         Log("chunk",
             "stats: levelChunks={} requestsSent={} replies={} subChunksApplied={} failed={} "
             "results[0..6,other]={},{},{},{},{},{},{},{} queued={}+{} lodOnly={} inflight={} blocksKnown={} blobs hit={} miss={} wire={}KB",
-            statLevelChunks, statRequestsSent, statSubChunkReplies, statSubChunksApplied.load(),
-            statSubChunksFailed, statResult[0], statResult[1], statResult[2], statResult[3], statResult[4],
-            statResult[5], statResult[6], statResult[7], chunkPipeline.reqQueue.size(),
+            loadProgress.statLevelChunks, loadProgress.statRequestsSent, loadProgress.statSubChunkReplies,
+            loadProgress.statSubChunksApplied.load(), loadProgress.statSubChunksFailed,
+            loadProgress.statResult[0], loadProgress.statResult[1], loadProgress.statResult[2],
+            loadProgress.statResult[3], loadProgress.statResult[4], loadProgress.statResult[5],
+            loadProgress.statResult[6], loadProgress.statResult[7], chunkPipeline.reqQueue.size(),
             chunkPipeline.reqQueueFar.size(), netLevel.lodOnlyCount.load(), chunkPipeline.inflight.size(),
             blockPalette.Count(), chunkPipeline.statBlobHit.load(), chunkPipeline.statBlobMiss.load(),
             networkStats.rxWireBytes.load() / 1024);

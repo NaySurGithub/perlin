@@ -241,13 +241,13 @@ namespace perlin {
             blockEntities.RemoveChunk(p.x, p.z);
             NoteModChunk(false, p.x, p.z);
         }
-        std::lock_guard<std::mutex> lk(reqMutex);
+        std::lock_guard<std::mutex> lk(loadProgress.reqMutex);
         // A publisher radius reduction can remove tens of thousands of
         // columns. Sweep each request container once, not once per column.
         std::erase_if(chunkPipeline.columns, [&](const auto& entry) {
             return outside(entry.first);
         });
-        seenColumns.EraseOutside(centerX, centerZ, radius);
+        loadProgress.seenColumns.EraseOutside(centerX, centerZ, radius);
         chunkPipeline.loadOrder.ForgetOutside(centerX, centerZ, radius);
         ForgetColumnRequestsIf(outside, false);
     }
@@ -294,16 +294,16 @@ namespace perlin {
             std::lock_guard<std::mutex> lk(networkStats.idCountMutex);
             networkStats.idCounts[id]++;
         }
-        if (onPacket)
-            onPacket(id, body);
-        if (tapActive.load(std::memory_order_acquire)) {
-            std::lock_guard<std::mutex> tl(tapMutex);
-            if (recordTap)
-                recordTap(injected ? 2 : 0, id, body);
+        if (observers.onPacket)
+            observers.onPacket(id, body);
+        if (observers.tapActive.load(std::memory_order_acquire)) {
+            std::lock_guard<std::mutex> tl(observers.tapMutex);
+            if (observers.recordTap)
+                observers.recordTap(injected ? 2 : 0, id, body);
         }
-        if (dropActive.load(std::memory_order_acquire)) {
-            std::lock_guard<std::mutex> lk(dropMutex);
-            if (std::ranges::find(dropped, id) != dropped.end())
+        if (observers.dropActive.load(std::memory_order_acquire)) {
+            std::lock_guard<std::mutex> lk(observers.dropMutex);
+            if (std::ranges::find(observers.dropped, id) != observers.dropped.end())
                 return;
         }
         {

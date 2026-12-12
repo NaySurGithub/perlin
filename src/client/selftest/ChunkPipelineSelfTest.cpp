@@ -78,11 +78,11 @@ namespace perlin {
         }
         static proto::ContainerSlotType ChestSlotType(GameSession& session) {
             std::lock_guard lock(session.statusMutex);
-            return session.chestSlotType;
+            return session.inventoryState.chestSlotType;
         }
         static bool InventoryOpen(GameSession& session) {
             std::lock_guard lock(session.statusMutex);
-            return session.inventoryOpen;
+            return session.inventoryState.inventoryOpen;
         }
     };
 }

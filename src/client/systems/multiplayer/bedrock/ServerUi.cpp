@@ -373,8 +373,8 @@ namespace perlin {
             } else if (p.type != PlayerLocationPacketType::TypeHide) {
                 return;
             }
-            std::lock_guard lock(locatorMutex);
-            trackedPlayerLocations[p.entityUniqueId] = position;
+            std::lock_guard lock(serverUi.locatorMutex);
+            serverUi.trackedPlayerLocations[p.entityUniqueId] = position;
         });
 
         On<GuiDataPickItemPacket>([this](const GuiDataPickItemPacket& p) {
@@ -554,12 +554,12 @@ namespace perlin {
         });
 
         On<UpdateClientInputLocksPacket>([this](const UpdateClientInputLocksPacket& p) {
-            inputLocks = p.locks;
+            playerState.inputLocks = p.locks;
         });
 
         On<SetHealthPacket>([this](const SetHealthPacket& p) {
-            std::lock_guard<std::mutex> lk(attrMutex);
-            ownAttributes["minecraft:health"] = static_cast<float>(p.health);
+            std::lock_guard<std::mutex> lk(playerState.attrMutex);
+            playerState.ownAttributes["minecraft:health"] = static_cast<float>(p.health);
         });
 
         On<SetHudPacket>([this](const SetHudPacket& p) {
@@ -567,7 +567,7 @@ namespace perlin {
             if (p.visibility == SetHudPacketVisibility::Hide)
                 for (const auto& e : p.elements)
                     mask |= 1u << (static_cast<uint32_t>(e) & 31);
-            hiddenHud = mask;
+            serverUi.hiddenHud = mask;
         });
     }
 }

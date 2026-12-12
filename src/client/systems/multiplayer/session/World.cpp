@@ -66,7 +66,7 @@ namespace perlin {
 
     void GameSession::ResetWorldForDimension() {
         ClearLocalActors();
-        viewRadiusChunks = 0;
+        loadProgress.viewRadiusChunks = 0;
         std::lock_guard commitLock(chunkPipeline.commitMutex);
         DropFormsForWorldChange();
         CancelQueuedChunkWork();
@@ -79,8 +79,8 @@ namespace perlin {
             chunkPipeline.blobWaits.clear();
             chunkPipeline.blobWaiters.clear();
         }
-        std::lock_guard<std::mutex> lk(reqMutex);
-        seenColumns.clear();
+        std::lock_guard<std::mutex> lk(loadProgress.reqMutex);
+        loadProgress.seenColumns.clear();
         chunkPipeline.requestedSlots.clear();
         chunkPipeline.colPending.clear();
         chunkPipeline.reqQueue = {};
