@@ -128,7 +128,9 @@ with tempfile.TemporaryDirectory(prefix='perlin-leveldb-contract-') as temp:
         (dep / 'CMakeLists.txt').write_text(dep_code)
         (dep / 'dummy.cpp').write_text('int dummy() { return 0; }\n')
         (dep / 'include/perlite').mkdir(parents=True)
-        (dep / 'include/perlite/perlite.h').write_text('#define PERLITE_NATIVE_GAMEPLAY_AND_HOST_PLUGINS 1\n')
+        (dep / 'include/perlite/perlite.h').write_text(
+            '#define PERLITE_NATIVE_GAMEPLAY_AND_HOST_PLUGINS 1\n'
+            '#define PERLITE_HAS_EMBEDDED_PAUSE 1\n')
         # PerlinPerlite.cmake also reads the embedded server's login protocol and
         # checks that Perlin has a codec for it, so give the fixture the current one.
         (dep / 'src/network/session').mkdir(parents=True)
