@@ -277,7 +277,7 @@ namespace perlin {
         if (item.name != "minecraft:trident")
             return true;
         const ItemV4& raw = useOffhand ? extraRaw[kInvOffhand - kInvArmor0] : inventoryRaw[selected];
-        const auto* nbt = bedrock::inventory::NbtOf(raw);
+        const auto* nbt = bedrock::actions::NbtOf(raw);
         if (!nbt)
             return true;
         const ItemNbtInfo parsed = ParseItemNbt(*nbt);
@@ -309,7 +309,7 @@ namespace perlin {
         const ItemV4& raw = useOffhand ? extraRaw[kInvOffhand - kInvArmor0] : inventoryRaw[selected];
         if (raw.networkId == 0 || raw.count == 0)
             return 0;
-        const auto* nbt = bedrock::inventory::NbtOf(raw);
+        const auto* nbt = bedrock::actions::NbtOf(raw);
         if (!nbt)
             return 0;
         const ItemNbtInfo parsed = ParseItemNbt(*nbt);
@@ -637,7 +637,7 @@ namespace perlin {
             info.canDestroy = with->canDestroy;
         else if (const auto* without = std::get_if<ItemExtraDataWithoutBlockingTick>(&raw.extra))
             info.canDestroy = without->canDestroy;
-        if (const auto* nbt = bedrock::inventory::NbtOf(raw)) {
+        if (const auto* nbt = bedrock::actions::NbtOf(raw)) {
             int damage = 0;
             FindNbtString(*nbt, "Name", info.customName);
             if (FindNbtInt(*nbt, "Damage", damage))

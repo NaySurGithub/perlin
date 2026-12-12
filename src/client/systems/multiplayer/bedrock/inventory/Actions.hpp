@@ -12,7 +12,7 @@ bool Move(int src, int dst, int n);
             bool Swap(int a, int b);
         };
 
-namespace bedrock::inventory {
+namespace bedrock::actions {
 int MaxStack(const std::string& full);
 int ArmorSlotOf(const std::string& full);
 bool OffhandAllowed(const std::string& full);

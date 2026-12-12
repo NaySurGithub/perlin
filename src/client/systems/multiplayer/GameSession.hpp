@@ -641,6 +641,7 @@ namespace perlin {
         static const char* PacketName(uint32_t id);
 
     private:
+        using ChunkLoadContext = bedrock::ChunkPipeline::ChunkLoadContext;
 bool BedrockSendUseItemOnBlock(int bx, int by, int bz, int face, const float click[3],
                                          const float eye[3], int use, const int dest[3], bool repeat);
 bool JavaSendUseItemInAir(const float eye[3], bool held);
@@ -753,7 +754,6 @@ void ResetJavaConnection();
         bool Transmit(uint32_t packetId, const std::vector<uint8_t>& body, bool reliable);
 
         using DeferredChunkChanges = bedrock::ChunkPipeline::DeferredChunkChanges;
-        using ChunkLoadContext = bedrock::ChunkPipeline::ChunkLoadContext;
         using PreparedSubChunk = bedrock::ChunkPipeline::PreparedSubChunk;
         using ChunkPacket = bedrock::ChunkPipeline::ChunkPacket;
         using NearestQueue = bedrock::ChunkPipeline::NearestQueue;

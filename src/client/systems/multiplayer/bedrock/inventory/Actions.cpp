@@ -13,10 +13,10 @@
 
 namespace perlin {
 using namespace proto;
-using namespace bedrock::inventory;
+using namespace bedrock::actions;
 using inventory::SameRaw;
 using inventory::SameStack;
-namespace bedrock::inventory {
+namespace bedrock::actions {
         int MaxStack(const std::string& full) {
             return inventory::VanillaStackLimit(full);
         }

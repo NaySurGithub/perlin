@@ -13,7 +13,7 @@
 
 namespace perlin {
 using namespace proto;
-using namespace bedrock::inventory;
+using namespace bedrock::actions;
 using inventory::SameRaw;
 using inventory::SameStack;
 GameSession::FurnaceProgress GameSession::BedrockFurnace() const {
