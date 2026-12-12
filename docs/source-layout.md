@@ -14,6 +14,14 @@ Start at [main.cpp](../src/main.cpp) for startup and [client/application](../src
 | [cmake](../cmake/) | Build dependencies, target setup, source groups, compiler flags and test registration. |
 | [docs](./) | Design notes, platform instructions, protocol audits and contributor guides. |
 
+## Startup
+
+[main.cpp](../src/main.cpp) handles help and self-tests before opening the log. It registers resources before running standalone benchmarks. For a normal launch, follow these files in [client/platform](../src/client/platform/).
+
+- `Startup.cpp` prepares the process and data directory. `StartupLog.cpp` captures the previous log, redirects output and installs the SDL log callback. Native crash handlers live in `crash/` for Android, glibc and desktop Windows.
+- `LaunchArgs.cpp` parses the command line and validates replay and headless options. [ProfileSettings.cpp](../src/client/systems/diagnostics/ProfileSettings.cpp) combines profiling arguments with the environment.
+- `Startup.cpp` starts services after argument validation. `sdl/RunApplication.cpp` owns the native event loop and shutdown sequence. On the Web, browser callbacks keep the SDL platform alive after the entry point returns.
+
 ## Sessions and protocol versions
 
 [GameSession](../src/client/systems/multiplayer/GameSession.hpp) connects, updates and retires a session. Its definitions belong in [GameSession.cpp](../src/client/systems/multiplayer/GameSession.cpp) and the shared `session/` directory. The Java and Bedrock directories implement their own classes. Run `python3 tools/check_session_sources.py` to check this boundary and the direct logging dependencies.
