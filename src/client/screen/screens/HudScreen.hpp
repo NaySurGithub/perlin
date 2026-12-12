@@ -2,7 +2,7 @@
 #include "client/screen/ScreenHost.hpp"
 #include "client/screen/screens/forms/FormScreen.hpp"
 #include "client/screen/screens/inventory/InventoryScreen.hpp"
-#include "client/screen/screens/PauseScreen.hpp"
+#include "client/screen/screens/pause/PauseScreen.hpp"
 #include "client/systems/camera/Camera.hpp"
 #include "client/systems/entity/EntityRenderer.hpp"
 #include "client/systems/renderer/LevelRenderer.hpp"

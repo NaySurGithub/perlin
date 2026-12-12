@@ -65,7 +65,7 @@
 #include "client/screen/screens/CreditsScreen.hpp"
 #include "client/screen/screens/DeathScreen.hpp"
 #include "client/screen/screens/connection/DisconnectScreen.hpp"
-#include "client/screen/screens/PauseScreen.hpp"
+#include "client/screen/screens/pause/PauseScreen.hpp"
 #include "client/services/update/Updater.hpp"
 #include "client/screen/screens/connection/AssetDownloadScreen.hpp"
 #include "client/screen/screens/inventory/ChestScreen.hpp"

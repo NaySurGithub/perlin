@@ -1,7 +1,7 @@
 #include "client/systems/blocks/BlockPassability.hpp"
 #include "client/systems/blocks/BlockCollision.hpp"
 #include "world/movement/VoxelShapes.hpp"
-#include "world/movement/Java189Collision.hpp"
+#include "world/movement/java/1.8.9/Collision.hpp"
 #include "world/movement/java/1.12.2/Collision.hpp"
 #include "network/java/JavaVersions.hpp"
 #include "world/movement/BambooShape.hpp"

@@ -1,5 +1,5 @@
 #include "client/screen/screens/ScreenInternal.hpp"
-#include "client/screen/screens/PauseFrame.hpp"
+#include "client/screen/screens/pause/PauseFrame.hpp"
 #include <algorithm>
 #include <cstdio>
 #include "util/Strings.hpp"

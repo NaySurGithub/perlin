@@ -1,4 +1,4 @@
-#include "client/screen/screens/PauseScreen.hpp"
+#include "client/screen/screens/pause/PauseScreen.hpp"
 
 #include "client/systems/text/FormatCodes.hpp"
 #include "client/ui/SceneKit.hpp"

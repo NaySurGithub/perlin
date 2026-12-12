@@ -1,9 +1,9 @@
 #include "network/java/JavaLegacyText.hpp"
-#include "world/movement/Java189Collision.hpp"
+#include "world/movement/java/1.8.9/Collision.hpp"
 #include "network/java/JavaMovement.hpp"
 #include "network/java/JavaChunks.hpp"
 #include "network/java/JavaEntityMetadata.hpp"
-#include "world/movement/Java189Physics.hpp"
+#include "world/movement/java/1.8.9/Physics.hpp"
 #include <iostream>
 #include <cstdlib>
 using namespace perlin;

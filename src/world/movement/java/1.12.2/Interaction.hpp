@@ -1,5 +1,5 @@
 #pragma once
-#include "world/movement/Java189Interact.hpp"
+#include "world/movement/java/1.8.9/Interaction.hpp"
 
 namespace perlin::physics::java1122 {
     inline bool IsNewItemBlock(int id) {

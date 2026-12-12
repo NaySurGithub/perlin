@@ -7,7 +7,7 @@
 #include "network/java/JavaSrv.hpp"
 #include "network/java/JavaTeams.hpp"
 #include "network/java/JavaWorldEvents.hpp"
-#include "world/movement/Java189Interact.hpp"
+#include "world/movement/java/1.8.9/Interaction.hpp"
 #include <cstdlib>
 #include <iostream>
 #include <map>

@@ -3,7 +3,7 @@
 // activation rules of PlayerControllerMP.onPlayerRightClick.
 #include "network/java/1.8.9/JavaCreative189.hpp"
 #include "network/java/JavaWindows.hpp"
-#include "world/movement/Java189Interact.hpp"
+#include "world/movement/java/1.8.9/Interaction.hpp"
 #include "client/systems/text/JavaFont189.hpp"
 
 #include <cstdlib>

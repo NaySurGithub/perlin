@@ -1,12 +1,12 @@
 #include "client/screen/screens/ScreenInternal.hpp"
-#include "client/screen/screens/PauseFrame.hpp"
+#include "client/screen/screens/pause/PauseFrame.hpp"
 #include "client/systems/javashaders/ShaderScreens.hpp"
 #include "util/Log.hpp"
 #include "util/Platform.hpp"
 #include <algorithm>
 #include <cmath>
 
-#include "client/screen/screens/options/OptionsModel.hpp"
+#include "client/screen/screens/pause/options/OptionsModel.hpp"
 #include "client/systems/config/RenderResolution.hpp"
 #include "client/systems/config/AntiAliasing.hpp"
 

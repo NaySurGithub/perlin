@@ -1,5 +1,5 @@
-#include "world/movement/Java189Collision.hpp"
-#include "world/movement/Java189Physics.hpp"
+#include "world/movement/java/1.8.9/Collision.hpp"
+#include "world/movement/java/1.8.9/Physics.hpp"
 #include "network/java/JavaMovement.hpp"
 #include <array>
 #include <cmath>

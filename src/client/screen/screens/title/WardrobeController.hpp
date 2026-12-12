@@ -1,7 +1,7 @@
 #pragma once
 #include "client/systems/config/Options.hpp"
 #include "client/screen/screens/title/WardrobeState.hpp"
-#include "client/screen/screens/PauseScreen.hpp"
+#include "client/screen/screens/pause/PauseScreen.hpp"
 #include "client/systems/resources/TextureLoader.hpp"
 #include "client/ui/Hud.hpp"
 

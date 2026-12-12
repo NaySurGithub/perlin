@@ -43,7 +43,7 @@
 #include "client/ui/JsonScreen.hpp"
 #include "client/screen/screens/connection/LoadingScreen.hpp"
 #include "client/systems/text/McFont.hpp"
-#include "client/screen/screens/PauseScreen.hpp"
+#include "client/screen/screens/pause/PauseScreen.hpp"
 #include "client/screen/screens/ScreenModels.hpp"
 #include "client/ui/ServerLayer.hpp"
 #include "client/ui/SettingInfo.hpp"

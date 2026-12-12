@@ -1,5 +1,5 @@
 #include "client/ui/draw/Text.hpp"
-#include "client/screen/screens/PauseScreen.hpp"
+#include "client/screen/screens/pause/PauseScreen.hpp"
 #include "util/Resources.hpp"
 #include <cmath>
 #include <algorithm>

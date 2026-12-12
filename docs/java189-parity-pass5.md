@@ -84,7 +84,7 @@ These use Perlin's form screen for input; the packets match vanilla:
 
 ## Placement and activation predictions
 
-Rebuilt from the client's own data (`Java189Interact.hpp`, `JavaInteraction.cpp`):
+Rebuilt from the client's own data (`world/movement/java/1.8.9/Interaction.hpp`, `JavaInteraction.cpp`):
 
 - Collision boxes used by `World.canBlockBePlaced` come from the client for every block
   (repeaters, comparators, banners, signs, webs, plates corrected).

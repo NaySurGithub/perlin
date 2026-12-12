@@ -1,5 +1,5 @@
 #pragma once
-#include "world/movement/Java189Mining.hpp"
+#include "world/movement/java/1.8.9/Mining.hpp"
 
 namespace perlin::physics::java1122 {
     // Hardness values of the post-1.8 blocks from the 1.12.2 block registry.

@@ -2,7 +2,7 @@
 #include "client/platform/AppPlatform.hpp"
 #include "client/screen/ScreenManager.hpp"
 #include "client/screen/screens/connection/LoadingScreen.hpp"
-#include "client/screen/screens/PauseScreen.hpp"
+#include "client/screen/screens/pause/PauseScreen.hpp"
 #include "client/screen/screens/title/TitleScreen.hpp"
 
 namespace perlin {
