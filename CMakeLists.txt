@@ -825,6 +825,19 @@ set(PERLIN_CHUNK_MESHER_SOURCES
     src/client/systems/renderer/chunk/mesh/Shapes.cpp
     src/client/systems/renderer/chunk/mesh/Cubes.cpp)
 
+set(PERLIN_LEVEL_SOURCES
+    src/world/level/Level.cpp
+    src/world/level/Chunk.cpp)
+
+set(PERLIN_BLOCK_COLLISION_SOURCES
+    src/client/systems/blocks/BlockCollision.cpp
+    src/client/systems/blocks/BlockSelection.cpp)
+
+set(PERLIN_BLOCK_LIBRARY_SOURCES
+    src/client/systems/blocks/BlockLibrary.cpp
+    src/client/systems/blocks/BlockTiles.cpp
+    src/client/systems/blocks/CustomBlocks.cpp)
+
 include(CheckIPOSupported)
 if(EMSCRIPTEN OR ANDROID OR PERLIN_IOS)
     set(PERLIN_IPO OFF)
@@ -936,7 +949,7 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_link_libraries(fps_v6_selftest PRIVATE Threads::Threads)
     add_test(NAME fps_v6_selftest COMMAND fps_v6_selftest)
     add_executable(fps_v7_selftest tests/fps_v7_selftest.cpp
-        src/world/level/Level.cpp src/client/systems/renderer/DynamicLights.cpp)
+        ${PERLIN_LEVEL_SOURCES} src/client/systems/renderer/DynamicLights.cpp)
     target_include_directories(fps_v7_selftest PRIVATE src "${glm_SOURCE_DIR}")
     target_compile_features(fps_v7_selftest PRIVATE cxx_std_23)
     target_link_libraries(fps_v7_selftest PRIVATE Threads::Threads)
@@ -1020,7 +1033,7 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     add_test(NAME uwp_sdl_standard_selftest COMMAND ${CMAKE_COMMAND}
         -DPERLIN_SOURCE=${CMAKE_CURRENT_SOURCE_DIR} -DTEST_BINARY=${CMAKE_CURRENT_BINARY_DIR}/uwp-sdl-test
         -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/uwp_sdl_standard_selftest.cmake)
-    add_executable(fps_v11_selftest tests/fps_v11_selftest.cpp src/world/level/Level.cpp)
+    add_executable(fps_v11_selftest tests/fps_v11_selftest.cpp ${PERLIN_LEVEL_SOURCES})
     target_include_directories(fps_v11_selftest PRIVATE src)
     target_compile_features(fps_v11_selftest PRIVATE cxx_std_23)
     target_link_libraries(fps_v11_selftest PRIVATE Threads::Threads)
@@ -1118,7 +1131,7 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     add_test(NAME java189_movement_selftest COMMAND java189_movement_selftest)
 
     add_executable(java189_parity_selftest tests/java/1.8.9/java189_parity_selftest.cpp
-        src/world/movement/PlayerPhysics.cpp src/world/level/Level.cpp src/util/JsonValue.cpp)
+        src/world/movement/PlayerPhysics.cpp ${PERLIN_LEVEL_SOURCES} src/util/JsonValue.cpp)
     target_include_directories(java189_parity_selftest PRIVATE src "${CMAKE_CURRENT_BINARY_DIR}/generated")
     target_compile_features(java189_parity_selftest PRIVATE cxx_std_23)
     target_link_libraries(java189_parity_selftest PRIVATE Threads::Threads)
@@ -1650,7 +1663,7 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
         PASS_REGULAR_EXPRESSION "screens=2 +built=2 +failed=0 +missing=0")
     add_executable(block_classify_dump
         tests/block_classify_dump.cpp
-        src/client/systems/blocks/BlockCollision.cpp
+        ${PERLIN_BLOCK_COLLISION_SOURCES}
         src/world/level/block/BlockPalette.cpp
         src/util/Json.cpp
         src/util/Resources.cpp
@@ -1661,7 +1674,7 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
         src/client/systems/resources/BlockBoxDefinition.cpp
         src/client/systems/resources/BlockOffsetDefinition.cpp
         src/util/JsonValue.cpp
-        src/world/level/Level.cpp
+        ${PERLIN_LEVEL_SOURCES}
         src/world/level/chunk/ChunkCodec.cpp
         src/world/level/lighting/LightRegistry.cpp
         src/client/systems/blocks/BlockGeometry.cpp)
@@ -1888,12 +1901,12 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
 
     add_executable(level_undo_selftest
         tests/level_undo_selftest.cpp
-        src/world/level/Level.cpp)
+        ${PERLIN_LEVEL_SOURCES})
     target_include_directories(level_undo_selftest PRIVATE src)
     target_compile_features(level_undo_selftest PRIVATE cxx_std_23)
     add_test(NAME level_undo_selftest COMMAND level_undo_selftest)
 
-    add_executable(cells16_selftest tests/cells16_selftest.cpp src/world/level/Level.cpp)
+    add_executable(cells16_selftest tests/cells16_selftest.cpp ${PERLIN_LEVEL_SOURCES})
     target_include_directories(cells16_selftest PRIVATE src)
     add_test(NAME cells16_selftest COMMAND cells16_selftest)
     add_executable(timeline_editor_selftest
@@ -2114,7 +2127,7 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     add_executable(chunk_ingest_selftest
         tests/chunk_ingest_selftest.cpp
         src/world/level/chunk/ChunkCodec.cpp
-        src/world/level/Level.cpp)
+        ${PERLIN_LEVEL_SOURCES})
     target_include_directories(chunk_ingest_selftest PRIVATE src)
     target_compile_features(chunk_ingest_selftest PRIVATE cxx_std_23)
     target_link_libraries(chunk_ingest_selftest PRIVATE Threads::Threads)
@@ -2122,7 +2135,7 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     add_executable(perlin_chunkbench
         tools/chunk_bench.cpp
         src/world/level/chunk/ChunkCodec.cpp
-        src/world/level/Level.cpp)
+        ${PERLIN_LEVEL_SOURCES})
     target_include_directories(perlin_chunkbench PRIVATE src)
     target_compile_features(perlin_chunkbench PRIVATE cxx_std_23)
     target_link_libraries(perlin_chunkbench PRIVATE Threads::Threads)
@@ -2524,7 +2537,7 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     set(TEXTURE_TEST_SOURCES
         src/client/systems/blocks/BiomeTints.cpp
         src/client/systems/blocks/BlockGeometry.cpp
-        src/client/systems/blocks/BlockLibrary.cpp
+        ${PERLIN_BLOCK_LIBRARY_SOURCES}
         src/client/systems/blocks/BlockModels.cpp
         src/client/systems/blocks/BlockUse.cpp
         src/client/systems/resources/TextureLoader.cpp
@@ -2573,9 +2586,9 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
             src/util/Json.cpp src/util/Paths.cpp
             src/world/level/block/BlockPalette.cpp src/util/Resources.cpp
             src/client/systems/resources/ServerPackRegistry.cpp src/client/systems/resources/ServerBlocks.cpp src/util/JsonValue.cpp
-            src/client/systems/blocks/BlockCollision.cpp src/world/movement/VoxelShapes.cpp src/world/movement/PlayerPhysics.cpp
+            ${PERLIN_BLOCK_COLLISION_SOURCES} src/world/movement/VoxelShapes.cpp src/world/movement/PlayerPhysics.cpp
             src/client/systems/resources/BlockBoxDefinition.cpp src/client/systems/resources/BlockOffsetDefinition.cpp
-            src/world/level/Level.cpp src/world/level/chunk/ChunkCodec.cpp
+            ${PERLIN_LEVEL_SOURCES} src/world/level/chunk/ChunkCodec.cpp
             src/world/level/lighting/LightRegistry.cpp src/world/level/lighting/ChunkLighting.cpp
             src/world/level/lighting/LightStore.cpp)
         target_include_directories(${target} PRIVATE src "${stb_SOURCE_DIR}" "${glm_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/generated")
@@ -2716,7 +2729,7 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
         src/world/level/lighting/ChunkLighting.cpp
         src/world/level/lighting/LightRegistry.cpp
         src/util/Json.cpp
-        src/world/level/Level.cpp
+        ${PERLIN_LEVEL_SOURCES}
         src/world/level/block/BlockPalette.cpp src/util/Resources.cpp src/util/Paths.cpp)
     target_include_directories(light_selftest PRIVATE src)
     target_link_libraries(light_selftest PRIVATE glaze::glaze Threads::Threads)
@@ -2731,7 +2744,7 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
         src/world/level/lighting/ChunkLighting.cpp
         src/world/level/lighting/LightRegistry.cpp
         src/util/Json.cpp
-        src/world/level/Level.cpp
+        ${PERLIN_LEVEL_SOURCES}
         src/world/level/block/BlockPalette.cpp src/util/Resources.cpp src/util/Paths.cpp)
     target_include_directories(light_store_selftest PRIVATE src)
     target_link_libraries(light_store_selftest PRIVATE glaze::glaze Threads::Threads)
