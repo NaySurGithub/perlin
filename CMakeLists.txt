@@ -816,6 +816,15 @@ set(PERLIN_UI_LAYOUT_SOURCES
     src/client/ui/layout/Bindings.cpp
     src/client/ui/layout/Animations.cpp)
 
+set(PERLIN_CHUNK_MESHER_SOURCES
+    src/client/systems/renderer/chunk/ChunkMesher.cpp
+    src/client/systems/renderer/chunk/mesh/BlockLookup.cpp
+    src/client/systems/renderer/chunk/mesh/BlockMesher.cpp
+    src/client/systems/renderer/chunk/mesh/FaceLighting.cpp
+    src/client/systems/renderer/chunk/mesh/Models.cpp
+    src/client/systems/renderer/chunk/mesh/Shapes.cpp
+    src/client/systems/renderer/chunk/mesh/Cubes.cpp)
+
 include(CheckIPOSupported)
 if(EMSCRIPTEN OR ANDROID OR PERLIN_IOS)
     set(PERLIN_IPO OFF)
@@ -2559,7 +2568,7 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     function(perlin_add_mesher_test target)
         add_executable(${target}
             ${ARGN} ${TEXTURE_TEST_SOURCES}
-            src/client/systems/renderer/chunk/ChunkMesher.cpp src/client/systems/gfx/Tessellator.cpp
+            ${PERLIN_CHUNK_MESHER_SOURCES} src/client/systems/gfx/Tessellator.cpp
             src/client/systems/config/Options.cpp src/client/systems/bindings/KeyMapping.cpp src/client/systems/bindings/Keys.cpp
             src/util/Json.cpp src/util/Paths.cpp
             src/world/level/block/BlockPalette.cpp src/util/Resources.cpp

@@ -5,6 +5,7 @@
 #include <unordered_map>
 
 namespace perlin::ui::layout {
+class Dim;
         struct Collection {
             std::string name;
             int index;

@@ -79,6 +79,8 @@ namespace perlin::gpu {
             return it->second.first;
         }
 
+    }
+    namespace pack_detail {
         std::string TextureStageOf(const std::string& program) {
             const auto starts = [&](const char* p) { return program.starts_with(p); };
             if (starts("shadowcomp"))
