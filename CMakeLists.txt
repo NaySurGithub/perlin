@@ -847,6 +847,14 @@ set(PERLIN_XBOX_AUTH_SOURCES
     src/network/XboxAuth.cpp
     src/network/XboxRequests.cpp)
 
+set(PERLIN_MOLANG_SOURCES
+    src/client/systems/attachable/Molang.cpp
+    src/client/systems/attachable/MolangQueries.cpp)
+
+set(PERLIN_JSON_UI_SOURCES
+    src/client/ui/JsonUi.cpp
+    src/client/ui/UiLibrary.cpp)
+
 include(CheckIPOSupported)
 if(EMSCRIPTEN OR ANDROID OR PERLIN_IOS)
     set(PERLIN_IPO OFF)
@@ -983,11 +991,11 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_include_directories(profile_settings_selftest PRIVATE src)
     target_compile_features(profile_settings_selftest PRIVATE cxx_std_23)
     add_test(NAME profile_settings_selftest COMMAND profile_settings_selftest)
-    add_executable(fps_v13_selftest tests/fps_v13_selftest.cpp src/client/systems/attachable/Molang.cpp)
+    add_executable(fps_v13_selftest tests/fps_v13_selftest.cpp ${PERLIN_MOLANG_SOURCES})
     target_include_directories(fps_v13_selftest PRIVATE src)
     target_compile_features(fps_v13_selftest PRIVATE cxx_std_23)
     add_test(NAME fps_v13_selftest COMMAND fps_v13_selftest)
-    add_executable(fps_v14_selftest tests/fps_v14_selftest.cpp src/client/systems/attachable/Molang.cpp)
+    add_executable(fps_v14_selftest tests/fps_v14_selftest.cpp ${PERLIN_MOLANG_SOURCES})
     target_include_directories(fps_v14_selftest PRIVATE src)
     target_link_libraries(fps_v14_selftest PRIVATE conduit::conduit)
     target_compile_features(fps_v14_selftest PRIVATE cxx_std_23)
@@ -1259,7 +1267,7 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     add_executable(entity_render_selftest tests/entity_render_selftest.cpp
         src/client/systems/entity/EntityQuery.cpp ${PERLIN_ENTITY_TRACKER_SOURCES} src/client/systems/entity/BlockEntityView.cpp
         src/client/systems/model/BlockEntities.cpp src/client/systems/attachable/Geometry.cpp
-        src/client/systems/attachable/Animation.cpp src/client/systems/attachable/Molang.cpp src/util/JsonValue.cpp
+        src/client/systems/attachable/Animation.cpp ${PERLIN_MOLANG_SOURCES} src/util/JsonValue.cpp
         src/world/level/block/BlockPalette.cpp src/util/Json.cpp)
     target_include_directories(entity_render_selftest PRIVATE src "${glm_SOURCE_DIR}")
     target_link_libraries(entity_render_selftest PRIVATE glaze::glaze)
@@ -1268,7 +1276,7 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     add_executable(molang_query_selftest tests/molang_query_selftest.cpp
         src/client/systems/entity/EntityQuery.cpp ${PERLIN_ENTITY_TRACKER_SOURCES} src/client/systems/entity/BlockEntityView.cpp
         src/client/systems/model/BlockEntities.cpp src/client/systems/attachable/Geometry.cpp
-        src/client/systems/attachable/Animation.cpp src/client/systems/attachable/Molang.cpp src/util/JsonValue.cpp
+        src/client/systems/attachable/Animation.cpp ${PERLIN_MOLANG_SOURCES} src/util/JsonValue.cpp
         src/world/level/block/BlockPalette.cpp src/util/Json.cpp)
     target_include_directories(molang_query_selftest PRIVATE src "${glm_SOURCE_DIR}")
     target_link_libraries(molang_query_selftest PRIVATE glaze::glaze)
@@ -1287,7 +1295,7 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_compile_features(panorama_blur_selftest PRIVATE cxx_std_23)
     add_test(NAME panorama_blur_selftest COMMAND panorama_blur_selftest)
     add_executable(format_codes_selftest tests/format_codes_selftest.cpp src/util/JsonValue.cpp src/client/ui/UiExpr.cpp
-        src/client/ui/JsonUi.cpp ${PERLIN_UI_LAYOUT_SOURCES} src/client/systems/text/McFont.cpp src/client/systems/text/FontProviderTables.cpp src/client/ui/TenFont.cpp
+        ${PERLIN_JSON_UI_SOURCES} ${PERLIN_UI_LAYOUT_SOURCES} src/client/systems/text/McFont.cpp src/client/systems/text/FontProviderTables.cpp src/client/ui/TenFont.cpp
         src/client/ui/SceneEmit.cpp src/client/ui/SceneKit.cpp src/client/ui/Scene.cpp src/client/systems/text/FormatCodes.cpp src/client/ui/HudData.cpp src/client/systems/model/EffectData.cpp
         src/client/systems/i18n/Lang.cpp src/client/systems/resources/ServerPackRegistry.cpp src/client/systems/i18n/BuiltinEnglish.cpp
         src/util/Resources.cpp src/util/Paths.cpp)
@@ -1295,7 +1303,7 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_compile_features(format_codes_selftest PRIVATE cxx_std_23)
     add_test(NAME format_codes_selftest COMMAND format_codes_selftest)
     add_executable(form_entrance_selftest tests/form_entrance_selftest.cpp src/util/JsonValue.cpp src/client/ui/UiExpr.cpp
-        src/client/ui/JsonUi.cpp ${PERLIN_UI_LAYOUT_SOURCES} src/client/systems/text/McFont.cpp src/client/systems/text/FontProviderTables.cpp src/client/ui/TenFont.cpp
+        ${PERLIN_JSON_UI_SOURCES} ${PERLIN_UI_LAYOUT_SOURCES} src/client/systems/text/McFont.cpp src/client/systems/text/FontProviderTables.cpp src/client/ui/TenFont.cpp
         src/client/ui/SceneEmit.cpp src/client/ui/SceneKit.cpp src/client/ui/Scene.cpp src/client/systems/text/FormatCodes.cpp src/client/ui/HudData.cpp src/client/systems/model/EffectData.cpp
         src/client/systems/i18n/Lang.cpp src/client/systems/resources/ServerPackRegistry.cpp src/client/systems/i18n/BuiltinEnglish.cpp
         src/util/Resources.cpp src/util/Paths.cpp)
@@ -1311,7 +1319,7 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_include_directories(block_box_definition_selftest PRIVATE src "${glm_SOURCE_DIR}")
     target_compile_features(block_box_definition_selftest PRIVATE cxx_std_23)
     add_test(NAME block_box_definition_selftest COMMAND block_box_definition_selftest)
-    add_executable(hud_dump tests/hud_dump.cpp src/util/JsonValue.cpp src/client/ui/UiExpr.cpp src/client/ui/JsonUi.cpp
+    add_executable(hud_dump tests/hud_dump.cpp src/util/JsonValue.cpp src/client/ui/UiExpr.cpp ${PERLIN_JSON_UI_SOURCES}
         ${PERLIN_UI_LAYOUT_SOURCES} src/client/systems/text/McFont.cpp src/client/systems/text/FontProviderTables.cpp src/client/ui/TenFont.cpp src/client/ui/SceneEmit.cpp src/client/ui/SceneKit.cpp src/client/ui/Scene.cpp src/client/systems/text/FormatCodes.cpp src/client/ui/HudData.cpp
         src/client/ui/HudRenderers.cpp src/client/systems/model/EffectData.cpp src/client/systems/i18n/Lang.cpp src/client/systems/resources/ServerPackRegistry.cpp src/client/systems/i18n/BuiltinEnglish.cpp src/util/Resources.cpp src/util/Paths.cpp)
     target_include_directories(hud_dump PRIVATE src "${stb_SOURCE_DIR}")
@@ -1325,7 +1333,7 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_include_directories(hud_text_background_selftest PRIVATE src)
     target_compile_features(hud_text_background_selftest PRIVATE cxx_std_23)
     add_test(NAME hud_text_background_selftest COMMAND hud_text_background_selftest)
-    add_executable(screen_dump tests/screen_dump.cpp src/util/JsonValue.cpp src/client/ui/UiExpr.cpp src/client/ui/JsonUi.cpp
+    add_executable(screen_dump tests/screen_dump.cpp src/util/JsonValue.cpp src/client/ui/UiExpr.cpp ${PERLIN_JSON_UI_SOURCES}
         ${PERLIN_UI_LAYOUT_SOURCES} src/client/systems/text/McFont.cpp src/client/systems/text/FontProviderTables.cpp src/client/ui/TenFont.cpp src/client/ui/SceneEmit.cpp src/client/ui/SceneKit.cpp src/client/ui/Scene.cpp src/client/systems/text/FormatCodes.cpp src/client/ui/HudData.cpp src/client/systems/model/EffectData.cpp
         src/client/systems/i18n/Lang.cpp src/client/systems/resources/ServerPackRegistry.cpp src/client/systems/i18n/BuiltinEnglish.cpp src/util/Resources.cpp src/util/Paths.cpp)
     target_include_directories(screen_dump PRIVATE src "${stb_SOURCE_DIR}")
@@ -1630,13 +1638,13 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_compile_features(font_cache_selftest PRIVATE cxx_std_23)
     add_test(NAME font_cache_selftest COMMAND font_cache_selftest)
     add_executable(ui_library_selftest tests/ui_library_selftest.cpp src/util/JsonValue.cpp
-        src/client/ui/UiExpr.cpp src/client/ui/JsonUi.cpp)
+        src/client/ui/UiExpr.cpp ${PERLIN_JSON_UI_SOURCES})
     target_include_directories(ui_library_selftest PRIVATE src)
     target_compile_features(ui_library_selftest PRIVATE cxx_std_23)
     target_link_libraries(ui_library_selftest PRIVATE Threads::Threads)
     add_test(NAME ui_library_selftest COMMAND ui_library_selftest)
     add_executable(ui_layout_selftest tests/ui_layout_selftest.cpp ${PERLIN_UI_LAYOUT_SOURCES}
-        src/client/ui/UiExpr.cpp src/client/ui/JsonUi.cpp src/util/JsonValue.cpp)
+        src/client/ui/UiExpr.cpp ${PERLIN_JSON_UI_SOURCES} src/util/JsonValue.cpp)
     target_include_directories(ui_layout_selftest PRIVATE src)
     target_compile_features(ui_layout_selftest PRIVATE cxx_std_23)
     add_test(NAME ui_layout_selftest COMMAND ui_layout_selftest)
@@ -1660,7 +1668,7 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_include_directories(ddui_state_selftest PRIVATE src)
     target_compile_features(ddui_state_selftest PRIVATE cxx_std_23)
     add_test(NAME ddui_state_selftest COMMAND ddui_state_selftest)
-    add_executable(ui_conformance tests/ui_conformance.cpp src/util/JsonValue.cpp src/client/ui/UiExpr.cpp src/client/ui/JsonUi.cpp
+    add_executable(ui_conformance tests/ui_conformance.cpp src/util/JsonValue.cpp src/client/ui/UiExpr.cpp ${PERLIN_JSON_UI_SOURCES}
         ${PERLIN_UI_LAYOUT_SOURCES} src/client/systems/text/McFont.cpp src/client/systems/text/FontProviderTables.cpp src/client/ui/TenFont.cpp src/client/ui/SceneEmit.cpp src/client/ui/SceneKit.cpp src/client/ui/Scene.cpp
         src/client/ui/HudData.cpp src/client/systems/text/FormatCodes.cpp src/client/systems/i18n/Lang.cpp
         src/client/systems/i18n/BuiltinEnglish.cpp src/client/systems/resources/ServerPackRegistry.cpp src/util/Resources.cpp src/util/Paths.cpp)
@@ -1734,13 +1742,13 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     add_test(NAME helddestroy_selftest COMMAND helddestroy_selftest)
     add_executable(bedrock_animation_selftest tests/bedrock_animation_selftest.cpp
         src/client/systems/entity/BedrockAnimation.cpp src/client/systems/attachable/BedrockHandAnimation.cpp src/client/systems/attachable/Geometry.cpp
-        src/client/systems/attachable/Animation.cpp src/client/systems/attachable/Molang.cpp src/util/JsonValue.cpp)
+        src/client/systems/attachable/Animation.cpp ${PERLIN_MOLANG_SOURCES} src/util/JsonValue.cpp)
     target_include_directories(bedrock_animation_selftest PRIVATE src "${glm_SOURCE_DIR}")
     target_compile_features(bedrock_animation_selftest PRIVATE cxx_std_23)
     add_test(NAME bedrock_animation_selftest COMMAND bedrock_animation_selftest)
     add_executable(entity_animation_selftest tests/entity_animation_selftest.cpp
         src/client/systems/entity/JavaAnimation.cpp src/client/systems/attachable/Geometry.cpp
-        src/client/systems/attachable/Animation.cpp src/client/systems/attachable/Molang.cpp src/util/JsonValue.cpp)
+        src/client/systems/attachable/Animation.cpp ${PERLIN_MOLANG_SOURCES} src/util/JsonValue.cpp)
     target_include_directories(entity_animation_selftest PRIVATE src "${glm_SOURCE_DIR}")
     target_compile_features(entity_animation_selftest PRIVATE cxx_std_23)
     add_test(NAME entity_animation_selftest COMMAND entity_animation_selftest
@@ -1748,14 +1756,14 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/data/java_animation_root_reference.txt"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/data/java17_animation_reference.txt")
     add_executable(attachable_selftest tests/attachable_selftest.cpp
-        src/client/systems/attachable/Molang.cpp src/client/systems/attachable/Animation.cpp src/client/systems/attachable/Geometry.cpp
+        ${PERLIN_MOLANG_SOURCES} src/client/systems/attachable/Animation.cpp src/client/systems/attachable/Geometry.cpp
         src/util/JsonValue.cpp)
     target_include_directories(attachable_selftest PRIVATE src "${glm_SOURCE_DIR}")
     target_compile_features(attachable_selftest PRIVATE cxx_std_23)
     add_test(NAME attachable_selftest COMMAND attachable_selftest)
 
     add_executable(particle_selftest tests/particle_selftest.cpp src/client/systems/particle/DataParticles.cpp
-        src/client/systems/attachable/Molang.cpp src/util/JsonValue.cpp)
+        ${PERLIN_MOLANG_SOURCES} src/util/JsonValue.cpp)
     target_include_directories(particle_selftest PRIVATE src "${glm_SOURCE_DIR}")
     target_compile_features(particle_selftest PRIVATE cxx_std_23)
     add_test(NAME particle_selftest COMMAND particle_selftest)

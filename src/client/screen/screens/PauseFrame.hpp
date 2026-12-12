@@ -4,6 +4,8 @@
 
 namespace perlin::screen {
 
+    void SubmitPackOverlay(ui::Hud& hud, const ui::SceneDoc& doc, const char* label);
+
     struct PauseFrame {
         ui::Hud& hud;
         GameSession* live;

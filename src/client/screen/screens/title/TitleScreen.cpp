@@ -1,3 +1,4 @@
+#include "client/screen/screens/title/TitleWidgets.hpp"
 #include "client/screen/screens/title/TitleLayout.hpp"
 #include "client/screen/screens/title/TitleScreen.hpp"
 #include "network/java/JavaTarget.hpp"
@@ -21,275 +22,7 @@
 namespace perlin::ui {
     using namespace title_layout;
     namespace {
-        std::string N(int v) {
-            return std::to_string(v);
-        }
-
-        using Sb = SceneBuilder;
-
-        SceneNode& Fill(Sb& b, int x, int y, int w, int h, const char* color, int z) {
-            return kit::Rect(b, static_cast<float>(x), static_cast<float>(y), static_cast<float>(w),
-                             static_cast<float>(h), color, N(z));
-        }
-
-        SceneNode& Sprite(Sb& b, int x, int y, int w, int h, const std::string& src,
-                          const std::string& nine = {}, const std::string& cls = {},
-                          const std::string& z = "auto") {
-            SceneNode& n = kit::Image(b, static_cast<float>(x), static_cast<float>(y), static_cast<float>(w),
-                                      static_cast<float>(h), src, z);
-            n.nine = nine;
-            n.cls = cls;
-            return n;
-        }
-
-        void Txt(Sb& b, int x, int y, int w, std::vector<SceneRun> runs, const std::string& cls = {},
-                 int z = 4, bool clip = false) {
-            SceneNode& node =
-                kit::Label(b, static_cast<float>(x), static_cast<float>(y), static_cast<float>(w),
-                           std::string("txt") + (cls.empty() ? "" : " " + cls) + (clip ? " clip" : ""),
-                           std::move(runs), N(z));
-            if (clip)
-                node.h = 10;
-        }
-
-        void Tip(Sb& b, int buttonW, const std::string& text) {
-            std::vector<std::string> lines;
-            std::string line;
-            const size_t perLine = static_cast<size_t>(std::max(12, (buttonW - 10) / 5));
-            size_t at = 0;
-            while (at < text.size()) {
-                const size_t sp = text.find(' ', at);
-                const std::string word =
-                    text.substr(at, sp == std::string::npos ? std::string::npos : sp - at);
-                if (!line.empty() && line.size() + 1 + word.size() > perLine) {
-                    lines.push_back(line);
-                    line.clear();
-                }
-                line += (line.empty() ? "" : " ") + word;
-                if (sp == std::string::npos)
-                    break;
-                at = sp + 1;
-            }
-            if (!line.empty())
-                lines.push_back(line);
-            const int th = static_cast<int>(lines.size()) * 10 + 5;
-            const int tw = buttonW;
-            kit::Begin(b, 0, static_cast<float>(-th - 3), static_cast<float>(tw), static_cast<float>(th),
-                       "tip", {}, "60");
-            Fill(b, 0, 0, tw, th, "#2d0a63", 0);
-            Fill(b, 1, 1, tw - 2, th - 2, "#100010", 0);
-            for (size_t i = 0; i < lines.size(); i++)
-                Txt(b, 3, 3 + static_cast<int>(i) * 10, tw - 6, kit::Plain(lines[i], "#ffff55"), "ctr");
-            b.End();
-        }
-
-        void Btn(Sb& b, const std::string& id, int x, int y, int w, const std::string& label,
-                 bool off = false, const std::string& tip = {}) {
-            kit::Begin(b, static_cast<float>(x), static_cast<float>(y), static_cast<float>(w), 20,
-                       off ? "btn off" : "btn", off ? std::string() : id, "5");
-            Sprite(b, 0, 0, w, 20, off ? "mcres:ui_menu_btn_off.png" : "mcres:ui_menu_btn.png", "3 3 3 3");
-            if (!off)
-                Sprite(b, 0, 0, w, 20, "mcres:ui_menu_btn_hi.png", "3 3 3 3", "h");
-            Txt(b, 0, 6, w, kit::Plain(label), "ctr blab", 0);
-            if (!tip.empty())
-                Tip(b, w, tip);
-            b.End();
-        }
-
-        void Head(Sb& b, const std::string& key, int x, int y, int size, const std::string& z = "auto") {
-            if (!key.empty())
-                Sprite(b, x, y, size, size, "mchead:" + key, {}, {}, z);
-        }
-
-        void HeadBtn(Sb& b, const std::string& id, int x, int y, int w, const std::string& label,
-                     const std::string& head) {
-            kit::Begin(b, static_cast<float>(x), static_cast<float>(y), static_cast<float>(w), 20, "btn", id,
-                       "5");
-            Sprite(b, 0, 0, w, 20, "mcres:ui_menu_btn.png", "3 3 3 3");
-            Sprite(b, 0, 0, w, 20, "mcres:ui_menu_btn_hi.png", "3 3 3 3", "h");
-            const int textX = head.empty() ? 6 : 20;
-            Head(b, head, 4, 4, 12);
-            Txt(b, textX, 6, w - textX - 4, kit::Plain(label), "blab", 0);
-            b.End();
-        }
-
-        void IconBtn(Sb& b, const std::string& id, int x, int y, const std::string& icon) {
-            kit::Begin(b, static_cast<float>(x), static_cast<float>(y), 20, 20, "btn", id, "5");
-            Sprite(b, 0, 0, 20, 20, "mcres:ui_menu_btn.png", "3 3 3 3");
-            Sprite(b, 0, 0, 20, 20, "mcres:ui_menu_btn_hi.png", "3 3 3 3", "h");
-            Sprite(b, 4, 4, 12, 12, icon);
-            b.End();
-        }
-
-        void PingBars(Sb& b, int x, int y, ServerEntry::Status status, int pingMs, int spinner) {
-            using St = ServerEntry::Status;
-            const bool pinging = status == St::Pinging || status == St::Unknown;
-            int level = 0;
-            const char* color = "#55ff55";
-            std::string tip;
-            if (pinging) {
-                level = 1 + spinner % 5;
-                color = "#808080";
-                tip = "Pinging...";
-            } else if (status == St::Offline) {
-                color = "#ff5555";
-                tip = "No connection";
-            } else {
-                level = pingMs < 150 ? 5 : pingMs < 300 ? 4 : pingMs < 600 ? 3 : pingMs < 1000 ? 2 : 1;
-                color = level >= 4 ? "#55ff55" : (level == 3 ? "#ffff55" : "#ff5555");
-                tip = N(pingMs) + "ms";
-            }
-            kit::Begin(b, static_cast<float>(x), static_cast<float>(y), 10, 8, "pg");
-            std::string sprite;
-            if (!pinging) {
-                sprite = status == St::Offline || level <= 2
-                             ? "textures/ui/Ping_Red"
-                             : (level == 3 ? "textures/ui/Ping_Yellow" : "textures/ui/Ping_Green");
-                int iw = 0, ih = 0;
-                if (!UiAssets::Instance().ImageSize(sprite, iw, ih))
-                    sprite.clear();
-            } else if (TexturePack::Instance().Active()) {
-                const std::string name = "textures/ui/ping_anim_" + N(5 - level);
-                if (TexturePack::Instance().Has(name + ".png"))
-                    sprite = name;
-            }
-            if (!sprite.empty()) {
-                Sprite(b, 0, 0, 10, 8, sprite);
-            } else {
-                static const int kHeights[5] = {2, 3, 5, 6, 8};
-                for (int i = 0; i < 5; i++) {
-                    const bool lit = i < level;
-                    Fill(b, i * 2, 8 - kHeights[i], 2, kHeights[i], lit ? color : "#303030", 0);
-                }
-                if (status == St::Offline)
-                    Txt(b, 3, 0, 6, kit::Plain("x", "#ff5555"), "", 4);
-            }
-            const int tw = static_cast<int>(tip.size()) * 5 + 8;
-            kit::Begin(b, static_cast<float>(10 - tw), 11, static_cast<float>(tw), 13, "pt", {}, "60");
-            Fill(b, 0, 0, tw, 13, "#2d0a63", 0);
-            Fill(b, 1, 1, tw - 2, 11, "#100010", 0);
-            Txt(b, 4, 2, tw - 6, kit::Plain(tip));
-            b.End();
-            b.End();
-        }
-
-        std::string Fit(const std::string& text, int widthPx) {
-            int width = 0;
-            const int limit = std::max(12, widthPx - 2);
-            size_t cut = std::string::npos;
-            for (size_t i = 0; i < text.size(); i++) {
-                if (IsFormatCode(text, i)) {
-                    i += 2;
-                    continue;
-                }
-                if ((static_cast<unsigned char>(text[i]) & 0xC0) == 0x80)
-                    continue;
-                const int glyph = perlin::text::DefaultGlyphWidth(text[i]) + 1;
-                if (width + glyph + 6 <= limit)
-                    cut = i + 1;
-                width += glyph;
-                if (width > limit) {
-                    size_t end = cut == std::string::npos ? 0 : cut;
-                    while (end < text.size() && (static_cast<unsigned char>(text[end]) & 0xC0) == 0x80)
-                        end++;
-                    return text.substr(0, end) + "\xC2\xA7r...";
-                }
-            }
-            return text;
-        }
-
-        void RowText(Sb& b, int x, int y, int w, const std::string& text, const std::string& cls = "") {
-            Txt(b, x, y, w, kit::Formatted(Fit(text, w)), cls, 4, true);
-        }
-
-        void Text(Sb& b, int x, int y, int w, const std::string& text, const std::string& cls = "") {
-            Txt(b, x, y, w, kit::Formatted(text), cls);
-        }
-
-        void Plain(Sb& b, int x, int y, int w, const std::string& text, const std::string& cls = "",
-                   int z = 4) {
-            Txt(b, x, y, w, kit::Plain(text), cls, z);
-        }
-
-        void Dirt(Sb& b, int x, int y, int w, int h, const char* shade, const std::string& z = "auto") {
-            SceneNode& n = Sprite(b, x, y, w, h, "textures/blocks/dirt", {}, {}, z);
-            n.tiled = "1";
-            n.tileScale = "2";
-            n.tint = shade;
-        }
-
-        void Backdrop(Sb& b, const TitleModel& m, int w, int h) {
-            if (!m.nativePanorama)
-                Dirt(b, 0, 0, w, h, "0.25 0.25 0.25");
-            else
-                Fill(b, 0, 0, w, h, "#00000040", 0);
-        }
-
-        void ListBand(Sb& b, const TitleModel& m, int w, int top, int bottom) {
-            if (!m.nativePanorama) {
-                Dirt(b, 0, top, w, bottom - top, "0.12 0.12 0.12", "1");
-                kit::Gradient(b, 0, static_cast<float>(top), static_cast<float>(w), 4,
-                              "vertical-gradient(#000000ff #00000000)", "2");
-                kit::Gradient(b, 0, static_cast<float>(bottom - 4), static_cast<float>(w), 4,
-                              "vertical-gradient(#00000000 #000000ff)", "2");
-                Fill(b, 0, top - 1, w, 1, "#000000", 3);
-                Fill(b, 0, bottom, w, 1, "#000000", 3);
-                return;
-            }
-            Fill(b, 0, top, w, bottom - top, "#00000070", 1);
-            Fill(b, 0, top - 2, w, 1, "#ffffff33", 3);
-            Fill(b, 0, top - 1, w, 1, "#000000bf", 3);
-            Fill(b, 0, bottom, w, 1, "#000000bf", 3);
-            Fill(b, 0, bottom + 1, w, 1, "#ffffff33", 3);
-        }
-
-        void Field(Sb& b, const std::string& id, int x, int y, int w, const std::string& value, bool focused,
-                   bool caret) {
-            kit::Begin(b, static_cast<float>(x), static_cast<float>(y), static_cast<float>(w), 20, "field",
-                       id, "5");
-            Sprite(b, 0, 0, w, 20, focused ? "mcres:ui_menu_field_hi.png" : "mcres:ui_menu_field.png",
-                   "1 1 1 1");
-            Txt(b, 4, 6, w - 8, focused ? TextFieldRuns(value, caret) : kit::Plain(value), "val", 4, true);
-            b.End();
-        }
-        void Panel(Sb& b, int x, int y, int w, int h) {
-            Fill(b, x - 2, y - 2, w + 4, h + 4, "#000000", 11);
-            Fill(b, x - 1, y - 1, w + 2, h + 2, "#e0e0e0", 11);
-            Fill(b, x + 1, y + 1, w - 2, h - 2, "#373737", 11);
-            Fill(b, x + 2, y + 2, w - 4, h - 4, "#2b2b2b", 11);
-        }
-
-        void Shade(Sb& b, int w, int h) {
-            Fill(b, 0, 0, w, h, "#000000a0", 10);
-        }
-
-        void Panorama(Sb& b, int w, int h) {
-            const int face = std::max(h * 5 / 4, 64);
-            const int top = -(face - h) / 2;
-            kit::Begin(b, 0, 0, static_cast<float>(w), static_cast<float>(h), "clip panoclip");
-            kit::Begin(b, 0, static_cast<float>(top), static_cast<float>(face * 5), static_cast<float>(face),
-                       {}, "pano");
-            for (int i = 0; i < 5; i++)
-                Sprite(b, i * face, 0, face, face, "textures/ui/panorama_" + N(i % 4));
-            b.End();
-            b.End();
-        }
-
-        void PanoramaFallback(Sb& b, const TitleModel& m, int w, int h) {
-            if (!m.nativePanorama)
-                Panorama(b, w, h);
-        }
-
-        void SmallBtn(Sb& b, const std::string& id, int x, int y, int w, const std::string& label) {
-            kit::Begin(b, static_cast<float>(x), static_cast<float>(y), static_cast<float>(w), 20, "sbtn", id,
-                       "15");
-            Sprite(b, 0, 0, w, 20, "mcres:ui_menu_btn.png", "3 3 3 3");
-            Sprite(b, 0, 0, w, 20, "mcres:ui_menu_btn_hi.png", "3 3 3 3", "h");
-            Txt(b, 0, 6, w, kit::Plain(label), "ctr blab", 0);
-            b.End();
-        }
-
-        void Accounts(Sb& b, const TitleModel& m, int w, int h) {
+        void Accounts(SceneBuilder& b, const TitleModel& m, int w, int h) {
             PanoramaFallback(b, m, w, h);
             Shade(b, w, h);
             const int pw = std::min(304, std::max(180, w - 16));
@@ -326,7 +59,8 @@ namespace perlin::ui {
                                      selected->java != a.java;
                 const int rowWidth = pw - 36 - ((linked || canLink) ? 48 : 0);
                 kit::Begin(b, static_cast<float>(px + 6), static_cast<float>(y), static_cast<float>(rowWidth),
-                           static_cast<float>(rowH - 2), "acc", std::string(kAccountRowPrefix) + N(i), "13");
+                           static_cast<float>(rowH - 2), "acc",
+                           std::string(kAccountRowPrefix) + std::to_string(i), "13");
                 Fill(b, 0, 0, rowWidth, rowH - 2, "#ffffff20", 0).cls = "hl";
                 if (a.active)
                     Fill(b, 0, 0, 2, rowH - 2, "#55ff55", 0);
@@ -355,10 +89,13 @@ namespace perlin::ui {
                 Plain(b, 26, 12, rowWidth - 30, kind, a.active ? "green" : "gray");
                 b.End();
                 if (linked || canLink)
-                    SmallBtn(b, std::string(linked ? kAccountUnlinkPrefix : kAccountLinkPrefix) + N(i),
+                    SmallBtn(b,
+                             std::string(linked ? kAccountUnlinkPrefix : kAccountLinkPrefix) +
+                                 std::to_string(i),
                              px + pw - 76, y + 1, 44, linked ? "Unlink" : "Link");
                 if (!linked)
-                    SmallBtn(b, std::string(kAccountRemovePrefix) + N(i), px + pw - 28, y + 1, 20, "x");
+                    SmallBtn(b, std::string(kAccountRemovePrefix) + std::to_string(i), px + pw - 28, y + 1,
+                             20, "x");
             }
             const int by = py + ph - 74;
             Fill(b, px + 2, by - 6, pw - 4, 1, "#555555", 12);
@@ -369,7 +106,7 @@ namespace perlin::ui {
             SmallBtn(b, kAccountDone, px + 8, by + 48, pw - 16, "Done");
         }
 
-        void AccountName(Sb& b, const TitleModel& m, int w, int h) {
+        void AccountName(SceneBuilder& b, const TitleModel& m, int w, int h) {
             PanoramaFallback(b, m, w, h);
             Shade(b, w, h);
             const int pw = 240, ph = 104;
@@ -384,7 +121,7 @@ namespace perlin::ui {
             SmallBtn(b, kAccountCancel, px + 12 + (pw - 20) / 2, py + ph - 28, (pw - 20) / 2, "Cancel");
         }
 
-        void AccountSignIn(Sb& b, const TitleModel& m, int w, int h) {
+        void AccountSignIn(SceneBuilder& b, const TitleModel& m, int w, int h) {
             PanoramaFallback(b, m, w, h);
             Shade(b, w, h);
             const int pw = 260, ph = 120;
@@ -407,7 +144,7 @@ namespace perlin::ui {
             SmallBtn(b, kAccountCancel, px + pw / 2 - 50, py + ph - 26, 100, "Cancel");
         }
 
-        void Main(Sb& b, const TitleModel& m, int w, int h) {
+        void Main(SceneBuilder& b, const TitleModel& m, int w, int h) {
             if (!m.nativePanorama)
                 Panorama(b, w, h);
             const int cx = w / 2;
@@ -440,12 +177,12 @@ namespace perlin::ui {
             Plain(b, w / 2, h - 10, w / 2 - 1, m.copyright, "right");
         }
 
-        void SelectionFrame(Sb& b, int rowX, int y) {
+        void SelectionFrame(SceneBuilder& b, int rowX, int y) {
             Fill(b, rowX - 2, y - 2, kRowW + 4, kRowH, "#ffffff", 2);
             Fill(b, rowX - 1, y - 1, kRowW + 2, kRowH - 2, "#000000", 2);
         }
 
-        void Servers(Sb& b, const TitleModel& m, int w, int h) {
+        void Servers(SceneBuilder& b, const TitleModel& m, int w, int h) {
             Backdrop(b, m, w, h);
             const int cx = w / 2;
             const int listTop = TitleListTop(), listBottom = TitleListBottom(h);
@@ -461,7 +198,7 @@ namespace perlin::ui {
                 const int tabW = 70, gap = 2;
                 const int x0 = cx - (4 * tabW + 3 * gap) / 2;
                 for (int t = 0; t < 4; t++)
-                    Btn(b, std::string(kServerTabPrefix) + N(static_cast<int>(kTabs[t].tab)),
+                    Btn(b, std::string(kServerTabPrefix) + std::to_string(static_cast<int>(kTabs[t].tab)),
                         x0 + t * (tabW + gap), 6, tabW, kTabs[t].label, m.tab == kTabs[t].tab);
             }
             const std::vector<ServerEntry>& list = m.Shown();
@@ -481,8 +218,8 @@ namespace perlin::ui {
                 }
                 if (i == m.selected)
                     SelectionFrame(b, rowX, y);
-                const std::string rowZ = N(6 + rows - (i - m.scroll));
-                const std::string rowId = std::string(kServerRowPrefix) + N(i);
+                const std::string rowZ = std::to_string(6 + rows - (i - m.scroll));
+                const std::string rowId = std::string(kServerRowPrefix) + std::to_string(i);
                 kit::Begin(b, static_cast<float>(rowX), static_cast<float>(y), kRowW, kRowH - 4, "row", rowId,
                            rowZ);
                 if (s.kind == ServerEntry::Kind::Header) {
@@ -501,7 +238,7 @@ namespace perlin::ui {
                         icon.alpha = "0.5";
                 }
                 if (Joinable(s)) {
-                    kit::Begin(b, 0, 0, 32, 32, "go", std::string(kServerJoinPrefix) + N(i));
+                    kit::Begin(b, 0, 0, 32, 32, "go", std::string(kServerJoinPrefix) + std::to_string(i));
                     Sprite(b, 0, 0, 32, 32, "mcres:ui_menu_join_hi.png");
                     b.End();
                 }
@@ -511,7 +248,7 @@ namespace perlin::ui {
                     const int labelRight = s.pingable ? 22 : 5;
                     Plain(b, kRowW - labelRight - 100, 1, 100,
                           s.pingable && s.status == ServerEntry::Status::Online
-                              ? N(s.players) + "/" + N(s.maxPlayers)
+                              ? std::to_string(s.players) + "/" + std::to_string(s.maxPlayers)
                               : s.right,
                           std::string("right ") + (s.offline ? "dark" : "green"));
                     if (s.pingable)
@@ -523,7 +260,8 @@ namespace perlin::ui {
                     continue;
                 }
                 if (s.status == St::Online)
-                    Plain(b, kRowW - 122, 1, 100, N(s.players) + "/" + N(s.maxPlayers), "right gray");
+                    Plain(b, kRowW - 122, 1, 100,
+                          std::to_string(s.players) + "/" + std::to_string(s.maxPlayers), "right gray");
                 PingBars(b, kRowW - 15, 1, s.status, s.pingMs, m.spinner);
                 if (s.status == St::Online) {
                     RowText(b, 35, 12, kRowW - 40, s.motd.empty() ? "A Minecraft Server" : s.motd, "gray");
@@ -578,7 +316,7 @@ namespace perlin::ui {
             Btn(b, kServerCancel, cx + 82, r2, 72, "Cancel");
         }
 
-        void Edit(Sb& b, const TitleModel& m, int w, int h) {
+        void Edit(SceneBuilder& b, const TitleModel& m, int w, int h) {
             Backdrop(b, m, w, h);
             Plain(b, 0, 17, w, m.adding ? "Add Server" : "Edit Server Info", "ctr");
             const auto l = ServerProtocolLayout(w, h, true);
@@ -594,7 +332,7 @@ namespace perlin::ui {
             BuildProtocolPicker(b, m, l);
         }
 
-        void Direct(Sb& b, const TitleModel& m, int w, int h) {
+        void Direct(SceneBuilder& b, const TitleModel& m, int w, int h) {
             Backdrop(b, m, w, h);
             Plain(b, 0, 20, w, "Direct Connection", "ctr");
             const auto l = ServerProtocolLayout(w, h, false);
@@ -609,7 +347,7 @@ namespace perlin::ui {
             BuildProtocolPicker(b, m, l);
         }
 
-        void AddRealm(Sb& b, const TitleModel& m, int w, int h) {
+        void AddRealm(SceneBuilder& b, const TitleModel& m, int w, int h) {
             Backdrop(b, m, w, h);
             const int cx = w / 2;
             Plain(b, 0, 20, w, "Add Realm", "ctr");
@@ -621,14 +359,14 @@ namespace perlin::ui {
             Btn(b, kEditCancel, cx - 100, h / 4 + 120 + 12, 200, "Cancel");
         }
 
-        void PlayGlyph(Sb& b) {
+        void PlayGlyph(SceneBuilder& b) {
             for (int i = 0; i < 12; i++) {
                 const int w = i < 6 ? i + 1 : 12 - i;
                 Fill(b, 11, 10 + i, w * 2, 1, "#ffffff", 3);
             }
         }
 
-        void Replays(Sb& b, const TitleModel& m, int w, int h) {
+        void Replays(SceneBuilder& b, const TitleModel& m, int w, int h) {
             Backdrop(b, m, w, h);
             const int cx = w / 2;
             const int listTop = TitleListTop(), listBottom = TitleListBottom(h);
@@ -643,7 +381,8 @@ namespace perlin::ui {
                 if (i == m.replaySelected)
                     SelectionFrame(b, rowX, y);
                 kit::Begin(b, static_cast<float>(rowX), static_cast<float>(y), kRowW, kRowH - 4, "row",
-                           std::string(kReplayRowPrefix) + N(i), N(6 + rows - (i - m.replayScroll)));
+                           std::string(kReplayRowPrefix) + std::to_string(i),
+                           std::to_string(6 + rows - (i - m.replayScroll)));
                 Fill(b, 0, 0, 32, 32, r.broken ? "#5a2a2a" : "#2a3d4f", 0);
                 if (!r.broken)
                     PlayGlyph(b);
@@ -675,7 +414,7 @@ namespace perlin::ui {
             Btn(b, kReplayDone, cx + 82, r2, 72, "Done");
         }
 
-        void ReplayRename(Sb& b, const TitleModel& m, int w, int h) {
+        void ReplayRename(SceneBuilder& b, const TitleModel& m, int w, int h) {
             Backdrop(b, m, w, h);
             const int cx = w / 2;
             Plain(b, 0, 17, w, "Edit Replay", "ctr");
@@ -685,7 +424,7 @@ namespace perlin::ui {
             Btn(b, kReplayDialogCancel, cx - 100, h / 4 + 120 + 18, 200, "Cancel");
         }
 
-        void ReplayDelete(Sb& b, const TitleModel& m, int w, int h) {
+        void ReplayDelete(SceneBuilder& b, const TitleModel& m, int w, int h) {
             Backdrop(b, m, w, h);
             const int cx = w / 2;
             const std::string name =
@@ -701,14 +440,14 @@ namespace perlin::ui {
         // ---- Singleplayer worlds, laid out as Java Edition's Select World / Create New World / Edit World ----
         constexpr const char* kWorldGray = "#808080";
 
-        void HintField(Sb& b, const std::string& id, int x, int y, int w, const std::string& value,
+        void HintField(SceneBuilder& b, const std::string& id, int x, int y, int w, const std::string& value,
                        bool focused, bool caret, const std::string& hint) {
             Field(b, id, x, y, w, value, focused, caret);
             if (value.empty() && !focused)
                 Txt(b, x + 4, y + 6, w - 8, kit::Plain(hint, "#707070"), "", 6, true);
         }
 
-        void Separator(Sb& b, int w, int y, bool header) {
+        void Separator(SceneBuilder& b, int w, int y, bool header) {
             Fill(b, 0, y, w, 1, header ? "#000000bf" : "#ffffff33", 3);
             Fill(b, 0, y + 1, w, 1, header ? "#ffffff33" : "#000000bf", 3);
             SceneNode& art = Sprite(
@@ -716,7 +455,7 @@ namespace perlin::ui {
             art.tiled = "1";
         }
 
-        void Worlds(Sb& b, const TitleModel& m, int w, int h) {
+        void Worlds(SceneBuilder& b, const TitleModel& m, int w, int h) {
             Backdrop(b, m, w, h);
             const int cx = w / 2;
             const int listTop = TitleWorldListTop(), listBottom = TitleWorldListBottom(h);
@@ -735,11 +474,12 @@ namespace perlin::ui {
                     Fill(b, rowX - 1, y - 1, kWorldRowW + 2, kRowH - 2, "#000000", 2);
                 }
                 kit::Begin(b, static_cast<float>(rowX), static_cast<float>(y), kWorldRowW, kRowH - 4, "row",
-                           std::string(kWorldRowPrefix) + N(i), N(6 + rows - (i - m.worldScroll)));
+                           std::string(kWorldRowPrefix) + std::to_string(i),
+                           std::to_string(6 + rows - (i - m.worldScroll)));
                 Fill(b, 0, 0, 32, 32, "#3a2f26", 0);
                 Sprite(b, 0, 0, 32, 32,
                        e.icon.empty() ? std::string("mcres:ui_menu_unknown_world.png") : e.icon);
-                kit::Begin(b, 0, 0, 32, 32, "go", std::string(kWorldPlayPrefix) + N(i));
+                kit::Begin(b, 0, 0, 32, 32, "go", std::string(kWorldPlayPrefix) + std::to_string(i));
                 Fill(b, 0, 0, 32, 32, "#90909090", 0);
                 Sprite(b, 0, 0, 32, 32, "mcres:ui_menu_join_hi.png");
                 b.End();
@@ -762,12 +502,12 @@ namespace perlin::ui {
             Btn(b, kWorldBack, cx + 83, r2, 71, "Back");
         }
 
-        void Cycle(Sb& b, const std::string& id, int x, int y, int w, const std::string& label,
+        void Cycle(SceneBuilder& b, const std::string& id, int x, int y, int w, const std::string& label,
                    const std::string& value, const std::string& tip = {}, bool off = false) {
             Btn(b, off ? std::string() : id, x, y, w, label + ": " + value, off, tip);
         }
 
-        void CreateWorld(Sb& b, const TitleModel& m, int w, int h) {
+        void CreateWorld(SceneBuilder& b, const TitleModel& m, int w, int h) {
             Backdrop(b, m, w, h);
             const int cx = w / 2;
             const int top = 24, bottom = h - 36;
@@ -780,7 +520,7 @@ namespace perlin::ui {
                 const bool on = m.createTab == t;
                 const int tx = tabsX + t * tabW;
                 kit::Begin(b, static_cast<float>(tx), on ? 0.0f : 2.0f, static_cast<float>(tabW),
-                           on ? 24.0f : 22.0f, "btn", std::string(kCreateTabPrefix) + N(t), "5");
+                           on ? 24.0f : 22.0f, "btn", std::string(kCreateTabPrefix) + std::to_string(t), "5");
                 Fill(b, 0, 0, tabW, on ? 24 : 22, "#000000", 0);
                 Fill(b, 1, 1, tabW - 2, on ? 23 : 21, on ? "#4a4a4a" : "#2c2c2c", 0);
                 Fill(b, 1, 1, tabW - 2, 1, on ? "#8a8a8a" : "#4c4c4c", 0);
@@ -860,7 +600,7 @@ namespace perlin::ui {
             Btn(b, kCreateCancel, cx + 4, h - 28, 150, "Cancel");
         }
 
-        void EditWorld(Sb& b, const TitleModel& m, int w, int h) {
+        void EditWorld(SceneBuilder& b, const TitleModel& m, int w, int h) {
             Backdrop(b, m, w, h);
             const int cx = w / 2;
             const bool icon = m.worldSelected >= 0 && m.worldSelected < static_cast<int>(m.worlds.size()) &&
@@ -884,7 +624,7 @@ namespace perlin::ui {
         }
 
         // The Customize page of a superflat world: the layers top down, the preset text and the presets.
-        void SuperflatWorld(Sb& b, const TitleModel& m, int w, int h) {
+        void SuperflatWorld(SceneBuilder& b, const TitleModel& m, int w, int h) {
             Backdrop(b, m, w, h);
             const int cx = w / 2;
             Plain(b, 0, 8, w, "Superflat Customization", "ctr");
@@ -927,7 +667,7 @@ namespace perlin::ui {
             Btn(b, kFlatCancel, cx + 5, h - 22, 150, "Cancel");
         }
 
-        void DeleteWorld(Sb& b, const TitleModel& m, int w, int h) {
+        void DeleteWorld(SceneBuilder& b, const TitleModel& m, int w, int h) {
             Backdrop(b, m, w, h);
             const int cx = w / 2;
             const std::string name =
