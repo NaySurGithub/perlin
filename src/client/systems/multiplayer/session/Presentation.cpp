@@ -145,11 +145,11 @@ namespace perlin {
     }
 
     std::vector<std::pair<uint32_t, uint32_t>> GameSession::PacketCounts() {
-        std::lock_guard<std::mutex> lk(networkStats.idCountMutex);
+        const auto counts = networkStats.PacketCounts();
         std::vector<std::pair<uint32_t, uint32_t>> out;
-        out.reserve(networkStats.idCounts.size());
-        for (const auto& [id, n] : networkStats.idCounts)
-            out.emplace_back(id, static_cast<uint32_t>(n));
+        out.reserve(counts.size());
+        for (const auto& [id, count] : counts)
+            out.emplace_back(id, static_cast<uint32_t>(count));
         return out;
     }
 

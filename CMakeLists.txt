@@ -2680,7 +2680,8 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_compile_features(pack_download_retry_selftest PRIVATE cxx_std_23)
     add_test(NAME pack_download_retry_selftest COMMAND pack_download_retry_selftest)
 
-    add_executable(network_latency_selftest tests/network_latency_selftest.cpp)
+    add_executable(network_latency_selftest tests/network_latency_selftest.cpp
+        src/client/systems/multiplayer/session/NetworkStats.cpp)
     target_include_directories(network_latency_selftest PRIVATE src)
     target_link_libraries(network_latency_selftest PRIVATE Threads::Threads)
     target_compile_features(network_latency_selftest PRIVATE cxx_std_23)

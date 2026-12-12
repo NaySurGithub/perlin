@@ -558,11 +558,12 @@ namespace perlin {
             return false;
 
         auto start = std::chrono::steady_clock::now();
-        uint64_t seenPackets = networkStats.diagPackets;
+        uint64_t seenPackets = PacketsReceived();
         while (!Cancelled() && state != State::InGame && state != State::Failed) {
             Update();
-            if (networkStats.diagPackets != seenPackets) {
-                seenPackets = networkStats.diagPackets;
+            const uint64_t received = PacketsReceived();
+            if (received != seenPackets) {
+                seenPackets = received;
                 start = std::chrono::steady_clock::now();
             }
             if (std::chrono::steady_clock::now() - start > std::chrono::seconds(60)) {

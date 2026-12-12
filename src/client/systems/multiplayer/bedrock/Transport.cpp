@@ -147,7 +147,7 @@ namespace perlin {
                 return;
             }
             if (!packet.header.ForPrimaryClient()) {
-                networkStats.otherSubClientPackets.fetch_add(1, std::memory_order_relaxed);
+                ++networkStats.otherSubClientPackets;
                 continue;
             }
             const std::vector<uint8_t> body(packet.body.begin(), packet.body.end());

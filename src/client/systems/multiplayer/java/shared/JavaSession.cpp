@@ -107,8 +107,7 @@ namespace perlin {
         }
         networkStats.txPackets = JavaTransport()->TxPackets();
         networkStats.txBytes = JavaTransport()->TxBytes();
-        networkStats.rxBytes = JavaTransport()->RxBytes();
-        networkStats.diagPackets = JavaTransport()->RxPackets();
+        networkStats.SetJavaTotals(JavaTransport()->RxBytes(), JavaTransport()->RxPackets());
         if (JavaTransport()->GetState() == java::Connection::State::Failed) {
             auto reason = Chat(JavaTransport()->Error());
             SetDisconnectInfo(-1, reason, true);

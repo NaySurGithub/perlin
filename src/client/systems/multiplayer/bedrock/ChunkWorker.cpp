@@ -284,16 +284,7 @@ namespace perlin {
             return;
         const net::context::Settings codec = PacketCodecSettings();
         const net::context::ScopedSettings codecScope(codec);
-        networkStats.diagPackets++;
-        networkStats.rxBytes += body.size();
-        networkStats.diagLastId = id;
-        networkStats.lastPacketMs = std::chrono::duration_cast<std::chrono::milliseconds>(
-                                        std::chrono::steady_clock::now().time_since_epoch())
-                                        .count();
-        {
-            std::lock_guard<std::mutex> lk(networkStats.idCountMutex);
-            networkStats.idCounts[id]++;
-        }
+        networkStats.ReceivedBedrockPacket(id, body.size());
         if (observers.onPacket)
             observers.onPacket(id, body);
         if (observers.tapActive.load(std::memory_order_acquire)) {

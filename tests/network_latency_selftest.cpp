@@ -1,3 +1,4 @@
+#include "client/systems/multiplayer/session/NetworkStats.hpp"
 #include "network/bedrock/BatchPipeline.hpp"
 #include "network/ReceiveQueue.hpp"
 #include "network/LatencySamples.hpp"
@@ -79,7 +80,33 @@ static PreparedBatch Decode(ReceivedBatch&& in) {
     out.barrier = out.bytes.front() == 250;
     return out;
 }
+static void CheckReceiveTotals() {
+    session::NetworkStats stats;
+    CHECK(stats.ReceiveTotals().packets == 0);
+    CHECK(stats.PacketCounts().empty());
+    std::thread dispatch([&] {
+        for (uint32_t i = 1; i <= 1000; ++i)
+            stats.ReceivedBedrockPacket(i, 7);
+    });
+    for (int i = 0; i < 1000; ++i) {
+        const auto snapshot = stats.ReceiveTotals();
+        CHECK(snapshot.bytes == snapshot.packets * 7);
+        CHECK(snapshot.lastId == snapshot.packets);
+    }
+    dispatch.join();
+    stats.ReceivedBedrockPacket(42, 3);
+    const auto totals = stats.ReceiveTotals();
+    CHECK(totals.packets == 1001 && totals.bytes == 7003 && totals.lastId == 42);
+    const auto counts = stats.PacketCounts();
+    CHECK(counts.size() == 1000 && counts.at(42) == 2);
+    stats.SetJavaTotals(9000, 1300);
+    CHECK(stats.ReceiveTotals().packets == 1300);
+    CHECK(stats.ReceiveTotals().bytes == 9000);
+    CHECK(stats.PacketCounts() == counts);
+}
+
 int main() {
+    CheckReceiveTotals();
     {
         Fixture net;
         BatchPipeline pipeline;

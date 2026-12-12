@@ -91,14 +91,14 @@ namespace perlin {
                 FinishDimensionChange();
         }
         if (!observers.replayMode && state == State::InGame && !connectionState.transferring &&
-            !connectionState.transferRequested && !networkStats.diagLostLogged &&
-            networkStats.lastPacketMs.load() != 0 && bedrockSession.net &&
+            !connectionState.transferRequested && !networkStats.diagLostLogged && bedrockSession.net &&
             !bedrockSession.net->HasLivenessTimeout()) {
             const int64_t nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
                                       std::chrono::steady_clock::now().time_since_epoch())
                                       .count();
 
-            if (nowMs - networkStats.lastPacketMs.load() > 120000) {
+            const auto lastPacketMs = networkStats.ReceiveTotals().lastPacketMs;
+            if (lastPacketMs != 0 && nowMs - lastPacketMs > 120000) {
                 networkStats.diagLostLogged = true;
                 std::string why = "The server stopped responding (no data for 2 minutes).";
                 {
@@ -159,16 +159,17 @@ namespace perlin {
                 networkStats.diagAt = t;
             } else if (t - networkStats.diagAt >= std::chrono::seconds(5)) {
                 networkStats.diagAt = t;
-                uint64_t n = networkStats.diagPackets;
+                const auto received = networkStats.ReceiveTotals();
+                const uint64_t n = received.packets;
                 bool known;
                 {
                     std::lock_guard<std::mutex> lk(worldState.timeMutex);
                     known = worldState.timeTotal >= 0;
                 }
                 Log("net", "5s: {} packets (last id {} {}), state={}, time {}, chunks={}",
-                    (n - networkStats.diagPrevPackets), networkStats.diagLastId.load(),
-                    PacketName(networkStats.diagLastId), static_cast<int>(state.load()),
-                    (known ? "known" : "UNKNOWN"), loadProgress.chunksReceived.load());
+                    (n - networkStats.diagPrevPackets), received.lastId, PacketName(received.lastId),
+                    static_cast<int>(state.load()), (known ? "known" : "UNKNOWN"),
+                    loadProgress.chunksReceived.load());
                 const auto stats = bedrockSession.net->Stats();
                 const auto queue = networkStats.receiveLatency.Read(),
                            codec = networkStats.codecLatency.Read(),
@@ -191,18 +192,14 @@ namespace perlin {
                     queue.p50, queue.p95, queue.p99, queue.count, codec.p50, codec.p95, codec.p99,
                     dispatch.p50, dispatch.p95, dispatch.p99, tx.p50, tx.p95, tx.p99);
                 networkStats.diagPrevPackets = n;
-                const uint64_t other = networkStats.otherSubClientPackets.load(std::memory_order_relaxed);
+                const uint64_t other = networkStats.otherSubClientPackets;
                 if (other != networkStats.diagPrevOtherSubClientPackets) {
                     Log("net",
                         "sub-client routing: ignored {} packets for unsupported sub-clients ({} total)",
                         other - networkStats.diagPrevOtherSubClientPackets, other);
                     networkStats.diagPrevOtherSubClientPackets = other;
                 }
-                std::map<uint32_t, uint64_t> counts;
-                {
-                    std::lock_guard<std::mutex> lk(networkStats.idCountMutex);
-                    counts = networkStats.idCounts;
-                }
+                const auto counts = networkStats.PacketCounts();
                 std::string line;
                 for (const auto& [pid, c] : counts)
                     line += " " + std::string(PacketName(pid)) + "=" + std::to_string(c);

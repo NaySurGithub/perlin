@@ -119,7 +119,7 @@ namespace perlin {
     }
 
     uint64_t GameSession::BytesReceived() const {
-        return networkStats.rxBytes;
+        return networkStats.ReceiveTotals().bytes;
     }
 
     std::vector<std::string> GameSession::ItemNameList() {
@@ -132,6 +132,6 @@ namespace perlin {
     }
 
     uint64_t GameSession::PacketsReceived() const {
-        return networkStats.diagPackets;
+        return networkStats.ReceiveTotals().packets;
     }
 }
