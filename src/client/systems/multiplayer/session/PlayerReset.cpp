@@ -59,8 +59,8 @@ namespace perlin {
     void GameSession::ResetSessionItemsLocked() {
         inventoryState.ResetRevisions();
         inventoryState.itemCooldowns.Clear();
-        ResetContainerStateLocked();
-        ForgetInventoryRequestsLocked(false);
+        inventoryState.ResetContainerStateLocked();
+        inventoryState.ForgetInventoryRequestsLocked(false);
     }
 
     void GameSession::ResetCreativeCatalogLocked() {

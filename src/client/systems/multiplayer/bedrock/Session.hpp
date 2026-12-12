@@ -1,4 +1,7 @@
 #pragma once
+#include "network/NetherNetJoin.hpp"
+#include "client/systems/multiplayer/PackDownloader.hpp"
+#include <optional>
 
 #include "network/bedrock/BatchPipeline.hpp"
 #include "network/bedrock/PacketCipher.hpp"
@@ -9,13 +12,15 @@
 
 namespace perlin {
     class GameSession;
+    struct MovementProtocolTestAccess;
 }
 namespace perlin::bedrock {
+    class Handlers;
     // Owns all Bedrock transport/codec state. Receive/negotiation belongs to
     // the session update owner; transmit is serialized by txMutex.
     class Session final {
     public:
-        Session() = default;
+        explicit Session(GameSession& game);
         Session(const Session&) = delete;
         Session& operator=(const Session&) = delete;
 
@@ -23,12 +28,46 @@ namespace perlin::bedrock {
 
     private:
         friend class perlin::GameSession;
+        friend class Handlers;
+        friend struct perlin::MovementProtocolTestAccess;
+        GameSession& game;
+
+        static std::string BrandFrom(const std::string& engine, const std::string& gameVersion);
+        bool SendLoadingScreen(bool start, std::optional<uint32_t> id = std::nullopt);
+        bool ConnectWithRetry(const std::string& host, uint16_t port, bool transfer);
+        bool ConnectImpl(const std::string& host, uint16_t port, const nethernet::JoinPreference& preference);
+        bool FinishAuthentication();
+        void BeginTransfer();
+        void ResetForTransfer();
+        bool IsTransferWorker() const;
+        void Update();
+        void SetOutdated(int who);
+        bool SendLogin();
+        void ResetNegotiation();
+        void MountPacks();
+        void HandlePackDownload(const PackDownloader::Result& result);
+        void CompletePackNegotiation();
+        bool RequestChunkRadius();
+        void AdvertiseCache();
+        bool AcknowledgeSpawn();
+        void FinishLoadingIfReady();
+        bool Transmit(uint32_t packetId, const std::vector<uint8_t>& body, bool reliable);
+        void HandleBatch(PreparedBatch batch);
+        void StartBatchPipeline();
+        void StopBatchPipeline();
+        void BindSessionPackets();
+        void FinishDimensionChange();
+
         SendResult SendLocked(uint32_t id, const std::vector<uint8_t>& body, bool reliable);
         bool StartReceive();
         bool Receive(PreparedBatch& out);
         void StopReceive();
         void ConfigureCompression(uint16_t threshold, uint16_t algorithm);
         void Disconnect();
+
+        PackDownloader packs;
+        bool cacheStatusSent = false;
+        bool packsCompletedSent = false;
 
         std::unique_ptr<Transport> injectedTransport;
         std::unique_ptr<Transport> net;

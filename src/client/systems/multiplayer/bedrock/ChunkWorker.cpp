@@ -36,40 +36,42 @@ namespace perlin {
         };
 
     }
+
     uint64_t bedrock::ChunkPipeline::ReceivedGeneration(const Level& level) {
         return chunkDispatchLevel == &level ? chunkDispatchGeneration : level.IngestGeneration();
     }
-    void GameSession::StartChunkWorker() {
-        if (chunkPipeline.thread.joinable())
+
+    void bedrock::ChunkPipeline::Start() {
+        if (thread.joinable())
             return;
         {
-            std::lock_guard lock(chunkPipeline.mutex);
-            chunkPipeline.stop = false;
+            std::lock_guard lock(mutex);
+            stop = false;
         }
-        if (!chunkPipeline.decodePool)
-            chunkPipeline.decodePool = std::make_unique<ThreadPool>(
+        if (!decodePool)
+            decodePool = std::make_unique<ThreadPool>(
                 WorkerOverride(std::getenv("PERLIN_DECODE_THREADS"), DefaultRenderWorkers().decode, 0, 32),
                 true, "perlin-decode");
-        chunkPipeline.thread = std::thread([this] {
+        thread = std::thread([this] {
             NameThisThread("perlin-chunknet");
-            ChunkWorkerMain();
+            Run();
         });
     }
 
-    void GameSession::StopChunkWorker() {
+    void bedrock::ChunkPipeline::Stop() {
         {
-            std::lock_guard<std::mutex> lk(chunkPipeline.mutex);
-            chunkPipeline.stop = true;
-            chunkPipeline.CancelQueuedWorkLocked();
+            std::lock_guard<std::mutex> lk(mutex);
+            stop = true;
+            CancelQueuedWorkLocked();
         }
-        chunkPipeline.cv.notify_all();
-        chunkPipeline.completionCv.notify_all();
-        if (chunkPipeline.thread.joinable())
-            chunkPipeline.thread.join();
+        cv.notify_all();
+        completionCv.notify_all();
+        if (thread.joinable())
+            thread.join();
         // A subsequent start must get live workers, not a stopped pool.
-        if (chunkPipeline.decodePool)
-            chunkPipeline.decodePool->Stop();
-        chunkPipeline.decodePool.reset();
+        if (decodePool)
+            decodePool->Stop();
+        decodePool.reset();
     }
 
     void bedrock::ChunkPipeline::Enqueue(const Level& level, uint32_t id, const std::vector<uint8_t>& body,
@@ -84,17 +86,17 @@ namespace perlin {
         cv.notify_one();
     }
 
-    void GameSession::ChunkWorkerMain() {
+    void bedrock::ChunkPipeline::Run() {
         std::deque<ChunkPacket> batch;
-        while (chunkPipeline.TakeBatch(batch)) {
+        while (TakeBatch(batch)) {
             for (auto& packet : batch) {
-                if (chunkPipeline.IsCurrent(packet) && !Cancelled() &&
-                    packet.generation == netLevel.IngestGeneration()) {
-                    const ChunkDispatchScope chunkScope(netLevel, packet.generation);
+                if (IsCurrent(packet) && !game.Cancelled() &&
+                    packet.generation == game.netLevel.IngestGeneration()) {
+                    const ChunkDispatchScope chunkScope(game.netLevel, packet.generation);
                     const net::context::ScopedSettings codecScope(packet.codec);
-                    dispatcher.Dispatch(packet.id, packet.body.data(), packet.body.size());
+                    game.dispatcher.Dispatch(packet.id, packet.body.data(), packet.body.size());
                 }
-                chunkPipeline.Finish(packet);
+                Finish(packet);
             }
             batch.clear();
         }
@@ -121,32 +123,32 @@ namespace perlin {
         });
         loadProgress.seenColumns.EraseOutside(centerX, centerZ, radius);
         chunkPipeline.loadOrder.ForgetOutside(centerX, centerZ, radius);
-        ForgetColumnRequestsIf(outside, false);
+        chunkPipeline.ForgetColumnRequestsIf(outside, false);
     }
 
     // Caller holds both chunkCommitMutex and reqMutex. Keep load tickets and
     // actual queued requests in sync; erased requestedSlots alone did not stop
     // the nearest queues from sending stale subchunk requests.
-    void GameSession::ForgetColumnRequestsIf(const std::function<bool(const ChunkPos&)>& discard,
-                                             bool forgetLoadOrder) {
+    void bedrock::ChunkPipeline::ForgetColumnRequestsIf(const std::function<bool(const ChunkPos&)>& discard,
+                                                        bool forgetLoadOrder) {
         if (forgetLoadOrder)
-            chunkPipeline.loadOrder.ForgetColumnsIf(discard);
-        std::erase_if(chunkPipeline.changes, [&](const auto& entry) {
+            loadOrder.ForgetColumnsIf(discard);
+        std::erase_if(changes, [&](const auto& entry) {
             return discard(entry.first);
         });
         const auto inColumn = [&](const std::tuple<int, int, int, int>& key) {
             return discard({std::get<1>(key), std::get<3>(key)});
         };
-        std::erase_if(chunkPipeline.inflight, [&](const auto& entry) {
+        std::erase_if(inflight, [&](const auto& entry) {
             return inColumn(entry.first);
         });
-        std::erase_if(chunkPipeline.retries, [&](const auto& entry) {
+        std::erase_if(retries, [&](const auto& entry) {
             return inColumn(entry.first);
         });
-        std::erase_if(chunkPipeline.requestedSlots, inColumn);
-        chunkPipeline.reqQueue.EraseIf(inColumn);
-        chunkPipeline.reqQueueFar.EraseIf(inColumn);
-        std::erase_if(chunkPipeline.colPending, [&](const auto& entry) {
+        std::erase_if(requestedSlots, inColumn);
+        reqQueue.EraseIf(inColumn);
+        reqQueueFar.EraseIf(inColumn);
+        std::erase_if(colPending, [&](const auto& entry) {
             return discard({entry.first.first, entry.first.second});
         });
     }

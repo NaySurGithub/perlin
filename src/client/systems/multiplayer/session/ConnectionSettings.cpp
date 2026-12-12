@@ -71,7 +71,12 @@ namespace perlin {
     }
 
     void GameSession::RequestChunkRadiusNow() {
-        SendRequestChunkRadius();
+        if (IsJava()) {
+            // The Java tick sends C15 when the clamped view distance changes.
+            loadProgress.grantedRadius = loadProgress.chunkRadius;
+            return;
+        }
+        bedrockSession.RequestChunkRadius();
     }
 
     void GameSession::SetNearRadius(int r) {

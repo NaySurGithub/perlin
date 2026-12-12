@@ -4,7 +4,7 @@ namespace perlin {
     bool GameSession::InvBusy() const {
         if (IsJava())
             return JavaInvBusy();
-        return BedrockInvBusy();
+        return inventoryState.Busy();
     }
 
     void GameSession::InvPump() {
@@ -15,114 +15,114 @@ namespace perlin {
         if (IsJava())
             JavaInventoryPump();
         else
-            BedrockInvPump();
+            inventoryState.Pump();
     }
 
     void GameSession::InvFillRecipe(int index) {
         if (!IsJava())
-            BedrockInvFillRecipe(index);
+            inventoryState.FillRecipe(index);
     }
 
     void GameSession::InvCreativeClone(int addr) {
         if (IsJava())
             JavaInvCreativeClone(addr);
         else
-            BedrockInvCreativeClone(addr);
+            inventoryState.CreativeClone(addr);
     }
 
     void GameSession::InvCreativePlace(int addr) {
         if (IsJava())
             JavaClick(addr, 0, 0);
         else
-            BedrockInvCreativePlace(addr);
+            inventoryState.CreativePlace(addr);
     }
 
     void GameSession::InvCreativeTake(uint32_t entryId, int mode) {
         if (!IsJava())
-            BedrockInvCreativeTake(entryId, mode);
+            inventoryState.CreativeTake(entryId, mode);
     }
 
     void GameSession::InvDestroyCursor() {
         if (IsJava())
             JavaClick(-999, 0, 0);
         else
-            BedrockInvDestroyCursor();
+            inventoryState.DestroyCursor();
     }
 
     void GameSession::InvDropCursor(bool whole) {
         if (IsJava())
             JavaClick(-999, whole ? 0 : 1, 0);
         else
-            BedrockInvDropCursor(whole);
+            inventoryState.DropCursor(whole);
     }
 
     bool GameSession::SendDropRequest(int slot, int count) {
         if (IsJava())
             return JavaClick(slot, count <= 0 ? 1 : 0, 4);
-        return BedrockSendDropRequest(slot, count);
+        return inventoryState.SendDropRequest(slot, count);
     }
 
     bool GameSession::SwapInventorySlots(int a, int b) {
         if (IsJava())
             return JavaSwapInventorySlots(a, b);
-        return BedrockSwapInventorySlots(a, b);
+        return inventoryState.SwapInventorySlots(a, b);
     }
 
     void GameSession::InvDropSlot(int addr, bool whole) {
         if (IsJava())
             JavaClick(addr, whole ? 1 : 0, 4);
         else
-            BedrockInvDropSlot(addr, whole);
+            inventoryState.DropSlot(addr, whole);
     }
 
     void GameSession::InvReturnCursor() {
         if (!IsJava())
-            BedrockInvReturnCursor();
+            inventoryState.ReturnCursor();
     }
 
     GameSession::FurnaceProgress GameSession::Furnace() const {
         if (IsJava())
             return JavaFurnace();
-        return BedrockFurnace();
+        return inventoryState.Furnace();
     }
 
     void GameSession::InvClick(int addr, bool right) {
         if (IsJava())
             JavaInvClick(addr, right);
         else
-            BedrockInvClick(addr, right);
+            inventoryState.Click(addr, right);
     }
 
     void GameSession::InvShiftClick(int addr) {
         if (IsJava())
             JavaClick(addr, 0, 1);
         else
-            BedrockInvShiftClick(addr);
+            inventoryState.ShiftClick(addr);
     }
 
     void GameSession::InvHotbarKey(int addr, int hotbar) {
         if (IsJava())
             JavaInvHotbarKey(addr, hotbar);
         else
-            BedrockInvHotbarKey(addr, hotbar);
+            inventoryState.HotbarKey(addr, hotbar);
     }
 
     void GameSession::InvSwapOffhand(int addr) {
         if (!IsJava())
-            BedrockInvSwapOffhand(addr);
+            inventoryState.SwapOffhand(addr);
     }
 
     void GameSession::SwapOffhand() {
         if (IsJava())
             JavaSwapOffhand();
         else
-            BedrockSwapOffhand();
+            inventoryState.SwapOffhand();
     }
 
     void GameSession::InvSpread(const std::vector<int>& slots, int mode) {
         if (IsJava())
             JavaInvSpread(slots, mode);
         else
-            BedrockInvSpread(slots, mode);
+            inventoryState.Spread(slots, mode);
     }
 }

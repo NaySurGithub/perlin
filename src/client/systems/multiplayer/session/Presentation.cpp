@@ -155,7 +155,7 @@ namespace perlin {
 
     bool GameSession::SendRaw(uint32_t id, const std::vector<uint8_t>& body) {
         const net::context::ScopedSettings codecScope(PacketCodecSettings());
-        return Transmit(id, body, true);
+        return bedrockSession.Transmit(id, body, true);
     }
 
     void GameSession::SetDroppedOutgoing(std::vector<uint32_t> ids) {

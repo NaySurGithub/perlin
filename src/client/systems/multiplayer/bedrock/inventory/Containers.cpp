@@ -16,19 +16,19 @@ namespace perlin {
     using namespace bedrock::actions;
     using inventory::SameRaw;
     using inventory::SameStack;
-    GameSession::FurnaceProgress GameSession::BedrockFurnace() const {
+    session::FurnaceProgress session::InventoryState::Furnace() const {
         FurnaceProgress out;
         int window = -1, kind = -1;
         {
-            std::lock_guard lock(statusMutex);
-            window = inventoryState.chestWindow;
-            kind = inventory.furnaceKind;
+            std::lock_guard lock(game.statusMutex);
+            window = chestWindow;
+            kind = game.inventory.furnaceKind;
         }
         if (kind < 0 || window < 0)
             return out;
-        std::lock_guard<std::mutex> lk(worldExtraMutex);
-        const auto it = serverUi.windowData.find(window);
-        if (it == serverUi.windowData.end())
+        std::lock_guard<std::mutex> lk(game.worldExtraMutex);
+        const auto it = game.serverUi.windowData.find(window);
+        if (it == game.serverUi.windowData.end())
             return out;
         const auto get = [&](int k) {
             const auto v = it->second.find(k);

@@ -4,9 +4,9 @@
 namespace perlin {
 
     // The commit lock excludes publication of chunks decoded for the previous level.
-    void GameSession::ResetChunkTracking() {
-        chunkPipeline.loadOrder.Synchronize(netLevel.IngestGeneration());
-        chunkPipeline.changes.clear();
+    void bedrock::ChunkPipeline::ResetTracking() {
+        loadOrder.Synchronize(game.netLevel.IngestGeneration());
+        changes.clear();
     }
 
     void GameSession::AdoptWorld(GameSession& source) {
@@ -20,8 +20,8 @@ namespace perlin {
 
         netLevel.TakeFrom(source.netLevel);
         blockEntities.TakeFrom(source.blockEntities);
-        ResetChunkTracking();
-        source.ResetChunkTracking();
+        chunkPipeline.ResetTracking();
+        source.chunkPipeline.ResetTracking();
     }
 
     void GameSession::WaitChunkWorkIdle() {
@@ -49,7 +49,7 @@ namespace perlin {
         std::lock_guard lock(chunkPipeline.commitMutex);
         if (!chunkPipeline.Rewind(netLevel, epoch))
             return false;
-        ResetChunkTracking();
+        chunkPipeline.ResetTracking();
         chunkPipeline.completionCv.notify_all();
         return true;
     }
@@ -72,7 +72,7 @@ namespace perlin {
         DropFormsForWorldChange();
         chunkPipeline.CancelQueuedWork();
         netLevel.Clear();
-        ResetChunkTracking();
+        chunkPipeline.ResetTracking();
         blockEntities.Clear();
         chunkPipeline.ClearBlobWaits();
 

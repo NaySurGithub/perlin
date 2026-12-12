@@ -21,7 +21,7 @@ namespace perlin {
         static void PrepareQueue(GameSession& session);
         static void StartWorker(GameSession& session, selftest::Checker& check, size_t expectedPackets);
         static void StopWorker(GameSession& session) {
-            session.StopChunkWorker();
+            session.chunkPipeline.Stop();
         }
         static void Reset(GameSession& session) {
             session.ResetWorldForDimension();
@@ -43,7 +43,7 @@ namespace perlin {
                     wait.askedAt = std::chrono::steady_clock::now() - std::chrono::seconds(4);
                 }
             }
-            session.RetryBlobWaits();
+            session.chunkPipeline.RetryBlobWaits();
         }
         static std::pair<size_t, size_t> Changes(GameSession& session, int x, int z) {
             std::lock_guard lock(session.chunkPipeline.commitMutex);
@@ -82,7 +82,7 @@ namespace perlin {
     };
 
     void ChunkPipelineTestAccess::PrepareQueue(GameSession& session) {
-        session.StopChunkWorker();
+        session.chunkPipeline.Stop();
         auto& pipeline = session.chunkPipeline;
         pipeline.decodePool = std::make_unique<ThreadPool>(2, false, "chunk-test");
         // Accept the entire first batch before the worker can take any of it.
@@ -97,7 +97,7 @@ namespace perlin {
             check.Equal(session.chunkPipeline.in.size(), expectedPackets,
                         "the receive queue contains the full batch before the worker starts");
         }
-        session.StartChunkWorker();
+        session.chunkPipeline.Start();
     }
 
 }

@@ -6,8 +6,8 @@ namespace perlin {
     GameSession::GameSession() : GameSession(BlockPalette::Instance()) {}
 
     GameSession::GameSession(BlockPalette& palette) : blockPalette(palette) {
-        RegisterPacketHandlers();
-        StartChunkWorker();
+        bedrock::Handlers::Bind(*this);
+        chunkPipeline.Start();
     }
     GameSession::~GameSession() {
         Retire();
@@ -20,7 +20,7 @@ namespace perlin {
     bool GameSession::Connect(const std::string& host, uint16_t port) {
         if (IsJava())
             return ConnectJava(host, port);
-        return ConnectWithRetry(host, port, false);
+        return bedrockSession.ConnectWithRetry(host, port, false);
     }
 
     void GameSession::SetDisconnectInfo(int reason, const std::string& message, bool lost) {
@@ -38,30 +38,30 @@ namespace perlin {
         Disconnect();
         if (connectionState.authTask.valid())
             connectionState.authTask.wait();
-        StopChunkWorker();
+        chunkPipeline.Stop();
     }
 
     void GameSession::Disconnect() {
         connectionState.transferRequested = false;
-        if (connectionState.transferThread.joinable() && !IsTransferWorker())
+        if (connectionState.transferThread.joinable() && !bedrockSession.IsTransferWorker())
             connectionState.transferThread.join();
         state = State::Disconnected;
         if (JavaTransport())
             JavaTransport()->Close();
-        StopBatchPipeline();
+        bedrockSession.StopBatchPipeline();
         bedrockSession.Disconnect();
         {
             std::lock_guard<std::mutex> lk(scriptMutex);
             scriptMessages.Clear();
         }
         entities.ClearServerAnimations();
-        loadProgress.ResetNegotiation();
+        bedrockSession.ResetNegotiation();
         SetEmbeddedPaused(false);
     }
 
     bool GameSession::CanUpdate() const {
-        return !Cancelled() &&
-               (!connectionState.transferring.load(std::memory_order_acquire) || IsTransferWorker());
+        return !Cancelled() && (!connectionState.transferring.load(std::memory_order_acquire) ||
+                                bedrockSession.IsTransferWorker());
     }
 
     void GameSession::Update() {
@@ -74,10 +74,11 @@ namespace perlin {
             UpdateJava();
             return;
         }
-        if (connectionState.transferRequested && !connectionState.transferring && !IsTransferWorker()) {
-            BeginTransfer();
+        if (connectionState.transferRequested && !connectionState.transferring &&
+            !bedrockSession.IsTransferWorker()) {
+            bedrockSession.BeginTransfer();
             return;
         }
-        UpdateBedrock();
+        bedrockSession.Update();
     }
 }

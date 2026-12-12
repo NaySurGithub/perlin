@@ -31,14 +31,14 @@ namespace perlin {
             return session.motionState.haveLastAuthPos;
         }
         static bool SendInitialized(GameSession& session) {
-            return session.SendSetLocalPlayerAsInitialized();
+            return session.bedrockSession.AcknowledgeSpawn();
         }
         static void MarkInitialSpawn(GameSession& session) {
             session.loadProgress.spawnSeen = true;
             session.loadProgress.startGameSeen = true;
         }
         static void FinishSpawn(GameSession& session) {
-            session.FinishLoadingIfReady();
+            session.bedrockSession.FinishLoadingIfReady();
         }
         static bool RepeatedSpawn(const GameSession& session) {
             return session.loadProgress.repeatSpawn;

@@ -14,8 +14,13 @@
 #include <string>
 #include <vector>
 
+namespace perlin {
+    class GameSession;
+}
+
 namespace perlin::session {
     struct InventoryState {
+        explicit InventoryState(GameSession& game);
         void ResetRevisions();
 
         std::atomic<bool> legacyInventory{false};
@@ -104,5 +109,54 @@ namespace perlin::session {
 
         std::map<uint32_t, proto::ItemV4> creativeRaw;
         std::map<uint64_t, proto::ItemV4> droppedRaw;
+
+        struct InventoryMover;
+        void StackAddress(proto::StackRequestSlotInfo& slot, int address, const proto::ItemV4& raw);
+        ItemStackInfo ConvertItemStack(const proto::ItemV4& raw);
+        void StoreInventoryItems(proto::WindowIDVarint window,
+                                 const std::optional<proto::FullContainerName>& container, int firstSlot,
+                                 const std::vector<proto::ItemV4>& items, bool whole);
+        bool RecipeBookUsesUnlocks() const;
+        bool RecipeOutputUnlockedLocked(const RecipeInfo& recipe) const;
+        InvSnapshot CaptureInventoryLocked() const;
+        void RecordInventoryPredictionLocked(InvSnapshot& snapshot);
+        void RollbackInventoryLocked(const InvSnapshot& snapshot);
+        void ForgetInventoryRequestsLocked(bool rollback);
+        bool BuildLegacyInventoryLocked(const InvSnapshot& before, proto::InventoryTransactionPacket& packet);
+        int WearableSwapSlotLocked(int heldAddress, bool creative);
+        void RecomputeOutputLocked();
+        ItemStackInfo& InfoLocked(int addr);
+        proto::ItemV4& RawLocked(int addr);
+        void Enqueue(std::function<bool(proto::ItemStackRequest&)> op);
+        bool SendCloseNow();
+        void ResetContainerStateLocked();
+        bool ItemOnCooldownLocked(const proto::ItemV4& item,
+                                  std::optional<itemcooldown::Type> action = std::nullopt) const;
+        bool OpenInventory();
+        bool OpenMountInventory();
+        bool CloseInventory();
+        bool TakeServerClosedInventory();
+        bool Busy() const;
+        void Pump();
+        void FillRecipe(int index);
+        void CreativeClone(int addr);
+        void CreativePlace(int addr);
+        void CreativeTake(uint32_t entryId, int mode);
+        void DestroyCursor();
+        void DropCursor(bool whole);
+        bool SendDropRequest(int slot, int count);
+        bool SwapInventorySlots(int a, int b);
+        void DropSlot(int addr, bool whole);
+        void ReturnCursor();
+        FurnaceProgress Furnace() const;
+        void Click(int addr, bool right);
+        void ShiftClick(int addr);
+        void HotbarKey(int addr, int hotbar);
+        void SwapOffhand(int addr);
+        void SwapOffhand();
+        void Spread(const std::vector<int>& slots, int mode);
+
+    private:
+        GameSession& game;
     };
 }

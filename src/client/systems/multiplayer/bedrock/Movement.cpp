@@ -260,7 +260,7 @@ namespace perlin {
         // Ticks identify simulated frames, including frames whose transport
         // fails. Pending acknowledgments/actions belong to accepted sends.
         motionState.authTick = f.tick;
-        if (!Transmit(PlayerAuthInputPacket::kId, body, true))
+        if (!bedrockSession.Transmit(PlayerAuthInputPacket::kId, body, true))
             return false;
         {
             std::lock_guard lock(motionState.pendingInputMutex);

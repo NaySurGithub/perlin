@@ -53,7 +53,7 @@ namespace perlin {
                 state.original.editable = info.name == "minecraft:writable_book";
                 state.revision = inventoryState.itemSlotRevisions[state.slot];
                 state.epoch = inventoryState.itemStateRevision;
-                if (const auto* bytes = BookNbt(InvRawLocked(state.slot))) {
+                if (const auto* bytes = BookNbt(inventoryState.RawLocked(state.slot))) {
                     auto nbt = ParseItemNbt(*bytes, true);
                     if (!nbt.ok) {
                         Log("book", "invalid book item NBT");

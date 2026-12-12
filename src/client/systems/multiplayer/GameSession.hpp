@@ -1,5 +1,8 @@
 #pragma once
 
+#include "client/systems/multiplayer/bedrock/Interactions.hpp"
+#include "client/systems/multiplayer/bedrock/handlers/Handlers.hpp"
+
 #include "client/systems/multiplayer/session/InventoryState.hpp"
 #include "client/systems/multiplayer/session/LocalPlayerState.hpp"
 #include "client/systems/multiplayer/session/MovementState.hpp"
@@ -73,6 +76,12 @@ namespace perlin {
     class BlockPalette;
 
     class GameSession {
+        friend class bedrock::Session;
+        friend struct bedrock::ChunkPipeline;
+        friend struct session::InventoryState;
+        friend class bedrock::Handlers;
+        friend class bedrock::Interactions;
+
         BlockPalette& blockPalette;
         friend struct MovementProtocolTestAccess;
         friend struct ChunkPipelineTestAccess;
@@ -204,7 +213,7 @@ namespace perlin {
                 std::cout << "[net] refusing to send malformed " << P::kName << std::endl;
                 return false;
             }
-            return Transmit(P::kId, body, true);
+            return bedrockSession.Transmit(P::kId, body, true);
         }
 
         template <class P> bool SendUnreliable(const P& packet) {
@@ -214,7 +223,7 @@ namespace perlin {
                 std::cout << "[net] refusing to send malformed " << P::kName << std::endl;
                 return false;
             }
-            return Transmit(P::kId, body, false);
+            return bedrockSession.Transmit(P::kId, body, false);
         }
 
         template <class P, class Fn> void On(Fn&& fn) {
@@ -235,7 +244,6 @@ namespace perlin {
         bool TakeBlockNamesLearned();
         bool ServerAuthoritativeBlockBreaking() const;
         std::string ServerBrand() const;
-        static std::string BrandFrom(const std::string& engine, const std::string& gameVersion);
 
         using ServerForm = session::ServerForm;
         using BossBar = session::BossBar;
@@ -332,7 +340,6 @@ namespace perlin {
         void NoteBrokenSupport(int x, int y, int z, std::vector<std::pair<int, uint16_t>> above);
         void QueueInputFlag(uint32_t flag);
         void PruneChunks(int centerChunkX, int centerChunkZ, int radiusChunks);
-        bool SendLoadingScreen(bool start, std::optional<uint32_t> id = std::nullopt);
         bool SendPlayerAuthInputWithFlags(const std::vector<uint32_t>& flags, float pitchOverride,
                                           float yawOverride, uint32_t action = UINT32_MAX, int bx = 0,
                                           int by = 0, int bz = 0, int face = 1);
@@ -634,51 +641,13 @@ namespace perlin {
 
     private:
         bool CanUpdate() const;
-        bool ConnectWithRetry(const std::string& host, uint16_t port, bool transfer);
-        bool ConnectImpl(const std::string& host, uint16_t port, const nethernet::JoinPreference& preference);
-        bool FinishAuthentication();
-        void BeginTransfer();
-        void ResetForTransfer();
-        bool IsTransferWorker() const;
-        void UpdateBedrock();
         void SetDisconnectInfo(int reason, const std::string& message, bool lost);
-        void SetOutdated(int who);
         java::Connection* JavaTransport() const;
         void JavaApplyGameType(int type);
         bool ConnectJava(const std::string& host, uint16_t port);
 
-        bool SendRequestNetworkSettings();
-        bool SendLogin();
-        bool SendResourcePackResponse(proto::ResourcePackClientResponsePacketResponseStatus status);
-        bool SendRequestChunkRadius();
-        bool SendClientCacheStatus();
-        bool SendSetLocalPlayerAsInitialized();
-        void FinishLoadingIfReady();
         net::context::Settings PacketCodecSettings() const;
-        bool Transmit(uint32_t packetId, const std::vector<uint8_t>& body, bool reliable);
-        void HandleBatch(PreparedBatch batch);
-        bool NextBatch(PreparedBatch& batch);
-        void StartBatchPipeline();
-        void StopBatchPipeline();
         void OnGamePacket(uint32_t id, const std::vector<uint8_t>& body, bool injected = false);
-
-        void RegisterPacketHandlers();
-        void RegisterSessionHandlers();
-        void RegisterWorldStateHandlers();
-        void RegisterLevelHandlers();
-        void RegisterLocalPlayerHandlers();
-        void RegisterEntityLifecycleHandlers();
-        void RegisterEntityStateHandlers();
-        void RegisterPlayerRuleHandlers();
-        void RegisterServerUiHandlers();
-        void RegisterWorldExtraHandlers();
-        void RegisterProtocolExtras();
-        void RegisterIgnoredHandlers();
-        void RegisterPlayerStateHandlers();
-        void RegisterInventoryHandlers();
-        void RegisterContainerHandlers();
-        void RegisterEquipmentHandlers();
-        void RegisterHudHandlers();
 
         struct PropertyDef {
             std::string name;
@@ -692,7 +661,6 @@ namespace perlin {
 
         void ResetWorldForDimension();
         void DropFormsForWorldChange();
-        void FinishDimensionChange();
         void ResetPlayerState();
         void ResetLocalPlayer();
         void ResetSessionItemsLocked();
@@ -706,62 +674,11 @@ namespace perlin {
         void NoteHurt();
         void NoteKnockback(float vx, float vz);
 
-        using PredictedPlace = session::BlockChanges::PredictedPlace;
         using CrackState = session::BlockChanges::CrackState;
         using BrokenSupport = session::BlockChanges::BrokenSupport;
-        bool PredictPlaceState(int x, int y, int z, int32_t runtimeId, bool resolved);
-        void ConfirmPlace(int x, int y, int z, int32_t runtimeId);
-        void ExpirePredictions();
-        void NoteUnknownBlock(int32_t networkId);
-
-        using ChunkLoadContext = bedrock::ChunkPipeline::ChunkLoadContext;
-        using DeferredChunkChanges = bedrock::ChunkPipeline::DeferredChunkChanges;
-        using PreparedSubChunk = bedrock::ChunkPipeline::PreparedSubChunk;
-        using ChunkPacket = bedrock::ChunkPipeline::ChunkPacket;
-        using NearestQueue = bedrock::ChunkPipeline::NearestQueue;
-        using ColumnInfo = bedrock::ChunkPipeline::ColumnInfo;
-        using BlobWait = bedrock::ChunkPipeline::BlobWait;
-        using SubChunkBody = bedrock::ChunkPipeline::SubChunkBody;
-        void ParseBlockEntities(const uint8_t* data, size_t size, bool scan,
-                                const ChunkLoadContext* context = nullptr);
-        void HandleLevelChunk(const proto::LevelChunkPacket& packet,
-                              std::optional<ChunkLoadContext> resumed = std::nullopt);
-        void HandleSubChunk(const proto::SubchunkPacket& packet);
-        void QueueSubChunkRequests(int dim, int cx, int cz, int firstSubY, int count, bool distant = false);
-        void UpdateColumnLod();
-        void FillUnstreamedColumns();
-        bool PrepareSubChunk(int cx, int cz, int absSubY, const SubChunkData& sc, PreparedSubChunk& prepared);
-        bool ChunkContextCurrent(const ChunkLoadContext& context, bool requireSlot) const;
-        bool ChunkInputCurrent() const;
-        void RecordChunkCellUpdate(int x, int y, int z, unsigned layer, uint16_t value);
-        void RecordChunkBlockEntityUpdate(int x, int y, int z);
-        std::shared_ptr<DeferredChunkChanges> ActiveChunkChanges(int x, int y, int z);
-        void ApplyPendingChunkChanges(const ChunkLoadContext& context, PreparedSubChunk& prepared) const;
-        bool HasNewerChunkBlockEntity(const ChunkLoadContext& context, int x, int y, int z) const;
-        void ApplyBiomeColumn(int cx, int cz, const std::vector<uint8_t>& payload);
-
-        void ChunkWorkerMain();
-        void StartChunkWorker();
-        void StopChunkWorker();
-        void ResetChunkTracking();
-        void ForgetColumnRequestsIf(const std::function<bool(const ChunkPos&)>& discard,
-                                    bool forgetLoadOrder = true);
-        void CompleteRequest(const std::tuple<int, int, int, int>& key, bool retry);
-        void DropSlot(const std::tuple<int, int, int, int>& key, std::vector<std::pair<int, int>>& completed);
-        void FinishColumns(const std::vector<std::pair<int, int>>& columns);
-        void LogChunkStats();
-        bool LoadBlobs(BlobWait& wait, std::vector<uint64_t>& missing, std::vector<uint64_t>& have);
-        void SendBlobStatus(const std::vector<uint64_t>& missing, const std::vector<uint64_t>& have);
-        void HandleCachedColumn(const proto::LevelChunkPacket& packet, const ChunkLoadContext& context);
-        void HandleCacheMiss(const proto::ClientCacheMissResponsePacket& packet);
-        std::vector<uint8_t> JoinBlobs(BlobWait& wait);
-        void DecodeSubChunkBodies(const std::vector<SubChunkBody>& bodies);
-        void RetryBlobWaits();
 
         using OpenBookState = session::ServerUiState::OpenBookState;
-        using Objective = session::ServerUiState::Objective;
         using ScoreKey = session::ServerUiState::ScoreKey;
-        using ScoreValue = session::ServerUiState::ScoreValue;
         void QueueSignEditor(int x, int y, int z, bool front);
         void PushChat(const std::string& line);
         void PushRichChat(java::RichChat line);
@@ -769,39 +686,10 @@ namespace perlin {
         void PushParticle(ParticleEvent event);
 
         using ActiveEffect = session::LocalPlayerState::ActiveEffect;
-        using PendingWindow = session::InventoryState::PendingWindow;
-        using RecipeIngredientInfo = session::InventoryState::RecipeIngredientInfo;
-        using RecipeInfo = session::InventoryState::RecipeInfo;
-        using InvSnapshot = session::InventoryState::InvSnapshot;
-        struct InventoryMover;
-        void StackAddress(proto::StackRequestSlotInfo& slot, int address, const proto::ItemV4& raw);
-        ItemStackInfo ConvertItemStack(const proto::ItemV4& raw);
-        void StoreInventoryItems(proto::WindowIDVarint window,
-                                 const std::optional<proto::FullContainerName>& container, int firstSlot,
-                                 const std::vector<proto::ItemV4>& items, bool whole);
-        bool RecipeBookUsesUnlocks() const;
-        bool RecipeOutputUnlockedLocked(const RecipeInfo& recipe) const;
-        InvSnapshot CaptureInventoryLocked() const;
-        void RecordInventoryPredictionLocked(InvSnapshot& snapshot);
-        void RollbackInventoryLocked(const InvSnapshot& snapshot);
-        void ForgetInventoryRequestsLocked(bool rollback);
-        bool BuildLegacyInventoryLocked(const InvSnapshot& before, proto::InventoryTransactionPacket& packet);
-        int WearableSwapSlotLocked(int heldAddress, bool creative);
-        void InvRecomputeOutputLocked();
-        ItemStackInfo& InvInfoLocked(int addr);
-        proto::ItemV4& InvRawLocked(int addr);
-        void InvEnqueue(std::function<bool(proto::ItemStackRequest&)> op);
-        bool SendCloseNow();
-        void ResetContainerStateLocked();
         bool SendDropRequest(int slot, int count);
-        bool ItemOnCooldownLocked(const proto::ItemV4& item,
-                                  std::optional<itemcooldown::Type> action = std::nullopt) const;
 
         using JavaLocalForm = java::PlayState::JavaLocalForm;
         using JavaPackJob = java::PlayState::JavaPackJob;
-        using JavaClickRequest = java::PlayState::JavaClickRequest;
-        using JavaSkinRequest = java::PlayState::JavaSkinRequest;
-        using JavaSkinJob = java::PlayState::JavaSkinJob;
         void ResetJavaAttributesLocked();
         void ResetJavaConnection();
         bool JavaWindowPacket(uint32_t id, java::Reader& in);
@@ -859,54 +747,20 @@ namespace perlin {
         void JavaInventoryPump();
 
         bool SendJavaUse(const std::optional<java::session::BlockHit>& hit, bool offhand);
-        bool BedrockSendUseItemOnBlock(int bx, int by, int bz, int face, const float click[3],
-                                       const float eye[3], int use, const int dest[3], bool repeat);
         bool JavaSendUseItemInAir(const float eye[3], bool held);
-        bool BedrockSendUseItemInAir(const float eye[3], bool held);
-        bool BedrockSendReleaseItem(const float eye[3]);
-        bool BedrockSendAttackEntity(uint64_t targetRuntimeId, const float eye[3], const float click[3]);
         bool JavaSendInteractEntity(uint64_t targetRuntimeId, const float eye[3], const float click[3]);
-        bool BedrockSendInteractEntity(uint64_t targetRuntimeId, const float eye[3], const float click[3]);
-        bool BedrockSendLeaveVehicle();
-        bool BedrockSendPickBlock(int bx, int by, int bz);
         bool JavaSendCreditsFinished();
-        bool BedrockSendCreditsFinished();
-        bool BedrockSendPickEntity(uint64_t runtimeId);
         bool JavaSendDropSelected(int count);
-        bool BedrockSendDropSelected(int count);
-        bool BedrockOpenInventory();
         bool JavaOpenMountInventory();
-        bool BedrockOpenMountInventory();
-        bool BedrockCloseInventory();
         bool JavaTakeServerClosedInventory();
-        bool BedrockTakeServerClosedInventory();
         bool JavaInvBusy() const;
-        bool BedrockInvBusy() const;
-        void BedrockInvPump();
-        void BedrockInvFillRecipe(int index);
         void JavaInvCreativeClone(int addr);
-        void BedrockInvCreativeClone(int addr);
-        void BedrockInvCreativePlace(int addr);
-        void BedrockInvCreativeTake(uint32_t entryId, int mode);
-        void BedrockInvDestroyCursor();
-        void BedrockInvDropCursor(bool whole);
-        bool BedrockSendDropRequest(int slot, int count);
         bool JavaSwapInventorySlots(int a, int b);
-        bool BedrockSwapInventorySlots(int a, int b);
-        void BedrockInvDropSlot(int addr, bool whole);
-        void BedrockInvReturnCursor();
         FurnaceProgress JavaFurnace() const;
-        FurnaceProgress BedrockFurnace() const;
         void JavaInvClick(int addr, bool right);
-        void BedrockInvClick(int addr, bool right);
-        void BedrockInvShiftClick(int addr);
         void JavaInvHotbarKey(int addr, int hotbar);
-        void BedrockInvHotbarKey(int addr, int hotbar);
-        void BedrockInvSwapOffhand(int addr);
         void JavaSwapOffhand();
-        void BedrockSwapOffhand();
         void JavaInvSpread(const std::vector<int>& slots, int mode);
-        void BedrockInvSpread(const std::vector<int>& slots, int mode);
 
         BlockEntityStore blockEntities;
         mutable std::mutex propertyMutex;
@@ -917,13 +771,14 @@ namespace perlin {
         session::ServerUiState serverUi;
         session::EventInbox inbox;
         session::LocalPlayerState playerState;
-        session::InventoryState inventoryState;
+        session::InventoryState inventoryState{*this};
         net::PacketDispatcher dispatcher;
-        bedrock::ChunkPipeline chunkPipeline;
+        bedrock::ChunkPipeline chunkPipeline{*this};
         session::WorldState worldState;
         session::LoadingProgress loadProgress;
         session::ConnectionState connectionState;
-        bedrock::Session bedrockSession;
+        bedrock::Interactions interactions{*this};
+        bedrock::Session bedrockSession{*this};
         std::unique_ptr<java::session::Session> javaSession;
         java::PlayState javaPlay;
 

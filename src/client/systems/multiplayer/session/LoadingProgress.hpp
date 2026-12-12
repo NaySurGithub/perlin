@@ -7,7 +7,6 @@
 
 namespace perlin::session {
     struct LoadingProgress {
-        void ResetNegotiation();
         void ResetSpawn();
 
         int maxViewDistance = 32;
@@ -44,8 +43,6 @@ namespace perlin::session {
         bool haveBlockPos = false;
         int chunkRadius = 8;
 
-        bool cacheStatusSent = false;
-        bool packsCompletedSent = false;
         std::atomic<int> lastRequestedChunkRadius{0};
     };
 }

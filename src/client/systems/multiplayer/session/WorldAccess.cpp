@@ -10,11 +10,11 @@ namespace perlin {
     }
 
     void GameSession::SetPackDirectory(const std::string& dir) {
-        connectionState.packs.SetDirectory(dir);
+        bedrockSession.packs.SetDirectory(dir);
     }
 
     std::vector<PackDownloader::PackFile> GameSession::ServerPackFiles() const {
-        return connectionState.packs.Files();
+        return bedrockSession.packs.Files();
     }
 
     bool GameSession::Transferring() const {

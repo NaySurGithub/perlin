@@ -109,6 +109,7 @@ namespace perlin {
         }
 
     }
+
     void GameSession::ResetPlayerState() {
         ResetLocalPlayer();
         connectionState.shieldItemId = -1;
@@ -130,12 +131,12 @@ namespace perlin {
         inventoryState.itemCooldowns.Clear();
         inventoryState.itemCooldownDefinitions.clear();
         inventory = InventoryView{};
-        ResetContainerStateLocked();
+        inventoryState.ResetContainerStateLocked();
         for (ItemV4& raw : inventoryState.inventoryRaw)
             raw = ItemV4{};
         for (ItemV4& raw : inventoryState.extraRaw)
             raw = ItemV4{};
-        ForgetInventoryRequestsLocked(false);
+        inventoryState.ForgetInventoryRequestsLocked(false);
         motionState.ridingUid = 0;
         playerState.immobile = false;
         inventoryState.recipes.clear();
@@ -224,7 +225,7 @@ namespace perlin {
         const int selected = std::clamp(inventory.selected, 0, 8);
         const ItemV4& item = useOffhand ? inventoryState.extraRaw[kInvOffhand - kInvArmor0]
                                         : inventoryState.inventoryRaw[selected];
-        return ItemOnCooldownLocked(item, itemcooldown::Type::Use);
+        return inventoryState.ItemOnCooldownLocked(item, itemcooldown::Type::Use);
     }
 
     bool GameSession::HeldItemIsChargedCrossbow() const {
@@ -290,17 +291,17 @@ namespace perlin {
         return 0;
     }
 
-    bool GameSession::ItemOnCooldownLocked(const ItemV4& item,
-                                           std::optional<itemcooldown::Type> action) const {
+    bool session::InventoryState::ItemOnCooldownLocked(const ItemV4& item,
+                                                       std::optional<itemcooldown::Type> action) const {
         if (item.networkId == 0 || item.count == 0)
             return false;
-        const auto name = inventoryState.itemNames.find(item.networkId);
-        if (name == inventoryState.itemNames.end())
+        const auto name = itemNames.find(item.networkId);
+        if (name == itemNames.end())
             return false;
-        const auto definition = inventoryState.itemCooldownDefinitions.find(name->second);
-        return definition != inventoryState.itemCooldownDefinitions.end() &&
+        const auto definition = itemCooldownDefinitions.find(name->second);
+        return definition != itemCooldownDefinitions.end() &&
                (!action || definition->second.type == *action) &&
-               inventoryState.itemCooldowns.Active(definition->second.category);
+               itemCooldowns.Active(definition->second.category);
     }
 
     std::vector<GameSession::ServerMovementEffect> GameSession::TakeMovementEffects() {
@@ -579,29 +580,29 @@ namespace perlin {
         observers.replayClientDispatcher.Dispatch(id, body.data(), body.size());
     }
 
-    GameSession::ItemStackInfo GameSession::ConvertItemStack(const ItemV4& raw) {
+    session::ItemStackInfo session::InventoryState::ConvertItemStack(const ItemV4& raw) {
         ItemStackInfo info;
         if (raw.networkId == 0 || raw.count == 0)
             return info;
-        auto it = inventoryState.itemNames.find(raw.networkId);
-        info.name = it == inventoryState.itemNames.end() ? std::string("minecraft:unknown") : it->second;
-        if (it == inventoryState.itemNames.end()) {
+        auto it = itemNames.find(raw.networkId);
+        info.name = it == itemNames.end() ? std::string("minecraft:unknown") : it->second;
+        if (it == itemNames.end()) {
             static std::set<int> reported;
             if (reported.insert(raw.networkId).second)
                 Log("items", "unknown network id {} (registry has {} items)", raw.networkId,
-                    inventoryState.itemNames.size());
+                    itemNames.size());
         }
         info.networkId = raw.networkId;
         info.count = raw.count;
         info.aux = static_cast<int>(raw.metadata);
         info.blockRuntimeId = raw.blockRuntimeId;
-        if (raw.blockRuntimeId != 0 && it != inventoryState.itemNames.end()) {
+        if (raw.blockRuntimeId != 0 && it != itemNames.end()) {
             auto& pal = BlockPalette::Instance();
             const uint16_t local = pal.InternRuntime(static_cast<int32_t>(raw.blockRuntimeId));
             const int32_t hash = pal.NetworkId(local);
             if (local != 0 && pal.Name(local).empty() && pal.LearnName(hash, it->second)) {
                 Log("blocks", "learned {} for block id {} from an item stack", it->second, hash);
-                blockNamesLearned = true;
+                game.blockNamesLearned = true;
             }
         }
         if (const auto* with = std::get_if<ItemExtraDataWithBlockingTick>(&raw.extra))
@@ -641,11 +642,11 @@ namespace perlin {
         return info;
     }
 
-    void GameSession::RegisterPlayerStateHandlers() {
-        RegisterInventoryHandlers();
-        RegisterContainerHandlers();
-        RegisterEquipmentHandlers();
-        RegisterHudHandlers();
+    void bedrock::Handlers::BindPlayerState(GameSession& game) {
+        BindInventory(game);
+        BindContainer(game);
+        BindEquipment(game);
+        BindHud(game);
     }
 }
 

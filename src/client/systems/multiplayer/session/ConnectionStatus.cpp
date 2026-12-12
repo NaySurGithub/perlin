@@ -1,12 +1,6 @@
 #include "client/systems/multiplayer/GameSession.hpp"
 
 namespace perlin {
-    void session::LoadingProgress::ResetNegotiation() {
-        cacheStatusSent = false;
-        packsCompletedSent = false;
-        lastRequestedChunkRadius = 0;
-    }
-
     void session::LoadingProgress::ResetSpawn() {
         startGameSeen = false;
         spawnSeen = false;
@@ -32,7 +26,7 @@ namespace perlin {
     }
 
     PackDownloader::Progress GameSession::PackProgress() const {
-        return connectionState.packs.GetProgress();
+        return bedrockSession.packs.GetProgress();
     }
 
     std::string GameSession::LastError() const {

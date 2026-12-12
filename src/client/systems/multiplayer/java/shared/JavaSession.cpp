@@ -39,7 +39,7 @@ namespace perlin {
         if (state != State::Disconnected || JavaTransport())
             return;
         if (auto selected = java::session::Create(version)) {
-            StopChunkWorker();
+            chunkPipeline.Stop();
             javaSession = std::move(selected);
         }
     }

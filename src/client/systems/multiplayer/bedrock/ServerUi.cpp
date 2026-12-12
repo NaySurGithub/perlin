@@ -30,6 +30,7 @@ namespace perlin {
         serverUi.pendingDdui.pop_front();
         return true;
     }
+
     bool GameSession::ReadDduiScreen(const ui::DduiScreen& screen, json::Value& out,
                                      uint64_t& revision) const {
         std::lock_guard lock(serverUi.mutex);
@@ -41,10 +42,12 @@ namespace perlin {
         revision = serverUi.dduiState.Revision();
         return true;
     }
+
     bool GameSession::DduiScreenIsOpen(uint32_t id) const {
         std::lock_guard lock(serverUi.mutex);
         return serverUi.openDdui.contains(id);
     }
+
     bool GameSession::SendDduiUpdate(const ui::DduiScreen& screen, const std::string& path,
                                      const json::Value& value) {
         // Older protocols name the store, property and path separately; their
@@ -88,6 +91,7 @@ namespace perlin {
         serverUi.dduiState.SetVariable(p.variableName, p.updateCount, value);
         return true;
     }
+
     bool GameSession::CloseDduiScreen(uint32_t id, const std::string& reason) {
         {
             std::lock_guard lock(serverUi.mutex);
@@ -299,171 +303,187 @@ namespace perlin {
         });
     }
 
-    void GameSession::RegisterServerUiHandlers() {
-        On<ClientboundDataStorePacket>([this](const ClientboundDataStorePacket& p) {
-            std::lock_guard lock(serverUi.mutex);
+    void bedrock::Handlers::BindServerUi(GameSession& game) {
+        game.On<ClientboundDataStorePacket>([&game](const ClientboundDataStorePacket& p) {
+            auto& uiState = game.serverUi;
+
+            std::lock_guard lock(uiState.mutex);
             for (const auto& e : p.updates) {
                 switch (e.changeType) {
                 case DataStoreChangeEntryChangeType::Change:
-                    serverUi.dduiState.SetVariable(e.variableName, e.updateCount, StoreValue(e.newValue));
+                    uiState.dduiState.SetVariable(e.variableName, e.updateCount, StoreValue(e.newValue));
                     break;
                 case DataStoreChangeEntryChangeType::Update:
-                    serverUi.dduiState.SetVariable(e.variableName, e.updateCount, StoreValue(e.value));
+                    uiState.dduiState.SetVariable(e.variableName, e.updateCount, StoreValue(e.value));
                     break;
                 case DataStoreChangeEntryChangeType::Removal:
-                    serverUi.dduiState.RemoveVariable(e.variableName);
+                    uiState.dduiState.RemoveVariable(e.variableName);
                     break;
                 }
             }
         });
-        On<ClientboundDataDrivenUiShowScreenPacket>([this](const ClientboundDataDrivenUiShowScreenPacket& p) {
-            bool busy = false;
-            {
-                std::lock_guard lock(serverUi.mutex);
-                if (serverUi.openDdui.contains(p.formId))
-                    return;
-                busy = serverUi.openDdui.size() >= 16;
-                if (!busy) {
-                    serverUi.openDdui.insert(p.formId);
-                    serverUi.pendingDdui.push_back({p.screenId, p.formId, p.dataInstanceId});
+        game.On<ClientboundDataDrivenUiShowScreenPacket>(
+            [&game](const ClientboundDataDrivenUiShowScreenPacket& p) {
+                auto& uiState = game.serverUi;
+
+                bool busy = false;
+                {
+                    std::lock_guard lock(uiState.mutex);
+                    if (uiState.openDdui.contains(p.formId))
+                        return;
+                    busy = uiState.openDdui.size() >= 16;
+                    if (!busy) {
+                        uiState.openDdui.insert(p.formId);
+                        uiState.pendingDdui.push_back({p.screenId, p.formId, p.dataInstanceId});
+                    }
                 }
-            }
-            if (busy) {
-                ServerboundDataDrivenScreenClosedPacket reply;
-                reply.formId = p.formId;
-                reply.closeReason = "UserBusy";
-                Send(reply);
-            }
-        });
-        On<ClientboundDataDrivenUiCloseScreenPacket>(
-            [this](const ClientboundDataDrivenUiCloseScreenPacket& p) {
+                if (busy) {
+                    ServerboundDataDrivenScreenClosedPacket reply;
+                    reply.formId = p.formId;
+                    reply.closeReason = "UserBusy";
+                    game.Send(reply);
+                }
+            });
+        game.On<ClientboundDataDrivenUiCloseScreenPacket>(
+            [&game](const ClientboundDataDrivenUiCloseScreenPacket& p) {
+                auto& uiState = game.serverUi;
+
                 if (p.formId) {
-                    CloseDduiScreen(*p.formId, "ProgrammaticClose");
+                    game.CloseDduiScreen(*p.formId, "ProgrammaticClose");
                     return;
                 }
                 {
-                    std::lock_guard lock(serverUi.mutex);
-                    serverUi.openDdui.clear();
-                    serverUi.pendingDdui.clear();
+                    std::lock_guard lock(uiState.mutex);
+                    uiState.openDdui.clear();
+                    uiState.pendingDdui.clear();
                 }
                 ServerboundDataDrivenScreenClosedPacket reply;
                 reply.closeReason = "ProgrammaticCloseAll";
-                Send(reply);
+                game.Send(reply);
             });
-        On<ClientboundDataDrivenUiReloadPacket>([this](const ClientboundDataDrivenUiReloadPacket&) {
+        game.On<ClientboundDataDrivenUiReloadPacket>([&game](const ClientboundDataDrivenUiReloadPacket&) {
+            auto& uiState = game.serverUi;
+
             // Invalidate visible snapshots. Ore UI resource reloading requires its own renderer.
-            std::lock_guard lock(serverUi.mutex);
-            serverUi.pendingDdui.clear();
-            serverUi.openDdui.clear();
-            serverUi.dduiState.Clear();
+            std::lock_guard lock(uiState.mutex);
+            uiState.pendingDdui.clear();
+            uiState.openDdui.clear();
+            uiState.dduiState.Clear();
         });
-        On<PlayerLocationPacket>([this](const PlayerLocationPacket& p) {
+        game.On<PlayerLocationPacket>([&game](const PlayerLocationPacket& p) {
             std::optional<glm::vec3> position;
             if (p.type == PlayerLocationPacketType::Coordinates) {
                 if (!p.position)
                     return;
                 if (!std::isfinite(p.position->x) || !std::isfinite(p.position->y) ||
                     !std::isfinite(p.position->z)) {
-                    lastError = "Invalid PlayerLocation coordinates";
-                    SetDisconnectInfo(static_cast<int>(DisconnectFailReason::BadPacket), lastError, false);
-                    state = State::Failed;
+                    game.lastError = "Invalid PlayerLocation coordinates";
+                    game.SetDisconnectInfo(static_cast<int>(DisconnectFailReason::BadPacket), game.lastError,
+                                           false);
+                    game.state = GameSession::State::Failed;
                     return;
                 }
                 position = glm::vec3{p.position->x, p.position->y, p.position->z};
             } else if (p.type != PlayerLocationPacketType::TypeHide) {
                 return;
             }
-            std::lock_guard lock(serverUi.locatorMutex);
-            serverUi.trackedPlayerLocations[p.entityUniqueId] = position;
+            std::lock_guard lock(game.serverUi.locatorMutex);
+            game.serverUi.trackedPlayerLocations[p.entityUniqueId] = position;
         });
 
-        On<GuiDataPickItemPacket>([this](const GuiDataPickItemPacket& p) {
+        game.On<GuiDataPickItemPacket>([&game](const GuiDataPickItemPacket& p) {
             const std::string name = i18n::Tr(p.itemName);
-            std::lock_guard lock(serverUi.mutex);
-            serverUi.guiData.Pick(name, p.itemEffects, p.hotbarSlot);
+            std::lock_guard lock(game.serverUi.mutex);
+            game.serverUi.guiData.Pick(name, p.itemEffects, p.hotbarSlot);
         });
 
-        On<SetPlayerInventoryOptionsPacket>([this](const SetPlayerInventoryOptionsPacket& p) {
-            if (GetRuntimeId() == 0)
+        game.On<SetPlayerInventoryOptionsPacket>([&game](const SetPlayerInventoryOptionsPacket& p) {
+            auto& uiState = game.serverUi;
+
+            if (game.GetRuntimeId() == 0)
                 return;
-            std::lock_guard lock(serverUi.mutex);
-            serverUi.inventoryUiOptions = {static_cast<int32_t>(p.leftTab),
-                                           static_cast<int32_t>(p.rightTab),
-                                           p.filtering,
-                                           static_cast<int32_t>(p.layout),
-                                           static_cast<int32_t>(p.craftingLayout),
-                                           serverUi.inventoryUiOptions.serial + 1};
+            std::lock_guard lock(uiState.mutex);
+            uiState.inventoryUiOptions = {static_cast<int32_t>(p.leftTab),
+                                          static_cast<int32_t>(p.rightTab),
+                                          p.filtering,
+                                          static_cast<int32_t>(p.layout),
+                                          static_cast<int32_t>(p.craftingLayout),
+                                          uiState.inventoryUiOptions.serial + 1};
         });
 
-        On<SetPlayerFurnaceOptionsPacket>([this](const SetPlayerFurnaceOptionsPacket& p) {
-            if (GetRuntimeId() == 0)
+        game.On<SetPlayerFurnaceOptionsPacket>([&game](const SetPlayerFurnaceOptionsPacket& p) {
+            if (game.GetRuntimeId() == 0)
                 return;
             const int type = static_cast<int>(p.furnaceType);
             if (type < 1 || type > 3)
                 return;
-            std::lock_guard lock(serverUi.mutex);
-            auto& options = serverUi.furnaceUiOptions[static_cast<size_t>(type - 1)];
+            std::lock_guard lock(game.serverUi.mutex);
+            auto& options = game.serverUi.furnaceUiOptions[static_cast<size_t>(type - 1)];
             options = {p.furnaceOptions.leftFurnaceTab, p.furnaceOptions.filtering, p.furnaceOptions.layout,
                        options.serial + 1};
         });
 
-        On<ModalFormRequestPacket>([this](const ModalFormRequestPacket& p) {
-            std::lock_guard<std::mutex> lk(serverUi.mutex);
-            serverUi.pendingForms.push_back({p.formId, p.data});
-            if (serverUi.pendingForms.size() > 16)
-                serverUi.pendingForms.pop_front();
+        game.On<ModalFormRequestPacket>([&game](const ModalFormRequestPacket& p) {
+            auto& uiState = game.serverUi;
+
+            std::lock_guard<std::mutex> lk(uiState.mutex);
+            uiState.pendingForms.push_back({p.formId, p.data});
+            if (uiState.pendingForms.size() > 16)
+                uiState.pendingForms.pop_front();
         });
 
-        On<ClientboundCloseFormPacket>([this](const ClientboundCloseFormPacket&) {
-            std::lock_guard lock(serverUi.mutex);
-            serverUi.CloseFormsLocked();
+        game.On<ClientboundCloseFormPacket>([&game](const ClientboundCloseFormPacket&) {
+            std::lock_guard lock(game.serverUi.mutex);
+            game.serverUi.CloseFormsLocked();
         });
 
-        On<ServerSettingsResponsePacket>([this](const ServerSettingsResponsePacket& p) {
-            std::lock_guard<std::mutex> lk(serverUi.mutex);
-            serverUi.pendingForms.push_back({p.formId, p.data});
+        game.On<ServerSettingsResponsePacket>([&game](const ServerSettingsResponsePacket& p) {
+            std::lock_guard<std::mutex> lk(game.serverUi.mutex);
+            game.serverUi.pendingForms.push_back({p.formId, p.data});
         });
 
-        On<BossEventPacket>([this](const BossEventPacket& p) {
-            std::lock_guard<std::mutex> lk(serverUi.mutex);
-            auto it = std::ranges::find_if(serverUi.bossBars, [&](const BossBar& b) {
+        game.On<BossEventPacket>([&game](const BossEventPacket& p) {
+            auto& uiState = game.serverUi;
+
+            std::lock_guard<std::mutex> lk(uiState.mutex);
+            auto it = std::ranges::find_if(uiState.bossBars, [&](const session::BossBar& b) {
                 return b.id == p.targetEntityId;
             });
             switch (p.type) {
             case BossEventPacketType::ShowBar: {
-                BossBar bar;
+                session::BossBar bar;
                 bar.id = p.targetEntityId;
                 bar.title = p.title;
                 bar.progress = std::clamp(p.progress, 0.0f, 1.0f);
                 bar.color = static_cast<uint8_t>(p.color);
                 bar.overlay = static_cast<uint8_t>(p.overlay);
-                if (it != serverUi.bossBars.end())
+                if (it != uiState.bossBars.end())
                     *it = bar;
                 else
-                    serverUi.bossBars.push_back(bar);
+                    uiState.bossBars.push_back(bar);
                 break;
             }
             case BossEventPacketType::HideBar:
-                if (it != serverUi.bossBars.end())
-                    serverUi.bossBars.erase(it);
+                if (it != uiState.bossBars.end())
+                    uiState.bossBars.erase(it);
                 break;
             case BossEventPacketType::SetBarProgress:
-                if (it != serverUi.bossBars.end())
+                if (it != uiState.bossBars.end())
                     it->progress = std::clamp(p.progress, 0.0f, 1.0f);
                 break;
             case BossEventPacketType::SetBarTitle:
-                if (it != serverUi.bossBars.end())
+                if (it != uiState.bossBars.end())
                     it->title = p.title;
                 break;
             case BossEventPacketType::UpdateProperties:
-                if (it != serverUi.bossBars.end()) {
+                if (it != uiState.bossBars.end()) {
                     it->progress = std::clamp(p.progress, 0.0f, 1.0f);
                     it->color = static_cast<uint8_t>(p.color);
                     it->overlay = static_cast<uint8_t>(p.overlay);
                 }
                 break;
             case BossEventPacketType::Texture:
-                if (it != serverUi.bossBars.end()) {
+                if (it != uiState.bossBars.end()) {
                     it->color = static_cast<uint8_t>(p.color);
                     it->overlay = static_cast<uint8_t>(p.overlay);
                 }
@@ -473,65 +493,74 @@ namespace perlin {
             }
         });
 
-        On<SetDisplayObjectivePacket>([this](const SetDisplayObjectivePacket& p) {
-            std::lock_guard<std::mutex> lk(serverUi.mutex);
-            serverUi.scoreboardCache.Invalidate();
-            Objective& o = serverUi.objectives[p.objectiveName];
+        game.On<SetDisplayObjectivePacket>([&game](const SetDisplayObjectivePacket& p) {
+            auto& uiState = game.serverUi;
+
+            std::lock_guard<std::mutex> lk(uiState.mutex);
+            uiState.scoreboardCache.Invalidate();
+            session::ServerUiState::Objective& o = uiState.objectives[p.objectiveName];
             o.name = p.objectiveName;
             o.display = p.displayName;
             o.sortOrder = p.sortOrder;
             if (p.displaySlot == "sidebar")
-                serverUi.sidebarObjective = p.objectiveName;
+                uiState.sidebarObjective = p.objectiveName;
         });
 
-        On<RemoveObjectivePacket>([this](const RemoveObjectivePacket& p) {
-            std::lock_guard<std::mutex> lk(serverUi.mutex);
-            serverUi.scoreboardCache.Invalidate();
-            serverUi.objectives.erase(p.objectiveName);
-            if (serverUi.sidebarObjective == p.objectiveName)
-                serverUi.sidebarObjective.clear();
-            for (auto it = serverUi.scoreValues.begin(); it != serverUi.scoreValues.end();)
-                it = it->first.objective == p.objectiveName ? serverUi.scoreValues.erase(it) : std::next(it);
+        game.On<RemoveObjectivePacket>([&game](const RemoveObjectivePacket& p) {
+            auto& uiState = game.serverUi;
+
+            std::lock_guard<std::mutex> lk(uiState.mutex);
+            uiState.scoreboardCache.Invalidate();
+            uiState.objectives.erase(p.objectiveName);
+            if (uiState.sidebarObjective == p.objectiveName)
+                uiState.sidebarObjective.clear();
+            for (auto it = uiState.scoreValues.begin(); it != uiState.scoreValues.end();)
+                it = it->first.objective == p.objectiveName ? uiState.scoreValues.erase(it) : std::next(it);
         });
 
-        On<SetScoreboardIdentityPacket>([this](const SetScoreboardIdentityPacket& p) {
-            std::lock_guard<std::mutex> lk(serverUi.mutex);
+        game.On<SetScoreboardIdentityPacket>([&game](const SetScoreboardIdentityPacket& p) {
+            auto& uiState = game.serverUi;
+
+            std::lock_guard<std::mutex> lk(uiState.mutex);
             for (const auto& e : p.entries) {
                 if (p.action == SetScoreboardIdentityPacketAction::RegisterIdentity && e.entityUniqueId)
-                    serverUi.scoreIdentities[e.scoreboardId] = *e.entityUniqueId;
+                    uiState.scoreIdentities[e.scoreboardId] = *e.entityUniqueId;
                 else
-                    serverUi.scoreIdentities.erase(e.scoreboardId);
+                    uiState.scoreIdentities.erase(e.scoreboardId);
             }
         });
 
-        On<SetScorePacket>([this](const SetScorePacket& p) {
+        game.On<SetScorePacket>([&game](const SetScorePacket& p) {
+            auto& uiState = game.serverUi;
+
             // Fake-player sidebar rows (including timers) need no roster
             // copy. Keep the original lock ordering for real identities.
             using Type = SetScorePacketEntriesEntryEntryType;
             const bool needsPlayers = std::ranges::any_of(p.entries, [](const auto& e) {
                 return e.entryType != Type::Remove && e.entryType != Type::FakePlayer;
             });
-            const std::vector<TabPlayer> players = needsPlayers ? PlayerList() : std::vector<TabPlayer>{};
-            std::lock_guard<std::mutex> lk(serverUi.mutex);
-            serverUi.scoreboardCache.Invalidate();
+            const std::vector<session::TabPlayer> players =
+                needsPlayers ? game.PlayerList() : std::vector<session::TabPlayer>{};
+            std::lock_guard<std::mutex> lk(uiState.mutex);
+            uiState.scoreboardCache.Invalidate();
             for (const auto& e : p.entries) {
                 const std::string objective = e.objectiveName ? *e.objectiveName : e.objectiveName2;
-                ScoreKey key{objective, e.scoreboardId};
+                session::ServerUiState::ScoreKey key{objective, e.scoreboardId};
                 if (e.entryType == SetScorePacketEntriesEntryEntryType::Remove) {
-                    serverUi.scoreValues.erase(key);
+                    uiState.scoreValues.erase(key);
                     continue;
                 }
-                ScoreValue v;
+                session::ServerUiState::ScoreValue v;
                 v.score = e.score;
                 v.entity = e.entityUniqueId;
                 if (e.entryType == SetScorePacketEntriesEntryEntryType::FakePlayer) {
                     v.name = e.customName;
                 } else {
                     int64_t uid = e.entityUniqueId;
-                    if (const auto id = serverUi.scoreIdentities.find(e.scoreboardId);
-                        id != serverUi.scoreIdentities.end())
+                    if (const auto id = uiState.scoreIdentities.find(e.scoreboardId);
+                        id != uiState.scoreIdentities.end())
                         uid = id->second;
-                    for (const TabPlayer& tp : players)
+                    for (const session::TabPlayer& tp : players)
                         if (tp.uid == uid) {
                             v.name = tp.name;
                             break;
@@ -539,32 +568,34 @@ namespace perlin {
                     if (v.name.empty())
                         v.name = e.customName;
                 }
-                serverUi.scoreValues[key] = std::move(v);
+                uiState.scoreValues[key] = std::move(v);
             }
         });
 
-        On<ToastRequestPacket>([this](const ToastRequestPacket& p) {
-            std::lock_guard<std::mutex> lk(serverUi.mutex);
-            serverUi.toasts.push_back({p.title, p.message});
-            if (serverUi.toasts.size() > 8)
-                serverUi.toasts.pop_front();
+        game.On<ToastRequestPacket>([&game](const ToastRequestPacket& p) {
+            auto& uiState = game.serverUi;
+
+            std::lock_guard<std::mutex> lk(uiState.mutex);
+            uiState.toasts.push_back({p.title, p.message});
+            if (uiState.toasts.size() > 8)
+                uiState.toasts.pop_front();
         });
 
-        On<UpdateClientInputLocksPacket>([this](const UpdateClientInputLocksPacket& p) {
-            playerState.inputLocks = p.locks;
+        game.On<UpdateClientInputLocksPacket>([&game](const UpdateClientInputLocksPacket& p) {
+            game.playerState.inputLocks = p.locks;
         });
 
-        On<SetHealthPacket>([this](const SetHealthPacket& p) {
-            std::lock_guard<std::mutex> lk(playerState.attrMutex);
-            playerState.ownAttributes["minecraft:health"] = static_cast<float>(p.health);
+        game.On<SetHealthPacket>([&game](const SetHealthPacket& p) {
+            std::lock_guard<std::mutex> lk(game.playerState.attrMutex);
+            game.playerState.ownAttributes["minecraft:health"] = static_cast<float>(p.health);
         });
 
-        On<SetHudPacket>([this](const SetHudPacket& p) {
+        game.On<SetHudPacket>([&game](const SetHudPacket& p) {
             uint32_t mask = 0;
             if (p.visibility == SetHudPacketVisibility::Hide)
                 for (const auto& e : p.elements)
                     mask |= 1u << (static_cast<uint32_t>(e) & 31);
-            serverUi.hiddenHud = mask;
+            game.serverUi.hiddenHud = mask;
         });
     }
 }

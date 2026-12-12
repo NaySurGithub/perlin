@@ -2,8 +2,8 @@
 #include "client/systems/multiplayer/GameSession.hpp"
 
 namespace perlin {
-    struct GameSession::InventoryMover {
-        GameSession& session;
+    struct session::InventoryState::InventoryMover {
+        InventoryState& items;
         proto::ItemStackRequest& request;
         bool QuickMove(int src, const std::vector<std::pair<int, int>>& ranges);
         void CraftPrelude(ItemStackInfo outInfo, const proto::ItemV4& outRaw, uint32_t recipeId,
