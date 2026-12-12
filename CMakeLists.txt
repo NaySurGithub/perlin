@@ -2303,6 +2303,7 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
 
     add_executable(physics_selftest
         tests/physics_selftest.cpp
+        tests/physics/TestWorld.cpp tests/physics/FluidAndFlight.cpp tests/physics/WorldMovement.cpp
         ${PERLIN_PHYSICS_SOURCES})
     target_include_directories(physics_selftest PRIVATE src)
     target_compile_features(physics_selftest PRIVATE cxx_std_23)
@@ -2638,6 +2639,7 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
 
     add_executable(auth_selftest
         tests/auth_selftest.cpp
+        tests/auth/AccountFixture.cpp tests/auth/AccountLifecycle.cpp
         ${PERLIN_XBOX_AUTH_SOURCES} src/network/XboxRelyingParties.cpp src/network/TokenStore.cpp src/network/AtomicFile.cpp src/network/SecretVault.cpp src/network/vault/DpapiVault.cpp src/network/vault/KeychainVault.cpp src/network/vault/LibsecretVault.cpp src/network/vault/KeystoreVault.cpp src/network/bedrock/LoginBuilder.cpp src/network/bedrock/ClientIdentity.cpp src/network/Http.cpp src/network/CaBundle.cpp src/network/bedrock/PacketCipher.cpp src/network/bedrock/PacketCipherHandshake.cpp
         src/client/systems/resources/SkinLoader.cpp src/client/systems/resources/TextureLoader.cpp src/util/Json.cpp)
     target_include_directories(auth_selftest PRIVATE src "${stb_SOURCE_DIR}" "${httplib_SOURCE_DIR}")
