@@ -85,7 +85,10 @@ namespace perlin {
                 const bool has = !java::Empty(contents[0]);
                 const auto details = has ? java::DescribeSlot(contents[0]) : java::SlotDetails{};
                 anvil.customName = has && !details.name.empty();
-                anvil.shown = !has ? std::string() : anvil.customName ? details.name : DisplayName(contents[0]);
+                if (!has)
+                    anvil.shown.clear();
+                else
+                    anvil.shown = anvil.customName ? details.name : DisplayName(contents[0]);
                 anvil.text = anvil.shown;
                 anvil.enabled = has;
                 if (has)
@@ -204,14 +207,15 @@ namespace perlin {
         std::lock_guard lock(game.statusMutex);
         if (window.kind != java::WindowKind::Beacon)
             return;
-        for (const auto& b : java::BeaconButtons(window.property[0], window.property[1],
-                                                 window.property[2])) {
-            if (b.id != id || !b.enabled || b.selected)
+        const auto& properties = window.property;
+        const auto buttons = java::BeaconButtons(properties[0], properties[1], properties[2]);
+        for (const auto& button : buttons) {
+            if (button.id != id || !button.enabled || button.selected)
                 continue;
-            if (b.tier < 3)
-                window.property[1] = b.effect;
+            if (button.tier < 3)
+                window.property[1] = button.effect;
             else
-                window.property[2] = b.effect;
+                window.property[2] = button.effect;
             return;
         }
     }
