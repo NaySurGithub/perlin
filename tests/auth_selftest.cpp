@@ -75,10 +75,6 @@ namespace {
             }
         return px;
     }
-
-    std::string Jwt(const std::string& headerJson, const std::string& payloadJson) {
-        return B64Url(headerJson) + "." + B64Url(payloadJson) + "." + B64Url(std::string("sig"));
-    }
 }
 
 static void TestSignatures() {

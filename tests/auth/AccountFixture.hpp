@@ -37,6 +37,8 @@
 
 namespace perlin::auth_test {
     extern int failures;
+    std::string Jwt(const std::string& headerJson, const std::string& payloadJson);
+
 #define CHECK(c)                                                                                             \
     do {                                                                                                     \
         if (!(c)) {                                                                                          \

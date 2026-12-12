@@ -1,5 +1,10 @@
 #include "AccountFixture.hpp"
+
 namespace perlin::auth_test {
+    std::string Jwt(const std::string& headerJson, const std::string& payloadJson) {
+        return B64Url(headerJson) + "." + B64Url(payloadJson) + "." + B64Url(std::string("sig"));
+    }
+
     namespace {
         std::string IsoTime(int64_t unix) {
             int64_t days = unix / 86400;
