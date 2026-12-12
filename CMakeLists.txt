@@ -697,6 +697,9 @@ foreach(PERLIN_PHYSICS_SOURCE IN ITEMS
         "${CMAKE_CURRENT_SOURCE_DIR}/src/world/movement/PlayerPhysics.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/world/movement/VehiclePhysics.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/client/systems/player/LocalPlayer.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/client/systems/player/PlayerCorrections.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/client/systems/player/JavaMovement.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/client/systems/player/BedrockMovement.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/client/systems/multiplayer/java/shared/JavaSession.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/client/systems/multiplayer/java/shared/packets/Dispatch.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/client/systems/multiplayer/java/shared/PlayState.cpp"
@@ -804,6 +807,14 @@ set(PERLIN_ENTITY_RENDERER_SOURCES
     src/client/systems/entity/EntityEffects.cpp
     src/client/systems/entity/EntityOverlays.cpp
     src/client/systems/entity/BlockEntityDraw.cpp)
+
+set(PERLIN_UI_LAYOUT_SOURCES
+    src/client/ui/UiLayout.cpp
+    src/client/ui/layout/Dimensions.cpp
+    src/client/ui/layout/Placement.cpp
+    src/client/ui/layout/Measurement.cpp
+    src/client/ui/layout/Bindings.cpp
+    src/client/ui/layout/Animations.cpp)
 
 include(CheckIPOSupported)
 if(EMSCRIPTEN OR ANDROID OR PERLIN_IOS)
@@ -1245,7 +1256,7 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_compile_features(panorama_blur_selftest PRIVATE cxx_std_23)
     add_test(NAME panorama_blur_selftest COMMAND panorama_blur_selftest)
     add_executable(format_codes_selftest tests/format_codes_selftest.cpp src/util/JsonValue.cpp src/client/ui/UiExpr.cpp
-        src/client/ui/JsonUi.cpp src/client/ui/UiLayout.cpp src/client/systems/text/McFont.cpp src/client/systems/text/FontProviderTables.cpp src/client/ui/TenFont.cpp
+        src/client/ui/JsonUi.cpp ${PERLIN_UI_LAYOUT_SOURCES} src/client/systems/text/McFont.cpp src/client/systems/text/FontProviderTables.cpp src/client/ui/TenFont.cpp
         src/client/ui/SceneEmit.cpp src/client/ui/SceneKit.cpp src/client/ui/Scene.cpp src/client/systems/text/FormatCodes.cpp src/client/ui/HudData.cpp src/client/systems/model/EffectData.cpp
         src/client/systems/i18n/Lang.cpp src/client/systems/resources/ServerPackRegistry.cpp src/client/systems/i18n/BuiltinEnglish.cpp
         src/util/Resources.cpp src/util/Paths.cpp)
@@ -1253,7 +1264,7 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_compile_features(format_codes_selftest PRIVATE cxx_std_23)
     add_test(NAME format_codes_selftest COMMAND format_codes_selftest)
     add_executable(form_entrance_selftest tests/form_entrance_selftest.cpp src/util/JsonValue.cpp src/client/ui/UiExpr.cpp
-        src/client/ui/JsonUi.cpp src/client/ui/UiLayout.cpp src/client/systems/text/McFont.cpp src/client/systems/text/FontProviderTables.cpp src/client/ui/TenFont.cpp
+        src/client/ui/JsonUi.cpp ${PERLIN_UI_LAYOUT_SOURCES} src/client/systems/text/McFont.cpp src/client/systems/text/FontProviderTables.cpp src/client/ui/TenFont.cpp
         src/client/ui/SceneEmit.cpp src/client/ui/SceneKit.cpp src/client/ui/Scene.cpp src/client/systems/text/FormatCodes.cpp src/client/ui/HudData.cpp src/client/systems/model/EffectData.cpp
         src/client/systems/i18n/Lang.cpp src/client/systems/resources/ServerPackRegistry.cpp src/client/systems/i18n/BuiltinEnglish.cpp
         src/util/Resources.cpp src/util/Paths.cpp)
@@ -1270,7 +1281,7 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_compile_features(block_box_definition_selftest PRIVATE cxx_std_23)
     add_test(NAME block_box_definition_selftest COMMAND block_box_definition_selftest)
     add_executable(hud_dump tests/hud_dump.cpp src/util/JsonValue.cpp src/client/ui/UiExpr.cpp src/client/ui/JsonUi.cpp
-        src/client/ui/UiLayout.cpp src/client/systems/text/McFont.cpp src/client/systems/text/FontProviderTables.cpp src/client/ui/TenFont.cpp src/client/ui/SceneEmit.cpp src/client/ui/SceneKit.cpp src/client/ui/Scene.cpp src/client/systems/text/FormatCodes.cpp src/client/ui/HudData.cpp
+        ${PERLIN_UI_LAYOUT_SOURCES} src/client/systems/text/McFont.cpp src/client/systems/text/FontProviderTables.cpp src/client/ui/TenFont.cpp src/client/ui/SceneEmit.cpp src/client/ui/SceneKit.cpp src/client/ui/Scene.cpp src/client/systems/text/FormatCodes.cpp src/client/ui/HudData.cpp
         src/client/ui/HudRenderers.cpp src/client/systems/model/EffectData.cpp src/client/systems/i18n/Lang.cpp src/client/systems/resources/ServerPackRegistry.cpp src/client/systems/i18n/BuiltinEnglish.cpp src/util/Resources.cpp src/util/Paths.cpp)
     target_include_directories(hud_dump PRIVATE src "${stb_SOURCE_DIR}")
     target_compile_features(hud_dump PRIVATE cxx_std_23)
@@ -1284,7 +1295,7 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_compile_features(hud_text_background_selftest PRIVATE cxx_std_23)
     add_test(NAME hud_text_background_selftest COMMAND hud_text_background_selftest)
     add_executable(screen_dump tests/screen_dump.cpp src/util/JsonValue.cpp src/client/ui/UiExpr.cpp src/client/ui/JsonUi.cpp
-        src/client/ui/UiLayout.cpp src/client/systems/text/McFont.cpp src/client/systems/text/FontProviderTables.cpp src/client/ui/TenFont.cpp src/client/ui/SceneEmit.cpp src/client/ui/SceneKit.cpp src/client/ui/Scene.cpp src/client/systems/text/FormatCodes.cpp src/client/ui/HudData.cpp src/client/systems/model/EffectData.cpp
+        ${PERLIN_UI_LAYOUT_SOURCES} src/client/systems/text/McFont.cpp src/client/systems/text/FontProviderTables.cpp src/client/ui/TenFont.cpp src/client/ui/SceneEmit.cpp src/client/ui/SceneKit.cpp src/client/ui/Scene.cpp src/client/systems/text/FormatCodes.cpp src/client/ui/HudData.cpp src/client/systems/model/EffectData.cpp
         src/client/systems/i18n/Lang.cpp src/client/systems/resources/ServerPackRegistry.cpp src/client/systems/i18n/BuiltinEnglish.cpp src/util/Resources.cpp src/util/Paths.cpp)
     target_include_directories(screen_dump PRIVATE src "${stb_SOURCE_DIR}")
     target_compile_features(screen_dump PRIVATE cxx_std_23)
@@ -1593,7 +1604,7 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_compile_features(ui_library_selftest PRIVATE cxx_std_23)
     target_link_libraries(ui_library_selftest PRIVATE Threads::Threads)
     add_test(NAME ui_library_selftest COMMAND ui_library_selftest)
-    add_executable(ui_layout_selftest tests/ui_layout_selftest.cpp src/client/ui/UiLayout.cpp
+    add_executable(ui_layout_selftest tests/ui_layout_selftest.cpp ${PERLIN_UI_LAYOUT_SOURCES}
         src/client/ui/UiExpr.cpp src/client/ui/JsonUi.cpp src/util/JsonValue.cpp)
     target_include_directories(ui_layout_selftest PRIVATE src)
     target_compile_features(ui_layout_selftest PRIVATE cxx_std_23)
@@ -1619,7 +1630,7 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_compile_features(ddui_state_selftest PRIVATE cxx_std_23)
     add_test(NAME ddui_state_selftest COMMAND ddui_state_selftest)
     add_executable(ui_conformance tests/ui_conformance.cpp src/util/JsonValue.cpp src/client/ui/UiExpr.cpp src/client/ui/JsonUi.cpp
-        src/client/ui/UiLayout.cpp src/client/systems/text/McFont.cpp src/client/systems/text/FontProviderTables.cpp src/client/ui/TenFont.cpp src/client/ui/SceneEmit.cpp src/client/ui/SceneKit.cpp src/client/ui/Scene.cpp
+        ${PERLIN_UI_LAYOUT_SOURCES} src/client/systems/text/McFont.cpp src/client/systems/text/FontProviderTables.cpp src/client/ui/TenFont.cpp src/client/ui/SceneEmit.cpp src/client/ui/SceneKit.cpp src/client/ui/Scene.cpp
         src/client/ui/HudData.cpp src/client/systems/text/FormatCodes.cpp src/client/systems/i18n/Lang.cpp
         src/client/systems/i18n/BuiltinEnglish.cpp src/client/systems/resources/ServerPackRegistry.cpp src/util/Resources.cpp src/util/Paths.cpp)
     target_include_directories(ui_conformance PRIVATE src "${stb_SOURCE_DIR}" "${glm_SOURCE_DIR}")
