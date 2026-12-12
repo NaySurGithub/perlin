@@ -116,7 +116,7 @@ namespace perlin::interaction {
             heldBuild.Stop();
         const glm::ivec3 destination{dest[0], dest[1], dest[2]};
         const uint64_t useTime = detail::MsNow();
-        const bool tooSoon = Clock::now() - lastUseSent < std::chrono::milliseconds(60);
+        const bool tooSoon = detail::Clock::now() - lastUseSent < std::chrono::milliseconds(60);
         // Java's rightClickDelayTimer is four game ticks, independent of render FPS.
         const bool repeatReady = java ? player.TickCount() >= javaNextUseTick
                                  : bedrockBuild && use == blockuse::Use::Place ? heldRepeat
@@ -149,7 +149,7 @@ namespace perlin::interaction {
         if (!usingItem && (usePressed || (useHeld && repeatReady))) {
             if (java)
                 javaNextUseTick = player.TickCount() + 4;
-            lastUseSent = Clock::now();
+            lastUseSent = detail::Clock::now();
             useClock = 0;
             bool interactedEntity = false;
             if (!earlyItemUse && (usePressed || java) && live && useAim.kind == AimHit::Kind::Entity) {
@@ -362,11 +362,7 @@ namespace perlin::interaction {
         if (live.HeldItemIsChargedCrossbow() && live.TakeChargedItemUseReset())
             useRestartBlocked = use;
         const bool drinkInCreative = hudState.mode == ui::GameMode::Creative && name == "minecraft:potion";
-        const bool eating =
-            live.IsJava() ? hudState.mode != ui::GameMode::Spectator && name != "minecraft:splash_potion" &&
-                                (ui::CanEatNow(name, hudState.food) || name == "minecraft:milk_bucket" ||
-                                 name == "minecraft:potion")
-                          : (hudState.Survival() || drinkInCreative) && ui::CanEatNow(name, hudState.food);
+        const bool eating = (hudState.Survival() || drinkInCreative) && ui::CanEatNow(name, hudState.food);
         blockedFoodUse = ui::IsFood(name) && !eating;
         bool aimInteracts = false;
         if (aimHit.kind == AimHit::Kind::Block) {
@@ -375,7 +371,7 @@ namespace perlin::interaction {
             aimInteracts = !loaded || (blockuse::IsInteractive(blockPalette.Name(id)) && !player.Sneaking());
         } else if (aimHit.kind == AimHit::Kind::Entity) {
             entity::Entity target;
-            aimInteracts = live.IsJava() || !live.Entities().Find(aimHit.entity, target) ||
+            aimInteracts = !live.Entities().Find(aimHit.entity, target) ||
                            frame::TakesItemUse(target.type);
         }
         // An unobstructed bow draw starts before the first movement tick, like
@@ -384,8 +380,7 @@ namespace perlin::interaction {
                              name == "minecraft:bow" && aimHit.kind == AimHit::Kind::None &&
                              !useRestartBlocked && detail::HasAmmo(hudState, &live, name) &&
                              live.CanStartUsingHeldItem(false) && !live.HeldItemUseOnCooldown();
-        const bool swordBlock = live.IsJava() && !held.Empty() && name.ends_with("_sword");
-        if (use && !usingItem && (eating || bowDraw || swordBlock) && !aimInteracts &&
+        if (use && !usingItem && (eating || bowDraw) && !aimInteracts &&
             inputManager.Pressed(Action::Use) &&
             !dispatchModInteract(abi::InteractKind::UseItem, 0, 0, 0, 0, 0)) {
             const float eye[3] = {static_cast<float>(camera.x), static_cast<float>(camera.y),

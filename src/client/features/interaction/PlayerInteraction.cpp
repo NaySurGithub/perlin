@@ -17,7 +17,6 @@
 #include <cmath>
 
 namespace perlin::interaction {
-    using detail::Clock;
 
     Player::Player(Deps d)
         : options(d.options), blockPalette(d.blockPalette), serverBlocks(d.serverBlocks), input(d.input),
@@ -264,7 +263,7 @@ namespace perlin::interaction {
         }
         if (mining.breaking && live) {
             live->SendPlayerAuthInputBlockAction(1, mining.x, mining.y, mining.z,
-                                                 live->IsJava() ? 0 : mining.face);
+                                                 mining.face);
             live->ClearCrack(mining.x, mining.y, mining.z);
         }
         mining.breaking = false;
