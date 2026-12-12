@@ -4,7 +4,7 @@ import plistlib
 import xml.etree.ElementTree as ET
 
 root = Path(__file__).resolve().parents[1]
-android = root / "android/app/src/main"
+android = root / "platforms/android/app/src/main"
 manifest = ET.parse(android / "AndroidManifest.xml")
 name = "{http://schemas.android.com/apk/res/android}name"
 required = "{http://schemas.android.com/apk/res/android}required"
@@ -22,7 +22,7 @@ assert "installer.abandonSession(id)" in activity
 assert "OpenableColumns.DISPLAY_NAME" in activity
 assert "visible.bottom - location[1]" in activity
 
-ios = plistlib.loads((root / "packaging/ios/Info.plist.in").read_bytes())
+ios = plistlib.loads((root / "platforms/ios/Info.plist.in").read_bytes())
 assert ios["NSMicrophoneUsageDescription"].strip()
 assert ios["UIDeviceFamily"] == [1, 2]
 assert "metal" in ios["UIRequiredDeviceCapabilities"]

@@ -14,17 +14,17 @@ from pathlib import Path
 root = Path(__file__).resolve().parents[1]
 ns = {'p': 'http://schemas.microsoft.com/appx/manifest/foundation/windows10',
       'uap': 'http://schemas.microsoft.com/appx/manifest/uap/windows10'}
-manifest = ET.parse(root / 'packaging/xbox/Package.appxmanifest').getroot()
+manifest = ET.parse(root / 'platforms/xbox/Package.appxmanifest').getroot()
 assert manifest.find('p:Identity', ns).attrib['ProcessorArchitecture'] == 'x64'
 assert manifest.find('p:Identity', ns).attrib['Publisher'] == 'CN=PerlinXboxDev'
 app = manifest.find('p:Applications/p:Application', ns)
 assert app.attrib['Executable'] == 'Perlin.exe' and app.attrib['EntryPoint'] == 'Perlin.App'
 for key in ('Square150x150Logo', 'Square44x44Logo'):
     path = app.find('uap:VisualElements', ns).attrib[key].replace('\\', '/')
-    assert (root / 'packaging/xbox' / path).is_file()
-assert (root / 'packaging/xbox/Assets/StoreLogo.png').is_file()
+    assert (root / 'platforms/xbox' / path).is_file()
+assert (root / 'platforms/xbox/Assets/StoreLogo.png').is_file()
 assert 'runFullTrust' not in ET.tostring(manifest, encoding='unicode')
-assert not (root / 'packaging/xbox/Probe.cpp').exists()
+assert not (root / 'platforms/xbox/Probe.cpp').exists()
 assert not (root / '.github/workflows/xbox-probe.yml').exists()
 assert not (root / '.github/workflows/uwp.yml').exists()
 workflow = (root / '.github/workflows/build.yml').read_text()
@@ -37,10 +37,10 @@ assert "if: github.event_name != 'pull_request'" in uwp_job
 assert 'Sign pull request package with development certificate' in uwp_job
 assert 'dist/Perlin-xbox-x64.zip' in uwp_job and 'archive: false' in uwp_job
 assert 'needs: [native, windows-arm64, freebsd, openbsd, netbsd, flatpak, web, android, ios, xbox]' in workflow
-assert 'perlin_uwp_stage' in (root / 'packaging/xbox/Build-Uwp.ps1').read_text()
+assert 'perlin_uwp_stage' in (root / 'platforms/xbox/Build-Uwp.ps1').read_text()
 assert 'add_executable(Perlin WIN32 ${PERLIN_SOURCES}' in (root / 'CMakeLists.txt').read_text()
 assert not (root / 'tools/uwp/prepare_conduit.py').exists()
-script = (root / 'packaging/xbox/Build-Uwp.ps1').read_text()
+script = (root / 'platforms/xbox/Build-Uwp.ps1').read_text()
 assert 'prepare_conduit' not in script and '.perlin-uwp-prepared' not in script
 assert 'git apply' not in script and 'git patch' not in script
 assert '$ConduitDir' in script and '-DPERLIN_CONDUIT_DIR' in script

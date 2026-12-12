@@ -443,25 +443,25 @@ elseif(PERLIN_UWP)
     # SDL WinRT uses resource 5000 for a transparent cursor: a null CoreCursor
     # can prevent pointer events on Xbox when relative mouse mode is enabled.
     set(PERLIN_UWP_CURSOR_RC "${CMAKE_CURRENT_BINARY_DIR}/perlin_uwp_cursor.rc")
-    file(WRITE "${PERLIN_UWP_CURSOR_RC}" "5000 CURSOR \"${CMAKE_CURRENT_SOURCE_DIR}/packaging/xbox/blank.cur\"\n")
-    set_source_files_properties("${PERLIN_UWP_CURSOR_RC}" PROPERTIES OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/packaging/xbox/blank.cur")
+    file(WRITE "${PERLIN_UWP_CURSOR_RC}" "5000 CURSOR \"${CMAKE_CURRENT_SOURCE_DIR}/platforms/xbox/blank.cur\"\n")
+    set_source_files_properties("${PERLIN_UWP_CURSOR_RC}" PROPERTIES OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/platforms/xbox/blank.cur")
     add_executable(Perlin WIN32 ${PERLIN_SOURCES} ${PERLIN_EMBED_SOURCE} ${PERLIN_EMBED_NAMES_SOURCE} "${PERLIN_UWP_CURSOR_RC}")
 elseif(WIN32)
     enable_language(RC)
     set(PERLIN_ICON_RC "${CMAKE_CURRENT_BINARY_DIR}/perlin_icon.rc")
-    file(WRITE "${PERLIN_ICON_RC}" "101 ICON \"${CMAKE_CURRENT_SOURCE_DIR}/packaging/windows/perlin.ico\"\n")
-    set_source_files_properties("${PERLIN_ICON_RC}" PROPERTIES OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/packaging/windows/perlin.ico")
+    file(WRITE "${PERLIN_ICON_RC}" "101 ICON \"${CMAKE_CURRENT_SOURCE_DIR}/platforms/windows/perlin.ico\"\n")
+    set_source_files_properties("${PERLIN_ICON_RC}" PROPERTIES OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/platforms/windows/perlin.ico")
     add_executable(Perlin WIN32 ${PERLIN_SOURCES} ${PERLIN_EMBED_SOURCE} ${PERLIN_EMBED_NAMES_SOURCE} "${PERLIN_ICON_RC}")
 elseif(PERLIN_IOS)
     add_executable(Perlin MACOSX_BUNDLE ${PERLIN_SOURCES} ${PERLIN_EMBED_SOURCE} ${PERLIN_EMBED_NAMES_SOURCE})
     set_target_properties(Perlin PROPERTIES
-        MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/packaging/ios/Info.plist.in"
+        MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/platforms/ios/Info.plist.in"
         MACOSX_BUNDLE_BUNDLE_NAME "Perlin"
         MACOSX_BUNDLE_GUI_IDENTIFIER "io.perlin.client"
         MACOSX_BUNDLE_SHORT_VERSION_STRING "${PERLIN_BUNDLE_VERSION}"
         MACOSX_BUNDLE_BUNDLE_VERSION "${PERLIN_BUNDLE_VERSION}")
 
-    file(GLOB PERLIN_IOS_ICONS "${CMAKE_CURRENT_SOURCE_DIR}/packaging/ios/AppIcon*.png")
+    file(GLOB PERLIN_IOS_ICONS "${CMAKE_CURRENT_SOURCE_DIR}/platforms/ios/AppIcon*.png")
     set(PERLIN_IOS_BUNDLE_FILES ${PERLIN_IOS_ICONS})
 
     set(PERLIN_IOS_CA_BUNDLE "/etc/ssl/cert.pem" CACHE FILEPATH "PEM bundle of trusted root certificates shipped in the app")
@@ -480,11 +480,11 @@ elseif(PERLIN_IOS)
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${PERLIN_IOS_BUNDLE_FILES} "$<TARGET_BUNDLE_DIR:Perlin>"
         VERBATIM)
 elseif(APPLE)
-    set(PERLIN_ICNS "${CMAKE_CURRENT_SOURCE_DIR}/packaging/macos/Perlin.icns")
+    set(PERLIN_ICNS "${CMAKE_CURRENT_SOURCE_DIR}/platforms/macos/Perlin.icns")
     set_source_files_properties("${PERLIN_ICNS}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
     add_executable(Perlin MACOSX_BUNDLE ${PERLIN_SOURCES} ${PERLIN_EMBED_SOURCE} ${PERLIN_EMBED_NAMES_SOURCE} "${PERLIN_ICNS}")
     set_target_properties(Perlin PROPERTIES
-        MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/packaging/macos/Info.plist.in"
+        MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/platforms/macos/Info.plist.in"
         MACOSX_BUNDLE_BUNDLE_NAME "Perlin"
         MACOSX_BUNDLE_GUI_IDENTIFIER "io.perlin.client"
         MACOSX_BUNDLE_ICON_FILE "Perlin.icns"
@@ -597,7 +597,7 @@ if(NOT EMSCRIPTEN)
 endif()
 
 if(EMSCRIPTEN)
-    set(PERLIN_WEB_DIR "${CMAKE_CURRENT_SOURCE_DIR}/web")
+    set(PERLIN_WEB_DIR "${CMAKE_CURRENT_SOURCE_DIR}/platforms/web")
     set_target_properties(Perlin PROPERTIES OUTPUT_NAME index SUFFIX ".html")
     target_link_options(Perlin PRIVATE
         -sWASMFS=1
@@ -875,8 +875,8 @@ if(NOT ANDROID)
     install(TARGETS Perlin RUNTIME DESTINATION . BUNDLE DESTINATION .)
 endif()
 if(UNIX AND NOT APPLE AND NOT ANDROID AND NOT EMSCRIPTEN)
-    install(FILES packaging/linux/io.perlin.client.desktop DESTINATION share/applications)
-    install(DIRECTORY packaging/linux/icons/ DESTINATION share/icons/hicolor)
+    install(FILES platforms/linux/io.perlin.client.desktop DESTINATION share/applications)
+    install(DIRECTORY platforms/linux/icons/ DESTINATION share/icons/hicolor)
 endif()
 
 include(cmake/PerlinFFmpeg.cmake)

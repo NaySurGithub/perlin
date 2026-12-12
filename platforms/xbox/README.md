@@ -5,7 +5,7 @@ not the previous probe. On a Windows development machine with the UWP C++ tools,
 Windows SDK, Ninja, Python, Git and vcpkg installed, run:
 
 ```powershell
-.\packaging\xbox\Build-Uwp.ps1 -PackageVersion 1.0.0.1
+.\platforms\xbox\Build-Uwp.ps1 -PackageVersion 1.0.0.1
 ```
 
 The Xbox build requires the updated perlin-api revision-5 host dispatch fix
@@ -36,7 +36,7 @@ For local development before publishing SDL changes, use the corrected source
 checkout (or an extracted source ZIP):
 
 ```powershell
-.\packaging\xbox\Build-Uwp.ps1 -SdlDir C:\src\SDL3-uwp
+.\platforms\xbox\Build-Uwp.ps1 -SdlDir C:\src\SDL3-uwp
 ```
 
 For direct CMake configuration, `PERLIN_UWP_SDL_SOURCE_DIR` selects a local
