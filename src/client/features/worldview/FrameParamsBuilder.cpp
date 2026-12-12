@@ -402,8 +402,14 @@ namespace perlin::worldview {
             dynamic = 1.0f;
             lastChange = {};
         }
-        const auto mode = resolution::Select(options.renderResolution, options.upscalerUserSelected,
-                                             options.upscaler, options.upscaleSharpness, dynamicScale, exporting);
+        int percent = options.renderResolution;
+#ifdef __ANDROID__
+        // Without terrain the scale alone would force an offscreen pass and a full-screen copy.
+        if (!f.live && !loop->previewLevel && !options.upscalerUserSelected)
+            percent = 100;
+#endif
+        const auto mode = resolution::Select(percent, options.upscalerUserSelected, options.upscaler,
+                                             options.upscaleSharpness, dynamicScale, exporting);
         params.renderScale = mode.scale;
         params.upscaler = mode.upscaler;
         params.upscaleSharpness = mode.sharpness;
