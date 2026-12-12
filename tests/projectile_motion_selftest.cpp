@@ -14,8 +14,10 @@ static bool approxEqual(double a, double b, double eps = 1e-9) {
 int main() {
     const auto arrow = *Profile("minecraft:arrow"), pearl = *Profile("minecraft:ender_pearl"),
                trident = *Profile("minecraft:thrown_trident"), spit = *Profile("minecraft:llama_spit");
-    assert(approxEqual(arrow.gravity, .05) && approxEqual(pearl.gravity, .025) && approxEqual(pearl.airDrag, 1));
-    assert(approxEqual(trident.gravity, .10) && approxEqual(trident.liquidDrag, .99) && approxEqual(spit.gravity, .06));
+    assert(approxEqual(arrow.gravity, .05) && approxEqual(pearl.gravity, .025) &&
+           approxEqual(pearl.airDrag, 1));
+    assert(approxEqual(trident.gravity, .10) && approxEqual(trident.liquidDrag, .99) &&
+           approxEqual(spit.gravity, .06));
     assert(approxEqual(Profile("minecraft:xp_bottle")->gravity, .05));
     assert(approxEqual(Profile("minecraft:wind_charge_projectile")->gravity, 0));
     assert(!Profile("minecraft:tnt") && !Profile("minecraft:player"));
@@ -34,7 +36,8 @@ int main() {
     const auto javaPearl = *Profile("minecraft:ender_pearl", true);
     const auto javaBottle = *Profile("minecraft:xp_bottle", true);
     const auto javaPotion = *Profile("minecraft:splash_potion", true);
-    assert(approxEqual(javaPearl.gravity, .03f) && approxEqual(javaPearl.airDrag, .99f) && approxEqual(javaPearl.liquidDrag, .8f));
+    assert(approxEqual(javaPearl.gravity, .03f) && approxEqual(javaPearl.airDrag, .99f) &&
+           approxEqual(javaPearl.liquidDrag, .8f));
     assert(approxEqual(javaBottle.gravity, .07f) && approxEqual(javaPotion.gravity, .05f));
     for (const auto profile : {javaPearl, javaBottle, javaPotion, *Profile("minecraft:arrow", true)})
         for (bool wet : {false, true}) {
@@ -44,30 +47,41 @@ int main() {
                 v = AdvanceVelocity(v, profile, wet, true);
             }
             const auto reconstructed = EndVelocity(delta, 8, profile, wet ? ~0u : 0u);
-            assert(approxEqual(v.x, reconstructed.x) && approxEqual(v.y, reconstructed.y) && approxEqual(v.z, reconstructed.z));
+            assert(approxEqual(v.x, reconstructed.x) && approxEqual(v.y, reconstructed.y) &&
+                   approxEqual(v.z, reconstructed.z));
         }
     // A fast projectile can't jump past a one-eighth-block-wide obstacle.
-    auto wall = [](Vec p) { return p.x >= 1.0 && p.x <= 1.125; };
+    auto wall = [](Vec p) {
+        return p.x >= 1.0 && p.x <= 1.125;
+    };
     assert(approxEqual(SweepFraction(Vec{0, 0, 0}, Vec{3.15, 0, 0}, wall) * 3.15, 1.0, 0.0001));
     // TNT lands on a floor or slab without tunnelling into or through it.
     for (double floor : {0.0, 0.5, 1.0}) {
-        auto ground = [=](Vec p) { return p.y < floor; };
+        auto ground = [=](Vec p) {
+            return p.y < floor;
+        };
         double f = SweepFraction(Vec{0, 4, 0}, Vec{0, -9, 0}, ground);
         assert(4 - 9 * f >= floor && approxEqual(4 - 9 * f, floor, 0.0001));
     }
     for (double floor : {0.0, 0.5, 1.0, 1.5}) {
         for (double overlap : {0.01, 0.51, 0.97}) {
             Vec p{0.5, floor - overlap, 0.5};
-            assert(ResolveSupportOverlap(p, [=](Vec at) { return at.y < floor; }));
+            assert(ResolveSupportOverlap(p, [=](Vec at) {
+                return at.y < floor;
+            }));
             assert(p.y >= floor && approxEqual(p.y, floor, 0.00001));
         }
     }
     Vec tight{0.5, 0.97, 0.5};
-    assert(ResolveSupportOverlap(tight, [](Vec p) { return p.y < 1 || p.y + 0.98 > 2; }));
+    assert(ResolveSupportOverlap(tight, [](Vec p) {
+        return p.y < 1 || p.y + 0.98 > 2;
+    }));
     assert(tight.y >= 1 && approxEqual(tight.y, 1, 1e-5));
     // No collision-free interval within the repair bound: do not jump upward.
     Vec blocked{0.5, -2.0, 0.5};
-    assert(!ResolveSupportOverlap(blocked, [](Vec) { return true; }) && blocked.y == -2.0);
+    assert(!ResolveSupportOverlap(blocked, [](Vec) {
+        return true;
+    }) && blocked.y == -2.0);
     for (float scale : {1.0f, 1.1f, 1.3f})
         assert(approxEqual(BlockCentreAboveFeet(scale) - scale * .5, 0));
     // A mixed interval cannot be inverted with the last drag applied to every step.

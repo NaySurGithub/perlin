@@ -247,7 +247,9 @@ int main() {
     // client along the same path as the server's tick, so it moves every tick.
     {
         EntityTracker t;
-        t.SetItemCollider([](double, double y0, double, double, double, double) { return y0 < 0.0; });
+        t.SetItemCollider([](double, double y0, double, double, double, double) {
+            return y0 < 0.0;
+        });
         t.AddEntity(9, 9, "minecraft:falling_block", {0.5, 20, 0.5}, 0, 0, 0, 0, 1, 0, 0, 0);
         double y = 20, vy = 0, last = Get(t, 9).pos.y;
         bool movedEveryTick = true, onPath = true;
@@ -304,7 +306,9 @@ int main() {
     }
     {
         EntityTracker t;
-        t.SetItemCollider([](double, double y0, double, double, double, double) { return y0 < 0.5; });
+        t.SetItemCollider([](double, double y0, double, double, double, double) {
+            return y0 < 0.5;
+        });
         t.AddEntity(11, 11, "minecraft:tnt", {0, 0.4, 0}, 0, 0, 0, 0, 1, 0, 0, 0);
         t.SetMotion(11, {0, -0.2, 0});
         t.SetFuseLength(11, 12);
@@ -317,7 +321,9 @@ int main() {
     // Grounded updates cannot push primed TNT into a support between ticks.
     {
         EntityTracker t;
-        t.SetItemCollider([](double, double y0, double, double, double, double) { return y0 < 1.0; });
+        t.SetItemCollider([](double, double y0, double, double, double, double) {
+            return y0 < 1.0;
+        });
         t.AddEntity(12, 12, "minecraft:tnt", {0.5, 3.0, 0.5}, 0, 0, 0, 0, 1, 0, 0, 0);
         t.SetMotion(12, {0, -4.0, 0});
         t.TickInterpolation();
@@ -349,7 +355,10 @@ int main() {
     for (const char* type : {"minecraft:tnt", "minecraft:falling_block"}) {
         EntityTracker t;
         bool ready = false;
-        t.SetPredictionTerrain({[&](int cx, int cz) { return ready && cx == -1 && cz == 0; }, {}});
+        t.SetPredictionTerrain({[&](int cx, int cz) {
+                                    return ready && cx == -1 && cz == 0;
+                                },
+                                {}});
         t.SetItemCollider([&](double, double y0, double, double, double y1, double) {
             return ready && y0 < 1.0 && y1 > 0.0;
         });
@@ -390,7 +399,9 @@ int main() {
     {
         EntityTracker t;
         bool ready = false;
-        t.SetPredictionTerrain({[&](int cx, int) { return cx < 0 || ready; },
+        t.SetPredictionTerrain({[&](int cx, int) {
+                                    return cx < 0 || ready;
+                                },
                                 [](int x, int y, int z) {
                                     perlin::physics::BlockShape shape;
                                     if (x == 0 && y == 0 && z == 0)
@@ -449,8 +460,13 @@ int main() {
     for (const char* type : {"minecraft:tnt", "minecraft:snowball"}) {
         EntityTracker t;
         bool ready = false;
-        t.SetPredictionTerrain({[&](int cx, int) { return cx == 0 || ready; }, {}});
-        t.SetItemCollider([](double, double, double, double, double, double) { return false; });
+        t.SetPredictionTerrain({[&](int cx, int) {
+                                    return cx == 0 || ready;
+                                },
+                                {}});
+        t.SetItemCollider([](double, double, double, double, double, double) {
+            return false;
+        });
         t.AddEntity(20, 20, type, {13.5, 5, 0.5}, 0, 0, 0, 0, 1, 0, 0, 0);
         t.SetMotion(20, {1.5, 0, 0});
         t.TickInterpolation();
@@ -465,7 +481,9 @@ int main() {
     // and ensure neither gravity nor the horizontal drag is applied twice.
     {
         EntityTracker t;
-        t.SetItemCollider([](double, double, double, double, double, double) { return false; });
+        t.SetItemCollider([](double, double, double, double, double, double) {
+            return false;
+        });
         t.AddEntity(21, 21, "minecraft:tnt", {0.5, 10, 0.5}, 0, 0, 0, 0, 1, 0, 0, 0);
         t.SetMotion(21, {0.02f, 0.2f, 0});
         t.TickInterpolation();

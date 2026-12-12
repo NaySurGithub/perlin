@@ -21,7 +21,9 @@ namespace perlin {
         struct Handle {
             perlite_server* server;
             explicit Handle(perlite_server* s) : server(s) {}
-            ~Handle() { perlite_destroy(server); }
+            ~Handle() {
+                perlite_destroy(server);
+            }
             Handle(const Handle&) = delete;
             Handle& operator=(const Handle&) = delete;
         };
@@ -33,6 +35,7 @@ namespace perlin {
             enum class Phase { Idle, Starting, Ready, Failed } phase = Phase::Idle;
             std::shared_ptr<Handle> handle;
             bool cancelled = false;
+            bool paused = false;
             std::string error;
             std::string text;
             float progress = -1.0f;
@@ -90,7 +93,9 @@ namespace perlin {
                 info.version = kPerliteVersion;
 #endif
             }
-            ~LoopbackTransport() override { Disconnect(); }
+            ~LoopbackTransport() override {
+                Disconnect();
+            }
 
             void Disconnect() override {
                 closed = true;
@@ -103,7 +108,9 @@ namespace perlin {
             bool SendReliable(const std::vector<uint8_t>& data) override {
                 return Open() && perlite_conn_send(conn, data.data(), data.size()) == 1;
             }
-            bool SendUnreliable(const std::vector<uint8_t>& data) override { return SendReliable(data); }
+            bool SendUnreliable(const std::vector<uint8_t>& data) override {
+                return SendReliable(data);
+            }
             bool TryReceive(std::vector<uint8_t>& out) override {
                 if (!Open())
                     return false;
@@ -115,11 +122,19 @@ namespace perlin {
                 out.resize(size);
                 return r == 1;
             }
-            bool IsConnected() const override { return Open() && perlite_conn_alive(conn); }
-            bool IsLocalLoopback() const override { return true; }
+            bool IsConnected() const override {
+                return Open() && perlite_conn_alive(conn);
+            }
+            bool IsLocalLoopback() const override {
+                return true;
+            }
 
-            bool HasLivenessTimeout() const override { return true; }
-            std::string LastError() const override { return error; }
+            bool HasLivenessTimeout() const override {
+                return true;
+            }
+            std::string LastError() const override {
+                return error;
+            }
             // The session reads Info() first, on its connect thread, so that is where the wait happens.
             const NetherNetServerInfo& Info() const override {
 #ifdef PERLITE_HAS_EMBEDDED_PROTOCOL_INFO
@@ -144,7 +159,9 @@ namespace perlin {
                     return false;
                 tried = true;
                 std::unique_lock lock(setup->mutex);
-                setup->changed.wait(lock, [&] { return setup->phase != Setup::Phase::Starting; });
+                setup->changed.wait(lock, [&] {
+                    return setup->phase != Setup::Phase::Starting;
+                });
                 if (setup->phase != Setup::Phase::Ready || !setup->handle) {
                     error = setup->error.empty() ? "the singleplayer server did not start" : setup->error;
                     return false;
@@ -266,7 +283,9 @@ namespace perlin {
             handle = std::move(impl->setup->handle);
         }
         if (handle)
-            impl->Then([handle = std::move(handle)] { perlite_stop(handle->server); });
+            impl->Then([handle = std::move(handle)] {
+                perlite_stop(handle->server);
+            });
     }
 
     bool EmbeddedServer::Starting() const {
@@ -299,6 +318,19 @@ namespace perlin {
             return true;
         const_cast<EmbeddedServer*>(this)->Stop();
         return false;
+    }
+
+    bool EmbeddedServer::SetPaused(bool paused) {
+        std::lock_guard lock(impl->setup->mutex);
+        auto& setup = *impl->setup;
+        if (!setup.handle || !impl->running)
+            return false;
+        if (setup.paused == paused)
+            return true;
+        if (perlite_set_paused(setup.handle->server, paused ? 1 : 0) != 0)
+            return false;
+        setup.paused = paused;
+        return true;
     }
 
     void EmbeddedServer::Tick() {

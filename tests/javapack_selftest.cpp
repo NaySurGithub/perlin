@@ -100,13 +100,14 @@ int main() {
     Image grassOverlay(32, 32);
     grassOverlay.fill(0, 0, 32, 6, 169, 169, 169);
 
-    const std::string files[][2] = {{"assets/minecraft/textures/gui/widgets.png", widgets.png()},
-                                    {"assets/minecraft/textures/gui/icons.png", icons.png()},
-                                    {"assets/minecraft/textures/block/oak_planks.png", oak.png()},
-                                    {"assets/minecraft/textures/blocks/stone.png", stone.png()},
-                                    {"assets/minecraft/textures/block/grass_block_side.png", grassSide.png()},
-                                    {"assets/minecraft/textures/block/grass_block_side_overlay.png", grassOverlay.png()},
-                                    {"pack.mcmeta", "{\"pack\":{\"pack_format\":1,\"description\":\"x\"}}"}};
+    const std::string files[][2] = {
+        {"assets/minecraft/textures/gui/widgets.png", widgets.png()},
+        {"assets/minecraft/textures/gui/icons.png", icons.png()},
+        {"assets/minecraft/textures/block/oak_planks.png", oak.png()},
+        {"assets/minecraft/textures/blocks/stone.png", stone.png()},
+        {"assets/minecraft/textures/block/grass_block_side.png", grassSide.png()},
+        {"assets/minecraft/textures/block/grass_block_side_overlay.png", grassOverlay.png()},
+        {"pack.mcmeta", "{\"pack\":{\"pack_format\":1,\"description\":\"x\"}}"}};
 
     {
         mz_zip_archive zip{};
@@ -145,13 +146,13 @@ int main() {
         CHECK(pack.Has("textures/ui/heart.png"));
         CHECK(!pack.Has("textures/blocks/not_there.png"));
         CHECK(!pack.Load("textures/blocks/not_there.png", t));
-        const auto grass = pack.LoadJavaGrassLayers({"textures/blocks/grass_side.tga", "textures/blocks/grass_side.png"});
+        const auto grass =
+            pack.LoadJavaGrassLayers({"textures/blocks/grass_side.tga", "textures/blocks/grass_side.png"});
         CHECK(grass.baseIsJava && grass.overlay.width == 32 && grass.overlay.height == 32);
         if (grass.overlay.pixels.size() == 32 * 32 * 4) {
             CHECK(Pixel(grass.overlay, 0, 0, 169, 169, 169));
             CHECK(grass.overlay.pixels[3] == 255 && grass.overlay.pixels.back() == 0);
         }
-
     }
 
     {
@@ -188,15 +189,16 @@ int main() {
     }
 
     {
-        const auto roots = packroots::Discover({"manifest.json", "textures/blocks/stone.png",
-            "assets/minecraft/textures/block/oak_planks.png", "assets/uidx/textures/gui/container/generic_54.png",
-            "../textures/blocks/stone.png"});
+        const auto roots = packroots::Discover(
+            {"manifest.json", "textures/blocks/stone.png", "assets/minecraft/textures/block/oak_planks.png",
+             "assets/uidx/textures/gui/container/generic_54.png", "../textures/blocks/stone.png"});
         CHECK(roots.size() == 3);
         CHECK(roots[0].prefix.empty() && !roots[0].java);
         CHECK(roots[1].prefix == "assets/minecraft/" && roots[1].java);
         CHECK(roots[2].prefix == "assets/uidx/" && roots[2].java);
         const std::string hybrid[][2] = {
-            {"manifest.json", "{}"}, {"textures/blocks/Stone.PNG", stone.png()},
+            {"manifest.json", "{}"},
+            {"textures/blocks/Stone.PNG", stone.png()},
             {"assets/minecraft/textures/block/anvil_top.png", oak.png()},
             {"assets/minecraft/textures/block/stone.png", oak.png()},
             {"assets/uidx/textures/gui/container/generic_54.png", widgets.png()}};
@@ -224,7 +226,8 @@ int main() {
         std::string error;
         CHECK(pack.OpenStack((tmp / "packs").string(), {"#hybrid.mcpack", "Low"}, error));
         Texture t;
-        CHECK(pack.LoadCandidates({"textures/blocks/stone.tga", "textures/blocks/stone.png"}, t) && t.width == 32);
+        CHECK(pack.LoadCandidates({"textures/blocks/stone.tga", "textures/blocks/stone.png"}, t) &&
+              t.width == 32);
     }
 
     fs::remove_all(tmp);
