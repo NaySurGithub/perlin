@@ -361,14 +361,12 @@ namespace perlin {
         }
         sync(slots.offhand, game.IsJava1122() ? window.player[45] : empty);
         sync(slots.cursor, window.cursor);
-        sync(slots.output, items.workbenchOpen && !window.container.empty()
-                               ? window.container[0]
-                               : window.player[0]);
+        sync(slots.output,
+             items.workbenchOpen && !window.container.empty() ? window.container[0] : window.player[0]);
         for (int i = 0; i < 9; i++)
-            sync(slots.work[i],
-                 items.workbenchOpen && i + 1 < static_cast<int>(window.container.size())
-                     ? window.container[i + 1]
-                     : empty);
+            sync(slots.work[i], items.workbenchOpen && i + 1 < static_cast<int>(window.container.size())
+                                    ? window.container[i + 1]
+                                    : empty);
         for (int i = 0; i < 54; i++)
             sync(slots.chest[i], !items.workbenchOpen && i < static_cast<int>(window.container.size())
                                      ? window.container[i]
@@ -393,8 +391,7 @@ namespace perlin {
             return items.workbenchOpen ? 0 : window.PlayerWire(0);
         if (addr >= inventory::kWork0 && addr < inventory::kPlayerSlots && items.workbenchOpen)
             return 1 + addr - inventory::kWork0;
-        if (addr >= inventory::kChest0 && addr < inventory::kTotal && !items.workbenchOpen &&
-            window.window &&
+        if (addr >= inventory::kChest0 && addr < inventory::kTotal && !items.workbenchOpen && window.window &&
             addr - inventory::kChest0 < static_cast<int>(window.container.size()))
             return addr - inventory::kChest0;
         return -1;
@@ -443,7 +440,7 @@ namespace perlin {
 
     // Minecraft.runTick inventory key: C16 OPEN_INVENTORY_ACHIEVEMENT, then GuiInventory.
     // While riding a horse the key sends C0B OPEN_INVENTORY instead (OpenMountInventory).
-    bool java::InventoryActions::OpenInventory() {
+    bool java::InventoryActions::Open() {
         {
             std::lock_guard lock(game.statusMutex);
             if (game.javaPlay.inventory.window || game.inventoryState.inventoryOpen)
@@ -460,7 +457,7 @@ namespace perlin {
         return true;
     }
 
-    bool java::InventoryActions::CloseInventory() {
+    bool java::InventoryActions::Close() {
         {
             std::lock_guard lock(game.statusMutex);
             if (game.javaPlay.serverClosed) {
@@ -692,7 +689,7 @@ namespace perlin {
             Click(addr, 2, 3);
     }
 
-    bool java::InventoryActions::SwapInventorySlots(int a, int b) {
+    bool java::InventoryActions::SwapSlots(int a, int b) {
         if (b >= 0 && b < 9)
             return Click(a, b, 2);
         if (a >= 0 && a < 9)
@@ -768,7 +765,7 @@ namespace perlin {
         Pump();
     }
 
-    bool java::InventoryActions::OpenMountInventory() {
+    bool java::InventoryActions::OpenMount() {
         if (!game.javaPlayer.RidingHorse())
             return false;
         java::Writer p;
@@ -778,8 +775,37 @@ namespace perlin {
         return game.javaPackets.Send(0x0b, p);
     }
 
-    bool java::InventoryActions::TakeServerClosedInventory() {
+    bool java::InventoryActions::TakeServerClose() {
         std::lock_guard lock(game.statusMutex);
         return std::exchange(game.javaPlay.serverClosed, false);
     }
+
+    void java::InventoryActions::CreativePlace(int address) {
+        Click(address, 0, 0);
+    }
+
+    void java::InventoryActions::ShiftClick(int address) {
+        Click(address, 0, 1);
+    }
+
+    void java::InventoryActions::DestroyCursor() {
+        DropCursor(true);
+    }
+
+    void java::InventoryActions::DropCursor(bool whole) {
+        Click(-999, whole ? 0 : 1, 0);
+    }
+
+    void java::InventoryActions::DropSlot(int address, bool whole) {
+        Click(address, whole ? 1 : 0, 4);
+    }
+
+    bool java::InventoryActions::SendDropRequest(int slot, int count) {
+        return Click(slot, count <= 0 ? 1 : 0, 4);
+    }
+
+    // These are Bedrock stack requests. Java screens send their own creative and recipe clicks.
+    void java::InventoryActions::CreativeTake(uint32_t, int) {}
+    void java::InventoryActions::FillRecipe(int) {}
+    void java::InventoryActions::SwapOffhand(int) {}
 }

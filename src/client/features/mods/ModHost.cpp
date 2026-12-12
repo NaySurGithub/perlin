@@ -238,7 +238,7 @@ namespace perlin {
                 return Status::BadArguments;
             if (!modLive)
                 return Status::Unavailable;
-            modLive->SendDropSelected(count);
+            modLive->Actions().DropSelected(count);
             return Status::Ok;
         });
 
@@ -248,7 +248,7 @@ namespace perlin {
                 return Status::BadArguments;
             if (!modLive)
                 return Status::Unavailable;
-            modLive->SwapInventorySlots(a, b);
+            modLive->Inventory().SwapSlots(a, b);
             return Status::Ok;
         });
 
@@ -261,22 +261,22 @@ namespace perlin {
             if (!modLive)
                 return Status::Unavailable;
             if (shift)
-                modLive->InvShiftClick(slot);
+                modLive->Inventory().ShiftClick(slot);
             else
-                modLive->InvClick(slot, right);
+                modLive->Inventory().ClickSlot(slot, right);
             return Status::Ok;
         });
 
         scope.Register(Op::InventoryOpen, [this](CallContext&, abi::Reader&, abi::Writer&) {
             if (!modLive)
                 return Status::Unavailable;
-            return modLive->OpenInventory() ? Status::Ok : Status::Failed;
+            return modLive->Inventory().Open() ? Status::Ok : Status::Failed;
         });
 
         scope.Register(Op::InventoryClose, [this](CallContext&, abi::Reader&, abi::Writer&) {
             if (!modLive)
                 return Status::Unavailable;
-            return modLive->CloseInventory() ? Status::Ok : Status::Failed;
+            return modLive->Inventory().Close() ? Status::Ok : Status::Failed;
         });
     }
 

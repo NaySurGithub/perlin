@@ -166,7 +166,7 @@ namespace perlin {
             session::ServerMotion motion;
             motion.poseChanged = true;
             motion.onGround = onGround;
-            game.QueueServerMotion(motion);
+            game.interactions.QueueMotion(motion);
             Log("move", "server actor placement pos=({},{},{}) afterAuthTick={}", x, y, z,
                 game.LastAuthTick());
         };

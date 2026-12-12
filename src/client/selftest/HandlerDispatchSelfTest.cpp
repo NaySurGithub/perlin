@@ -194,7 +194,7 @@ namespace perlin::selftest {
                 Check(rig.session.GetInventory().hotbar[0].count == 5 && rig.requests.empty(),
                       "inventory response: invalid and legacy IDs do not change ordinary inventory state");
             }
-            rig.session.InvClick(0, false);
+            rig.session.Inventory().ClickSlot(0, false);
             Check(rig.requests.size() == 1 && rig.requests[0].actions.size() == 1 &&
                       rig.requests[0].actions[0].source.stackId == 13,
                   "equipment: the next inventory request retains the authoritative slot's original stack ID");
@@ -594,7 +594,7 @@ namespace perlin::selftest {
             const auto view = rig.session.GetInventory();
             Check(view.chestOpen && view.chestFitRows && view.chestSlots == 9 && view.chest[0].count == 7,
                   "a virtual container retains its own size and contents");
-            rig.session.InvClick(GameSession::kInvChest0, false);
+            rig.session.Inventory().ClickSlot(GameSession::kInvChest0, false);
             Check(rig.requests.size() == 1 && rig.requests[0].actions.size() == 1 &&
                       rig.requests[0].actions[0].source.slotType.containerId == C::VirtualContainer &&
                       rig.requests[0].actions[0].source.stackId == 88 &&
@@ -617,7 +617,7 @@ namespace perlin::selftest {
             const auto view = rig.session.GetInventory();
             Check(view.chest[0].count == 1 && view.chest[1].count == 2 && view.chest[2].count == 3,
                   "furnace ingredient, fuel and output responses update their own slots");
-            rig.session.InvClick(GameSession::kInvChest0, false);
+            rig.session.Inventory().ClickSlot(GameSession::kInvChest0, false);
             Check(rig.requests.size() == 1 && rig.requests[0].actions.size() == 1 &&
                       rig.requests[0].actions[0].source.slotType.containerId == ingredient &&
                       rig.requests[0].actions[0].source.stackId == 100,
@@ -634,7 +634,7 @@ namespace perlin::selftest {
             const auto view = rig.session.GetInventory();
             Check(view.horse[0].count == 1 && view.horse[2].count == 3,
                   "horse equipment and horse chest responses reach separate local slots");
-            rig.session.InvClick(GameSession::kInvHorse0, false);
+            rig.session.Inventory().ClickSlot(GameSession::kInvHorse0, false);
             Check(rig.requests.size() == 1 && rig.requests[0].actions.size() == 1 &&
                       rig.requests[0].actions[0].source.stackId == 71,
                   "the next horse action uses the server-confirmed stack ID");
@@ -644,7 +644,7 @@ namespace perlin::selftest {
             InventoryRig rig;
             rig.Open(proto::WindowType::Horse);
             rig.Store(1, C::HorseEquip, 0, 1, 51);
-            rig.session.InvClick(GameSession::kInvHorse0, false);
+            rig.session.Inventory().ClickSlot(GameSession::kInvHorse0, false);
             Check(rig.requests.size() == 1 && rig.session.GetInventory().horse[0].Empty(),
                   "taking horse equipment creates an optimistic request");
             if (!rig.requests.empty()) {
@@ -657,7 +657,7 @@ namespace perlin::selftest {
                 Check(rig.session.GetInventory().horse[0].count == 1 &&
                           rig.session.GetInventory().cursor.Empty(),
                       "a rejected horse request restores the visible inventory");
-                rig.session.InvClick(GameSession::kInvHorse0, false);
+                rig.session.Inventory().ClickSlot(GameSession::kInvHorse0, false);
                 Check(rig.requests.size() == 2 && rig.requests[1].actions.size() == 1 &&
                           rig.requests[1].actions[0].source.stackId == 51,
                       "a rejected horse request restores the raw item and stack ID for the next request");
@@ -668,7 +668,7 @@ namespace perlin::selftest {
             InventoryRig rig;
             rig.Store(0, C::HotbarAndInventory, 0, 1, 81);
             rig.session.previewOffhand = true;
-            rig.session.SwapOffhand();
+            rig.session.Inventory().SwapOffhand();
             Check(rig.session.GetInventory().offhand.count == 1 && rig.requests.size() == 1 &&
                       rig.requests[0].actions.size() == 1 &&
                       rig.requests[0].actions[0].typeId == proto::ItemStackRequestActionsEntryTypeId::Swap &&
@@ -747,7 +747,7 @@ namespace perlin::selftest {
                   "the off-hand query does not reuse the main-hand cooldown");
             session.SetUseOffhand(false);
             const float eye[3] = {0, 2, 0};
-            Check(session.SendUseItemInAir(eye, true),
+            Check(session.Actions().SendUseItemInAir(eye, true),
                   "an air-use attempt is sent while the item is on cooldown");
             Check(attempts.size() == 1 &&
                       attempts.back().actionType == proto::TransactionUseItemActionType::ClickAir &&
@@ -762,7 +762,7 @@ namespace perlin::selftest {
             session.NetLevel().EnsureChunk(0, 0);
             const int destination[3] = {0, 0, 0};
             const float click[3] = {0.5f, 0.5f, 0.5f};
-            Check(!session.SendUseItemOnBlock(0, 0, 0, 1, click, eye, 2, destination),
+            Check(!session.Actions().SendUseItemOnBlock(0, 0, 0, 1, click, eye, 2, destination),
                   "a cooling-down held block does not produce a successful placement prediction");
             Check(attempts.size() == 2 &&
                       attempts.back().actionType == proto::TransactionUseItemActionType::ClickBlock &&
@@ -772,7 +772,7 @@ namespace perlin::selftest {
                           proto::TransactionUseItemClientPrediction::Failure &&
                       session.GetInventory().hotbar[0].count == 2,
                   "blocked placement still sends the failure transaction without consuming its item");
-            Check(session.SendUseItemOnBlock(0, 0, 0, 1, click, eye, 1, destination) &&
+            Check(session.Actions().SendUseItemOnBlock(0, 0, 0, 1, click, eye, 1, destination) &&
                       attempts.size() == 3 &&
                       attempts.back().clientPrediction == proto::TransactionUseItemClientPrediction::Success,
                   "a held-item cooldown does not block the block's own interaction");
@@ -781,11 +781,12 @@ namespace perlin::selftest {
             session.TickItemCooldowns();
             Check(!session.ItemUseOnCooldown("test:first") && !session.ItemUseOnCooldown("test:second"),
                   "all members of a category become usable when the cooldown expires");
-            Check(
-                session.SendUseItemOnBlock(0, 0, 0, 1, click, eye, 2, destination) && attempts.size() == 4 &&
-                    attempts.back().clientPrediction == proto::TransactionUseItemClientPrediction::Success &&
-                    session.GetInventory().hotbar[0].count == 1,
-                "placement resumes and consumes one item after the server cooldown expires");
+            Check(session.Actions().SendUseItemOnBlock(0, 0, 0, 1, click, eye, 2, destination) &&
+                      attempts.size() == 4 &&
+                      attempts.back().clientPrediction ==
+                          proto::TransactionUseItemClientPrediction::Success &&
+                      session.GetInventory().hotbar[0].count == 1,
+                  "placement resumes and consumes one item after the server cooldown expires");
             Inject(session, proto::ClientStartItemCooldownPacket{"test:shared", 5});
             proto::ItemRegistryPacket replacement;
             replacement.itemstates.push_back(CooldownItem("test:first", 22, "test:changed"));

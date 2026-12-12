@@ -28,7 +28,7 @@ namespace perlin {
         }
     }
 
-    void session::InventoryState::Click(int addr, bool right) {
+    void session::InventoryState::ClickSlot(int addr, bool right) {
         if (addr < 0 || addr >= inventory::kTotal || addr == inventory::kCursor)
             return;
         Enqueue([this, addr, right](ItemStackRequest& r) {
@@ -300,7 +300,7 @@ namespace perlin {
             std::lock_guard lock(game.statusMutex);
             slot = std::clamp(game.inventory.selected, 0, 8);
         }
-        game.InvSwapOffhand(slot);
+        SwapOffhand(slot);
     }
 
     GameSession::CreativeCatalog GameSession::Creative() const {

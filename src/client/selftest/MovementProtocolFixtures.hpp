@@ -30,6 +30,9 @@ namespace perlin {
         static bool HasSentPosition(const GameSession& session) {
             return session.motionState.haveLastAuthPos;
         }
+        static bool SendPrediction(GameSession& session) {
+            return session.interactions.SendPredictionSync();
+        }
         static bool SendInitialized(GameSession& session) {
             return session.bedrockSession.AcknowledgeSpawn();
         }

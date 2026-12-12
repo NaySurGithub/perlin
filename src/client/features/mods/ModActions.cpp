@@ -206,7 +206,7 @@ namespace perlin {
             if (!modLive)
                 return Status::Unavailable;
             const float eye[3] = {deps.camera.x, deps.camera.y, deps.camera.z};
-            modLive->SendUseItemInAir(eye, false);
+            modLive->Actions().SendUseItemInAir(eye, false);
             return Status::Ok;
         });
 
@@ -235,7 +235,7 @@ namespace perlin {
             std::copy(use.dest, use.dest + 3, dest);
             deps.handRenderer.Swing(deps.options.hand);
             modLive->SendSwingArm("build");
-            modLive->SendUseItemOnBlock(x, y, z, face, click, eye, static_cast<int>(use.use), dest);
+            modLive->Actions().SendUseItemOnBlock(x, y, z, face, click, eye, static_cast<int>(use.use), dest);
             return Status::Ok;
         });
 
@@ -253,7 +253,7 @@ namespace perlin {
             const float click[3] = {point.x, point.y, point.z};
             deps.handRenderer.Swing(deps.options.hand);
             modLive->SendSwingArm("attack");
-            modLive->SendAttackEntity(id, eye, click);
+            modLive->Actions().SendAttackEntity(id, eye, click);
             return Status::Ok;
         });
 
@@ -272,7 +272,7 @@ namespace perlin {
                            const float click[3] = {point.x, point.y, point.z};
                            deps.handRenderer.Swing(deps.options.hand);
                            modLive->SendSwingArm("interact");
-                           modLive->SendInteractEntity(id, eye, click);
+                           modLive->Actions().SendInteractEntity(id, eye, click);
                            return Status::Ok;
                        });
 
@@ -285,9 +285,9 @@ namespace perlin {
                 return Status::Unavailable;
             deps.handRenderer.Swing(deps.options.hand);
             modLive->SendSwingArm("mine");
-            modLive->SendPlayerAuthInputBlockAction(0, x, y, z, face);
+            modLive->Actions().SendBreakAction(0, x, y, z, face);
             if (modLive->GameType() == 1)
-                modLive->SendPlayerAuthInputBlockAction(1, x, y, z, face);
+                modLive->Actions().SendBreakAction(1, x, y, z, face);
             return Status::Ok;
         });
 
@@ -303,7 +303,7 @@ namespace perlin {
         scope.Register(Op::Respawn, [this](CallContext&, abi::Reader&, abi::Writer&) {
             if (!modLive)
                 return Status::Unavailable;
-            modLive->RequestRespawn();
+            modLive->Actions().RequestRespawn();
             return Status::Ok;
         });
 

@@ -460,13 +460,13 @@ namespace perlin {
         return game.Send(p);
     }
 
-    bool bedrock::Interactions::SendDropSelected(int count) {
+    bool bedrock::Interactions::DropSelected(int count) {
         int slot;
         {
             std::lock_guard lock(game.statusMutex);
             slot = std::clamp(game.inventory.selected, 0, 8);
         }
-        return game.SendDropRequest(slot, count);
+        return game.inventoryState.SendDropRequest(slot, count);
     }
 }
 
@@ -756,7 +756,7 @@ namespace perlin {
         Send(stop);
     }
 
-    bool session::InventoryState::OpenInventory() {
+    bool session::InventoryState::Open() {
         InteractPacket p;
         p.actionId = InteractPacketActionId::OpenInventory;
         p.targetEntityId = game.motionState.runtimeId;
@@ -769,7 +769,7 @@ namespace perlin {
         return game.Send(p);
     }
 
-    bool session::InventoryState::OpenMountInventory() {
+    bool session::InventoryState::OpenMount() {
         const int64_t uid = game.motionState.ridingUid.load();
         entity::Entity mount;
         if (uid == 0 || !game.entities.FindUnique(uid, mount))
@@ -782,13 +782,13 @@ namespace perlin {
         return game.Send(p);
     }
 
-    bool session::InventoryState::CloseInventory() {
-        game.InvReturnCursor();
+    bool session::InventoryState::Close() {
+        ReturnCursor();
         {
             std::lock_guard lock(game.statusMutex);
             closeWanted = true;
         }
-        game.InvPump();
+        game.PumpInventory();
         return true;
     }
 
@@ -858,7 +858,7 @@ namespace perlin {
         return game.Send(p);
     }
 
-    bool session::InventoryState::TakeServerClosedInventory() {
+    bool session::InventoryState::TakeServerClose() {
         std::lock_guard lock(game.statusMutex);
         if (!serverClosedInventory || !inventoryOpen || inventoryWindowType != serverCloseWindowType)
             return false;
@@ -866,9 +866,4 @@ namespace perlin {
         return true;
     }
 
-    bool GameSession::DropInventorySlot(int slot, bool whole) {
-        if (slot < 0 || slot > 35)
-            return false;
-        return SendDropRequest(slot, whole ? 0 : 1);
-    }
 }

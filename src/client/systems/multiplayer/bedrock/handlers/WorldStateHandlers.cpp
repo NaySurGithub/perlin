@@ -146,7 +146,7 @@ namespace perlin {
                 motion.poseChanged = true;
                 motion.teleport = true;
                 motion.hasVelocity = true;
-                game.QueueServerMotion(motion);
+                game.interactions.QueueMotion(motion);
             }
             world.dimLoadingId = p.loadingScreenId;
             world.dimAckSince = std::chrono::steady_clock::now();

@@ -166,7 +166,7 @@ namespace perlin::interaction {
                         SwingHand();
                         live->SendSwingArm("interact");
                     }
-                    live->SendInteractEntity(useAim.entity, eyeF, click);
+                    live->Actions().SendInteractEntity(useAim.entity, eyeF, click);
                     interactedEntity = java || frame::InteractionTakesUse(target.type, ui::IsFood(held.name));
                 }
             }
@@ -181,8 +181,9 @@ namespace perlin::interaction {
                 if (live) {
                     float click[3];
                     clickOf(useAim, click);
-                    sent = live->SendUseItemOnBlock(useAim.bx, useAim.by, useAim.bz, useAim.face, click, eyeF,
-                                                    static_cast<int>(use), dest, !usePressed);
+                    sent = live->Actions().SendUseItemOnBlock(useAim.bx, useAim.by, useAim.bz, useAim.face,
+                                                              click, eyeF, static_cast<int>(use), dest,
+                                                              !usePressed);
                 }
                 if (use == blockuse::Use::Place && holdsBlock) {
                     lastBuildAt = useTime;
@@ -244,7 +245,7 @@ namespace perlin::interaction {
                                      ((OffhandExperiment() && held.name == "minecraft:shield") ||
                                       held.name == "minecraft:crossbow" || HeldUseDuration(held, *live) > 0);
                 const bool onCooldown = live->HeldItemUseOnCooldown();
-                const bool sent = live->SendUseItemInAir(eyeF, heldUse);
+                const bool sent = live->Actions().SendUseItemInAir(eyeF, heldUse);
                 if (sent && !onCooldown && held.name == "minecraft:firework_rocket")
                     player.UseFirework();
                 usingItem = sent && heldUse && !onCooldown;
@@ -270,13 +271,13 @@ namespace perlin::interaction {
         if (live && inputManager.Pressed(Action::PickBlock)) {
             entity::Entity picked;
             if (aimHit.kind == AimHit::Kind::Block)
-                live->SendPickBlock(aimHit.bx, aimHit.by, aimHit.bz);
+                live->Actions().SendPickBlock(aimHit.bx, aimHit.by, aimHit.bz);
             else if (aimHit.kind == AimHit::Kind::Entity && live->Entities().Find(aimHit.entity, picked))
-                live->SendPickEntity(picked.runtimeId);
+                live->Actions().SendPickEntity(picked.runtimeId);
         }
 
         if (live && inputManager.Pressed(Action::SwapOffhand))
-            live->SwapOffhand();
+            live->Inventory().SwapOffhand();
 
         if (live && inputManager.Pressed(Action::Drop) && !held.Empty())
             DropSelected(*live, inputManager.IsDown(Action::Sprint));
@@ -383,7 +384,7 @@ namespace perlin::interaction {
             !dispatchModInteract(abi::InteractKind::UseItem, 0, 0, 0, 0, 0)) {
             const float eye[3] = {static_cast<float>(camera.x), static_cast<float>(camera.y),
                                   static_cast<float>(camera.z)};
-            earlyItemUse = live.SendUseItemInAir(eye, true);
+            earlyItemUse = live.Actions().SendUseItemInAir(eye, true);
             usingItem = earlyItemUse && !live.HeldItemUseOnCooldown();
             if (usingItem)
                 BeginHeldItemUse(held, live);
@@ -537,7 +538,7 @@ namespace perlin::interaction {
         StopHeldItemUse();
         if (!live)
             return;
-        live->SendReleaseItem(eye);
+        live->Actions().SendReleaseItem(eye);
         if (held.name == "minecraft:trident")
             player.ReleaseTrident(live->HeldItemEnchantLevel(30), RainingOnPlayer(*live));
     }

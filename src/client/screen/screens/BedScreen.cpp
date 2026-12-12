@@ -67,6 +67,6 @@ namespace perlin::screen {
             leave = true;
         leftDown = down;
         if (leave)
-            live->SendStopSleeping();
+            live->Actions().StopSleeping();
     }
 }

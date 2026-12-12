@@ -166,7 +166,7 @@ namespace perlin {
                 return;
             queue.push_back(std::move(op));
         }
-        game.InvPump();
+        game.PumpInventory();
     }
 
     void session::InventoryState::Pump() {

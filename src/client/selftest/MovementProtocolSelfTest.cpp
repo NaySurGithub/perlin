@@ -64,7 +64,7 @@ namespace {
         }
 
         void BlockAction(proto::Action action, int x) {
-            session.SendPlayerAuthInputBlockAction(static_cast<uint32_t>(action), x, 64, 0, 1);
+            session.Actions().SendBreakAction(static_cast<uint32_t>(action), x, 64, 0, 1);
         }
 
         void MovementAttributes() {
@@ -359,26 +359,26 @@ namespace perlin::selftest {
                 // Protocols 2193/2225 encode the transaction as an independent
                 // presence optional, so this is not their encoding-failure case.
                 malformed.flags.push_back(static_cast<uint32_t>(proto::InputData::ItemInteract));
-                t.Check(!rig.session.SendMoveInput(malformed) && rig.session.LastAuthTick() == 0 &&
+                t.Check(!rig.session.Actions().SendMove(malformed) && rig.session.LastAuthTick() == 0 &&
                             rig.attempts.empty(),
                         "944 absent flagged transaction fails before transport or frame-tick mutation");
             }
             malformed = rig.move;
             malformed.rawX = std::numeric_limits<float>::quiet_NaN();
-            t.Check(!rig.session.SendMoveInput(malformed) && rig.session.LastAuthTick() == 0 &&
+            t.Check(!rig.session.Actions().SendMove(malformed) && rig.session.LastAuthTick() == 0 &&
                         rig.attempts.empty(),
                     "invalid raw input leaves the movement frame and pending actions intact");
             malformed = rig.move;
             malformed.cameraOrientation = std::array<float, 3>{0, std::numeric_limits<float>::quiet_NaN(), 1};
-            t.Check(!rig.session.SendMoveInput(malformed) && rig.session.LastAuthTick() == 0 &&
+            t.Check(!rig.session.Actions().SendMove(malformed) && rig.session.LastAuthTick() == 0 &&
                         rig.attempts.empty(),
                     "invalid camera direction leaves the movement frame and pending actions intact");
 
             MovementProtocolTestAccess::ReplayTransport(rig.session, false);
-            t.Check(!rig.session.SendMoveInput(rig.move) && rig.session.LastAuthTick() == 1,
+            t.Check(!rig.session.Actions().SendMove(rig.move) && rig.session.LastAuthTick() == 1,
                     "an encoded frame advances simulation time even if transport fails");
             MovementProtocolTestAccess::ReplayTransport(rig.session, true);
-            t.Check(rig.session.SendMoveInput(rig.move) && rig.attempts.size() == 2 && rig.decodeOk,
+            t.Check(rig.session.Actions().SendMove(rig.move) && rig.attempts.size() == 2 && rig.decodeOk,
                     "the next movement frame can retry pending protocol state");
             if (rig.attempts.size() >= 2) {
                 const auto& retry = rig.attempts.back();
@@ -390,7 +390,7 @@ namespace perlin::selftest {
                             retry.blockAction->front().position.x == 1,
                         "the first pending action group survives failed encoding and transmission");
             }
-            t.Check(rig.session.SendMoveInput(rig.move), "the following action group can be sent");
+            t.Check(rig.session.Actions().SendMove(rig.move), "the following action group can be sent");
             if (!rig.attempts.empty()) {
                 const auto& next = rig.attempts.back();
                 t.Check(next.blockAction && next.blockAction->size() == 1 &&
@@ -412,7 +412,7 @@ namespace perlin::selftest {
                 rig.session.EndBlockActionTick();
                 rig.BlockAction(proto::Action::StopBreak, 2);
             };
-            t.Check(rig.session.SendMoveInput(rig.move) && rig.session.SendMoveInput(rig.move),
+            t.Check(rig.session.Actions().SendMove(rig.move) && rig.session.Actions().SendMove(rig.move),
                     "new state may be queued while an earlier movement packet is transmitted");
             if (rig.attempts.size() == 2) {
                 const auto& next = rig.attempts.back();
@@ -430,13 +430,13 @@ namespace perlin::selftest {
             rig.session.ArmPredictionSync();
             bool sent = true;
             for (int i = 0; i < 200; ++i)
-                sent &= rig.session.SendMoveInput(rig.move);
+                sent &= rig.session.Actions().SendMove(rig.move);
             t.Check(sent && rig.predictionSyncs == 0,
                     "a due prediction sync waits for its required player attributes");
             rig.MovementAttributes();
-            t.Check(rig.session.SendMoveInput(rig.move) && rig.predictionSyncs == 1,
+            t.Check(rig.session.Actions().SendMove(rig.move) && rig.predictionSyncs == 1,
                     "a previously due sync retries once the required attributes arrive");
-            t.Check(rig.session.SendMoveInput(rig.move) && rig.predictionSyncs == 1,
+            t.Check(rig.session.Actions().SendMove(rig.move) && rig.predictionSyncs == 1,
                     "an accepted prediction sync does not repeat on every movement frame");
         }
         {
@@ -453,7 +453,7 @@ namespace perlin::selftest {
             MovementProtocolTestAccess::ReplayTransport(rig.session, true);
             t.Check(MovementProtocolTestAccess::SendInitialized(rig.session) && rig.session.Initialized(),
                     "accepted initialization enables movement packets");
-            t.Check(rig.session.SendMoveInput(rig.move) && rig.attempts.size() == 1 &&
+            t.Check(rig.session.Actions().SendMove(rig.move) && rig.attempts.size() == 1 &&
                         !rig.attempts.back().blockAction &&
                         !Has(rig.attempts.back(), proto::InputData::HandledTeleport) &&
                         !Has(rig.attempts.back(), proto::InputData::MissedSwing),
@@ -462,7 +462,7 @@ namespace perlin::selftest {
         {
             Rig rig;
             MovementProtocolTestAccess::MarkInitialSpawn(rig.session);
-            t.Check(rig.session.SendMoveInput(rig.move), "initial movement can be sent");
+            t.Check(rig.session.Actions().SendMove(rig.move), "initial movement can be sent");
             const auto tick = rig.session.LastAuthTick();
             // A proxy can issue another PlayerSpawn without sending StartGame.
             rig.session.SetPose(320, 64, 0, 0, 0);
@@ -476,7 +476,7 @@ namespace perlin::selftest {
             t.Check(started == MovementProtocolTestAccess::SpawnTime(rig.session),
                     "duplicate pending spawn does not restart the loading deadline");
             MovementProtocolTestAccess::FinishSpawn(rig.session);
-            t.Check(!rig.session.Initialized() && !rig.session.SendMoveInput(rig.move),
+            t.Check(!rig.session.Initialized() && !rig.session.Actions().SendMove(rig.move),
                     "movement waits for current spawn terrain");
             // At the corner of four columns, merely announcing the central
             // column cannot prove that the collision footprint is loaded.
@@ -493,7 +493,7 @@ namespace perlin::selftest {
             MovementProtocolTestAccess::FinishSpawn(rig.session);
             t.Check(rig.session.Initialized() && !MovementProtocolTestAccess::RepeatedSpawn(rig.session),
                     "new spawn is acknowledged when its collision footprint is ready");
-            t.Check(rig.session.LastAuthTick() == tick && rig.session.SendMoveInput(rig.move) &&
+            t.Check(rig.session.LastAuthTick() == tick && rig.session.Actions().SendMove(rig.move) &&
                         rig.session.LastAuthTick() == tick + 1,
                     "same-connection spawn preserves the movement tick sequence");
         }
@@ -503,11 +503,11 @@ namespace perlin::selftest {
                 MovementProtocolTestAccess::Reset(rig.session);
                 rig.session.QueueInputFlag(InputFlag::MissedSwing);
             };
-            t.Check(!rig.session.SendMoveInput(rig.move) && rig.session.LastAuthTick() == 0 &&
+            t.Check(!rig.session.Actions().SendMove(rig.move) && rig.session.LastAuthTick() == 0 &&
                         !MovementProtocolTestAccess::HasSentPosition(rig.session),
                     "an in-flight send cannot restore movement state after a connection reset");
             MovementProtocolTestAccess::Initialize(rig.session);
-            t.Check(rig.session.SendMoveInput(rig.move) &&
+            t.Check(rig.session.Actions().SendMove(rig.move) &&
                         Has(rig.attempts.back(), proto::InputData::MissedSwing),
                     "committing an old send cannot erase the new connection's input flags");
         }
@@ -591,7 +591,7 @@ namespace perlin::selftest {
             t.Check(rig.session.TakeServerMotion(motion) && motion.pos[0] == 96967.5f &&
                         motion.pos[1] == absolute.position.y - kPlayerEyeHeight && motion.pos[2] == 36.5f,
                     "a partial forced update keeps the omitted coordinates");
-            t.Check(rig.session.SendMoveInput(rig.move) &&
+            t.Check(rig.session.Actions().SendMove(rig.move) &&
                         !Has(rig.attempts.back(), proto::InputData::HandledTeleport),
                     "local actor placements do not acknowledge a MovePlayer teleport");
         }
@@ -660,7 +660,7 @@ namespace perlin::selftest {
             t.Check(rig.session.Entities().Find(8, remote) && remote.flagsExtended == (uint64_t{1} << 12),
                     "2193 extended metadata reaches remote actors without shifting");
             rig.MovementAttributes();
-            t.Check(rig.session.SendPredictionSync() && rig.predictionSyncs == 1,
+            t.Check(MovementProtocolTestAccess::SendPrediction(rig.session) && rig.predictionSyncs == 1,
                     "the live session emits prediction sync for a 2193 connection");
             const auto& bytes = rig.predictionSyncBody;
             t.Check(bytes.size() >= 3 && bytes[bytes.size() - 3] == 0x8c && bytes[bytes.size() - 2] == 1 &&

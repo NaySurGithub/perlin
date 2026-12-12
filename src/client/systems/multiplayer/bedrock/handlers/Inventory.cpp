@@ -309,7 +309,7 @@ namespace perlin {
                     items.summaries.erase(r.requestId);
                 }
             }
-            game.InvPump();
+            game.PumpInventory();
         });
 
         game.On<CreativeContentPacket>([&game](const CreativeContentPacket& p) {

@@ -121,7 +121,7 @@ namespace perlin::screen {
             const std::string hover = hud.Overlay().OverlayHover();
             Log("ui", "death screen click on '{}'", hover);
             if (hover == ui::kDeathRespawnId && live) {
-                live->RequestRespawn();
+                live->Actions().RequestRespawn();
                 respawnSent = true;
                 sentAt = now;
             }

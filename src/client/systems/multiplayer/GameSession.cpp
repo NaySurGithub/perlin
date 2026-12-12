@@ -13,6 +13,12 @@ namespace perlin {
         Retire();
     }
 
+    session::PlayerActions& GameSession::Actions() {
+        if (IsJava())
+            return javaPlayer;
+        return interactions;
+    }
+
     const char* GameSession::PacketName(uint32_t id) {
         return proto::PacketName(id);
     }

@@ -164,7 +164,7 @@ namespace perlin::selftest {
             deliver(close);
             close.server = true;
             deliver(close);
-            t.Check(warnings.empty() && closes.empty() && !containers.TakeServerClosedInventory(),
+            t.Check(warnings.empty() && closes.empty() && !containers.Inventory().TakeServerClose(),
                     "container close without an active manager neither warns nor acknowledges");
 
             for (auto type :
@@ -179,7 +179,7 @@ namespace perlin::selftest {
                 close.server = false;
                 close.windowType = proto::WindowType::None;
                 deliver(close);
-                t.Check(containers.InventoryIsOpen() && !containers.TakeServerClosedInventory() &&
+                t.Check(containers.InventoryIsOpen() && !containers.Inventory().TakeServerClose() &&
                             warnings.size() == 1 && closes.empty(),
                         "unsolicited close response preserves the manager and sends only a warning");
                 if (!warnings.empty()) {
@@ -198,15 +198,15 @@ namespace perlin::selftest {
                 close.windowType = type == proto::WindowType::Container ? proto::WindowType::Workbench
                                                                         : proto::WindowType::Container;
                 deliver(close);
-                t.Check(containers.InventoryIsOpen() && !containers.TakeServerClosedInventory() &&
+                t.Check(containers.InventoryIsOpen() && !containers.Inventory().TakeServerClose() &&
                             closes.empty(),
                         "server close waits for a matching screen type and sends no early response");
                 close.windowType = type;
                 deliver(close);
-                t.Check(containers.InventoryIsOpen() && containers.TakeServerClosedInventory() &&
-                            !containers.TakeServerClosedInventory() && closes.empty(),
+                t.Check(containers.InventoryIsOpen() && containers.Inventory().TakeServerClose() &&
+                            !containers.Inventory().TakeServerClose() && closes.empty(),
                         "matching server close is consumed once by the screen without an early response");
-                containers.CloseInventory();
+                containers.Inventory().Close();
                 t.Check(!containers.InventoryIsOpen() && !containers.ChestOpen() && !containers.HorseOpen() &&
                             !containers.WorkbenchOpen() && closes.size() == 1,
                         "screen closure removes the manager and sends one close");
@@ -217,7 +217,7 @@ namespace perlin::selftest {
                 }
                 close.server = false;
                 deliver(close);
-                containers.CloseInventory();
+                containers.Inventory().Close();
                 t.Check(warnings.size() == 1 && closes.size() == 1 && !containers.InventoryIsOpen(),
                         "later response and repeated UI close do not send a second close or warning");
             }
@@ -226,7 +226,7 @@ namespace perlin::selftest {
             closes.clear();
             open.windowType = proto::WindowType::Workbench;
             deliver(open);
-            containers.CloseInventory();
+            containers.Inventory().Close();
             t.Check(closes.size() == 1 && closes[0].windowId == open.windowId &&
                         closes[0].windowType == proto::WindowType::None,
                     "ordinary player-initiated close uses the same manager deletion packet");
@@ -242,11 +242,11 @@ namespace perlin::selftest {
             auto truncated = net::Encode(close);
             truncated.pop_back();
             containers.InjectIncoming(close.kId, truncated);
-            t.Check(containers.TakeServerClosedInventory(),
+            t.Check(containers.Inventory().TakeServerClose(),
                     "a truncated close cannot overwrite a pending valid close");
             deliver(close);
             containers.BeginReplayMode("new-container-session", 7, protocol);
-            t.Check(!containers.InventoryIsOpen() && !containers.TakeServerClosedInventory() &&
+            t.Check(!containers.InventoryIsOpen() && !containers.Inventory().TakeServerClose() &&
                         !containers.TakeWorkbenchOpened() && !containers.ChestOpen(),
                     "session reset clears container lifecycle and pending UI-open/close signals");
             t.Check(decoded, "all container responses decode completely in the negotiated profile");

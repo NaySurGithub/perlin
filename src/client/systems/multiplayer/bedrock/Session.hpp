@@ -29,6 +29,7 @@ namespace perlin::bedrock {
     private:
         friend class perlin::GameSession;
         friend class Handlers;
+        friend class Interactions;
         friend struct perlin::MovementProtocolTestAccess;
         GameSession& game;
 

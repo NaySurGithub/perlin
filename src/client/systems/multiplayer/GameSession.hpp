@@ -116,6 +116,10 @@ namespace perlin {
         java::Screens javaScreens{*this};
         java::WorldActions javaWorld{*this};
 
+        session::PlayerActions& Actions();
+        session::InventoryActions& Inventory();
+        void PumpInventory();
+
         GameSession();
         explicit GameSession(BlockPalette& palette);
         ~GameSession();
@@ -198,8 +202,6 @@ namespace perlin {
         using PlayerPose = session::PlayerPose;
         PlayerPose GetPose() const;
         uint64_t GetRuntimeId() const;
-        bool SendPlayerAuthInput();
-        bool SendPlayerAuthInputBlockAction(uint32_t action, int bx, int by, int bz, int face);
         void EndBlockActionTick();
         void EndItemUseOn();
         bool TakeBlockNamesLearned();
@@ -248,7 +250,6 @@ namespace perlin {
 
         using BlockActionData = movement::BlockActionData;
         using MoveInput = movement::MoveInput;
-        bool SendMoveInput(const MoveInput& input);
 
         using VehicleCorrection = session::VehicleCorrection;
         bool TakeVehicleCorrection(VehicleCorrection& out);
@@ -294,14 +295,10 @@ namespace perlin {
         float LavaMovementSpeedAttribute() const;
         std::optional<float> AirDragAttribute() const;
         void ArmPredictionSync();
-        bool SendPredictionSync();
         bool Initialized() const;
         void NoteBrokenSupport(int x, int y, int z, std::vector<std::pair<int, uint16_t>> above);
         void QueueInputFlag(uint32_t flag);
         void PruneChunks(int centerChunkX, int centerChunkZ, int radiusChunks);
-        bool SendPlayerAuthInputWithFlags(const std::vector<uint32_t>& flags, float pitchOverride,
-                                          float yawOverride, uint32_t action = UINT32_MAX, int bx = 0,
-                                          int by = 0, int bz = 0, int face = 1);
         bool SendChat(const std::string& message);
         // Script messages (ScriptMessagePacket): the carrier of the Perlin mod channel. The server
         // sends "perlin:<channel>" ones to client mods; the rest are the scripting API's own.
@@ -338,8 +335,6 @@ namespace perlin {
         using BlockCrack = session::BlockCrack;
         std::vector<BlockCrack> Cracks();
         void ClearCrack(int x, int y, int z);
-        bool SendPlayerAction(uint32_t action, int bx, int by, int bz, int face = 1);
-        void RequestRespawn();
         bool DeathPending() const;
         void ClearDeath();
         std::string DeathCause() const;
@@ -356,7 +351,6 @@ namespace perlin {
         using ScreenAnimation = session::ScreenAnimation;
         ScreenAnimation TakeScreenAnimation();
         bool TakeCreditsRequest();
-        bool SendCreditsFinished();
         AdventureSettings Adventure() const;
         WorldSettings World() const;
         int OwnPermission() const;
@@ -422,7 +416,6 @@ namespace perlin {
         void ApplyGameTypeAbilities(int worldGameType);
         bool Invisible() const;
         bool Sleeping() const;
-        bool SendStopSleeping();
         bool ServerGliding() const;
         bool PushTowardsClosestSpace() const;
         std::array<uint64_t, 2> OwnActorFlags() const;
@@ -445,7 +438,6 @@ namespace perlin {
         using Vitals = session::Vitals;
         using InventoryView = session::InventoryView;
         using FurnaceProgress = session::FurnaceProgress;
-        FurnaceProgress Furnace() const;
         static constexpr int kInvArmor0 = inventory::kArmor0, kInvOffhand = inventory::kOffhand,
                              kInvCraft0 = inventory::kCraft0, kInvOutput = inventory::kOutput,
                              kInvCursor = inventory::kCursor, kInvWork0 = inventory::kWork0,
@@ -458,21 +450,9 @@ namespace perlin {
         using CreativeCatalog = session::CreativeCatalog;
         CreativeCatalog Creative() const;
         uint32_t CreativeVersion() const;
-        void InvCreativeTake(uint32_t entryId, int mode);
-        void InvDestroyCursor();
-        void InvClick(int addr, bool right);
-        void InvShiftClick(int addr);
-        void InvHotbarKey(int addr, int hotbar);
-        void InvSwapOffhand(int addr);
-        void SwapOffhand();
         std::atomic<bool> useOffhand{false};
         std::atomic<bool> previewOffhand{false};
         std::atomic<bool> attackOffhand{false};
-        void InvDropCursor(bool whole);
-        void InvDropSlot(int addr, bool whole);
-        void InvReturnCursor();
-        void InvPump();
-        bool InvBusy() const;
         using TitleText = TitleTextState;
         Vitals GetVitals() const;
 
@@ -493,9 +473,6 @@ namespace perlin {
 
         bool PredictPlace(int x, int y, int z, int32_t heldRuntimeId);
         bool PredictBridgePlace(int x, int y, int z, int32_t heldRuntimeId, int face, const float click[3]);
-        bool SendUseItemOnBlock(int bx, int by, int bz, int face, const float click[3], const float eye[3],
-                                int use, const int dest[3], bool repeat = false);
-        bool SendUseItemInAir(const float eye[3], bool held);
         void TickItemCooldowns();
         int32_t ItemCooldownTicks(std::string_view itemName) const;
         bool ItemUseOnCooldown(std::string_view itemName) const;
@@ -508,19 +485,8 @@ namespace perlin {
         void SetUseOffhand(bool v);
         bool UsingOffhand() const;
         void SetAttackOffhand(bool v);
-        bool SendReleaseItem(const float eye[3]);
-        bool SendAttackEntity(uint64_t targetRuntimeId, const float eye[3], const float click[3]);
-        bool SendInteractEntity(uint64_t targetRuntimeId, const float eye[3], const float click[3]);
-        bool SendLeaveVehicle();
         int64_t RidingUid() const;
         int64_t SelfUid() const;
-        bool SendPickBlock(int bx, int by, int bz);
-        bool SendPickEntity(uint64_t runtimeId);
-        bool SendDropSelected(int count);
-        bool OpenInventory();
-        bool OpenMountInventory();
-        bool CloseInventory();
-        bool SwapInventorySlots(int a, int b);
         bool DropInventorySlot(int slot, bool whole);
         std::vector<EffectState> GetEffects() const;
         using EffectUpdate = session::EffectUpdate;
@@ -536,13 +502,8 @@ namespace perlin {
         bool HorseOpen() const;
         using RecipeEntry = session::RecipeEntry;
         std::vector<RecipeEntry> GetRecipes(int side) const;
-        void InvFillRecipe(int index);
-        void InvSpread(const std::vector<int>& slots, int mode);
-        void InvCreativeClone(int addr);
-        void InvCreativePlace(int addr);
         uint32_t CreativeEntryFor(const ItemStackInfo& info) const;
         bool InventoryIsOpen() const;
-        bool TakeServerClosedInventory();
 
         using SignEditRequest = session::SignEditRequest;
         using MapView = session::MapView;
@@ -609,7 +570,6 @@ namespace perlin {
         void PushParticle(ParticleEvent event);
 
         using ActiveEffect = session::LocalPlayerState::ActiveEffect;
-        bool SendDropRequest(int slot, int count);
 
         BlockEntityStore blockEntities;
         mutable std::mutex propertyMutex;

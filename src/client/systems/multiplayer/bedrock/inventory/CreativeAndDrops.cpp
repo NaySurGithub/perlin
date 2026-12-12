@@ -39,7 +39,7 @@ namespace perlin {
         if (info.Empty())
             return;
         if (const uint32_t entry = game.CreativeEntryFor(info))
-            game.InvCreativeTake(entry, 0);
+            CreativeTake(entry, 0);
     }
 
     void session::InventoryState::CreativePlace(int addr) {
@@ -207,7 +207,7 @@ namespace perlin {
         return true;
     }
 
-    bool session::InventoryState::SwapInventorySlots(int a, int b) {
+    bool session::InventoryState::SwapSlots(int a, int b) {
         if (a < 0 || a >= 36 || b < 0 || b >= 36 || a == b)
             return false;
         {
@@ -228,7 +228,7 @@ namespace perlin {
     void session::InventoryState::DropSlot(int addr, bool whole) {
         if (addr < 0 || addr >= 36)
             return;
-        game.DropInventorySlot(addr, whole);
+        SendDropRequest(addr, whole ? 0 : 1);
     }
 
     void session::InventoryState::ReturnCursor() {

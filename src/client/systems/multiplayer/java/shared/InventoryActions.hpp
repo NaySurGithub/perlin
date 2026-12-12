@@ -3,7 +3,7 @@
 #include <chrono>
 #include <deque>
 
-#include "client/systems/multiplayer/session/Views.hpp"
+#include "client/systems/multiplayer/session/InventoryActions.hpp"
 #include "network/java/JavaWindows.hpp"
 #include "network/java/JavaSlot.hpp"
 
@@ -12,7 +12,7 @@ namespace perlin {
 }
 
 namespace perlin::java {
-    class InventoryActions {
+    class InventoryActions final : public perlin::session::InventoryActions {
     public:
         // ItemStack.stackSize changes made by the client before the server's slot update.
         void AdjustHeldCount(int delta, bool offhand = false);
@@ -27,19 +27,28 @@ namespace perlin::java {
         void SyncInventoryLocked();
         bool Click(int addr, int button, int mode);
         void ResetWindowLocked();
-        bool OpenInventory();
-        bool CloseInventory();
-        void Pump();
-        bool OpenMountInventory();
-        bool TakeServerClosedInventory();
-        bool Busy() const;
-        void CreativeClone(int addr);
-        bool SwapInventorySlots(int a, int b);
-        perlin::session::FurnaceProgress Furnace() const;
-        void ClickSlot(int addr, bool right);
-        void HotbarKey(int addr, int hotbar);
-        void SwapOffhand();
-        void Spread(const std::vector<int>& slots, int mode);
+        bool Open() override;
+        bool Close() override;
+        void Pump() override;
+        void CreativePlace(int addr) override;
+        void DestroyCursor() override;
+        void DropCursor(bool whole) override;
+        void ShiftClick(int addr) override;
+        void DropSlot(int addr, bool whole) override;
+        bool SendDropRequest(int slot, int count) override;
+        void SwapOffhand(int addr) override;
+        void CreativeTake(uint32_t entryId, int mode) override;
+        void FillRecipe(int index) override;
+        bool OpenMount() override;
+        bool TakeServerClose() override;
+        bool Busy() const override;
+        void CreativeClone(int addr) override;
+        bool SwapSlots(int a, int b) override;
+        perlin::session::FurnaceProgress Furnace() const override;
+        void ClickSlot(int addr, bool right) override;
+        void HotbarKey(int addr, int hotbar) override;
+        void SwapOffhand() override;
+        void Spread(const std::vector<int>& slots, int mode) override;
 
     private:
         struct ClickRequest {

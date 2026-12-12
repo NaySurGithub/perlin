@@ -266,7 +266,7 @@ namespace perlin::interaction {
             return;
         }
         if (mining.breaking && live) {
-            live->SendPlayerAuthInputBlockAction(1, mining.x, mining.y, mining.z, mining.face);
+            live->Actions().SendBreakAction(1, mining.x, mining.y, mining.z, mining.face);
             live->ClearCrack(mining.x, mining.y, mining.z);
         }
         mining.breaking = false;
@@ -280,7 +280,7 @@ namespace perlin::interaction {
     }
 
     void Player::DropSelected(GameSession& live, bool wholeStack) {
-        if (!live.SendDropSelected(wholeStack ? 0 : 1) || live.IsJava())
+        if (!live.Actions().DropSelected(wholeStack ? 0 : 1) || live.IsJava())
             return;
         SwingHand();
         live.SendSwingArm("dropitem");
@@ -293,8 +293,8 @@ namespace perlin::interaction {
         const std::string name = BlockNameAt(live, blockPalette, fire.x, fire.y, fire.z);
         if (name != "minecraft:fire" && name != "minecraft:soul_fire")
             return false;
-        live.SendPlayerAuthInputBlockAction(0, x, y, z, face);
-        live.SendPlayerAuthInputBlockAction(1, x, y, z, face);
+        live.Actions().SendBreakAction(0, x, y, z, face);
+        live.Actions().SendBreakAction(1, x, y, z, face);
         live.NetLevel().SetBlock(fire.x, fire.y, fire.z, 0);
         sounds.PlayBlockEvent(name, "break", glm::dvec3(fire) + 0.5);
         vibrateBlockBroken();
@@ -328,12 +328,12 @@ namespace perlin::interaction {
             return false;
         if (ExtinguishTargetFire(live, x, y, z, face))
             return true;
-        live.SendPlayerAuthInputBlockAction(0, x, y, z, face);
+        live.Actions().SendBreakAction(0, x, y, z, face);
         if (live.ServerAuthoritativeBlockBreaking()) {
-            live.SendPlayerAuthInputBlockAction(27, x, y, z, face);
-            live.SendPlayerAuthInputBlockAction(26, x, y, z, face);
+            live.Actions().SendBreakAction(27, x, y, z, face);
+            live.Actions().SendBreakAction(26, x, y, z, face);
         } else {
-            live.SendPlayerAuthInputBlockAction(2, x, y, z, face);
+            live.Actions().SendBreakAction(2, x, y, z, face);
         }
         FinishBlockBreak(live, x, y, z, blockPalette.Name(id));
         SwingHand();
@@ -435,7 +435,7 @@ namespace perlin::interaction {
                     const float click[3] = {static_cast<float>(aimHit.point.x),
                                             static_cast<float>(aimHit.point.y),
                                             static_cast<float>(aimHit.point.z)};
-                    live->SendAttackEntity(aimHit.entity, eyeF, click);
+                    live->Actions().SendAttackEntity(aimHit.entity, eyeF, click);
                 }
                 live->SetAttackOffhand(false);
             }
@@ -493,7 +493,7 @@ namespace perlin::interaction {
                     breakProgress = 0.0f;
                     breakClock = std::min(breakClock, tickSeconds);
                     hitTicks = 0;
-                    live->SendPlayerAuthInputBlockAction(0, bkx, bky, bkz, bkFace);
+                    live->Actions().SendBreakAction(0, bkx, bky, bkz, bkFace);
                 }
             }
             if (breaking) {
@@ -527,9 +527,9 @@ namespace perlin::interaction {
                     step = destroy::ProgressPerTick(destroy::Lookup(blockName), c);
                 }
                 if (!live->ServerAuthoritativeBlockBreaking())
-                    live->SendPlayerAuthInputBlockAction(18, bkx, bky, bkz, bkFace);
+                    live->Actions().SendBreakAction(18, bkx, bky, bkz, bkFace);
                 else
-                    live->SendPlayerAuthInputBlockAction(27, bkx, bky, bkz, bkFace);
+                    live->Actions().SendBreakAction(27, bkx, bky, bkz, bkFace);
                 breakProgress += step;
                 {
                     bool loadedHere = false;
@@ -540,9 +540,9 @@ namespace perlin::interaction {
                 if (++hitTicks % 4 == 0 && !blockName.empty())
                     sounds.PlayBlockEvent(blockName, "hit", glm::dvec3(bkx + 0.5, bky + 0.5, bkz + 0.5));
                 if (breakProgress >= 1.0f) {
-                    live->SendPlayerAuthInputBlockAction(26, bkx, bky, bkz, bkFace);
+                    live->Actions().SendBreakAction(26, bkx, bky, bkz, bkFace);
                     if (!live->ServerAuthoritativeBlockBreaking())
-                        live->SendPlayerAuthInputBlockAction(2, bkx, bky, bkz, bkFace);
+                        live->Actions().SendBreakAction(2, bkx, bky, bkz, bkFace);
                     FinishBlockBreak(*live, bkx, bky, bkz, blockName);
                     breaking = false;
                     breakProgress = 0.0f;

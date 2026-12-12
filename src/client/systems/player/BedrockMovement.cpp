@@ -90,7 +90,7 @@ namespace perlin {
         const bool sneakHeldKey = input.IsDown(Action::Sneak);
         const bool sneakKey = sneakToggle ? sneakLatch : sneakHeldKey;
         if (rideLock && sneakKey && !sneakHeld && !(session.InputLocks() & 256u))
-            session.SendLeaveVehicle();
+            session.Actions().SendLeaveVehicle();
         const bool sprintHeldKey = input.IsDown(Action::Sprint);
         const bool sprintKey =
             sprintToggle ? (sprintLatch || input.InjectedDown(Action::Sprint)) : sprintHeldKey;
@@ -678,7 +678,7 @@ namespace perlin {
             packet.vehicleRotation = std::array<float, 2>{horse.pitch, horse.yaw};
             packet.predictedVehicle = horseUid;
         }
-        if (session.SendMoveInput(packet)) {
+        if (session.Actions().SendMove(packet)) {
             futureAttributeUpdates.erase(futureAttributeUpdates.begin(),
                                          futureAttributeUpdates.begin() +
                                              std::min(recordedAttributeCount, futureAttributeUpdates.size()));

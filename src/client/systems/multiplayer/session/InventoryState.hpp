@@ -1,5 +1,5 @@
 #pragma once
-#include "client/systems/multiplayer/session/Views.hpp"
+#include "client/systems/multiplayer/session/InventoryActions.hpp"
 #include "client/systems/multiplayer/InventoryTransactions.hpp"
 #include "client/systems/multiplayer/InventorySlots.hpp"
 #include "client/systems/multiplayer/ItemCooldowns.hpp"
@@ -19,7 +19,7 @@ namespace perlin {
 }
 
 namespace perlin::session {
-    struct InventoryState {
+    struct InventoryState final : InventoryActions {
         explicit InventoryState(GameSession& game);
         void ResetRevisions();
 
@@ -132,29 +132,29 @@ namespace perlin::session {
         void ResetContainerStateLocked();
         bool ItemOnCooldownLocked(const proto::ItemV4& item,
                                   std::optional<itemcooldown::Type> action = std::nullopt) const;
-        bool OpenInventory();
-        bool OpenMountInventory();
-        bool CloseInventory();
-        bool TakeServerClosedInventory();
-        bool Busy() const;
-        void Pump();
-        void FillRecipe(int index);
-        void CreativeClone(int addr);
-        void CreativePlace(int addr);
-        void CreativeTake(uint32_t entryId, int mode);
-        void DestroyCursor();
-        void DropCursor(bool whole);
-        bool SendDropRequest(int slot, int count);
-        bool SwapInventorySlots(int a, int b);
-        void DropSlot(int addr, bool whole);
+        bool Open() override;
+        bool OpenMount() override;
+        bool Close() override;
+        bool TakeServerClose() override;
+        bool Busy() const override;
+        void Pump() override;
+        void FillRecipe(int index) override;
+        void CreativeClone(int addr) override;
+        void CreativePlace(int addr) override;
+        void CreativeTake(uint32_t entryId, int mode) override;
+        void DestroyCursor() override;
+        void DropCursor(bool whole) override;
+        bool SendDropRequest(int slot, int count) override;
+        bool SwapSlots(int a, int b) override;
+        void DropSlot(int addr, bool whole) override;
         void ReturnCursor();
-        FurnaceProgress Furnace() const;
-        void Click(int addr, bool right);
-        void ShiftClick(int addr);
-        void HotbarKey(int addr, int hotbar);
-        void SwapOffhand(int addr);
-        void SwapOffhand();
-        void Spread(const std::vector<int>& slots, int mode);
+        FurnaceProgress Furnace() const override;
+        void ClickSlot(int addr, bool right) override;
+        void ShiftClick(int addr) override;
+        void HotbarKey(int addr, int hotbar) override;
+        void SwapOffhand(int addr) override;
+        void SwapOffhand() override;
+        void Spread(const std::vector<int>& slots, int mode) override;
 
     private:
         GameSession& game;

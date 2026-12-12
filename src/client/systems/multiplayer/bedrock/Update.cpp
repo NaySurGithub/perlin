@@ -14,7 +14,7 @@ namespace perlin {
 
         game.interactions.ExpirePredictions();
         if (game.state == GameSession::State::InGame) {
-            game.InvPump();
+            game.PumpInventory();
             game.chunkPipeline.UpdateColumnLod();
             if (world.clientGen)
                 game.chunkPipeline.FillUnstreamedColumns();

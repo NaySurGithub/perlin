@@ -371,10 +371,10 @@ namespace perlin::interaction {
             --javaCtl.leftClickCounter;
         for (; javaCtl.swapPresses > 0; --javaCtl.swapPresses)
             if (live.IsJava1122() && live.GameType() != 6)
-                live.SwapOffhand();
+                live.Inventory().SwapOffhand();
         for (; javaCtl.dropPresses > 0; --javaCtl.dropPresses)
             if (live.GameType() != 6)
-                live.SendDropSelected(javaCtl.dropAll ? 0 : 1);
+                live.Actions().DropSelected(javaCtl.dropAll ? 0 : 1);
         const bool useDown = inputManager.IsDown(Action::Use);
         if (usingItem) {
             if (!useDown) {
@@ -393,9 +393,9 @@ namespace perlin::interaction {
                 JavaRightClickMouse(live);
             for (; javaCtl.pickPresses > 0; --javaCtl.pickPresses) {
                 if (aimHit.kind == AimHit::Kind::Block)
-                    live.SendPickBlock(aimHit.bx, aimHit.by, aimHit.bz);
+                    live.Actions().SendPickBlock(aimHit.bx, aimHit.by, aimHit.bz);
                 else if (aimHit.kind == AimHit::Kind::Entity)
-                    live.SendPickEntity(aimHit.entity);
+                    live.Actions().SendPickEntity(aimHit.entity);
             }
         }
         if (useDown && javaCtl.rightClickDelay == 0 && !usingItem)

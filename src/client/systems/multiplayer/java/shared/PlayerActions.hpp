@@ -1,6 +1,6 @@
 #pragma once
 
-#include "client/systems/multiplayer/MoveInput.hpp"
+#include "client/systems/multiplayer/session/PlayerActions.hpp"
 #include "client/systems/multiplayer/java/Session.hpp"
 #include "network/java/JavaTextures.hpp"
 #include "network/java/JavaConnection.hpp"
@@ -10,14 +10,28 @@ namespace perlin {
 }
 
 namespace perlin::java {
-    class PlayerActions {
+    class PlayerActions final : public perlin::session::PlayerActions {
     public:
+        bool SendMove(const movement::MoveInput& input) override;
+        bool SendBreakAction(uint32_t action, int bx, int by, int bz, int face) override;
+        bool RequestRespawn() override;
+        bool StopSleeping() override;
+        bool SendUseItemOnBlock(int bx, int by, int bz, int face, const float click[3], const float eye[3],
+                                int use, const int dest[3], bool repeat) override;
+        bool SendUseItemInAir(const float eye[3], bool held) override;
+        bool SendReleaseItem(const float eye[3]) override;
+        bool SendAttackEntity(uint64_t targetRuntimeId, const float eye[3], const float click[3]) override;
+        bool SendInteractEntity(uint64_t targetRuntimeId, const float eye[3], const float click[3]) override;
+        bool SendLeaveVehicle() override;
+        bool SendPickBlock(int bx, int by, int bz) override;
+        bool SendPickEntity(uint64_t runtimeId) override;
+        bool SendCreditsFinished() override;
+        bool DropSelected(int count) override;
+
         void SetAuthorization(java::Connection::Authorize authorize);
         void SetProfileTextures(java::Textures textures);
         std::array<double, 3> Position() const;
-        bool SendMove(const movement::MoveInput& input);
         bool SendAbilities(bool flying);
-        bool SendBreakAction(uint32_t action, int x, int y, int z, int face);
         bool UseOnBlock(int x, int y, int z, int face, const float click[3]);
         void SetLocalAppearance(bool enabled);
         // Java 1.8.9 PlayerControllerMP packet operations. Each interaction first calls
@@ -37,7 +51,6 @@ namespace perlin::java {
                                 bool offhand = false);
         bool SendUseItem(bool offhand = false);
         bool SendSwing(bool offhand = false);
-        bool SendReleaseItem();
         bool SendHorseJump(int power);
         bool SendStartElytra();
         bool Invulnerable() const;
@@ -55,10 +68,6 @@ namespace perlin::java {
         void ApplyGameType(int type);
         void ResetAttributesLocked();
         void SendClientSettings();
-        bool SendUseItemInAir(const float eye[3], bool held);
-        bool SendInteractEntity(uint64_t targetRuntimeId, const float eye[3], const float click[3]);
-        bool SendCreditsFinished();
-        bool DropSelected(int count);
 
     private:
         friend class perlin::GameSession;

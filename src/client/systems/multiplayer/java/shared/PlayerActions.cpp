@@ -261,7 +261,7 @@ namespace perlin {
     }
 
     // PlayerControllerMP.onStoppedUsingItem: RELEASE_USE_ITEM at BlockPos.ORIGIN facing DOWN.
-    bool java::PlayerActions::SendReleaseItem() {
+    bool java::PlayerActions::SendReleaseItem(const float[3]) {
         SyncHeldItem();
         return SendDigging(5, 0, 0, 0, 0);
     }
@@ -408,7 +408,41 @@ namespace perlin {
         return SendInteract(targetRuntimeId);
     }
 
+    bool java::PlayerActions::StopSleeping() {
+        java::Writer packet;
+        packet.Var(static_cast<uint32_t>(game.motionState.runtimeId));
+        packet.Var(2);
+        packet.Var(0);
+        return game.javaPackets.Send(0x0b, packet);
+    }
+
+    bool java::PlayerActions::SendUseItemOnBlock(int x, int y, int z, int face, const float click[3],
+                                                 const float[3], int, const int[3], bool) {
+        return UseOnBlock(x, y, z, face, click);
+    }
+
+    bool java::PlayerActions::SendAttackEntity(uint64_t target, const float[3], const float[3]) {
+        return SendAttack(target);
+    }
+
+    bool java::PlayerActions::SendLeaveVehicle() {
+        // Java encodes dismounting in the sneak flag of the next movement packet.
+        return false;
+    }
+
+    bool java::PlayerActions::SendPickBlock(int x, int y, int z) {
+        return game.javaInventory.PickBlock(x, y, z);
+    }
+
+    bool java::PlayerActions::SendPickEntity(uint64_t runtimeId) {
+        return game.javaInventory.PickEntity(runtimeId);
+    }
+
     bool java::PlayerActions::SendCreditsFinished() {
+        return RequestRespawn();
+    }
+
+    bool java::PlayerActions::RequestRespawn() {
         java::Writer p;
         p.Var(0);
         return game.javaPackets.Send(0x16, p);

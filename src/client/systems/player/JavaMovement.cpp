@@ -339,7 +339,7 @@ namespace perlin {
         if (flyChanged)
             packet.flags.push_back(flying ? InputFlag::StartFlying : InputFlag::StopFlying);
         // EntityPlayerSP keeps sending its movement packets while asleep.
-        if (session.SendMoveInput(packet)) {
+        if (session.Actions().SendMove(packet)) {
             sendStartFlying = sendStopFlying = false;
         }
         if (tickObserver) {
