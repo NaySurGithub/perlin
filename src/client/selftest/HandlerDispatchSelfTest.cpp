@@ -611,11 +611,12 @@ namespace perlin::selftest {
             packet.title = "Virtual shop";
             packet.content.resize(550);
             Inject(rig.session, packet);
+            rig.Store(2, C::VirtualContainer, 0, 3, 87);
             rig.Store(2, C::VirtualContainer, 55, 7, 88);
             rig.Store(2, C::VirtualContainer, 548, 2, 89);
             const auto view = rig.session.GetInventory();
-            Check(view.virtualContainer && view.chestSlots == 550 && view.chest[55].count == 7 &&
-                      view.chest[548].count == 2,
+            Check(view.virtualContainer && view.chestSlots == 550 && view.chest[0].count == 3 &&
+                      view.chest[55].count == 7 && view.chest[548].count == 2,
                   "a virtual menu keeps item data from sparse cells beyond the vanilla chest");
             rig.session.Inventory().AutoPlaceOne(perlin::inventory::kChest0 + 548);
             Check(rig.requests.empty(), "a large slot cannot wrap into the byte-sized request slot");
@@ -623,6 +624,13 @@ namespace perlin::selftest {
             Check(rig.requests.size() == 1 && rig.requests[0].actions.size() == 1 &&
                       rig.requests[0].actions[0].source.slot == 55 && rig.requests[0].actions[0].count == 1,
                   "an authored buy button auto-places one item from its real slot");
+
+            rig.session.BeginReplayMode("inventory reset", 7, kBedrockProtocol);
+            const auto reset = rig.session.GetInventory();
+            Check(!reset.chestOpen && !reset.virtualContainer && reset.chestSlots == 0 &&
+                      reset.chest.size() == inventory::kChestCount &&
+                      std::ranges::all_of(reset.chest, &GameSession::ItemStackInfo::Empty),
+                  "a session reset closes the virtual menu and clears the allocated chest slots");
         }
         for (const auto type :
              {proto::WindowType::Furnace, proto::WindowType::BlastFurnace, proto::WindowType::Smoker}) {

@@ -99,12 +99,13 @@ namespace perlin {
         slots.furnaceKind = -1;
         chestWindow = -1;
         pendingWindows.clear();
-        for (int a = inventory::kWork0; a < inventory::kTotal; ++a) {
+        SetChestSizeLocked(0);
+        const int endAddress = inventory::kChest0 + static_cast<int>(slots.chest.size());
+        for (int a = inventory::kWork0; a < endAddress; ++a) {
             InfoLocked(a) = {};
             RawLocked(a) = {};
             ++itemSlotRevisions[a];
         }
-        SetChestSizeLocked(0);
         slots.horseChestSlots = 0;
         RecomputeOutputLocked();
     }
