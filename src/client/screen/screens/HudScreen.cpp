@@ -357,11 +357,11 @@ namespace perlin::screen {
             if (!assets.HasHead(badgeKey))
                 assets.SetHead(badgeKey, ui::PerlinBadgeSource());
         }
-        auto players = s.javaTab ? live.JavaTabPlayers() : live.PlayerList();
+        auto players = s.javaTab ? live.javaWorld.TabPlayers() : live.PlayerList();
         if (s.javaTab) {
             if (players.size() > 80)
                 players.resize(80);
-            auto decoration = live.JavaTabDecoration();
+            auto decoration = live.javaWorld.TabDecoration();
             s.tabHeader = std::move(decoration.first);
             s.tabFooter = std::move(decoration.second);
         } else {
@@ -476,7 +476,7 @@ namespace perlin::screen {
         if (live->IsJava1122() && s.visible && s.mode != ui::GameMode::Spectator &&
             camera.mode == PerspectiveMode::FirstPerson && !screens.AnyCoveringOpen() &&
             !replayCtl.Playing() && !inputManager.Raw().TouchInteract()) {
-            const float strength = live->JavaAttackStrength(.5f);
+            const float strength = live->javaPlayer.AttackStrength(.5f);
             if (strength < 1.0f)
                 s.javaAttackIndicator = std::clamp(static_cast<int>(strength * 17.0f), 0, 16);
         }

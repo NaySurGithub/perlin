@@ -123,9 +123,9 @@ namespace perlin::screen {
                 return b.device == Binding::Device::Mouse && b.code == t.mouse;
             return !t.character && b.device == Binding::Device::Keyboard && t.key == b.code;
         };
-        std::optional<GameSession::JavaScreenView> javaScreen;
+        std::optional<session::JavaScreenView> javaScreen;
         if (live && live->IsJava())
-            javaScreen = live->GetJavaScreen();
+            javaScreen = live->javaScreens.Snapshot();
         const bool anvilTyping = javaScreen && javaScreen->kind == ui::kJavaAnvil && javaScreen->anvilFocused;
         wantsKeyboard = searching || anvilTyping;
         for (const auto& t : host.inputManager.TakeTyped()) {
@@ -141,7 +141,7 @@ namespace perlin::screen {
                                           return java::AllowedChar(c);
                                       }};
                 if (ui::TextEdit::Focused().Apply(t, text, limits))
-                    live->JavaAnvilEdited(text);
+                    live->javaScreens.EditAnvilName(text);
                 else if (typedIs(t, Action::Inventory))
                     close = true;
             } else if (searching &&
@@ -588,23 +588,23 @@ namespace perlin::screen {
                 const bool isRight = !leftEdge;
                 const bool overBook = v.bookOpen && gx >= (guiW - 147) / 2 - 86 && gx < (guiW - 147) / 2 + 61;
                 if (v.javaKind == ui::kJavaAnvil)
-                    live->JavaAnvilFocus(this->hoverId == "af"); // GuiTextField.mouseClicked
+                    live->javaScreens.SetAnvilFocus(this->hoverId == "af"); // GuiTextField.mouseClicked
                 const bool leftButton = leftEdge;
                 if (this->hoverId == "close") {
                     this->closeClicked = true;
                 } else if (v.javaKind == ui::kJavaEnchanting && this->hoverId.size() == 3 &&
                            this->hoverId.starts_with("en")) {
-                    live->JavaEnchant(this->hoverId[2] - '0');
+                    live->javaScreens.Enchant(this->hoverId[2] - '0');
                 } else if (v.javaKind == ui::kJavaBeacon && leftButton && this->hoverId == "bc") {
-                    live->JavaBeaconConfirm();
+                    live->javaScreens.ConfirmBeacon();
                 } else if (v.javaKind == ui::kJavaBeacon && leftButton && this->hoverId == "bx") {
-                    live->JavaBeaconCancel();
+                    live->javaScreens.CancelBeacon();
                 } else if (v.javaKind == ui::kJavaBeacon && leftButton && this->hoverId.size() > 2 &&
                            this->hoverId.starts_with("bb")) {
-                    live->JavaBeaconButton(std::atoi(this->hoverId.c_str() + 2));
+                    live->javaScreens.SelectBeaconEffect(std::atoi(this->hoverId.c_str() + 2));
                 } else if (v.javaKind == ui::kJavaVillager && leftButton &&
                            (this->hoverId == "tn" || this->hoverId == "tp")) {
-                    live->JavaTradeStep(this->hoverId == "tn" ? 1 : -1);
+                    live->javaScreens.ChangeTrade(this->hoverId == "tn" ? 1 : -1);
                 } else if (v.javaKind >= 0 &&
                            (this->hoverId == "af" || this->hoverId == "tb" || this->hoverId == "ts" ||
                             this->hoverId == "tr" || this->hoverId == "tx" ||

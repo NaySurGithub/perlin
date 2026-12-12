@@ -169,11 +169,11 @@ namespace perlin::packs {
             }
         }
         std::string path;
-        if (live && live->IsJava() && live->TakeJavaPackApply(path)) {
+        if (live && live->IsJava() && live->javaScreens.TakeDownloadedPack(path)) {
             javaServerPack = path;
             texturePack.SetServerOverlay(path);
             ApplyTexturePacks();
-            live->JavaPackApplied();
+            live->javaScreens.PackApplied();
         }
     }
 

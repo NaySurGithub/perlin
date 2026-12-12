@@ -129,8 +129,8 @@ namespace perlin {
             if (!front || !packet)
                 return false;
             if (IsJava1122())
-                return SendJava1122({java::v1122::Serverbound::UpdateSign, std::move(*packet)});
-            return SendJava(0x12, *packet);
+                return javaPackets.Send1122({java::v1122::Serverbound::UpdateSign, std::move(*packet)});
+            return javaPackets.Send(0x12, *packet);
         }
         const BlockEntity* old = nullptr;
         BlockEntity copy;

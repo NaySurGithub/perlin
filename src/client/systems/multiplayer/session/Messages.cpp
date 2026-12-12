@@ -20,7 +20,7 @@ namespace perlin {
                 return false;
             java::Writer p;
             p.String(*text);
-            return SendJava(0x01, p);
+            return javaPackets.Send(0x01, p);
         }
         proto::TextPacket p;
         p.category = proto::TextPacketCategory::Authored;
@@ -53,7 +53,7 @@ namespace perlin {
             java::Writer msg;
             msg.String(id);
             msg.Raw(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(data.data()), data.size()));
-            return SendJava(0x17, msg);
+            return javaPackets.Send(0x17, msg);
         }
         proto::ScriptMessagePacket p;
         p.messageId = id;

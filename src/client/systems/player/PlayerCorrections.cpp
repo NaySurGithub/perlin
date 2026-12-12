@@ -429,7 +429,7 @@ namespace perlin {
 
     void LocalPlayer::JavaAttackKnockback(GameSession& session) {
         physics::java189::ApplyAttackSlowdown(state, sprinting, javaSprintTicks);
-        session.SetJavaSprintingAttribute(false);
+        session.javaPlayer.SetSprintingAttribute(false);
     }
 
     void LocalPlayer::ApplyServerMotion(GameSession& session, Camera& camera,

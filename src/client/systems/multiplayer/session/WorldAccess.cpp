@@ -94,12 +94,12 @@ namespace perlin {
         return motionState.ridingDriver.load();
     }
 
-    int GameSession::JavaPassengerIndex() const {
-        return motionState.javaPassengerIndex.load();
+    int java::PlayerActions::PassengerIndex() const {
+        return game.motionState.javaPassengerIndex.load();
     }
 
-    int GameSession::JavaPassengerCount() const {
-        return motionState.javaPassengerCount.load();
+    int java::PlayerActions::PassengerCount() const {
+        return game.motionState.javaPassengerCount.load();
     }
 
     void GameSession::SetPredictedVehicle(uint64_t runtime) {

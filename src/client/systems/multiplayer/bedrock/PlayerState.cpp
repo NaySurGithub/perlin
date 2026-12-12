@@ -513,7 +513,7 @@ namespace perlin {
 
     bool GameSession::SendSwingArm(const char* source) {
         if (IsJava())
-            return SendJavaSwing();
+            return javaPlayer.SendSwing();
         const auto now = std::chrono::steady_clock::now();
         if (now - motionState.lastSwingAt < std::chrono::milliseconds(150))
             return false;

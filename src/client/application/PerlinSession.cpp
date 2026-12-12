@@ -226,7 +226,7 @@ namespace perlin {
         chat.SetLocalPlayer(live ? std::string_view(live->PlayerName()) : std::string_view{});
         chat.UseServerCompletion(live && live->IsJava());
         if (live && live->IsJava())
-            if (auto completion = live->TakeJavaCompletion())
+            if (auto completion = live->javaScreens.TakeCompletion())
                 chat.ApplyServerCompletion(completion->first, std::move(completion->second));
         if (live)
             for (auto& line : live->TakeChat())
@@ -267,7 +267,7 @@ namespace perlin {
                                 typed.end());
                 const ui::ChatLog::Result r = chat.Type(typed, inputManager.Scroll());
                 if (live && !r.completion.empty())
-                    live->RequestJavaCompletion(r.completion);
+                    live->javaScreens.RequestCompletion(r.completion);
                 if (r.send && modHost.InterceptOutgoing(live, r.text)) {
                 } else if (r.send) {
                     if (live && r.text[0] == '/')

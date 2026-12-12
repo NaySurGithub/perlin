@@ -118,7 +118,7 @@ namespace perlin {
 
     bool GameSession::SendFormResponse(uint32_t id, const std::string* data, bool busy) {
         if (id >= 0xE0000000u && id < 0xF0000000u)
-            return JavaLocalFormResponse(id, data);
+            return javaScreens.HandleLocalForm(id, data);
         if (id >= 0xF0000000u) {
             SignEditRequest request;
             bool known = false;

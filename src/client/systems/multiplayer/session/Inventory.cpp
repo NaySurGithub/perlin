@@ -3,7 +3,7 @@
 namespace perlin {
     bool GameSession::InvBusy() const {
         if (IsJava())
-            return JavaInvBusy();
+            return javaInventory.Busy();
         return inventoryState.Busy();
     }
 
@@ -13,7 +13,7 @@ namespace perlin {
         if (IsEmbeddedPaused())
             return;
         if (IsJava())
-            JavaInventoryPump();
+            javaInventory.Pump();
         else
             inventoryState.Pump();
     }
@@ -25,14 +25,14 @@ namespace perlin {
 
     void GameSession::InvCreativeClone(int addr) {
         if (IsJava())
-            JavaInvCreativeClone(addr);
+            javaInventory.CreativeClone(addr);
         else
             inventoryState.CreativeClone(addr);
     }
 
     void GameSession::InvCreativePlace(int addr) {
         if (IsJava())
-            JavaClick(addr, 0, 0);
+            javaInventory.Click(addr, 0, 0);
         else
             inventoryState.CreativePlace(addr);
     }
@@ -44,33 +44,33 @@ namespace perlin {
 
     void GameSession::InvDestroyCursor() {
         if (IsJava())
-            JavaClick(-999, 0, 0);
+            javaInventory.Click(-999, 0, 0);
         else
             inventoryState.DestroyCursor();
     }
 
     void GameSession::InvDropCursor(bool whole) {
         if (IsJava())
-            JavaClick(-999, whole ? 0 : 1, 0);
+            javaInventory.Click(-999, whole ? 0 : 1, 0);
         else
             inventoryState.DropCursor(whole);
     }
 
     bool GameSession::SendDropRequest(int slot, int count) {
         if (IsJava())
-            return JavaClick(slot, count <= 0 ? 1 : 0, 4);
+            return javaInventory.Click(slot, count <= 0 ? 1 : 0, 4);
         return inventoryState.SendDropRequest(slot, count);
     }
 
     bool GameSession::SwapInventorySlots(int a, int b) {
         if (IsJava())
-            return JavaSwapInventorySlots(a, b);
+            return javaInventory.SwapInventorySlots(a, b);
         return inventoryState.SwapInventorySlots(a, b);
     }
 
     void GameSession::InvDropSlot(int addr, bool whole) {
         if (IsJava())
-            JavaClick(addr, whole ? 1 : 0, 4);
+            javaInventory.Click(addr, whole ? 1 : 0, 4);
         else
             inventoryState.DropSlot(addr, whole);
     }
@@ -82,27 +82,27 @@ namespace perlin {
 
     GameSession::FurnaceProgress GameSession::Furnace() const {
         if (IsJava())
-            return JavaFurnace();
+            return javaInventory.Furnace();
         return inventoryState.Furnace();
     }
 
     void GameSession::InvClick(int addr, bool right) {
         if (IsJava())
-            JavaInvClick(addr, right);
+            javaInventory.ClickSlot(addr, right);
         else
             inventoryState.Click(addr, right);
     }
 
     void GameSession::InvShiftClick(int addr) {
         if (IsJava())
-            JavaClick(addr, 0, 1);
+            javaInventory.Click(addr, 0, 1);
         else
             inventoryState.ShiftClick(addr);
     }
 
     void GameSession::InvHotbarKey(int addr, int hotbar) {
         if (IsJava())
-            JavaInvHotbarKey(addr, hotbar);
+            javaInventory.HotbarKey(addr, hotbar);
         else
             inventoryState.HotbarKey(addr, hotbar);
     }
@@ -114,14 +114,14 @@ namespace perlin {
 
     void GameSession::SwapOffhand() {
         if (IsJava())
-            JavaSwapOffhand();
+            javaInventory.SwapOffhand();
         else
             inventoryState.SwapOffhand();
     }
 
     void GameSession::InvSpread(const std::vector<int>& slots, int mode) {
         if (IsJava())
-            JavaInvSpread(slots, mode);
+            javaInventory.Spread(slots, mode);
         else
             inventoryState.Spread(slots, mode);
     }

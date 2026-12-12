@@ -155,7 +155,7 @@ namespace perlin {
                 java::Writer p;
                 p.String(payload->first);
                 p.Raw(payload->second);
-                ok = state.world == WorldSerial() && SendJava(0x17, p);
+                ok = state.world == WorldSerial() && javaPackets.Send(0x17, p);
             }
         } else {
             for (const auto& edit : book::PlanEdits(state.original.pages, desired)) {

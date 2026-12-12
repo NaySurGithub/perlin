@@ -79,25 +79,6 @@ namespace perlin {
         return cameraEffects;
     }
 
-    java::BorderBounds GameSession::JavaBorder() const {
-        std::lock_guard lock(worldExtraMutex);
-        return javaPlay.border.Bounds(java::WorldBorder::Clock::now());
-    }
-
-    std::map<std::string, int32_t> GameSession::JavaStatistics() const {
-        std::lock_guard lock(worldExtraMutex);
-        return javaPlay.statistics;
-    }
-
-    std::string GameSession::JavaServerBrand() const {
-        std::lock_guard lock(worldExtraMutex);
-        return javaPlay.plugins.brand;
-    }
-
-    uint64_t GameSession::JavaCameraEntity() const {
-        return javaPlay.cameraEntity.load();
-    }
-
     Level& GameSession::NetLevel() {
         return netLevel;
     }
@@ -116,10 +97,6 @@ namespace perlin {
 
     int GameSession::ChunksReceived() const {
         return loadProgress.chunksReceived;
-    }
-
-    java::Connection* GameSession::JavaTransport() const {
-        return javaSession ? javaSession->Transport() : nullptr;
     }
 
     proto::Vec3F GameSession::HeadPos(const float fallback[3]) const {

@@ -315,7 +315,7 @@ namespace perlin {
             state.y = pose.y;
             state.z = pose.z;
             if (session.IsJava()) {
-                auto position = session.JavaPosition();
+                auto position = session.javaPlayer.Position();
                 state.x = position[0];
                 state.y = position[1];
                 state.z = position[2];

@@ -19,7 +19,7 @@ namespace perlin {
 
     bool GameSession::Connect(const std::string& host, uint16_t port) {
         if (IsJava())
-            return ConnectJava(host, port);
+            return javaPlay.Connect(host, port);
         return bedrockSession.ConnectWithRetry(host, port, false);
     }
 
@@ -46,8 +46,8 @@ namespace perlin {
         if (connectionState.transferThread.joinable() && !bedrockSession.IsTransferWorker())
             connectionState.transferThread.join();
         state = State::Disconnected;
-        if (JavaTransport())
-            JavaTransport()->Close();
+        if (javaPlay.Transport())
+            javaPlay.Transport()->Close();
         bedrockSession.StopBatchPipeline();
         bedrockSession.Disconnect();
         {
@@ -71,7 +71,7 @@ namespace perlin {
         if (!CanUpdate())
             return;
         if (IsJava()) {
-            UpdateJava();
+            javaPlay.Update();
             return;
         }
         if (connectionState.transferRequested && !connectionState.transferring &&
@@ -80,5 +80,23 @@ namespace perlin {
             return;
         }
         bedrockSession.Update();
+    }
+
+    bool GameSession::IsJava1122() const {
+        return javaSession && javaSession->Protocol() == java::Version::Release1122;
+    }
+
+    bool GameSession::IsJava() const {
+        return static_cast<bool>(javaSession);
+    }
+
+    void GameSession::SelectJavaVersion(java::Version version) {
+        // A session's protocol must not change after its connection has started.
+        if (state != State::Disconnected || javaPlay.Transport())
+            return;
+        if (auto selected = java::session::Create(version)) {
+            chunkPipeline.Stop();
+            javaSession = std::move(selected);
+        }
     }
 }

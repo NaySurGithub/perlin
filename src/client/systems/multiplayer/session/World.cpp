@@ -58,7 +58,7 @@ namespace perlin {
         std::lock_guard lock(serverUi.mutex);
         serverUi.CloseFormsLocked();
         serverUi.openBook.reset();
-        javaPlay.forms.clear();
+        javaScreens.forms.clear();
         serverUi.signForms.clear();
         serverUi.pendingDdui.clear();
         serverUi.openDdui.clear();
@@ -81,4 +81,10 @@ namespace perlin {
         chunkPipeline.ClearColumns();
     }
 
+    void session::MovementState::DismountJava() {
+        ridingUid = 0;
+        ridingDriver = false;
+        javaPassengerCount = 0;
+        javaPassengerIndex = 0;
+    }
 }

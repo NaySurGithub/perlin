@@ -212,7 +212,7 @@ namespace perlin {
             wanted = PerspectiveMode::ThirdPersonFront;
         std::optional<CameraPose> javaView;
         if (session->IsJava())
-            if (auto eid = session->JavaCameraEntity()) {
+            if (auto eid = session->javaWorld.CameraEntity()) {
                 TrackedEntity e;
                 if (lookup(static_cast<int64_t>(eid), e))
                     javaView = CameraPose{e.eye, e.yaw, e.pitch};

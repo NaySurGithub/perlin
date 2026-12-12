@@ -16,27 +16,6 @@ namespace perlin {
         return serverUi.tabPlayers;
     }
 
-    std::pair<std::string, std::string> GameSession::JavaTabDecoration() const {
-        std::lock_guard lock(serverUi.tabMutex);
-        return {serverUi.javaTabHeader, serverUi.javaTabFooter};
-    }
-
-    std::vector<GameSession::TabPlayer> GameSession::JavaTabPlayers() const {
-        auto players = PlayerList();
-        std::lock_guard lock(serverUi.mutex);
-        auto key = [&](const TabPlayer& p) {
-            auto* team = javaPlay.teams.Find(p.name);
-            return std::tuple(p.javaGameMode == 3, team ? team->id : std::string{}, p.name);
-        };
-        std::ranges::stable_sort(players, [&](const auto& a, const auto& b) {
-            return key(a) < key(b);
-        });
-        for (auto& p : players)
-            if (!p.javaDisplayName)
-                p.javaDisplayName = javaPlay.teams.Format(p.name);
-        return players;
-    }
-
     std::vector<std::string> GameSession::PlayerNames() const {
         std::lock_guard<std::mutex> lk(serverUi.tabMutex);
         std::vector<std::string> out;

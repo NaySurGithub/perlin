@@ -39,13 +39,14 @@ namespace perlin::interaction {
         // spectator menu and the wheel changes the local fly speed by 0.005 per event.
         if (live && live->IsJava() && live->GameType() == 6) {
             if (newSlot >= 0)
-                live->JavaSpectatorMenu(); // GuiSpectator.onHotbarSelected opens the SpectatorMenu
+                live->javaScreens
+                    .OpenSpectatorMenu(); // GuiSpectator.onHotbarSelected opens the SpectatorMenu
             if (!inputManager.IsDown(Action::Zoom)) {
                 scrollAccum += inputManager.Scroll();
                 while (scrollAccum >= 1.0f || scrollAccum <= -1.0f) {
                     const int step = scrollAccum > 0.0f ? 1 : -1;
                     scrollAccum -= static_cast<float>(step);
-                    live->JavaAdjustFlySpeed(static_cast<float>(step) * 0.005f);
+                    live->javaPlayer.AdjustFlySpeed(static_cast<float>(step) * 0.005f);
                 }
             }
             return;
@@ -374,7 +375,7 @@ namespace perlin::interaction {
             lastLocalBreak = {x, y, z, std::chrono::steady_clock::now()};
         }
         if (live.IsJava()) {
-            live.PredictJavaBreak(x, y, z);
+            live.javaWorld.PredictBreak(x, y, z);
             return; // Java server supplies changes to dependent blocks.
         }
         live.NetLevel().SetBlock(x, y, z, 0);

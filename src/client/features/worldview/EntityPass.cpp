@@ -63,8 +63,8 @@ namespace perlin::worldview {
         if (live || !firstPerson || PERLIN_ENV("PERLIN_PREVIEW_SELF"))
             entities.push_back(BuildSelfEntity(f));
         FilterEntitiesForReplay(entities);
-        if (live && live->IsJava() && cameraDetached && live->JavaCameraEntity()) {
-            auto eid = live->JavaCameraEntity();
+        if (live && live->IsJava() && cameraDetached && live->javaWorld.CameraEntity()) {
+            auto eid = live->javaWorld.CameraEntity();
             std::erase_if(entities, [eid](const auto& e) {
                 return e.runtimeId == eid;
             });
@@ -301,7 +301,7 @@ namespace perlin::worldview {
         if (f.live && f.live->IsJava()) {
             ein.javaNameTag = [live = f.live](const entity::Entity& e, bool pointed, bool withinScoreRange,
                                               bool ridden) {
-                return live->JavaNameTag(e, pointed, withinScoreRange, ridden);
+                return live->javaWorld.NameTag(e, pointed, withinScoreRange, ridden);
             };
             if (interaction.aimHit.kind == AimHit::Kind::Entity)
                 ein.javaPointedEntity = interaction.aimHit.entity;
@@ -333,7 +333,7 @@ namespace perlin::worldview {
         }
         ein.worldTicks = worldTicks;
         if (f.live && f.live->IsJava()) {
-            const auto border = f.live->JavaBorder();
+            const auto border = f.live->javaWorld.Border();
             if (border.active)
                 ein.javaBorder = std::array<double, 4>{border.minX, border.minZ, border.maxX, border.maxZ};
         }
