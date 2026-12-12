@@ -232,12 +232,12 @@ namespace perlin {
         // 64-bit value. The reply writes that value and keeps the server flag.
         p.timestamp = timestamp * uint64_t{1'000'000};
         p.needsResponse = 1;
-        ++latencyRequests;
+        ++networkStats.latencyRequests;
         if (Send(p)) {
-            ++latencyReplies;
+            ++networkStats.latencyReplies;
             return true;
         }
-        ++latencyReplyFailures;
+        ++networkStats.latencyReplyFailures;
         return false;
     }
 

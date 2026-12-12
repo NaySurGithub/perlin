@@ -79,10 +79,10 @@ namespace perlin {
 
     bool GameSession::TakeSignRequest(SignEditRequest& out) {
         std::lock_guard<std::mutex> lk(worldExtraMutex);
-        if (signRequests.empty())
+        if (serverUi.signRequests.empty())
             return false;
-        out = signRequests.front();
-        signRequests.pop_front();
+        out = serverUi.signRequests.front();
+        serverUi.signRequests.pop_front();
         return true;
     }
 
@@ -113,13 +113,13 @@ namespace perlin {
             content.Push(std::move(input));
         }
         form.Set("content", std::move(content));
-        std::lock_guard<std::mutex> lk(serverUiMutex);
-        const uint32_t id = 0xF0000000u + signFormSerial++;
-        signForms[id] = {x, y, z, front};
-        pendingForms.push_back({id, form.Dump()});
-        if (pendingForms.size() > 16) {
-            signForms.erase(pendingForms.front().id);
-            pendingForms.pop_front();
+        std::lock_guard<std::mutex> lk(serverUi.mutex);
+        const uint32_t id = 0xF0000000u + serverUi.signFormSerial++;
+        serverUi.signForms[id] = {x, y, z, front};
+        serverUi.pendingForms.push_back({id, form.Dump()});
+        if (serverUi.pendingForms.size() > 16) {
+            serverUi.signForms.erase(serverUi.pendingForms.front().id);
+            serverUi.pendingForms.pop_front();
         }
     }
 
@@ -143,8 +143,8 @@ namespace perlin {
 
     int GameSession::WindowProperty(int window, int property, int fallback) const {
         std::lock_guard<std::mutex> lk(worldExtraMutex);
-        auto w = windowData.find(window);
-        if (w == windowData.end())
+        auto w = serverUi.windowData.find(window);
+        if (w == serverUi.windowData.end())
             return fallback;
         auto v = w->second.find(property);
         return v == w->second.end() ? fallback : v->second;
@@ -152,26 +152,26 @@ namespace perlin {
 
     bool GameSession::TakeNpcDialogue(NpcDialogueView& out) {
         std::lock_guard<std::mutex> lk(worldExtraMutex);
-        if (npcDialogues.empty())
+        if (serverUi.npcDialogues.empty())
             return false;
-        out = std::move(npcDialogues.front());
-        npcDialogues.pop_front();
+        out = std::move(serverUi.npcDialogues.front());
+        serverUi.npcDialogues.pop_front();
         return true;
     }
 
     bool GameSession::TakeTrade(TradeView& out) {
         std::lock_guard<std::mutex> lk(worldExtraMutex);
-        if (!pendingTrade)
+        if (!serverUi.pendingTrade)
             return false;
-        out = std::move(*pendingTrade);
-        pendingTrade.reset();
+        out = std::move(*serverUi.pendingTrade);
+        serverUi.pendingTrade.reset();
         return true;
     }
 
     std::optional<GameSession::MapView> GameSession::Map(int64_t id) const {
         std::lock_guard<std::mutex> lk(worldExtraMutex);
-        auto it = maps.find(id);
-        if (it == maps.end())
+        auto it = serverUi.maps.find(id);
+        if (it == serverUi.maps.end())
             return std::nullopt;
         return it->second;
     }
@@ -285,7 +285,7 @@ namespace perlin {
             json::Value json;
             if (!NetworkNbtToJson(p.nbt.bytes, json) || !json.IsObject())
                 return;
-            std::lock_guard commitLock(chunkCommitMutex);
+            std::lock_guard commitLock(chunkPipeline.commitMutex);
             if (!ChunkInputCurrent())
                 return;
             const int y = static_cast<int32_t>(p.position.y);
@@ -306,12 +306,12 @@ namespace perlin {
 
         On<ContainerSetDataPacket>([this](const ContainerSetDataPacket& p) {
             std::lock_guard<std::mutex> lk(worldExtraMutex);
-            windowData[static_cast<int>(p.windowId)][p.property] = p.value;
+            serverUi.windowData[static_cast<int>(p.windowId)][p.property] = p.value;
         });
 
         On<ClientboundMapItemDataPacket>([this](const ClientboundMapItemDataPacket& p) {
             std::lock_guard<std::mutex> lk(worldExtraMutex);
-            MapView& m = maps[p.mapId];
+            MapView& m = serverUi.maps[p.mapId];
             m.locked = p.locked;
             if (p.width && p.height && p.pixels) {
                 const int w = *p.width, h = *p.height;
@@ -342,7 +342,7 @@ namespace perlin {
             v.npcName = p.npcName;
             v.actionJson = p.actionJson;
             v.open = static_cast<int>(p.actionType) == 0;
-            npcDialogues.push_back(std::move(v));
+            serverUi.npcDialogues.push_back(std::move(v));
         });
 
         On<UpdateTradePacket>([this](const UpdateTradePacket& p) {
@@ -353,7 +353,7 @@ namespace perlin {
             t.offers = p.offers.bytes;
             t.villagerUid = static_cast<int64_t>(p.villagerUniqueId);
             t.newUi = p.newTradingUi;
-            pendingTrade = std::move(t);
+            serverUi.pendingTrade = std::move(t);
         });
 
         On<CameraShakePacket>([this](const CameraShakePacket& p) {

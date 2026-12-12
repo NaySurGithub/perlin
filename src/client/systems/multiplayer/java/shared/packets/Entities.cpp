@@ -52,7 +52,7 @@ namespace perlin {
                 m.pos[1] = by;
                 m.pos[2] = bz;
                 QueueServerMotion(m);
-                javaPosition = {bx, by, bz};
+                javaPlay.position = {bx, by, bz};
             } else {
                 entity::Entity e;
                 if (entities.Find(eid, e))
@@ -96,7 +96,7 @@ namespace perlin {
                         mode = p.javaGameMode;
                         break;
                     }
-                if (!javaSkinRequests.contains(uuid)) {
+                if (!javaPlay.skinRequests.contains(uuid)) {
                     java::Textures textures;
                     textures.slim = java::DefaultSlim(uuid);
                     QueueJavaSkin(uuid, textures);
@@ -224,7 +224,7 @@ namespace perlin {
                 }
                 if (IsJava1122()) {
                     std::lock_guard lock(worldExtraMutex);
-                    javaAttachedRockets.erase(eid);
+                    javaPlay.attachedRockets.erase(eid);
                 }
                 entities.RemoveRuntime(eid);
             }
@@ -293,9 +293,9 @@ namespace perlin {
                     std::uniform_real_distribution<float> random(0.f, 1.f);
                     SoundRequest sound;
                     sound.name = java::PlayerStatusSound(action);
-                    sound.x = float(self ? javaPosition[0] : e.pos.x);
-                    sound.y = float(self ? javaPosition[1] : e.pos.y);
-                    sound.z = float(self ? javaPosition[2] : e.pos.z);
+                    sound.x = float(self ? javaPlay.position[0] : e.pos.x);
+                    sound.y = float(self ? javaPlay.position[1] : e.pos.y);
+                    sound.z = float(self ? javaPlay.position[2] : e.pos.z);
                     const float a = random(rng), b = random(rng);
                     sound.pitch = java::LivingDamagePitch(a, b);
                     sound.serverInitiated = true;
@@ -352,7 +352,7 @@ namespace perlin {
                         m.yaw = pose.yaw;
                         m.pitch = pose.pitch;
                         QueueServerMotion(m);
-                        javaPosition = {m.pos[0], m.pos[1], m.pos[2]};
+                        javaPlay.position = {m.pos[0], m.pos[1], m.pos[2]};
                     }
                 }
             }
@@ -445,13 +445,13 @@ namespace perlin {
                 if (eid == runtimeId && name == "generic.movementSpeed") {
                     std::lock_guard lock(attrMutex);
                     if (std::isfinite(sprintMult)) {
-                        javaMovementAttribute = {value, sprintMult};
+                        javaPlay.movementAttribute = {value, sprintMult};
                         ownAttributes["minecraft:movement"] =
                             static_cast<float>(std::clamp(value, 0.0, 1024.0));
                     }
                 } else if (IsJava1122() && eid == runtimeId && name == "generic.attackSpeed") {
                     std::lock_guard lock(attrMutex);
-                    javaAttackCooldown.speed = std::clamp(value, 0.0, 1024.0);
+                    javaPlay.attackCooldown.speed = std::clamp(value, 0.0, 1024.0);
                 } else if (eid == runtimeId && name == "generic.maxHealth") {
                     std::lock_guard lock(statusMutex);
                     vitals.maxHealth = static_cast<float>(std::clamp(value, 1.0, 1024.0));

@@ -10,7 +10,7 @@ namespace perlin {
     bool GameSession::SendJavaAbilities(bool fly) {
         const bool next = fly && mayFly;
         java::Writer p;
-        p.U8((javaInvulnerable ? 1 : 0) | (next ? 2 : 0) | (mayFly ? 4 : 0) | (instabuild ? 8 : 0));
+        p.U8((javaPlay.invulnerable ? 1 : 0) | (next ? 2 : 0) | (mayFly ? 4 : 0) | (instabuild ? 8 : 0));
         p.F32(flySpeed);
         p.F32(walkSpeed);
         if (!SendJava(0x13, p))
@@ -43,7 +43,7 @@ namespace perlin {
                 return false;
         }
         // The client's own position is what relative S08 teleports are added to.
-        javaPosition = next.position;
+        javaPlay.position = next.position;
         SetPose(input.position[0], input.position[1], input.position[2], input.yaw, input.pitch);
         pose.onGround = input.onGround;
         if (input.javaRiding) {
@@ -76,17 +76,17 @@ namespace perlin {
             return SendJava(0x0b, p);
         };
         const bool sprint = has(20) || has(25), sneak = has(8) || has(27);
-        if (sprint != javaSentSprint) {
+        if (sprint != javaPlay.sentSprint) {
             if (!action(sprint ? 3 : 4))
                 return false;
-            javaSentSprint = sprint;
+            javaPlay.sentSprint = sprint;
         }
-        if (sneak != javaSentSneak) {
+        if (sneak != javaPlay.sentSneak) {
             if (!action(sneak ? 0 : 1))
                 return false;
-            javaSentSneak = sneak;
+            javaPlay.sentSneak = sneak;
         }
-        if (javaCameraEntity.load())
+        if (javaPlay.cameraEntity.load())
             return true; // isCurrentViewEntity() is false while spectating another entity.
         bool emitted = false;
         if (!javaSession || !javaSession->SendMovement(next, input.onGround, emitted))
@@ -124,46 +124,46 @@ namespace perlin {
             std::lock_guard lock(statusMutex);
             selected = std::clamp(inventory.selected, 0, 8);
         }
-        if (selected == javaSentHeldSlot)
+        if (selected == javaPlay.sentHeldSlot)
             return;
         java::Writer p;
         p.U16(static_cast<uint16_t>(selected));
         if (SendJava(0x09, p))
-            javaSentHeldSlot = selected;
+            javaPlay.sentHeldSlot = selected;
     }
     // Minecraft.runTick: PlayerControllerMP.updateController runs first in every tick.
     void GameSession::JavaTickStart() {
         if (!IsJava() || !JavaTransport() || JavaTransport()->GetState() != java::Connection::State::Play)
             return;
         JavaSyncHeldItem();
-        if (javaJoined && std::clamp(chunkRadius, 2, 16) != javaSentViewDistance)
+        if (javaPlay.joined && std::clamp(chunkRadius, 2, 16) != javaPlay.sentViewDistance)
             JavaSendClientSettings();
     }
     void GameSession::JavaTickAttackCooldown() {
         if (!IsJava1122()) return;
         const auto held = JavaHeldStack();
         std::lock_guard lock(attrMutex);
-        javaAttackCooldown.Tick(held);
+        javaPlay.attackCooldown.Tick(held);
     }
     void GameSession::JavaResetAttackCooldown() {
         if (!IsJava1122()) return;
         std::lock_guard lock(attrMutex);
-        javaAttackCooldown.Reset();
+        javaPlay.attackCooldown.Reset();
     }
     bool GameSession::JavaSprintAttackBonus() const {
         if (!IsJava1122()) return true;
         std::lock_guard lock(attrMutex);
-        return javaAttackCooldown.SprintBonus();
+        return javaPlay.attackCooldown.SprintBonus();
     }
     float GameSession::JavaAttackStrength(float partial) const {
         if (!IsJava1122()) return 1.0f;
         std::lock_guard lock(attrMutex);
-        return javaAttackCooldown.Strength(partial);
+        return javaPlay.attackCooldown.Strength(partial);
     }
     size_t GameSession::JavaAttachedRocketCount() const {
         if (!IsJava1122()) return 0;
         std::lock_guard lock(worldExtraMutex);
-        return javaAttachedRockets.size();
+        return javaPlay.attachedRockets.size();
     }
     // GameSettings.sendSettingsToServer: sent on join and when the options change.
     void GameSession::JavaSendClientSettings() {
@@ -175,7 +175,7 @@ namespace perlin {
         settings.U8(1);
         settings.U8(0x7f);
         if (SendJava(0x15, settings))
-            javaSentViewDistance = distance;
+            javaPlay.sentViewDistance = distance;
     }
     bool GameSession::SendJavaAttack(uint64_t target) {
         JavaSyncHeldItem();
@@ -220,7 +220,7 @@ namespace perlin {
         p.U8(static_cast<uint8_t>(face));
         {
             std::lock_guard lock(statusMutex);
-            java::WriteSlot(p, javaInventory.player[36 + std::clamp(inventory.selected, 0, 8)]);
+            java::WriteSlot(p, javaPlay.inventory.player[36 + std::clamp(inventory.selected, 0, 8)]);
         }
         for (float h : {hitX, hitY, hitZ})
             p.U8(static_cast<uint8_t>(std::isfinite(h) ? static_cast<int>(h * 16.0f) : 0));
@@ -237,7 +237,7 @@ namespace perlin {
         p.U8(255);
         {
             std::lock_guard lock(statusMutex);
-            java::WriteSlot(p, javaInventory.player[36 + std::clamp(inventory.selected, 0, 8)]);
+            java::WriteSlot(p, javaPlay.inventory.player[36 + std::clamp(inventory.selected, 0, 8)]);
         }
         p.U8(0);
         p.U8(0);

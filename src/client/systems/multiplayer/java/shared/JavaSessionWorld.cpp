@@ -20,10 +20,10 @@ namespace perlin {
     uint16_t GameSession::JavaBlock(uint16_t value) {
         if (value == 0)
             return 0;
-        if (value >= javaBlocks.size())
+        if (value >= javaPlay.blocks.size())
             return JavaBlock(16);
-        if (javaBlocksKnown[value])
-            return javaBlocks[value];
+        if (javaPlay.blocksKnown[value])
+            return javaPlay.blocks[value];
         auto& palette = blockPalette;
         const auto name = IsJava1122() ? java::v1122::BlockName(value) : java::LegacyBlock(value);
         int32_t hash = palette.FindHashMatching(name, IsJava1122() ? java::v1122::BlockProperties(value) : java::LegacyProperties(value));
@@ -38,8 +38,8 @@ namespace perlin {
         if (!hash && name != "minecraft:air")
             hash = palette.FindHash("minecraft:stone", "", "");
         uint16_t local = name == "minecraft:air" ? 0 : palette.Intern(hash);
-        javaBlocks[value] = local;
-        javaBlocksKnown[value] = true;
+        javaPlay.blocks[value] = local;
+        javaPlay.blocksKnown[value] = true;
         return local;
     }
     void GameSession::RefreshJavaAppearance(int x, int y, int z, JavaBlockSnapshotReader& reader) {
@@ -48,17 +48,17 @@ namespace perlin {
             return;
         const auto key = java::LegacyAppearanceKey(
             *raw, [&](int dx, int dy, int dz) { return reader.Get(x + dx, y + dy, z + dz).value_or(0); });
-        auto found = javaAppearanceCache.find(key);
+        auto found = javaPlay.appearanceCache.find(key);
         uint16_t mapped;
-        if (found != javaAppearanceCache.end())
+        if (found != javaPlay.appearanceCache.end())
             mapped = found->second;
         else {
             const auto appearance = java::LegacyAppearance(key);
             auto& palette = blockPalette;
             auto hash = palette.FindHashMatching(appearance.first, appearance.second);
             mapped = hash ? palette.Intern(hash) : JavaBlock(*raw);
-            if (javaAppearanceCache.size() < 16384)
-                javaAppearanceCache.emplace(key, mapped);
+            if (javaPlay.appearanceCache.size() < 16384)
+                javaPlay.appearanceCache.emplace(key, mapped);
         }
         netLevel.SetJavaAppearance(x, y, z, mapped);
     }
@@ -97,7 +97,7 @@ namespace perlin {
         RefreshJavaAppearance(x, y + 1, z, reader);
     }
     bool GameSession::JavaColumn1122(java::Reader& in) {
-        auto column = java::v1122::ReadColumn(in, javaSkyLight);
+        auto column = java::v1122::ReadColumn(in, javaPlay.skyLight);
         if (!column || !SaneColumn(column->x, column->z))
             return false;
         // Validate NBT before replacing the previous world column.
@@ -126,7 +126,7 @@ namespace perlin {
             tiles.push_back({*x, *y, *z, std::move(nbt)});
         }
         java::Reader empty{};
-        if (!JavaColumn(empty, column->x, column->z, column->mask, javaSkyLight, column->full, &*column))
+        if (!JavaColumn(empty, column->x, column->z, column->mask, javaPlay.skyLight, column->full, &*column))
             return false;
         if (column->full)
             blockEntities.RemoveChunk(column->x, column->z);

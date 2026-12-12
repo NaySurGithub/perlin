@@ -85,8 +85,8 @@ namespace perlin {
         }
         const bool sent = result == bedrock::Session::SendResult::Sent;
         if (sent) {
-            txPackets++;
-            txBytes += body.size();
+            networkStats.txPackets++;
+            networkStats.txBytes += body.size();
         }
         transmitLatency.Add(std::chrono::duration<double, std::milli>(NetworkClock::now() - started).count());
         return sent;
@@ -125,7 +125,7 @@ namespace perlin {
             state = State::Failed;
             return;
         }
-        rxWireBytes += batch.wireBytes;
+        networkStats.rxWireBytes += batch.wireBytes;
         if (batch.bytes.size() == batch.offset) return;
         wire::Reader r(batch.bytes.data() + batch.offset, batch.bytes.size() - batch.offset);
         for (;;) {
@@ -139,7 +139,7 @@ namespace perlin {
                 return;
             }
             if (!packet.header.ForPrimaryClient()) {
-                otherSubClientPackets.fetch_add(1, std::memory_order_relaxed);
+                networkStats.otherSubClientPackets.fetch_add(1, std::memory_order_relaxed);
                 continue;
             }
             const std::vector<uint8_t> body(packet.body.begin(), packet.body.end());

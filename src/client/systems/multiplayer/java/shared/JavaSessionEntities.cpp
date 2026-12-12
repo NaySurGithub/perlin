@@ -58,22 +58,22 @@ namespace perlin {
         }
         if (e.name.empty())
             return std::nullopt;
-        std::lock_guard lock(serverUiMutex);
+        std::lock_guard lock(serverUi.mutex);
         // RendererLivingEntity.canRenderName for another player: a team decides alone;
         // without a team the player must be visible and carry no passenger.
-        const auto* team = javaTeams.Find(e.name);
+        const auto* team = javaPlay.teams.Find(e.name);
         if (team) {
-            if (!javaTeams.NameVisible(e.name, playerName, false))
+            if (!javaPlay.teams.NameVisible(e.name, playerName, false))
                 return std::nullopt;
         } else if (ridden || (e.HiddenByMetadata() && GameType() != 6))
             return std::nullopt;
-        std::string label = javaTeams.Format(e.name);
-        if (withinScoreRange && !javaDisplayObjectives[2].empty()) {
-            auto id = javaScoreIds.find(e.name);
-            auto obj = objectives.find(javaDisplayObjectives[2]);
-            if (id != javaScoreIds.end() && obj != objectives.end()) {
-                auto score = scoreValues.find({obj->first, id->second});
-                if (score != scoreValues.end())
+        std::string label = javaPlay.teams.Format(e.name);
+        if (withinScoreRange && !javaPlay.displayObjectives[2].empty()) {
+            auto id = javaPlay.scoreIds.find(e.name);
+            auto obj = serverUi.objectives.find(javaPlay.displayObjectives[2]);
+            if (id != javaPlay.scoreIds.end() && obj != serverUi.objectives.end()) {
+                auto score = serverUi.scoreValues.find({obj->first, id->second});
+                if (score != serverUi.scoreValues.end())
                     label += "\n§r" + std::to_string(score->second.score) + " " + obj->second.display;
             }
         }
@@ -96,9 +96,9 @@ namespace perlin {
             if (modern && m.index == java::v1122::kRocketAttachmentMetadata && m.type == 1) {
                 std::lock_guard lock(worldExtraMutex);
                 if (m.integer > 0 && uint64_t(m.integer) == runtimeId)
-                    javaAttachedRockets.insert(eid);
+                    javaPlay.attachedRockets.insert(eid);
                 else
-                    javaAttachedRockets.erase(eid);
+                    javaPlay.attachedRockets.erase(eid);
                 continue;
             }
             if (modern && e.type == "minecraft:boat") {
@@ -115,7 +115,7 @@ namespace perlin {
                 touched |= baseMask;
                 changed = true;
                 if (eid == runtimeId)
-                    javaSprintState = (m.integer & 8) ? 1 : 0;
+                    javaPlay.sprintState = (m.integer & 8) ? 1 : 0;
             } // EntityPlayerSP.isSprinting reads this flag.
             if (modern && m.index == java::v1122::kActiveHandMetadata && m.type == 0) {
                 const bool active = (m.integer & 1) != 0;
@@ -140,7 +140,7 @@ namespace perlin {
                 entities.SetAlwaysShowNameTag(eid, m.integer != 0);
             if ((m.index == 23 || m.index == 24) && m.type == 4 && e.type == "minecraft:minecart") {
                 std::lock_guard lock(worldExtraMutex);
-                auto& c = javaCommandMinecarts[eid];
+                auto& c = javaPlay.commandMinecarts[eid];
                 (m.index == 23 ? c.first : c.second) = m.text;
             }
             // Protocol 47 armor stands have independent small and marker bits.

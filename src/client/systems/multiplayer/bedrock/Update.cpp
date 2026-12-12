@@ -85,19 +85,19 @@ namespace perlin {
             if (ready || std::chrono::steady_clock::now() - dimAckSince > std::chrono::seconds(4))
                 FinishDimensionChange();
         }
-        if (!replayMode && state == State::InGame && !transferring && !transferRequested && !diagLostLogged &&
-            lastPacketMs.load() != 0 && bedrockSession.net && !bedrockSession.net->HasLivenessTimeout()) {
+        if (!replayMode && state == State::InGame && !transferring && !transferRequested && !networkStats.diagLostLogged &&
+            networkStats.lastPacketMs.load() != 0 && bedrockSession.net && !bedrockSession.net->HasLivenessTimeout()) {
             const int64_t nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
                                       std::chrono::steady_clock::now().time_since_epoch())
                                       .count();
 
-            if (nowMs - lastPacketMs.load() > 120000) {
-                diagLostLogged = true;
+            if (nowMs - networkStats.lastPacketMs.load() > 120000) {
+                networkStats.diagLostLogged = true;
                 std::string why = "The server stopped responding (no data for 2 minutes).";
                 {
                     std::lock_guard<std::mutex> lk(disconnectMutex);
-                    if (!lastViolation.empty())
-                        why += "\nThe server had just reported: " + lastViolation;
+                    if (!networkStats.lastViolation.empty())
+                        why += "\nThe server had just reported: " + networkStats.lastViolation;
                 }
                 SetDisconnectInfo(-1, why, true);
                 lastError = "connection lost";
@@ -126,8 +126,8 @@ namespace perlin {
             if (ChunkReceiveBackpressured()) return;
             // The decoder may still be preparing the final DisconnectPacket.
             if (bedrockSession.batchPipeline.Active() && !bedrockSession.batchPipeline.Drained()) return;
-            if (!diagLostLogged) {
-                diagLostLogged = true;
+            if (!networkStats.diagLostLogged) {
+                networkStats.diagLostLogged = true;
                 const std::string why = bedrockSession.net->LastError().empty() ? "transport closed" : bedrockSession.net->LastError();
                 Log("net", "CONNECTION LOST (transport closed) state={} lastError='{}' transport='{}'",
                     static_cast<int>(state.load()), lastError, why);
@@ -143,18 +143,18 @@ namespace perlin {
         }
         {
             auto t = std::chrono::steady_clock::now();
-            if (diagAt.time_since_epoch().count() == 0) {
-                diagAt = t;
-            } else if (t - diagAt >= std::chrono::seconds(5)) {
-                diagAt = t;
-                uint64_t n = diagPackets;
+            if (networkStats.diagAt.time_since_epoch().count() == 0) {
+                networkStats.diagAt = t;
+            } else if (t - networkStats.diagAt >= std::chrono::seconds(5)) {
+                networkStats.diagAt = t;
+                uint64_t n = networkStats.diagPackets;
                 bool known;
                 {
                     std::lock_guard<std::mutex> lk(timeMutex);
                     known = timeTotal >= 0;
                 }
                 Log("net", "5s: {} packets (last id {} {}), state={}, time {}, chunks={}",
-                    (n - diagPrevPackets), diagLastId.load(), PacketName(diagLastId),
+                    (n - networkStats.diagPrevPackets), networkStats.diagLastId.load(), PacketName(networkStats.diagLastId),
                     static_cast<int>(state.load()), (known ? "known" : "UNKNOWN"), chunksReceived.load());
                 const auto stats = bedrockSession.net->Stats();
                 const auto queue = receiveLatency.Read(), codec = codecLatency.Read(), dispatch = dispatchLatency.Read();
@@ -168,25 +168,25 @@ namespace perlin {
                 Log("net-latency", "arrival-to-dispatch p50/p95/p99={}/{}/{}ms n={} codec={}/{}/{}ms dispatch={}/{}/{}ms tx={}/{}/{}ms",
                     queue.p50, queue.p95, queue.p99, queue.count, codec.p50, codec.p95, codec.p99,
                     dispatch.p50, dispatch.p95, dispatch.p99, tx.p50, tx.p95, tx.p99);
-                diagPrevPackets = n;
-                const uint64_t other = otherSubClientPackets.load(std::memory_order_relaxed);
-                if (other != diagPrevOtherSubClientPackets) {
+                networkStats.diagPrevPackets = n;
+                const uint64_t other = networkStats.otherSubClientPackets.load(std::memory_order_relaxed);
+                if (other != networkStats.diagPrevOtherSubClientPackets) {
                     Log("net", "sub-client routing: ignored {} packets for unsupported sub-clients ({} total)",
-                        other - diagPrevOtherSubClientPackets, other);
-                    diagPrevOtherSubClientPackets = other;
+                        other - networkStats.diagPrevOtherSubClientPackets, other);
+                    networkStats.diagPrevOtherSubClientPackets = other;
                 }
                 std::map<uint32_t, uint64_t> counts;
                 {
-                    std::lock_guard<std::mutex> lk(idCountMutex);
-                    counts = idCounts;
+                    std::lock_guard<std::mutex> lk(networkStats.idCountMutex);
+                    counts = networkStats.idCounts;
                 }
                 std::string line;
                 for (const auto& [pid, c] : counts)
                     line += " " + std::string(PacketName(pid)) + "=" + std::to_string(c);
                 Log("net", "totals by packet:{}", line);
                 Log("net", "latency requests={} replies={} failed={} txPackets={} initialized={}",
-                    latencyRequests.load(), latencyReplies.load(), latencyReplyFailures.load(),
-                    txPackets.load(), initializedSent.load());
+                    networkStats.latencyRequests.load(), networkStats.latencyReplies.load(), networkStats.latencyReplyFailures.load(),
+                    networkStats.txPackets.load(), initializedSent.load());
             }
         }
         PreparedBatch msg;

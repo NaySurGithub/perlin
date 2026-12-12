@@ -137,7 +137,7 @@ namespace perlin {
         haveStartPos = false;
         ResetMovementProtocolState();
         dimAckPending = false;
-        diagLostLogged = false;
+        networkStats.diagLostLogged = false;
         chunksReceived = 0;
         state = State::Connecting;
     }

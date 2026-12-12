@@ -20,10 +20,10 @@ namespace perlin {
     struct ChunkPipelineTestAccess {
         static void StopWorker(GameSession& session) {
             session.StopChunkWorker();
-            session.decodePool.reset();
+            session.chunkPipeline.decodePool.reset();
         }
         static void PreparationWorkers(GameSession& session) {
-            session.decodePool = std::make_unique<ThreadPool>(2, false, "chunk-test");
+            session.chunkPipeline.decodePool = std::make_unique<ThreadPool>(2, false, "chunk-test");
         }
         static void StartWorker(GameSession& session) { session.StartChunkWorker(); }
         static void Reset(GameSession& session) { session.ResetWorldForDimension(); }
@@ -32,13 +32,13 @@ namespace perlin {
             return session.dispatcher.Dispatch(id, bytes.data(), bytes.size());
         }
         static size_t PendingBlobs(GameSession& session) {
-            std::lock_guard lock(session.blobMutex);
-            return session.blobWaits.size();
+            std::lock_guard lock(session.chunkPipeline.blobMutex);
+            return session.chunkPipeline.blobWaits.size();
         }
         static void ExpireBlobs(GameSession& session) {
             {
-                std::lock_guard lock(session.blobMutex);
-                for (auto& [id, wait] : session.blobWaits) {
+                std::lock_guard lock(session.chunkPipeline.blobMutex);
+                for (auto& [id, wait] : session.chunkPipeline.blobWaits) {
                     (void)id;
                     wait.asks = 2;
                     wait.askedAt = std::chrono::steady_clock::now() - std::chrono::seconds(4);
@@ -47,9 +47,9 @@ namespace perlin {
             session.RetryBlobWaits();
         }
         static std::pair<size_t, size_t> Changes(GameSession& session, int x, int z) {
-            std::lock_guard lock(session.chunkCommitMutex);
-            const auto found = session.chunkChanges.find({x, z});
-            if (found == session.chunkChanges.end())
+            std::lock_guard lock(session.chunkPipeline.commitMutex);
+            const auto found = session.chunkPipeline.changes.find({x, z});
+            if (found == session.chunkPipeline.changes.end())
                 return {};
             const auto changes = found->second.lock();
             if (!changes)
@@ -63,13 +63,13 @@ namespace perlin {
             return {cells, entities};
         }
         static size_t ChangeColumns(GameSession& session) {
-            std::lock_guard lock(session.chunkCommitMutex);
-            return session.chunkChanges.size();
+            std::lock_guard lock(session.chunkPipeline.commitMutex);
+            return session.chunkPipeline.changes.size();
         }
         static bool WaitForReaderBarrier(GameSession& session) {
-            std::unique_lock lock(session.chunkMutex);
-            return session.chunkCompletionCv.wait_for(lock, std::chrono::seconds(5),
-                                                       [&] { return session.chunkBarrierWaiters != 0; });
+            std::unique_lock lock(session.chunkPipeline.mutex);
+            return session.chunkPipeline.completionCv.wait_for(lock, std::chrono::seconds(5),
+                                                       [&] { return session.chunkPipeline.barrierWaiters != 0; });
         }
         static proto::ContainerSlotType ChestSlotType(GameSession& session) {
             std::lock_guard lock(session.statusMutex);

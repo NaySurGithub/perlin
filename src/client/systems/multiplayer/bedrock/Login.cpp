@@ -318,14 +318,14 @@ namespace perlin {
         ChunkCodec::ResetDimensions();
         lastError.clear();
         state = State::Connecting;
-        diagLostLogged = false;
+        networkStats.diagLostLogged = false;
         ResetMovementProtocolState();
         startGameSeen = false;
         spawnSeen = false;
         repeatSpawn = false;
-        latencyRequests = 0;
-        latencyReplies = 0;
-        latencyReplyFailures = 0;
+        networkStats.latencyRequests = 0;
+        networkStats.latencyReplies = 0;
+        networkStats.latencyReplyFailures = 0;
         bedrockSession.batchPipelineAttempted = false;
         receiveLatency = {};
         codecLatency = {};
@@ -509,8 +509,8 @@ namespace perlin {
                 return false;
             }
             if (!transfer || previousProtocol != serverProtocol) {
-                std::lock_guard<std::mutex> lk(serverUiMutex);
-                toasts.push_back({"Older server", "This server runs Minecraft " + gameVersion + ", older than Perlin's " +
+                std::lock_guard<std::mutex> lk(serverUi.mutex);
+                serverUi.toasts.push_back({"Older server", "This server runs Minecraft " + gameVersion + ", older than Perlin's " +
                                                       kBedrockVersion + ". Some things may not work."});
             }
         }
@@ -526,11 +526,11 @@ namespace perlin {
             return false;
 
         auto start = std::chrono::steady_clock::now();
-        uint64_t seenPackets = diagPackets;
+        uint64_t seenPackets = networkStats.diagPackets;
         while (!Cancelled() && state != State::InGame && state != State::Failed) {
             Update();
-            if (diagPackets != seenPackets) {
-                seenPackets = diagPackets;
+            if (networkStats.diagPackets != seenPackets) {
+                seenPackets = networkStats.diagPackets;
                 start = std::chrono::steady_clock::now();
             }
             if (std::chrono::steady_clock::now() - start > std::chrono::seconds(60)) {

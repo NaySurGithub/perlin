@@ -52,42 +52,42 @@
 namespace perlin {
     void GameSession::DropFormsForWorldChange() {
         {
-            std::lock_guard<std::mutex> lk(serverUiMutex);
-            pendingForms.clear();
-            openBook.reset();
-            javaForms.clear();
-            signForms.clear();
-            pendingDdui.clear();
-            openDdui.clear();
-            dduiState.Clear();
+            std::lock_guard<std::mutex> lk(serverUi.mutex);
+            serverUi.pendingForms.clear();
+            serverUi.openBook.reset();
+            javaPlay.forms.clear();
+            serverUi.signForms.clear();
+            serverUi.pendingDdui.clear();
+            serverUi.openDdui.clear();
+            serverUi.dduiState.Clear();
         }
-        formClosed = true;
+        serverUi.formClosed = true;
     }
 
     void GameSession::ResetWorldForDimension() {
         ClearLocalActors();
         viewRadiusChunks = 0;
-        std::lock_guard commitLock(chunkCommitMutex);
+        std::lock_guard commitLock(chunkPipeline.commitMutex);
         DropFormsForWorldChange();
         CancelQueuedChunkWork();
         netLevel.Clear();
-        chunkLoadOrder.Synchronize(netLevel.IngestGeneration());
-        chunkChanges.clear();
+        chunkPipeline.loadOrder.Synchronize(netLevel.IngestGeneration());
+        chunkPipeline.changes.clear();
         blockEntities.Clear();
         {
-            std::lock_guard<std::mutex> blk(blobMutex);
-            blobWaits.clear();
-            blobWaiters.clear();
+            std::lock_guard<std::mutex> blk(chunkPipeline.blobMutex);
+            chunkPipeline.blobWaits.clear();
+            chunkPipeline.blobWaiters.clear();
         }
         std::lock_guard<std::mutex> lk(reqMutex);
         seenColumns.clear();
-        requestedSlots.clear();
-        colPending.clear();
-        reqQueue = {};
-        reqQueueFar = {};
-        columns.clear();
-        lodScanCentre[0] = lodScanCentre[1] = INT32_MIN;
-        inflight.clear();
-        retries.clear();
+        chunkPipeline.requestedSlots.clear();
+        chunkPipeline.colPending.clear();
+        chunkPipeline.reqQueue = {};
+        chunkPipeline.reqQueueFar = {};
+        chunkPipeline.columns.clear();
+        chunkPipeline.lodScanCentre[0] = chunkPipeline.lodScanCentre[1] = INT32_MIN;
+        chunkPipeline.inflight.clear();
+        chunkPipeline.retries.clear();
     }
 }

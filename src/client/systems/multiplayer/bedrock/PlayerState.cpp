@@ -254,8 +254,8 @@ namespace perlin {
     void GameSession::TickItemCooldowns() {
         std::lock_guard lock(statusMutex);
         itemCooldowns.Tick();
-        for (auto it = javaCooldowns1122.begin(); it != javaCooldowns1122.end();) {
-            if (--it->second <= 0) it = javaCooldowns1122.erase(it);
+        for (auto it = javaPlay.cooldowns1122.begin(); it != javaPlay.cooldowns1122.end();) {
+            if (--it->second <= 0) it = javaPlay.cooldowns1122.erase(it);
             else ++it;
         }
     }
@@ -263,7 +263,7 @@ namespace perlin {
     int32_t GameSession::ItemCooldownTicks(std::string_view itemName) const {
         std::lock_guard lock(statusMutex);
         if (IsJava1122()) {
-            for (const auto& [id, ticks] : javaCooldowns1122)
+            for (const auto& [id, ticks] : javaPlay.cooldowns1122)
                 if (java::v1122::ItemName(id, 0) == itemName) return ticks;
             return 0;
         }
@@ -282,7 +282,7 @@ namespace perlin {
     bool GameSession::HeldItemUseOnCooldown() const {
         if (IsJava1122()) {
             std::lock_guard lock(statusMutex);
-            return javaCooldowns1122.contains(javaInventory.player[useOffhand ? 45 : 36 + std::clamp(inventory.selected, 0, 8)].id);
+            return javaPlay.cooldowns1122.contains(javaPlay.inventory.player[useOffhand ? 45 : 36 + std::clamp(inventory.selected, 0, 8)].id);
         }
         if (IsJava())
             return false;
@@ -1158,7 +1158,7 @@ namespace perlin {
                     chestRaw[c] = ItemV4{};
                 }
                 std::lock_guard<std::mutex> lk(worldExtraMutex);
-                windowData.erase(chestWindow);
+                serverUi.windowData.erase(chestWindow);
             }
 
             const auto wt = p.windowType;

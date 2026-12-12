@@ -205,7 +205,7 @@ namespace perlin {
         });
 
         On<UpdateBlockPacket>([this](const UpdateBlockPacket& p) {
-            std::lock_guard commitLock(chunkCommitMutex);
+            std::lock_guard commitLock(chunkPipeline.commitMutex);
             if (!ChunkInputCurrent())
                 return;
             lastBlockPos[0] = p.position.x;
@@ -267,7 +267,7 @@ namespace perlin {
         });
 
         On<UpdateSubchunkBlocksPacket>([this](const UpdateSubchunkBlocksPacket& p) {
-            std::lock_guard commitLock(chunkCommitMutex);
+            std::lock_guard commitLock(chunkPipeline.commitMutex);
             if (!ChunkInputCurrent())
                 return;
             const auto sane = [&](const BlockUpdate& b) {
@@ -312,7 +312,7 @@ namespace perlin {
         });
 
         On<UpdateBlockSyncedPacket>([this](const UpdateBlockSyncedPacket& p) {
-            std::lock_guard commitLock(chunkCommitMutex);
+            std::lock_guard commitLock(chunkPipeline.commitMutex);
             if (!ChunkInputCurrent())
                 return;
             const int x = p.position.x, y = static_cast<int32_t>(p.position.y), z = p.position.z;

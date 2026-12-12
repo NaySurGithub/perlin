@@ -260,7 +260,7 @@ namespace perlin {
         On<PacketViolationWarningPacket>([this](const PacketViolationWarningPacket& p) {
             {
                 std::lock_guard<std::mutex> lk(disconnectMutex);
-                lastViolation = std::string("it could not read our ") +
+                networkStats.lastViolation = std::string("it could not read our ") +
                                 PacketName(static_cast<uint32_t>(p.packetId)) + " packet (" +
                                 p.reason.substr(0, 120) + ")";
             }

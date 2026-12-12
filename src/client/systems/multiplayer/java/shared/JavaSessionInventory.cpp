@@ -24,7 +24,7 @@ namespace perlin {
     }
     void GameSession::JavaAdjustHeld(int delta, bool offhand) {
         std::lock_guard lock(statusMutex);
-        auto& slot = javaInventory.player[offhand && IsJava1122() ? 45 : 36 + std::clamp(inventory.selected, 0, 8)];
+        auto& slot = javaPlay.inventory.player[offhand && IsJava1122() ? 45 : 36 + std::clamp(inventory.selected, 0, 8)];
         if (java::Empty(slot))
             return;
         java::Count(slot, slot.count + delta);
@@ -32,11 +32,11 @@ namespace perlin {
     }
     java::Slot GameSession::JavaHeldStack() const {
         std::lock_guard lock(statusMutex);
-        return javaInventory.player[36 + std::clamp(inventory.selected, 0, 8)];
+        return javaPlay.inventory.player[36 + std::clamp(inventory.selected, 0, 8)];
     }
     java::Slot GameSession::JavaInventoryStack(int playerSlot) const {
         std::lock_guard lock(statusMutex);
-        return playerSlot >= 0 && playerSlot < javaInventory.PlayerSize() ? javaInventory.player[playerSlot] : java::Slot{};
+        return playerSlot >= 0 && playerSlot < javaPlay.inventory.PlayerSize() ? javaPlay.inventory.player[playerSlot] : java::Slot{};
     }
     namespace {
         // Block.getItem and Block.getDamageValue for Minecraft.middleClickMouse.
@@ -270,19 +270,19 @@ namespace perlin {
             };
             int found = -1;
             for (int i = 0; i < 36 && found < 0; ++i)
-                if (matches(javaInventory.player[i < 9 ? 36 + i : i]))
+                if (matches(javaPlay.inventory.player[i < 9 ? 36 + i : i]))
                     found = i;
             if (found >= 0 && found < 9)
                 inventory.selected = found;
             else if (creative) {
                 for (int i = 0; i < 9; ++i)
-                    if (java::Empty(javaInventory.player[36 + i])) {
+                    if (java::Empty(javaPlay.inventory.player[36 + i])) {
                         inventory.selected = i;
                         break;
                     }
-                const int count = found >= 0 ? javaInventory.player[found].count : 1;
-                javaInventory.player[36 + inventory.selected] = java::MakeStack(item, count, damage);
-                send = javaInventory.player[36 + inventory.selected];
+                const int count = found >= 0 ? javaPlay.inventory.player[found].count : 1;
+                javaPlay.inventory.player[36 + inventory.selected] = java::MakeStack(item, count, damage);
+                send = javaPlay.inventory.player[36 + inventory.selected];
                 sendSlot = 36 + inventory.selected;
                 SyncJavaInventoryLocked();
             } else
@@ -322,58 +322,58 @@ namespace perlin {
         size_t index = 0;
         const java::Slot empty;
         auto sync = [&](ItemStackInfo& dst, const java::Slot& slot) {
-            auto& cached = javaSlotViewCache[index++];
+            auto& cached = javaPlay.slotViewCache[index++];
             if (!cached || *cached != slot) {
                 dst = JavaItemView(slot);
                 cached = slot;
             }
         };
         for (int i = 0; i < 9; i++)
-            sync(inventory.hotbar[i], javaInventory.player[36 + i]);
+            sync(inventory.hotbar[i], javaPlay.inventory.player[36 + i]);
         for (int i = 0; i < 27; i++)
-            sync(inventory.main[i], javaInventory.player[9 + i]);
+            sync(inventory.main[i], javaPlay.inventory.player[9 + i]);
         for (int i = 0; i < 4; i++) {
-            sync(inventory.armor[i], javaInventory.player[5 + i]);
-            sync(inventory.craft[i], javaInventory.player[1 + i]);
+            sync(inventory.armor[i], javaPlay.inventory.player[5 + i]);
+            sync(inventory.craft[i], javaPlay.inventory.player[1 + i]);
         }
-        sync(inventory.offhand, IsJava1122() ? javaInventory.player[45] : empty);
-        sync(inventory.cursor, javaInventory.cursor);
-        sync(inventory.output, workbenchOpen && !javaInventory.container.empty() ? javaInventory.container[0]
-                                                                                 : javaInventory.player[0]);
+        sync(inventory.offhand, IsJava1122() ? javaPlay.inventory.player[45] : empty);
+        sync(inventory.cursor, javaPlay.inventory.cursor);
+        sync(inventory.output, workbenchOpen && !javaPlay.inventory.container.empty() ? javaPlay.inventory.container[0]
+                                                                                 : javaPlay.inventory.player[0]);
         for (int i = 0; i < 9; i++)
-            sync(inventory.work[i], workbenchOpen && i + 1 < static_cast<int>(javaInventory.container.size())
-                                        ? javaInventory.container[i + 1]
+            sync(inventory.work[i], workbenchOpen && i + 1 < static_cast<int>(javaPlay.inventory.container.size())
+                                        ? javaPlay.inventory.container[i + 1]
                                         : empty);
         for (int i = 0; i < 54; i++)
-            sync(inventory.chest[i], !workbenchOpen && i < static_cast<int>(javaInventory.container.size())
-                                         ? javaInventory.container[i]
+            sync(inventory.chest[i], !workbenchOpen && i < static_cast<int>(javaPlay.inventory.container.size())
+                                         ? javaPlay.inventory.container[i]
                                          : empty);
     }
     int GameSession::JavaWireSlotLocked(int addr) const {
         if (addr >= 0 && addr < 9)
-            return javaInventory.PlayerWire(36 + addr);
+            return javaPlay.inventory.PlayerWire(36 + addr);
         if (addr >= 9 && addr < 36)
-            return javaInventory.PlayerWire(addr);
+            return javaPlay.inventory.PlayerWire(addr);
         if (addr >= kInvArmor0 && addr < kInvArmor0 + 4)
-            return javaInventory.PlayerWire(5 + addr - kInvArmor0);
+            return javaPlay.inventory.PlayerWire(5 + addr - kInvArmor0);
         if (addr == kInvOffhand && IsJava1122())
-            return javaInventory.PlayerWire(45);
+            return javaPlay.inventory.PlayerWire(45);
         if (addr >= kInvCraft0 && addr < kInvOutput)
-            return javaInventory.PlayerWire(1 + addr - kInvCraft0);
+            return javaPlay.inventory.PlayerWire(1 + addr - kInvCraft0);
         if (addr == kInvOutput)
-            return workbenchOpen ? 0 : javaInventory.PlayerWire(0);
+            return workbenchOpen ? 0 : javaPlay.inventory.PlayerWire(0);
         if (addr >= kInvWork0 && addr < kInvSlots && workbenchOpen)
             return 1 + addr - kInvWork0;
-        if (addr >= kInvChest0 && addr < kInvTotal && !workbenchOpen && javaInventory.window &&
-            addr - kInvChest0 < static_cast<int>(javaInventory.container.size()))
+        if (addr >= kInvChest0 && addr < kInvTotal && !workbenchOpen && javaPlay.inventory.window &&
+            addr - kInvChest0 < static_cast<int>(javaPlay.inventory.container.size()))
             return addr - kInvChest0;
         return -1;
     }
     bool GameSession::JavaClickLocked(int slot, int button, int mode) {
-        if (!inventoryOpen || javaCloseWanted || javaAwaitWindowSync || javaAwaitCursorSync ||
-            javaClicks.size() >= 128 || (slot != -999 && !javaInventory.At(slot)))
+        if (!inventoryOpen || javaPlay.closeWanted || javaPlay.awaitWindowSync || javaPlay.awaitCursorSync ||
+            javaPlay.clicks.size() >= 128 || (slot != -999 && !javaPlay.inventory.At(slot)))
             return false;
-        javaClicks.push_back({slot, button, mode});
+        javaPlay.clicks.push_back({slot, button, mode});
         return true;
     }
     bool GameSession::JavaClick(int addr, int button, int mode) {
@@ -387,11 +387,11 @@ namespace perlin {
         return queued;
     }
     void GameSession::ResetJavaWindowLocked() {
-        javaInventory.Close();
-        javaClicks.clear();
-        javaPendingClicks.clear();
-        javaAwaitWindowSync = javaAwaitCursorSync = false;
-        javaCloseWanted = false;
+        javaPlay.inventory.Close();
+        javaPlay.clicks.clear();
+        javaPlay.pendingClicks.clear();
+        javaPlay.awaitWindowSync = javaPlay.awaitCursorSync = false;
+        javaPlay.closeWanted = false;
         inventoryOpen = false;
         workbenchOpen = workbenchJustOpened = chestJustOpened = false;
         inventory.chestOpen = inventory.horseOpen = false;
@@ -401,7 +401,7 @@ namespace perlin {
         inventoryWindow = 0;
         inventoryWindowType = proto::WindowType::Inventory;
         for (int i = 0; i < 5; i++)
-            javaInventory.player[i] = {};
+            javaPlay.inventory.player[i] = {};
         SyncJavaInventoryLocked();
     }
     // Minecraft.runTick inventory key: C16 OPEN_INVENTORY_ACHIEVEMENT, then GuiInventory.
@@ -409,7 +409,7 @@ namespace perlin {
     bool GameSession::OpenJavaInventory() {
         {
             std::lock_guard lock(statusMutex);
-            if (javaInventory.window || inventoryOpen)
+            if (javaPlay.inventory.window || inventoryOpen)
                 return true;
         }
         if (!JavaRidingHorse() && !IsJava1122()) {
@@ -419,36 +419,36 @@ namespace perlin {
         }
         std::lock_guard lock(statusMutex);
         inventoryOpen = true;
-        javaServerClosed = false;
+        javaPlay.serverClosed = false;
         return true;
     }
     bool GameSession::CloseJavaInventory() {
         {
             std::lock_guard lock(statusMutex);
-            if (javaServerClosed) {
-                javaServerClosed = false;
+            if (javaPlay.serverClosed) {
+                javaPlay.serverClosed = false;
                 return true;
             }
             if (!inventoryOpen)
                 return true;
-            javaCloseWanted = true;
+            javaPlay.closeWanted = true;
         }
         JavaInventoryPump();
         return true;
     }
     void GameSession::JavaInventoryPump() {
         std::lock_guard lock(statusMutex);
-        const bool waiting = javaAwaitWindowSync || javaAwaitCursorSync;
+        const bool waiting = javaPlay.awaitWindowSync || javaPlay.awaitCursorSync;
         const auto now = std::chrono::steady_clock::now();
-        if ((waiting || !javaPendingClicks.empty()) && now - javaClickAt >= std::chrono::seconds(5)) {
-            Log("java", "inventory confirmation timed out in window {}", javaInventory.window);
-            javaClicks.clear();
-            javaCloseWanted = true;
+        if ((waiting || !javaPlay.pendingClicks.empty()) && now - javaPlay.clickAt >= std::chrono::seconds(5)) {
+            Log("java", "inventory confirmation timed out in window {}", javaPlay.inventory.window);
+            javaPlay.clicks.clear();
+            javaPlay.closeWanted = true;
         }
         // Vanilla sends close immediately and does not wait for a transaction round trip.
-        if (javaCloseWanted) {
+        if (javaPlay.closeWanted) {
             java::Writer p;
-            p.U8(javaInventory.window);
+            p.U8(javaPlay.inventory.window);
             SendJava(0x0d, p);
             ResetJavaWindowLocked();
             return;
@@ -456,25 +456,25 @@ namespace perlin {
         if (waiting)
             return;
         bool changed = false;
-        while (!javaClicks.empty() && javaPendingClicks.size() < 32) {
-            const auto click = javaClicks.front();
-            javaClicks.pop_front();
-            auto clicked = javaInventory.Click(click.slot, click.button, click.mode, instabuild);
-            const uint16_t action = static_cast<uint16_t>(javaInventory.action + 1);
-            auto p = javaInventory.ClickPacket(click.slot, click.button, click.mode, clicked, action);
+        while (!javaPlay.clicks.empty() && javaPlay.pendingClicks.size() < 32) {
+            const auto click = javaPlay.clicks.front();
+            javaPlay.clicks.pop_front();
+            auto clicked = javaPlay.inventory.Click(click.slot, click.button, click.mode, instabuild);
+            const uint16_t action = static_cast<uint16_t>(javaPlay.inventory.action + 1);
+            auto p = javaPlay.inventory.ClickPacket(click.slot, click.button, click.mode, clicked, action);
             if (!SendJava(0x0e, p)) {
-                javaClicks.clear();
-                javaCloseWanted = true;
+                javaPlay.clicks.clear();
+                javaPlay.closeWanted = true;
                 break;
             }
-            javaInventory.action = action;
-            if (javaPendingClicks.empty())
-                javaClickAt = now;
-            javaPendingClicks.push_back(action);
+            javaPlay.inventory.action = action;
+            if (javaPlay.pendingClicks.empty())
+                javaPlay.clickAt = now;
+            javaPlay.pendingClicks.push_back(action);
             changed = true;
         }
         if (changed) {
-            if (javaInventory.window)
+            if (javaPlay.inventory.window)
                 JavaWindowChangedLocked();
             SyncJavaInventoryLocked();
         }
@@ -500,10 +500,10 @@ namespace perlin {
                 return true;
             std::lock_guard lock(statusMutex);
             ResetJavaWindowLocked();
-            javaInventory.Open(window, *spec);
+            javaPlay.inventory.Open(window, *spec);
             JavaWindowOpenedLocked();
             inventoryOpen = true;
-            javaServerClosed = false;
+            javaPlay.serverClosed = false;
             inventoryWindow = window;
             workbenchOpen = spec->kind == java::WindowKind::Workbench;
             workbenchJustOpened = workbenchOpen;
@@ -526,10 +526,10 @@ namespace perlin {
             if (!in.ok)
                 return false;
             std::lock_guard lock(statusMutex);
-            const bool open = inventoryOpen || javaInventory.window;
+            const bool open = inventoryOpen || javaPlay.inventory.window;
             ResetJavaWindowLocked();
             if (open)
-                javaServerClosed = true;
+                javaPlay.serverClosed = true;
             return true;
         }
         if (id == 0x2f) { // S2F: the window id is a signed byte.
@@ -541,22 +541,22 @@ namespace perlin {
             std::lock_guard lock(statusMutex);
             bool changed = false;
             if (window == -2 && IsJava1122()) {
-                changed = javaInventory.Set(window, slot, std::move(item));
+                changed = javaPlay.inventory.Set(window, slot, std::move(item));
             } else if (window == -1) {
-                javaInventory.cursor = std::move(item);
-                javaAwaitCursorSync = false;
+                javaPlay.inventory.cursor = std::move(item);
+                javaPlay.awaitCursorSync = false;
                 changed = true;
-            } else if (window == 0 && slot >= 36 && slot < javaInventory.PlayerSize()) {
-                javaInventory.player[slot] = std::move(item);
+            } else if (window == 0 && slot >= 36 && slot < javaPlay.inventory.PlayerSize()) {
+                javaPlay.inventory.player[slot] = std::move(item);
                 changed = true;
-            } else if (window == javaInventory.window) {
-                if (auto* target = javaInventory.window
-                                       ? javaInventory.At(slot)
-                                       : (slot >= 0 && slot < javaInventory.PlayerSize() ? &javaInventory.player[slot] : nullptr)) {
+            } else if (window == javaPlay.inventory.window) {
+                if (auto* target = javaPlay.inventory.window
+                                       ? javaPlay.inventory.At(slot)
+                                       : (slot >= 0 && slot < javaPlay.inventory.PlayerSize() ? &javaPlay.inventory.player[slot] : nullptr)) {
                     *target = std::move(item);
                     changed = true;
                 }
-                if (changed && javaInventory.window)
+                if (changed && javaPlay.inventory.window)
                     JavaWindowChangedLocked();
             }
             if (changed)
@@ -574,16 +574,16 @@ namespace perlin {
                     return false;
             std::lock_guard lock(statusMutex);
             if (window == 0) {
-                const size_t n = std::min<size_t>(slots.size(), javaInventory.PlayerSize());
+                const size_t n = std::min<size_t>(slots.size(), javaPlay.inventory.PlayerSize());
                 for (size_t i = 0; i < n; ++i)
-                    javaInventory.player[i] = std::move(slots[i]);
-                if (javaInventory.window == 0)
-                    javaAwaitWindowSync = false;
+                    javaPlay.inventory.player[i] = std::move(slots[i]);
+                if (javaPlay.inventory.window == 0)
+                    javaPlay.awaitWindowSync = false;
                 SyncJavaInventoryLocked();
-            } else if (window == javaInventory.window) {
-                javaInventory.PutStacks(slots);
+            } else if (window == javaPlay.inventory.window) {
+                javaPlay.inventory.PutStacks(slots);
                 JavaWindowChangedLocked(true);
-                javaAwaitWindowSync = false;
+                javaPlay.awaitWindowSync = false;
                 SyncJavaInventoryLocked();
             }
             return true;
@@ -595,9 +595,9 @@ namespace perlin {
             if (!in.ok)
                 return false;
             std::lock_guard lock(statusMutex);
-            if (window == javaInventory.window && key >= 0 &&
-                key < static_cast<int>(std::size(javaInventory.property)))
-                javaInventory.property[key] = value;
+            if (window == javaPlay.inventory.window && key >= 0 &&
+                key < static_cast<int>(std::size(javaPlay.inventory.property)))
+                javaPlay.inventory.property[key] = value;
             return true;
         }
         if (id == 0x32) { // S32: reply to a rejected action of the player container (0) or the open window.
@@ -607,10 +607,10 @@ namespace perlin {
             if (!in.ok)
                 return false;
             std::lock_guard lock(statusMutex);
-            if (window != 0 && window != javaInventory.window)
+            if (window != 0 && window != javaPlay.inventory.window)
                 return true;
-            const bool ours = window == javaInventory.window &&
-                              std::ranges::find(javaPendingClicks, action) != javaPendingClicks.end();
+            const bool ours = window == javaPlay.inventory.window &&
+                              std::ranges::find(javaPlay.pendingClicks, action) != javaPlay.pendingClicks.end();
             if (!accepted) {
                 java::Writer ack;
                 ack.U8(window);
@@ -622,13 +622,13 @@ namespace perlin {
                 // ignores further clicks until this reply. Other ids (for example latency
                 // probes) only need the reply.
                 if (ours) {
-                    javaClicks.clear();
-                    javaPendingClicks.clear();
-                    javaAwaitWindowSync = javaAwaitCursorSync = true;
-                    javaClickAt = std::chrono::steady_clock::now();
+                    javaPlay.clicks.clear();
+                    javaPlay.pendingClicks.clear();
+                    javaPlay.awaitWindowSync = javaPlay.awaitCursorSync = true;
+                    javaPlay.clickAt = std::chrono::steady_clock::now();
                 }
-            } else if (ours && std::erase(javaPendingClicks, action))
-                javaClickAt = std::chrono::steady_clock::now();
+            } else if (ours && std::erase(javaPlay.pendingClicks, action))
+                javaPlay.clickAt = std::chrono::steady_clock::now();
             return true;
         }
         return true;

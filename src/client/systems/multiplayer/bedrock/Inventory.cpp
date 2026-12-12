@@ -383,8 +383,8 @@ namespace perlin {
     bool GameSession::InvBusy() const {
         if (IsJava()) {
             std::lock_guard lock(statusMutex);
-            return !javaPendingClicks.empty() || !javaClicks.empty() || javaAwaitWindowSync ||
-                   javaAwaitCursorSync;
+            return !javaPlay.pendingClicks.empty() || !javaPlay.clicks.empty() || javaPlay.awaitWindowSync ||
+                   javaPlay.awaitCursorSync;
         }
         std::lock_guard lock(statusMutex);
         return !invInFlight.empty() || !invQueue.empty();
@@ -658,17 +658,17 @@ namespace perlin {
             {
                 std::lock_guard lock(statusMutex);
                 const int wire = JavaWireSlotLocked(addr);
-                collect = !right && addr == javaLastClickAddr &&
-                          now - javaLastClickAt < std::chrono::milliseconds(250) &&
-                          !java::Empty(javaInventory.cursor) && wire >= 0 && !javaInventory.CraftResult(wire);
+                collect = !right && addr == javaPlay.lastClickAddr &&
+                          now - javaPlay.lastClickAt < std::chrono::milliseconds(250) &&
+                          !java::Empty(javaPlay.inventory.cursor) && wire >= 0 && !javaPlay.inventory.CraftResult(wire);
             }
             if (collect) {
-                javaLastClickAddr = -1;
+                javaPlay.lastClickAddr = -1;
                 JavaClick(addr, 0, 6);
                 return;
             }
-            javaLastClickAddr = right ? -1 : addr;
-            javaLastClickAt = now;
+            javaPlay.lastClickAddr = right ? -1 : addr;
+            javaPlay.lastClickAt = now;
             JavaClick(addr, right ? 1 : 0, 0);
             return;
         }
@@ -986,22 +986,22 @@ namespace perlin {
         if (IsJava()) {
             {
                 std::lock_guard lock(statusMutex);
-                if (!inventoryOpen || javaCloseWanted || javaAwaitWindowSync || javaAwaitCursorSync ||
-                    java::Empty(javaInventory.cursor))
+                if (!inventoryOpen || javaPlay.closeWanted || javaPlay.awaitWindowSync || javaPlay.awaitCursorSync ||
+                    java::Empty(javaPlay.inventory.cursor))
                     return;
                 std::vector<int> wire;
                 for (int addr : slots) {
                     const int at = JavaWireSlotLocked(addr);
-                    if (at >= 0 && javaInventory.At(at) && std::ranges::find(wire, at) == wire.end())
+                    if (at >= 0 && javaPlay.inventory.At(at) && std::ranges::find(wire, at) == wire.end())
                         wire.push_back(at);
                 }
-                if (wire.empty() || javaClicks.size() + wire.size() + 2 > 128)
+                if (wire.empty() || javaPlay.clicks.size() + wire.size() + 2 > 128)
                     return;
                 const int button = mode == 1 ? 4 : 0;
-                javaClicks.push_back({-999, button, 5});
+                javaPlay.clicks.push_back({-999, button, 5});
                 for (int at : wire)
-                    javaClicks.push_back({at, button + 1, 5});
-                javaClicks.push_back({-999, button + 2, 5});
+                    javaPlay.clicks.push_back({at, button + 1, 5});
+                javaPlay.clicks.push_back({-999, button + 2, 5});
             }
             JavaInventoryPump();
             return;
@@ -1434,9 +1434,9 @@ namespace perlin {
         if (IsJava()) {
             std::lock_guard lock(statusMutex);
             FurnaceProgress out;
-            if (javaInventory.kind != java::WindowKind::Furnace)
+            if (javaPlay.inventory.kind != java::WindowKind::Furnace)
                 return out;
-            const auto& p = javaInventory.property;
+            const auto& p = javaPlay.inventory.property;
             out.burn = p[1] > 0 ? std::clamp(float(p[0]) / p[1], 0.f, 1.f) : 0;
             out.cook = p[3] > 0 ? std::clamp(float(p[2]) / p[3], 0.f, 1.f) : 0;
             return out;
@@ -1451,8 +1451,8 @@ namespace perlin {
         if (kind < 0 || window < 0)
             return out;
         std::lock_guard<std::mutex> lk(worldExtraMutex);
-        const auto it = windowData.find(window);
-        if (it == windowData.end())
+        const auto it = serverUi.windowData.find(window);
+        if (it == serverUi.windowData.end())
             return out;
         const auto get = [&](int k) {
             const auto v = it->second.find(k);

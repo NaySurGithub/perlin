@@ -650,7 +650,7 @@ namespace perlin {
                         return false;
             }
         }
-        std::lock_guard commitLock(chunkCommitMutex);
+        std::lock_guard commitLock(chunkPipeline.commitMutex);
         const auto generation = netLevel.IngestGeneration();
         {
             std::lock_guard lock(placeMutex);
@@ -675,7 +675,7 @@ namespace perlin {
     }
 
     void GameSession::ExpirePredictions() {
-        std::lock_guard commitLock(chunkCommitMutex);
+        std::lock_guard commitLock(chunkPipeline.commitMutex);
         const auto generation = netLevel.IngestGeneration();
         std::vector<PredictedPlace> expired;
         {
@@ -881,7 +881,7 @@ namespace perlin {
     bool GameSession::TakeServerClosedInventory() {
         if (IsJava()) {
             std::lock_guard lock(statusMutex);
-            return std::exchange(javaServerClosed, false);
+            return std::exchange(javaPlay.serverClosed, false);
         }
         std::lock_guard lock(statusMutex);
         if (!serverClosedInventory || !inventoryOpen || inventoryWindowType != serverCloseWindowType)

@@ -11,7 +11,7 @@ namespace perlin {
         static void SettleColumn(GameSession& session, int x, int z) {
             std::lock_guard lock(session.reqMutex);
             session.seenColumns.insert({x, z});
-            session.colPending.erase({x, z});
+            session.chunkPipeline.colPending.erase({x, z});
         }
         static void ReplayTransport(GameSession& session, bool available) { session.replayMode = available; }
         static void Reset(GameSession& session) { session.ResetMovementProtocolState(); }

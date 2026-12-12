@@ -53,13 +53,13 @@ namespace perlin {
             } // doPreChunk(x, z, false)
             // Chunk.fillChunk reads only the bytes it needs; a short array fails in the
             // scheduled task without closing the connection.
-            const auto expected = java::ColumnBytes(mask, javaSkyLight, full);
+            const auto expected = java::ColumnBytes(mask, javaPlay.skyLight, full);
             if (data.size() < expected) {
                 Log("java", "ignored short chunk {},{} ({} of {} bytes)", x, z, data.size(), expected);
                 return true;
             }
             java::Reader col{data.first(expected)};
-            JavaColumn(col, x, z, mask, javaSkyLight, full);
+            JavaColumn(col, x, z, mask, javaPlay.skyLight, full);
             return true;
         }
         case 0x22: {
@@ -387,9 +387,9 @@ namespace perlin {
             else if (reason == 6) {
                 SoundRequest r;
                 r.name = "random.successful_hit";
-                r.x = float(javaPosition[0]);
-                r.y = float(javaPosition[1] + 1.62);
-                r.z = float(javaPosition[2]);
+                r.x = float(javaPlay.position[0]);
+                r.y = float(javaPlay.position[1] + 1.62);
+                r.z = float(javaPlay.position[2]);
                 r.volume = .18f;
                 r.pitch = .45f;
                 r.serverInitiated = true;
@@ -401,9 +401,9 @@ namespace perlin {
             else if (reason == 10) {
                 SoundRequest r;
                 r.name = "mob.guardian.curse";
-                r.x = float(javaPosition[0]);
-                r.y = float(javaPosition[1]);
-                r.z = float(javaPosition[2]);
+                r.x = float(javaPlay.position[0]);
+                r.y = float(javaPlay.position[1]);
+                r.z = float(javaPlay.position[2]);
                 r.volume = 1;
                 r.pitch = 1;
                 r.serverInitiated = true;
@@ -418,12 +418,12 @@ namespace perlin {
             if (!in.ok || in.Remaining())
                 return false;
             if (kind == 1) {
-                if (javaLightning.size() >= 128) {
-                    entities.RemoveRuntime(javaLightning.begin()->first);
-                    javaLightning.erase(javaLightning.begin());
+                if (javaPlay.lightning.size() >= 128) {
+                    entities.RemoveRuntime(javaPlay.lightning.begin()->first);
+                    javaPlay.lightning.erase(javaPlay.lightning.begin());
                 }
                 entities.AddEntity(eid, eid, "minecraft:lightning_bolt", pos, 0, 0, 0, 0, 1, 0, 0, 0, true);
-                javaLightning[eid] = std::chrono::steady_clock::now() + std::chrono::milliseconds(800);
+                javaPlay.lightning[eid] = std::chrono::steady_clock::now() + std::chrono::milliseconds(800);
                 SoundRequest thunder;
                 thunder.name = "ambient.weather.thunder";
                 thunder.x = float(pos.x);
