@@ -1978,7 +1978,9 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     add_test(NAME entity_visibility_selftest COMMAND entity_visibility_selftest)
     add_executable(session_policy_selftest
         tests/session_policy_selftest.cpp
+        src/network/NetherNetJoin.cpp
         src/client/systems/multiplayer/SessionPolicy.cpp)
+    target_link_libraries(session_policy_selftest PRIVATE glaze::glaze)
     target_include_directories(session_policy_selftest PRIVATE src)
     target_compile_features(session_policy_selftest PRIVATE cxx_std_23)
     add_test(NAME session_policy_selftest COMMAND session_policy_selftest)

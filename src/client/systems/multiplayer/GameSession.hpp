@@ -13,6 +13,7 @@
 #include "network/JavaTextures.hpp"
 #include "network/JavaWorldEvents.hpp"
 #include "network/JavaPlayState.hpp"
+#include "client/systems/multiplayer/SessionPolicy.hpp"
 #include "client/systems/multiplayer/TitleTextState.hpp"
 #include "network/FriendWorld.hpp"
 #include "client/systems/model/CommandInfo.hpp"
@@ -1465,9 +1466,10 @@ namespace perlin {
         uint32_t chunkBarrierWaiters = 0;
         std::thread::id chunkWorkerId;
 
-        bool ConnectImpl(const std::string& host, uint16_t port, bool transfer, bool retryCurrent = false);
+        bool ConnectWithRetry(const std::string& host, uint16_t port, bool transfer);
+        bool ConnectImpl(const std::string& host, uint16_t port, const nethernet::JoinPreference& preference);
         bool FinishAuthentication();
-        bool loginRejectedAsOutdated = false;
+        session::OutdatedSide loginRejection = session::OutdatedSide::None;
         void BeginTransfer();
         void ResetForTransfer();
         PackDownloader packs;

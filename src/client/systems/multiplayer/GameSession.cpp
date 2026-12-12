@@ -250,16 +250,26 @@ namespace perlin {
 
     bool GameSession::Connect(const std::string& host, uint16_t port) {
         if (IsJava()) return ConnectJava(host, port);
+        return ConnectWithRetry(host, port, false);
+    }
+
+    bool GameSession::ConnectWithRetry(const std::string& host, uint16_t port, bool transfer) {
         const bool direct = !friendLease && !injectedTransport;
-        bool connected = ConnectImpl(host, port, false);
-        if (!connected && direct && session::ShouldRetryLoginProtocol(serverProtocol.load(), protocolOverride,
-                                                        !Cancelled() && loginRejectedAsOutdated)) {
-            Log("bedrock", "initial login rejected protocol {} as outdated; retrying once with {}",
-                serverProtocol.load(), kBedrockProtocol);
-            ResetForTransfer();
-            connected = ConnectImpl(host, port, false, true);
-        }
-        return connected;
+        const nethernet::JoinPreference preference{serverProtocol.load(), gameVersion, protocolOverride,
+                                                   versionOverride, transfer};
+        if (ConnectImpl(host, port, preference))
+            return true;
+        if (!direct || Cancelled() || !net)
+            return false;
+        auto retry =
+            session::SelectLoginRetry(net->Info(), protocolOverride, loginRejection, joinOlderServers);
+        if (!retry)
+            return false;
+        retry->transfer = transfer;
+        Log("bedrock", "server rejected protocol {}; retrying once with {}", serverProtocol.load(),
+            retry->retryCurrent ? kBedrockProtocol : retry->overrideProtocol);
+        ResetForTransfer();
+        return ConnectImpl(host, port, *retry);
     }
 
     void GameSession::SetDisconnectInfo(int reason, const std::string& message, bool lost) {
@@ -323,11 +333,13 @@ namespace perlin {
         return true;
     }
 
-    bool GameSession::ConnectImpl(const std::string& host, uint16_t port, bool transfer, bool retryCurrent) {
+    bool GameSession::ConnectImpl(const std::string& host, uint16_t port,
+                                  const nethernet::JoinPreference& preference) {
+        const bool transfer = preference.transfer;
         if (Cancelled()) return false;
         const bool embedded = injectedTransport && injectedTransport->IsLocalLoopback();
         const bool direct = !injectedTransport && !friendLease;
-        loginRejectedAsOutdated = false;
+        loginRejection = session::OutdatedSide::None;
         const int previousProtocol = serverProtocol.load(std::memory_order_relaxed);
         const std::string previousVersion = gameVersion;
         lastHost = host;
@@ -480,8 +492,6 @@ namespace perlin {
                 route.httpFallback = route.https;
             }
             auto nether = std::make_unique<NetherNet>();
-            const nethernet::JoinPreference preference{previousProtocol, previousVersion, protocolOverride,
-                                                       versionOverride, transfer, retryCurrent};
             if (!(friendLease ? nether->ConnectFriend(*friendLease, *identity)
                               : nether->Connect(host, route, *identity, 10, preference))) {
                 lastError = "transport: NetherNet: " + nether->LastError();
@@ -506,7 +516,7 @@ namespace perlin {
         if (!direct) {
             const auto protocolSelection = session::SelectLoginProtocol(
                 serverProtocol.load(std::memory_order_relaxed), net->Info().advertisedProtocol,
-                previousProtocol, transfer, protocolOverride, retryCurrent);
+                previousProtocol, transfer, protocolOverride, preference.retryCurrent);
             using ProtocolSource = session::LoginProtocolSelection::Source;
             if (protocolSelection.source == ProtocolSource::Override) {
                 Log("bedrock", "announcing protocol {} ({}) instead of {}", protocolOverride,
@@ -1058,18 +1068,7 @@ namespace perlin {
             Log("bedrock", "transferring to {}:{}", host, port);
             if (Cancelled()) { transferring = false; return; }
             ResetForTransfer();
-            bool connected = ConnectImpl(host, port, true);
-            if (!connected && !friendLease &&
-                session::ShouldRetryLoginProtocol(serverProtocol.load(), protocolOverride,
-                                                     !Cancelled() && loginRejectedAsOutdated)) {
-                Log("bedrock", "destination rejected protocol {} as outdated; reconnecting once with {}",
-                    serverProtocol.load(), kBedrockProtocol);
-                // Use a fresh transport, compressor and cipher. Keep the existing
-                // authenticated identity; the selected codec and both login version
-                // fields are set together before RequestNetworkSettings is sent.
-                ResetForTransfer();
-                connected = ConnectImpl(host, port, true, true);
-            }
+            const bool connected = ConnectWithRetry(host, port, true);
             if (!connected)
                 Log("bedrock", "transfer failed: {}", lastError);
             else
