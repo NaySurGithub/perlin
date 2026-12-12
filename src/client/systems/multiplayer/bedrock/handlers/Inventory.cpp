@@ -27,7 +27,7 @@ namespace perlin {
                                                       const std::optional<FullContainerName>& container,
                                                       int firstSlot, const std::vector<ItemV4>& items,
                                                       bool whole) {
-        if (firstSlot < 0 || firstSlot > 255 || items.size() > 256)
+        if (firstSlot < 0 || firstSlot >= inventory::kMaxContainerSlots)
             return;
         std::lock_guard lock(game.statusMutex);
         const ContainerSlotType type =
@@ -71,10 +71,11 @@ namespace perlin {
                 pending.size = 0;
             }
             if (whole)
-                pending.size = static_cast<int>(items.size());
-            for (size_t i = 0; i < items.size(); i++) {
+                pending.size =
+                    static_cast<int>(std::min(items.size(), size_t{inventory::kMaxContainerSlots}));
+            for (size_t i = 0; i < std::min(items.size(), size_t{inventory::kMaxContainerSlots}); i++) {
                 const int c = firstSlot + static_cast<int>(i);
-                if (c >= 0 && c < inventory::kChestCount) {
+                if (c < inventory::kMaxContainerSlots) {
                     pending.slots[c] = items[i];
                     pending.size = std::max(pending.size, c + 1);
                 }
@@ -85,21 +86,21 @@ namespace perlin {
             return;
         }
         if (chestWin && whole && game.inventory.furnaceKind < 0) {
-            game.inventory.chestSlots = std::clamp(static_cast<int>(items.size()), 0, inventory::kChestCount);
-            for (int c = game.inventory.chestSlots; c < inventory::kChestCount; ++c) {
-                game.inventory.chest[c] = {};
-                chestRaw[c] = {};
-                ++itemSlotRevisions[inventory::kChest0 + c];
-            }
+            SetChestSizeLocked(
+                static_cast<int>(std::min(items.size(), size_t{inventory::kMaxContainerSlots})));
             int filled = 0;
             for (const ItemV4& it : items)
                 filled += it.networkId != 0 ? 1 : 0;
             Log("inventory", "window {} content: {} slots, {} filled", chestWindow, items.size(), filled);
+        } else if (chestWin && game.inventory.furnaceKind < 0 && !items.empty()) {
+            const auto end = std::min(static_cast<size_t>(firstSlot) + items.size(),
+                                      size_t{inventory::kMaxContainerSlots});
+            SetChestSizeLocked(std::max(game.inventory.chestSlots, static_cast<int>(end)));
         }
-        for (size_t i = 0; i < items.size(); i++) {
+        for (size_t i = 0; i < std::min(items.size(), size_t{inventory::kMaxContainerSlots}); i++) {
             if (chestWin) {
                 const int c = firstSlot + static_cast<int>(i);
-                if (c >= 0 && c < inventory::kChestCount) {
+                if (c < game.inventory.chestSlots) {
                     game.inventory.chest[c] = ConvertItemStack(items[i]);
                     chestRaw[c] = items[i];
                     ++itemSlotRevisions[inventory::kChest0 + c];
@@ -264,7 +265,7 @@ namespace perlin {
                             for (const auto& s : c.slots) {
                                 const int slot = perlin::inventory::ResponseAddress(
                                     c.slotType.containerId, s.slot,
-                                    {slots.chestOpen, slots.horseOpen, slots.furnaceKind});
+                                    {slots.chestOpen, slots.horseOpen, slots.furnaceKind, slots.chestSlots});
                                 if (slot < 0)
                                     continue;
                                 if (before &&
@@ -480,6 +481,7 @@ namespace perlin {
                 slots.horseOpen = false;
             }
             slots.chestOpen = false;
+            slots.virtualContainer = false;
             slots.chestFitRows = false;
             slots.furnaceKind = -1;
             items.chestWindow = -1;
@@ -488,7 +490,7 @@ namespace perlin {
                 slots.furnaceKind = p.windowType == WindowType::Furnace        ? 0
                                     : p.windowType == WindowType::BlastFurnace ? 1
                                                                                : 2;
-                slots.chestSlots = 3;
+                items.SetChestSizeLocked(3);
                 items.chestWindow = static_cast<int>(p.windowId);
                 game.inventoryWindow.chestJustOpened = true;
                 for (int c = 0; c < 3; c++) {
@@ -545,23 +547,21 @@ namespace perlin {
                         slots.chestTitle = holder.nameTag.substr(0, holder.nameTag.find('\n'));
                 }
                 slots.chestOpen = true;
-                slots.chestSlots = 27;
+                items.SetChestSizeLocked(27);
                 items.chestWindow = static_cast<int>(p.windowId);
                 game.inventoryWindow.chestJustOpened = true;
-                for (int c = 0; c < inventory::kChestCount; c++) {
-                    slots.chest[c] = session::ItemStackInfo{};
-                    items.chestRaw[c] = ItemV4{};
-                }
+                std::ranges::fill(slots.chest, session::ItemStackInfo{});
+                std::ranges::fill(items.chestRaw, ItemV4{});
                 // Contents that came before this open (some servers send them first).
                 if (auto held = items.pendingWindows.find(items.chestWindow);
                     held != items.pendingWindows.end()) {
                     if (std::chrono::steady_clock::now() - held->second.at < std::chrono::seconds(5)) {
+                        if (held->second.size > 0)
+                            items.SetChestSizeLocked(held->second.size);
                         for (const auto& [c, raw] : held->second.slots) {
                             slots.chest[c] = items.ConvertItemStack(raw);
                             items.chestRaw[c] = raw;
                         }
-                        if (held->second.size > 0)
-                            slots.chestSlots = std::clamp(held->second.size, 0, inventory::kChestCount);
                         Log("inventory", "window {}: applied {} item(s) sent before it opened",
                             items.chestWindow, held->second.slots.size());
                     }
@@ -606,19 +606,21 @@ namespace perlin {
             game.inventory.chestTitle = p.title.empty() ? "container.chest" : p.title;
             game.inventory.chestFitRows = true;
             game.inventory.chestOpen = true;
-            game.inventory.chestSlots =
-                p.content.empty() ? 27
-                                  : std::clamp(static_cast<int>(p.content.size()), 0, inventory::kChestCount);
+            game.inventory.virtualContainer = true;
+            items.SetChestSizeLocked(
+                p.content.empty()
+                    ? 27
+                    : static_cast<int>(std::min(p.content.size(), size_t{inventory::kMaxContainerSlots})));
             items.chestWindow = static_cast<int>(p.windowId);
             game.inventoryWindow.chestJustOpened = true;
-            for (int c = 0; c < inventory::kChestCount; c++) {
+            for (int c = 0; c < static_cast<int>(items.chestRaw.size()); c++) {
                 items.chestRaw[c] = c < static_cast<int>(p.content.size()) ? p.content[c] : ItemV4{};
                 game.inventory.chest[c] = items.ConvertItemStack(items.chestRaw[c]);
             }
             if (auto held = items.pendingWindows.find(items.chestWindow);
                 held != items.pendingWindows.end()) {
                 if (std::chrono::steady_clock::now() - held->second.at < std::chrono::seconds(5)) {
-                    game.inventory.chestSlots = std::max(game.inventory.chestSlots, held->second.size);
+                    items.SetChestSizeLocked(std::max(game.inventory.chestSlots, held->second.size));
                     for (const auto& [c, raw] : held->second.slots) {
                         game.inventory.chest[c] = items.ConvertItemStack(raw);
                         items.chestRaw[c] = raw;

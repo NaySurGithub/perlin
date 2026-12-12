@@ -196,15 +196,17 @@ namespace perlin {
     }
 
     bool bedrock::InventoryState::InventoryMover::QuickMove(int src,
-                                                            const std::vector<std::pair<int, int>>& ranges) {
+                                                            const std::vector<std::pair<int, int>>& ranges,
+                                                            int limit) {
         auto& sourceInfo = items.InfoLocked(src);
         if (sourceInfo.Empty())
             return false;
         const int max = inventory::VanillaStackLimit(sourceInfo.name);
-        bool moved = false;
-        for (int pass = 0; pass < 2 && !sourceInfo.Empty(); pass++)
+        const int initial = sourceInfo.count;
+        const int target = limit < 0 ? 0 : std::max(0, initial - limit);
+        for (int pass = 0; pass < 2 && sourceInfo.count > target; pass++)
             for (const auto& [from, to] : ranges)
-                for (int d = from; d <= to && !sourceInfo.Empty(); d++) {
+                for (int d = from; d <= to && sourceInfo.count > target; d++) {
                     if (d == src)
                         continue;
                     auto& destinationInfo = items.InfoLocked(d);
@@ -212,12 +214,12 @@ namespace perlin {
                         if (destinationInfo.Empty() || !SameStack(items.RawLocked(d), items.RawLocked(src)) ||
                             destinationInfo.count >= max)
                             continue;
-                        moved |= Move(src, d, std::min(sourceInfo.count, max - destinationInfo.count));
+                        Move(src, d, std::min(sourceInfo.count - target, max - destinationInfo.count));
                     } else if (destinationInfo.Empty()) {
-                        moved |= Move(src, d, std::min(sourceInfo.count, max));
+                        Move(src, d, std::min(sourceInfo.count - target, max));
                     }
                 }
-        return moved;
+        return sourceInfo.count < initial;
     }
 
     void bedrock::InventoryState::InventoryMover::CraftPrelude(GameSession::ItemStackInfo outInfo,

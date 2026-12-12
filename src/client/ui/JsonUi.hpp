@@ -122,7 +122,8 @@ namespace perlin::ui {
     };
 
     std::unique_ptr<Node> BuildTree(UiLibrary& library, const std::string& reference, const Vars& rootVars,
-                                    BuildReport& report, bool deferFactories = false);
+                                    BuildReport& report, bool deferFactories = false,
+                                    const Vars* screenBindings = nullptr);
     std::shared_ptr<Node> CompileFactory(UiLibrary& library, DeferredFactory& factory, BuildReport& report);
 
     json::Value Substitute(const json::Value& value, const Vars& vars,

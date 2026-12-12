@@ -18,6 +18,23 @@ namespace perlin {
     using namespace bedrock::actions;
     using inventory::SameRaw;
     using inventory::SameStack;
+
+    void bedrock::InventoryState::SetChestSizeLocked(int size) {
+        size = std::clamp(size, 0, inventory::kMaxContainerSlots);
+        const auto capacity = static_cast<size_t>(std::max(size, inventory::kChestCount));
+        auto& view = game.inventory;
+        const int oldSize = view.chestSlots;
+        for (int c = size; c < oldSize; ++c)
+            ++itemSlotRevisions[inventory::kChest0 + c];
+        chestRaw.resize(capacity);
+        view.chest.resize(capacity);
+        if (size < oldSize) {
+            std::fill(chestRaw.begin() + size, chestRaw.end(), ItemV4{});
+            std::fill(view.chest.begin() + size, view.chest.end(), session::ItemStackInfo{});
+        }
+        view.chestSlots = size;
+    }
+
     session::ItemStackInfo& bedrock::InventoryState::InfoLocked(int a) {
         auto& slots = game.inventory;
 
@@ -107,7 +124,7 @@ namespace perlin {
         snapshot.view = game.inventory;
         std::copy(std::begin(inventoryRaw), std::end(inventoryRaw), std::begin(snapshot.raw));
         std::copy(std::begin(extraRaw), std::end(extraRaw), std::begin(snapshot.extra));
-        std::copy(std::begin(chestRaw), std::end(chestRaw), std::begin(snapshot.chest));
+        snapshot.chest = chestRaw;
         std::copy(std::begin(horseRaw), std::end(horseRaw), std::begin(snapshot.horse));
         snapshot.containerGeneration = containerGeneration;
         snapshot.stateRevision = itemStateRevision;
@@ -116,7 +133,7 @@ namespace perlin {
     }
 
     void bedrock::InventoryState::RecordInventoryPredictionLocked(InvSnapshot& snapshot) {
-        for (int a = 0; a < inventory::kTotal; ++a) {
+        for (int a = 0; a < inventory::kChest0 + static_cast<int>(snapshot.chest.size()); ++a) {
             if (!SameRaw(snapshot.Raw(a), RawLocked(a)))
                 snapshot.journal.Record(a, itemSlotRevisions[a]);
         }
@@ -126,7 +143,8 @@ namespace perlin {
         if (snapshot.stateRevision != itemStateRevision)
             return;
         bool craftChanged = false;
-        for (int a = 0; a < inventory::kTotal; ++a) {
+        const auto sharedSlots = std::min(chestRaw.size(), snapshot.chest.size());
+        for (int a = 0; a < inventory::kChest0 + static_cast<int>(sharedSlots); ++a) {
             if (a >= inventory::kCraft0 && snapshot.containerGeneration != containerGeneration)
                 continue;
             if (!snapshot.journal.Owns(a, itemSlotRevisions[a]))
@@ -324,7 +342,7 @@ namespace perlin {
         const auto same = [](const ItemV4& x, const ItemV4& y) {
             return x.count == y.count && SameStack(x, y);
         };
-        for (int a = 0; a < inventory::kTotal; a++) {
+        for (int a = 0; a < inventory::kChest0 + static_cast<int>(before.chest.size()); ++a) {
             if (a == inventory::kOutput)
                 continue;
             const ItemV4& was = oldRaw(a);

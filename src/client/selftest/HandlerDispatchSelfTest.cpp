@@ -602,6 +602,28 @@ namespace perlin::selftest {
                       rig.requests[0].actions[0].destination.slotType.containerId == C::Cursor,
                   "virtual-container pickup uses its own wire container and stack ID");
         }
+        {
+            using C = proto::ContainerSlotType;
+            InventoryRig rig;
+            proto::VirtualContainerOpenPacket packet;
+            packet.windowId = 2;
+            packet.sessionId = 43;
+            packet.title = "Virtual shop";
+            packet.content.resize(550);
+            Inject(rig.session, packet);
+            rig.Store(2, C::VirtualContainer, 55, 7, 88);
+            rig.Store(2, C::VirtualContainer, 548, 2, 89);
+            const auto view = rig.session.GetInventory();
+            Check(view.virtualContainer && view.chestSlots == 550 && view.chest[55].count == 7 &&
+                      view.chest[548].count == 2,
+                  "a virtual menu keeps item data from sparse cells beyond the vanilla chest");
+            rig.session.Inventory().AutoPlaceOne(perlin::inventory::kChest0 + 548);
+            Check(rig.requests.empty(), "a large slot cannot wrap into the byte-sized request slot");
+            rig.session.Inventory().AutoPlaceOne(perlin::inventory::kChest0 + 55);
+            Check(rig.requests.size() == 1 && rig.requests[0].actions.size() == 1 &&
+                      rig.requests[0].actions[0].source.slot == 55 && rig.requests[0].actions[0].count == 1,
+                  "an authored buy button auto-places one item from its real slot");
+        }
         for (const auto type :
              {proto::WindowType::Furnace, proto::WindowType::BlastFurnace, proto::WindowType::Smoker}) {
             using C = proto::ContainerSlotType;

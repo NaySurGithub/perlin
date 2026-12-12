@@ -5,7 +5,7 @@ namespace perlin {
     struct bedrock::InventoryState::InventoryMover {
         InventoryState& items;
         proto::ItemStackRequest& request;
-        bool QuickMove(int src, const std::vector<std::pair<int, int>>& ranges);
+        bool QuickMove(int src, const std::vector<std::pair<int, int>>& ranges, int limit = -1);
         void CraftPrelude(session::ItemStackInfo outInfo, const proto::ItemV4& outRaw, uint32_t recipeId,
                           bool workbench, uint8_t crafts = 1);
         bool Move(int src, int dst, int n);

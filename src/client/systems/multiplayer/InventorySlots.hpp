@@ -5,12 +5,14 @@ namespace perlin::inventory {
 
     inline constexpr int kArmor0 = 36, kOffhand = 40, kCraft0 = 41, kOutput = 45, kCursor = 46, kWork0 = 47,
                          kPlayerSlots = 56, kHorse0 = 56, kHorseCount = 17, kChest0 = 73, kChestCount = 54,
-                         kTotal = 127;
+                         kMaxContainerSlots = 1024, kStackRequestSlots = 256,
+                         kTotal = kChest0 + kMaxContainerSlots;
 
     struct ContainerState {
         bool chestOpen = false;
         bool horseOpen = false;
         int furnaceKind = -1;
+        int chestSlots = kChestCount;
     };
 
     constexpr int ResponseAddress(proto::ContainerSlotType type, int slot, const ContainerState& state) {
@@ -54,7 +56,7 @@ namespace perlin::inventory {
         case C::Shulker:
         case C::Barrel:
         case C::VirtualContainer:
-            return state.chestOpen && slot < kChestCount ? kChest0 + slot : -1;
+            return state.chestOpen && slot < state.chestSlots ? kChest0 + slot : -1;
         default:
             return -1;
         }

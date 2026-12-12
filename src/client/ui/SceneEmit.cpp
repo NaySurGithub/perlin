@@ -443,11 +443,13 @@ namespace perlin::ui {
             }
             for (const json::Value& m : maps->array) {
                 const json::Value* to = PointerButtonMapping(m) ? m.Find("to_button_id") : nullptr;
-                if (!to || !to->IsString() || to->string != "button.container_take_all_place_all" ||
-                    n.index < 0)
+                if (!to || !to->IsString() || n.index < 0)
                     continue;
-                if (n.collection == "container_items")
-                    return "k" + std::to_string(n.index);
+                const bool autoPlace = to->string == "button.container_auto_place_one";
+                if (!autoPlace && to->string != "button.container_take_all_place_all")
+                    continue;
+                if (n.collection == "container_items" || n.collection == "virtual_container_items")
+                    return (autoPlace ? "one:k" : "k") + std::to_string(n.index);
                 if (n.collection == "inventory_items")
                     return "s" + std::to_string(9 + n.index);
                 if (n.collection == "hotbar_items")
@@ -640,7 +642,14 @@ namespace perlin::ui {
               "unchecked_locked_hover_control"})
             if (std::string name = n.Str(key); !name.empty())
                 states.push_back(std::move(name));
-        const std::string command = WidgetCommand(n);
+        std::string command = WidgetCommand(n);
+        if (emitLayout == EmitLayout::Chest && n.enabled && n.Bool("radio_toggle_group", false)) {
+            const auto* binding = n.bag.Find("#toggle_index");
+            const int index = binding ? static_cast<int>(binding->NumberOr(-1)) : -1;
+            const auto group = n.Str("toggle_name");
+            if (index >= 0 && !group.empty())
+                command = "radio:" + std::to_string(index) + ":" + group;
+        }
         const bool hasHover = !hover.empty() && FindKid(n, hover) != nullptr && !command.empty();
         out.BeginBox(n.ax, n.ay, n.w, n.h, SceneWriter::kAutoZ, command.empty() ? "" : "bt", command, false,
                      0.0f, command.empty() ? BoxSound() : SoundOf(n));

@@ -31,7 +31,8 @@ namespace perlin::bedrock {
         proto::ItemV4 extraRaw[20];
         proto::ItemV4 horseRaw[17];
         int horseWindow = -1;
-        proto::ItemV4 chestRaw[54];
+        std::vector<proto::ItemV4> chestRaw = std::vector<proto::ItemV4>(inventory::kChestCount);
+        void SetChestSizeLocked(int size);
         // Contents a server sent for a container window before (or between) its ContainerOpen.
         // Some servers send InventoryContent first; the open would otherwise wipe it.
         struct PendingWindow {
@@ -71,7 +72,7 @@ namespace perlin::bedrock {
             session::InventoryView view;
             proto::ItemV4 raw[36];
             proto::ItemV4 extra[20];
-            proto::ItemV4 chest[54];
+            std::vector<proto::ItemV4> chest;
             proto::ItemV4 horse[17];
             uint64_t containerGeneration = 0, stateRevision = 0;
             perlin::inventory::PredictionJournal<inventory::kTotal> journal;
@@ -151,6 +152,7 @@ namespace perlin::bedrock {
         session::FurnaceProgress Furnace() const override;
         void ClickSlot(int addr, bool right) override;
         void ShiftClick(int addr) override;
+        void AutoPlaceOne(int addr) override;
         bool SelectHotbarSlot(int slot) override;
         void HotbarKey(int addr, int hotbar) override;
         void SwapOffhand(int addr) override;

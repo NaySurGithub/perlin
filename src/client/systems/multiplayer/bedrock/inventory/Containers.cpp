@@ -95,6 +95,7 @@ namespace perlin {
         slots.horseOpen = false;
         horseWindow = -1;
         slots.chestOpen = false;
+        slots.virtualContainer = false;
         slots.furnaceKind = -1;
         chestWindow = -1;
         pendingWindows.clear();
@@ -103,7 +104,7 @@ namespace perlin {
             RawLocked(a) = {};
             ++itemSlotRevisions[a];
         }
-        slots.chestSlots = 0;
+        SetChestSizeLocked(0);
         slots.horseChestSlots = 0;
         RecomputeOutputLocked();
     }

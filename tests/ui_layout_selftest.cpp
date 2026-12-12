@@ -135,7 +135,7 @@ int main() {
     auto grid = Make(
         "grid", "grid",
         R"({"size":["100%c","100%c"],"grid_dimensions":[3,2],"anchor_from":"top_left","anchor_to":"top_left"})");
-    grid->children.push_back(Make("cell", "panel", R"({"size":[10,20],"grid_position":[1,2]})"));
+    grid->children.push_back(Make("cell", "panel", R"({"size":[10,20],"grid_position":[2,1]})"));
     root->children.push_back(std::move(grid));
     auto vertical = Make(
         "vertical", "grid",
@@ -205,6 +205,15 @@ int main() {
                           std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
         fs::create_directories(dir);
         std::ofstream(dir / "routes.json") << R"UI({"namespace":"routes",
+            "inventory":{"type":"screen","$content|default":"routes.vanilla",
+                "variables":[{"requires":"(('%.6s' * $container_title) = 'shop:*')",
+                              "$content":"routes.shop"}],
+                "controls":[{"contents@$content":{}}]},
+            "vanilla":{"type":"label","text":"Vanilla inventory"},
+            "shop":{"type":"grid","collection_name":"rows","grid_dimensions":[9,3],"size":[0,0],
+                "controls":[{"item":{"type":"label","grid_position":[1,6],"size":[40,20],"text":"#image",
+                    "bindings":[{"binding_type":"collection","binding_collection_name":"rows",
+                                 "binding_name":"#image"}]}}]},
             "root":{"type":"panel","factory":{"name":"titles","control_ids":{"title":"routes.content"}}},
             "content":{"type":"panel","controls":[
                 {"queue":{"type":"label","ignored":"(($title_text - 'show_top') = $title_text)",
@@ -216,6 +225,29 @@ int main() {
         lib.SetRoots({dir.string()});
         CHECK(lib.Scan());
         BuildReport report;
+        const Vars screenVars{{"$container_title", json::Value(std::string("#container_title"))}};
+        Vars screenBindings{{"#container_title", json::Value(std::string("shop:*Player's tools"))}};
+        auto inventory = BuildTree(lib, "routes.inventory", screenVars, report, true, &screenBindings);
+        CHECK(inventory && inventory->children.size() == 1 && inventory->children[0]->type == "grid");
+        auto inventoryLayout = EvaluateTree(*inventory, data, svc, 320, 180);
+        CHECK(inventoryLayout->kids[0]->kids.size() == 1);
+        const auto& item = *inventoryLayout->kids[0]->kids[0];
+        CHECK(item.collection == "rows" && item.index == 55 && item.visible);
+        CHECK(eq(item.y, 0) && eq(item.x, 0));
+        screenBindings["#container_title"] = json::Value(std::string("Player's chest"));
+        inventory = BuildTree(lib, "routes.inventory", screenVars, report, true, &screenBindings);
+        CHECK(inventory && inventory->children.size() == 1 && inventory->children[0]->type == "label");
+        auto radio = Make("radio", "panel", "{}");
+        radio->children.push_back(
+            Make("first", "toggle", R"({"radio_toggle_group":true,"toggle_name":"category"})"));
+        radio->children.push_back(
+            Make("second", "toggle", R"({"radio_toggle_group":true,"toggle_name":"category"})"));
+        const std::unordered_map<std::string, int> selection{{"category", 1}};
+        UiServices radioServices;
+        radioServices.radioSelection = &selection;
+        auto selected = EvaluateTree(*radio, data, radioServices, 320, 180);
+        CHECK(!Truthy(*selected->kids[0]->bag.Find("#toggle_state")));
+        CHECK(Truthy(*selected->kids[1]->bag.Find("#toggle_state")));
         auto screen = BuildTree(lib, "routes.root", {}, report, true);
         CHECK(screen);
         UiServices runtime = svc;

@@ -130,8 +130,10 @@ namespace perlin::ui {
 
         class Builder {
         public:
-            Builder(UiLibrary& library, BuildReport& report, const Vars& globals, bool deferFactories = false)
-                : library(library), report(report), globals(globals), deferFactories(deferFactories) {}
+            Builder(UiLibrary& library, BuildReport& report, const Vars& globals, bool deferFactories = false,
+                    const Vars* screenBindings = nullptr)
+                : library(library), report(report), globals(globals), deferFactories(deferFactories),
+                  screenBindings(screenBindings) {}
 
             std::unique_ptr<Node>
             Build(const std::string& key, const json::Value& overrides, const std::string& ns,
@@ -234,18 +236,21 @@ namespace perlin::ui {
                                 json::Value condition = Sub(*requiresJson, ownVars ? *ownVars : parentVars,
                                                             &report.unresolvedVariables);
                                 if (condition.IsString() && UsesBindings(condition.string)) {
-                                    // The native factory supplies these variables only when it creates
-                                    // an instance. Preserve the conditional instead of folding nulls.
-                                    json::Value deferred = json::Value::MakeObject();
-                                    deferred.Set("requires", condition);
-                                    for (const auto& [key, value] : entry.object)
-                                        if (key.starts_with('$'))
-                                            deferred.Set(
-                                                key, Sub(value, ownVars ? *ownVars : parentVars, nullptr));
-                                    runtimeConditions.push_back(std::move(deferred));
-                                    continue;
-                                }
-                                if (condition.IsString() && IsExpression(condition.string)) {
+                                    json::Value result;
+                                    if (EvaluateScreenCondition(condition.string, result)) {
+                                        apply = Truthy(result);
+                                    } else {
+                                        // Factory bindings can only be evaluated once their row exists.
+                                        json::Value deferred = json::Value::MakeObject();
+                                        deferred.Set("requires", condition);
+                                        for (const auto& [key, value] : entry.object)
+                                            if (key.starts_with('$'))
+                                                deferred.Set(key, Sub(value, ownVars ? *ownVars : parentVars,
+                                                                      nullptr));
+                                        runtimeConditions.push_back(std::move(deferred));
+                                        continue;
+                                    }
+                                } else if (condition.IsString() && IsExpression(condition.string)) {
                                     ExprEnv env;
                                     json::Value result;
                                     apply = EvalExpression(condition.string, env, result) && Truthy(result);
@@ -477,6 +482,23 @@ namespace perlin::ui {
             BuildReport& report;
             const Vars& globals;
             bool deferFactories;
+            const Vars* screenBindings;
+
+            bool EvaluateScreenCondition(const std::string& expression, json::Value& result) const {
+                if (!screenBindings)
+                    return false;
+                bool missing = false;
+                ExprEnv env;
+                env.binding = [&](const std::string& name, json::Value& out) {
+                    if (const auto it = screenBindings->find(name); it != screenBindings->end()) {
+                        out = it->second;
+                        return true;
+                    }
+                    missing = true;
+                    return false;
+                };
+                return EvalExpression(expression, env, result) && !missing;
+            }
 
             json::Value Sub(const json::Value& value, const Vars& vars,
                             std::unordered_set<std::string>* unresolved) const {
@@ -562,8 +584,8 @@ namespace perlin::ui {
     }
 
     std::unique_ptr<Node> BuildTree(UiLibrary& library, const std::string& reference, const Vars& rootVars,
-                                    BuildReport& report, bool deferFactories) {
-        Builder builder(library, report, library.GlobalVariables(), deferFactories);
+                                    BuildReport& report, bool deferFactories, const Vars* screenBindings) {
+        Builder builder(library, report, library.GlobalVariables(), deferFactories, screenBindings);
         const size_t dot = reference.find('.');
         const std::string ns = dot == std::string::npos ? "" : reference.substr(0, dot);
         const std::string name = dot == std::string::npos ? reference : reference.substr(dot + 1);

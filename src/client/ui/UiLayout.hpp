@@ -98,6 +98,7 @@ namespace perlin::ui {
 
     struct UiServices {
         float scrollOffset = 0;
+        const std::unordered_map<std::string, int>* radioSelection = nullptr;
         std::function<std::shared_ptr<Node>(DeferredFactory&)> factoryTemplate;
         std::function<json::Value(const std::string& ref, const std::string& ns)> animDef;
         AnimHost* anim = nullptr;

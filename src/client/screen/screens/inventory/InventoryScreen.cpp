@@ -11,6 +11,7 @@
 #include "client/ui/TextFieldRuns.hpp"
 
 #include <algorithm>
+#include <charconv>
 #include <cctype>
 #include <cmath>
 #include <vector>
@@ -25,7 +26,11 @@ namespace perlin::ui {
             return kInvAddrOutput;
         if (id.size() < 2 || !std::isdigit(static_cast<unsigned char>(id[1])))
             return -1;
-        const int v = std::atoi(id.c_str() + 1);
+        int v = 0;
+        const auto end = id.data() + id.size();
+        const auto parsed = std::from_chars(id.data() + 1, end, v);
+        if (parsed.ec != std::errc{} || parsed.ptr != end)
+            return -1;
         if (id[0] == 's' && v >= 0 && v < 36)
             return v;
         if (id[0] == 'a' && v >= 0 && v < 4)
@@ -34,7 +39,7 @@ namespace perlin::ui {
             return kInvAddrCraft + v;
         if (id[0] == 'w' && v >= 0 && v < 9)
             return kInvAddrWork + v;
-        if (id[0] == 'k' && v >= 0 && v < 54)
+        if (id[0] == 'k' && v >= 0 && v < inventory::kMaxContainerSlots)
             return kInvAddrChest + v;
         if (id[0] == 'h' && v >= 0 && v < 17)
             return kInvAddrHorse + v;
@@ -861,9 +866,11 @@ namespace perlin::ui {
         if (v.cursor.Empty()) {
             const HudItem* it = nullptr;
             if (v.hovered >= 0) {
-                if (v.hovered >= kInvAddrChest)
-                    it = &v.chestItems[static_cast<size_t>(std::min(v.hovered - kInvAddrChest, 53))];
-                else if (v.hovered >= kInvAddrHorse)
+                if (v.hovered >= kInvAddrChest) {
+                    const auto slot = static_cast<size_t>(v.hovered - kInvAddrChest);
+                    if (slot < v.chestItems.size())
+                        it = &v.chestItems[slot];
+                } else if (v.hovered >= kInvAddrHorse)
                     it = &v.horseItems[static_cast<size_t>(std::min(v.hovered - kInvAddrHorse, 16))];
                 else if (v.hovered < 36)
                     it = &v.slots[static_cast<size_t>(v.hovered)];

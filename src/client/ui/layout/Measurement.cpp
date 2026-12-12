@@ -330,7 +330,15 @@ namespace perlin::ui::layout {
     bool Evaluator::GridCell(const LNode& grid, const LNode& child, size_t index, int cols, int rows,
                              size_t& col, size_t& row) {
         if (const auto* p = child.Get("grid_position"); p && p->IsArray() && p->array.size() >= 2) {
-            const double r = p->array[0].NumberOr(-1), c = p->array[1].NumberOr(-1);
+            const double c = p->array[0].NumberOr(-1), r = p->array[1].NumberOr(-1);
+            // Authored collection grids can bind a row outside their viewport grid.
+            if (!grid.Str("collection_name").empty() && grid.src && !grid.src->gridTemplate) {
+                if (!std::isfinite(c) || !std::isfinite(r) || c < 0 || r < 0 || c >= cols || r >= 16384)
+                    return false;
+                col = static_cast<size_t>(c);
+                row = static_cast<size_t>(r);
+                return true;
+            }
             if (r < 0 || c < 0 || r >= rows || c >= cols || !std::isfinite(r) || !std::isfinite(c))
                 return false;
             row = static_cast<size_t>(r);
@@ -376,6 +384,14 @@ namespace perlin::ui::layout {
 
     void Evaluator::GridExtent(LNode& n, std::vector<LNode*>& live, float availW, float availH, float& w,
                                float& h) const {
+        if (!n.Str("collection_name").empty() && n.src && !n.src->gridTemplate) {
+            w = h = 0;
+            for (const auto* child : live) {
+                w = std::max(w, child->w);
+                h = std::max(h, child->h);
+            }
+            return;
+        }
         std::vector<float> colWidth, rowHeight;
         GridMetrics(n, live, availW, availH, colWidth, rowHeight);
         w = h = 0;
@@ -386,6 +402,26 @@ namespace perlin::ui::layout {
     }
 
     void Evaluator::PlaceGrid(LNode& n, std::vector<LNode*>& live, float ax, float ay) {
+        if (!n.Str("collection_name").empty() && n.src && !n.src->gridTemplate) {
+            int cols = 1, rows = 1;
+            GridDimensions(n, cols, rows);
+            const float cellW = n.w / static_cast<float>(cols);
+            const float cellH = n.h / static_cast<float>(rows);
+            for (size_t i = 0; i < live.size(); ++i) {
+                size_t col = 0, row = 0;
+                auto& child = *live[i];
+                if (!GridCell(n, child, i, cols, rows, col, row)) {
+                    child.visible = false;
+                    continue;
+                }
+                float ox = 0, oy = 0;
+                Offset(child, n.w, n.h, ox, oy);
+                child.x = static_cast<float>(col) * cellW + ox;
+                child.y = static_cast<float>(row) * cellH + oy;
+                Place(child, ax + child.x, ay + child.y);
+            }
+            return;
+        }
         std::vector<float> colWidth, rowHeight;
         GridMetrics(n, live, n.w, n.h, colWidth, rowHeight);
         // Prefix sums make large grids linear in the number of controls.

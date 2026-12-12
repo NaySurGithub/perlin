@@ -18,6 +18,7 @@ int main() {
     using inventory::ResponseAddress;
     const inventory::ContainerState closed;
     const inventory::ContainerState chest{true, false, -1};
+    const inventory::ContainerState shop{true, false, -1, 550};
     const inventory::ContainerState horse{false, true, -1};
     CHECK(ResponseAddress(C::Hotbar, 0, closed) == 0);
     CHECK(ResponseAddress(C::Hotbar, 8, closed) == 8);
@@ -77,6 +78,9 @@ int main() {
     CHECK(ResponseAddress(static_cast<C>(255), 0, chest) == -1);
     CHECK(ResponseAddress(C::Hotbar, -1, closed) == -1);
     CHECK(ResponseAddress(C::Hotbar, 256, closed) == -1);
+    CHECK(ResponseAddress(C::VirtualContainer, 55, shop) == inventory::kChest0 + 55);
+    CHECK(ResponseAddress(C::Container, 255, shop) == inventory::kChest0 + 255);
+    CHECK(ResponseAddress(C::VirtualContainer, 256, shop) == -1);
     std::printf(failures ? "%d inventory slot checks failed\n" : "inventory_slots_selftest: ok\n", failures);
     return failures ? 1 : 0;
 }

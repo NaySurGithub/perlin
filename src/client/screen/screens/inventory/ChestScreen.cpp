@@ -14,6 +14,7 @@
 #include "util/Paths.hpp"
 
 #include <algorithm>
+#include <charconv>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -27,66 +28,78 @@ namespace perlin::ui {
         const char* const kScreens[] = {"small_chest_screen", "large_chest_screen", "ender_chest_screen",
                                         "barrel_screen", "shulker_box_screen"};
 
-        std::string TitleMarker(const std::string& title) {
-            if (title.size() >= 4 && title.starts_with("@@@") && title[3] >= '1' && title[3] <= '6')
-                return title.substr(0, 4);
-            return {};
+        bool ContainerItems(const std::string& collection) {
+            return collection == "container_items" || collection == "virtual_container_items";
         }
 
-        void StripTitleMarker(json::Value& json) {
-            if (json.IsString()) {
-                std::string& t = json.string;
-                for (size_t at = t.find("@@@"); at != std::string::npos; at = t.find("@@@", at)) {
-                    if (at + 4 < t.size() && t[at + 3] >= '1' && t[at + 3] <= '6' && t[at + 4] == '#')
-                        t.erase(at, 4);
-                    else
-                        at += 3;
-                }
-            } else if (json.IsObject()) {
-                for (auto& member : json.object)
-                    StripTitleMarker(member.second);
-            } else if (json.IsArray()) {
-                for (auto& item : json.array)
-                    StripTitleMarker(item);
-            }
-        }
-
-        void StripTitleMarker(Node& node) {
-            StripTitleMarker(node.props);
-            for (json::Value& b : node.bindings)
-                StripTitleMarker(b);
-            for (auto& child : node.children)
-                if (child)
-                    StripTitleMarker(*child);
-            if (node.gridTemplate)
-                StripTitleMarker(*node.gridTemplate);
-            for (auto& entry : node.factoryControls)
-                if (entry.second)
-                    StripTitleMarker(*entry.second);
+        int FurnaceSlot(std::string_view collection) {
+            if (collection.ends_with("_ingredient_items"))
+                return 0;
+            if (collection.ends_with("_fuel_items"))
+                return 1;
+            if (collection.ends_with("_output_items") && collection != "crafting_output_items")
+                return 2;
+            return -1;
         }
 
         const HudItem* SlotItem(const InventoryView& v, const std::string& collection, int index) {
             if (index < 0)
                 return nullptr;
-            if (collection == "container_items")
-                return index < std::min(v.chestRows * 9, 54) ? &v.chestItems[static_cast<size_t>(index)]
-                                                             : nullptr;
+            if (ContainerItems(collection) && v.horse)
+                return index < v.horseChest ? &v.horseItems[static_cast<size_t>(index + 2)] : nullptr;
+            if (ContainerItems(collection))
+                return index < v.chestSlotCount && static_cast<size_t>(index) < v.chestItems.size()
+                           ? &v.chestItems[static_cast<size_t>(index)]
+                           : nullptr;
             if (collection == "inventory_items")
                 return index < 27 ? &v.slots[static_cast<size_t>(9 + index)] : nullptr;
             if (collection == "hotbar_items")
                 return index < 9 ? &v.slots[static_cast<size_t>(index)] : nullptr;
+            if (collection == "armor_items")
+                return index < 4 ? &v.armor[static_cast<size_t>(index)] : nullptr;
+            if (collection == "offhand_items")
+                return index == 0 ? &v.offhand : nullptr;
+            if (collection == "combined_hotbar_and_inventory_items")
+                return index < 36 ? &v.slots[static_cast<size_t>(index)] : nullptr;
+            if (collection == "crafting_input_items")
+                return v.workbench ? (index < 9 ? &v.work[static_cast<size_t>(index)] : nullptr)
+                                   : (index < 4 ? &v.craft[static_cast<size_t>(index)] : nullptr);
+            if (collection == "crafting_output_items")
+                return index == 0 ? &v.output : nullptr;
+            if (collection == "horse_equip_items")
+                return index < 2 ? &v.horseItems[static_cast<size_t>(index)] : nullptr;
+            if (v.furnace >= 0)
+                if (const int slot = FurnaceSlot(collection); slot >= 0)
+                    return &v.chestItems[static_cast<size_t>(slot)];
             return nullptr;
         }
 
-        std::string SlotName(const std::string& collection, int index) {
+        std::string SlotName(const InventoryView& view, const std::string& collection, int index) {
             if (index < 0)
                 return {};
-            if (collection == "container_items")
+            if (ContainerItems(collection) && view.horse)
+                return "h" + std::to_string(index + 2);
+            if (ContainerItems(collection))
                 return "k" + std::to_string(index);
             if (collection == "inventory_items")
                 return "s" + std::to_string(9 + index);
             if (collection == "hotbar_items")
                 return "s" + std::to_string(index);
+            if (collection == "combined_hotbar_and_inventory_items")
+                return "s" + std::to_string(index);
+            if (collection == "armor_items")
+                return "a" + std::to_string(index);
+            if (collection == "offhand_items" && index == 0)
+                return "off";
+            if (collection == "crafting_input_items")
+                return (view.workbench ? "w" : "c") + std::to_string(index);
+            if (collection == "crafting_output_items" && index == 0)
+                return "co";
+            if (collection == "horse_equip_items")
+                return "h" + std::to_string(index);
+            if (view.furnace >= 0)
+                if (const int slot = FurnaceSlot(collection); slot >= 0)
+                    return "k" + std::to_string(slot);
             return {};
         }
 
@@ -96,19 +109,37 @@ namespace perlin::ui {
 
             bool Global(const std::string& name, json::Value& out) const override {
                 if (name == "#container_title") {
-                    out = json::Value(TitleMarker(v.title).empty() ? v.title : v.title.substr(4));
+                    out = json::Value(v.title);
+                    return true;
+                }
+                if (name == "#furnace_arrow_ratio" || name == "#furnace_flame_ratio") {
+                    out = json::Value(static_cast<double>(name == "#furnace_arrow_ratio" ? v.cook : v.burn));
                     return true;
                 }
                 return false;
             }
 
             int CollectionSize(const std::string& collection) const override {
-                if (collection == "container_items")
-                    return std::min(v.chestRows * 9, 54);
+                if (ContainerItems(collection) && v.horse)
+                    return v.horseChest;
+                if (ContainerItems(collection))
+                    return std::min(v.chestSlotCount, static_cast<int>(v.chestItems.size()));
                 if (collection == "inventory_items")
                     return 27;
                 if (collection == "hotbar_items")
                     return 9;
+                if (collection == "combined_hotbar_and_inventory_items")
+                    return 36;
+                if (collection == "armor_items")
+                    return 4;
+                if (collection == "offhand_items")
+                    return 1;
+                if (collection == "crafting_input_items")
+                    return v.workbench ? 9 : 4;
+                if (collection == "horse_equip_items")
+                    return 2;
+                if (collection == "crafting_output_items" || (v.furnace >= 0 && FurnaceSlot(collection) >= 0))
+                    return 1;
                 return 0;
             }
 
@@ -122,6 +153,13 @@ namespace perlin::ui {
                     return true;
                 };
                 const bool empty = item->Empty();
+                if (binding == "#hover_text") {
+                    if (empty)
+                        return set(json::Value(std::string()));
+                    return set(json::Value(item->customName.empty()
+                                               ? UiAssets::Instance().ItemName(item->name, item->aux)
+                                               : item->customName));
+                }
                 if (binding == "#item_id_aux" || binding == "#item_renderer_data")
                     return set(json::Value(empty ? 0.0 : 1.0));
                 if (binding == "#inventory_stack_count")
@@ -169,6 +207,7 @@ namespace perlin::ui {
     }
 
     ChestUi::ChestUi() {
+        services.radioSelection = &radioSelection;
         services.factoryTemplate = [this](DeferredFactory& factory) {
             BuildReport report;
             return CompileFactory(library, factory, report);
@@ -180,8 +219,9 @@ namespace perlin::ui {
             if (item && !item->Empty())
                 w.Item(n.ax, n.ay, n.w, n.h, n.layer, item->Key(), n.alpha, item->enchanted);
         });
-        emitter.SetSlotNamer([](const LNode& n) {
-            return n.type == "input_panel" ? SlotName(n.collection, n.index) : std::string();
+        emitter.SetSlotNamer([this](const LNode& n) {
+            return current && n.type == "input_panel" ? SlotName(*current, n.collection, n.index)
+                                                      : std::string();
         });
     }
 
@@ -190,14 +230,65 @@ namespace perlin::ui {
             worker.join();
     }
 
+    void ChestUi::ResetInteraction() {
+        radioSelection.clear();
+        scroll = 0;
+        ++interactionRevision;
+    }
+
+    bool ChestUi::SelectTab(std::string_view command) {
+        if (!command.starts_with("radio:"))
+            return false;
+        command.remove_prefix(6);
+        const size_t split = command.find(':');
+        if (split == std::string_view::npos || split + 1 == command.size())
+            return false;
+        int index = 0;
+        const auto end = command.data() + split;
+        const auto result = std::from_chars(command.data(), end, index);
+        if (result.ec != std::errc{} || result.ptr != end || index < 0)
+            return false;
+        radioSelection.insert_or_assign(std::string(command.substr(split + 1)), index);
+        scroll = 0;
+        ++interactionRevision;
+        return true;
+    }
+
+    void ChestUi::Scroll(float delta) {
+        if (delta == 0)
+            return;
+        const float range = std::max(
+            0.0f, std::max(emitter.Thumb().range, emitter.ContentHeight() - emitter.ViewportHeight()));
+        const float next = std::clamp(scroll - delta * 20.0f, 0.0f, range);
+        if (next != scroll) {
+            scroll = next;
+            ++interactionRevision;
+        }
+    }
+
+    unsigned ChestUi::InteractionRevision() const {
+        return interactionRevision;
+    }
+
+    bool ChestUi::CanBuild(std::string_view screen) const {
+        if (!Ready())
+            return false;
+        const auto dot = screen.find('.');
+        const auto ns =
+            dot == std::string_view::npos ? std::string("chest") : std::string(screen.substr(0, dot));
+        return overriddenNamespaces.contains(ns);
+    }
+
     void ChestUi::Reset() {
         if (worker.joinable())
             worker.join();
         state = 0;
-        customLayout = false;
         key.clear();
         problem.clear();
         trees.clear();
+        overriddenNamespaces.clear();
+        contextualTree.reset();
+        contextualKey.clear();
         library = UiLibrary{};
         hudState = HudState{};
         current = nullptr;
@@ -214,8 +305,9 @@ namespace perlin::ui {
             worker.join();
         key = wanted;
         state = 1;
-        customLayout = false;
         dumped.clear();
+        contextualTree.reset();
+        contextualKey.clear();
         std::vector<std::string> roots;
         const std::string data = paths::DataDir();
         if (const std::string packUi = ExtractPackUi(data, "pack_ui_chest"); !packUi.empty())
@@ -229,6 +321,7 @@ namespace perlin::ui {
             library.SetRoots(roots);
             trees.clear();
             problem.clear();
+            overriddenNamespaces.clear();
             if (!library.Scan()) {
                 problem = "no ui folder";
                 state = 3;
@@ -236,8 +329,11 @@ namespace perlin::ui {
             }
             // The last two roots contain Perlin defaults and vanilla samples.
             // Only an actual pack/user chest override needs the JSON renderer.
-            customLayout = library.DefinedBefore("chest", roots.size() - 2);
-            if (!customLayout) {
+            for (const char* ns :
+                 {"chest", "crafting", "horse", "furnace", "blast_furnace", "smoker", "virtual_container"})
+                if (library.DefinedBefore(ns, roots.size() - 2))
+                    overriddenNamespaces.insert(ns);
+            if (!overriddenNamespaces.contains("chest")) {
                 state = 2;
                 return;
             }
@@ -250,30 +346,9 @@ namespace perlin::ui {
                     trees[screen] = std::move(tree);
             }
 
-            bool marked = false;
-            for (const std::string& root : roots) {
-                std::ifstream in(root + "/chest_screen.json", std::ios::binary);
-                std::string text;
-                file::ReadRest(in, text);
-
-                if (text.contains("%.4s") && text.contains("@@@")) {
-                    marked = true;
-                    break;
-                }
-            }
-            if (marked)
-                for (char digit = '1'; digit <= '6'; digit++) {
-                    Vars marker = vars;
-                    marker["$container_title"] = json::Value(std::string("@@@") + digit + "#container_title");
-                    BuildReport report;
-                    if (auto tree = BuildTree(library, "chest.small_chest_screen", marker, report)) {
-                        StripTitleMarker(*tree);
-                        trees[std::string("small_chest_screen@@@") + digit] = std::move(tree);
-                    }
-                }
             if (!trees.contains("small_chest_screen") || !trees.contains("large_chest_screen")) {
                 problem = "chest.small_chest_screen / chest.large_chest_screen could not be built";
-                state = 3;
+                state = 2;
                 return;
             }
             state = 2;
@@ -282,31 +357,43 @@ namespace perlin::ui {
 
     bool ChestUi::Build(const InventoryView& view, const std::string& screen, int guiW, int guiH,
                         SceneDoc& doc, float (&panel)[4]) {
-        if (!HasCustomLayout())
+        if (!CanBuild(screen))
             return false;
-        auto it = trees.end();
-        if (const std::string marker = TitleMarker(view.title); !marker.empty())
-            it = trees.find("small_chest_screen" + marker);
-
-        if (it == trees.end() && view.chestRows >= 1 && view.chestRows <= 6 &&
-            (screen == "small_chest_screen" || screen == "large_chest_screen"))
-            it = trees.find("small_chest_screen@@@" + std::to_string(view.chestRows));
-        if (it == trees.end())
-            it = trees.find(screen);
-        if (it == trees.end())
-            it = trees.find(view.chestRows > 3 ? "large_chest_screen" : "small_chest_screen");
-        if (it == trees.end() || !it->second)
+        const std::string context = screen + '\n' + view.title;
+        if (contextualKey != context) {
+            ResetInteraction();
+            contextualKey = context;
+            Vars vars = EngineRootVariables();
+            vars["$container_title"] = json::Value(std::string("#container_title"));
+            vars["$localize_title"] = json::Value(false);
+            const Vars bindings{{"#container_title", json::Value(view.title)}};
+            BuildReport report;
+            const std::string reference = screen.contains('.') ? screen : "chest." + screen;
+            contextualTree = BuildTree(library, reference, vars, report, true, &bindings);
+        }
+        const Node* tree = contextualTree.get();
+        if (!tree && !screen.contains('.')) {
+            const auto fallback =
+                trees.find(view.chestRows > 3 ? "large_chest_screen" : "small_chest_screen");
+            if (fallback == trees.end())
+                return false;
+            tree = fallback->second.get();
+        }
+        if (!tree)
             return false;
         ChestData data(view);
+        services.scrollOffset = scroll;
+        emitter.SetScroll(scroll);
         const auto root =
-            EvaluateTree(*it->second, data, services, static_cast<float>(guiW), static_cast<float>(guiH));
+            EvaluateTree(*tree, data, services, static_cast<float>(guiW), static_cast<float>(guiH));
         if (!root)
             return false;
         current = &view;
         doc = emitter.Emit(*root, static_cast<float>(guiW), static_cast<float>(guiH), EmitLayout::Chest);
         current = nullptr;
-        if (!SceneHasId(doc, "k0") || !SceneHasId(doc, "s0")) {
-            problem = "the ui files produced no container slots";
+        if (!SceneHasId(doc, "k", true) && !SceneHasId(doc, "one:k", true) &&
+            !SceneHasId(doc, "radio:", true) && !SceneHasId(doc, "s0")) {
+            problem = "the UI files produced no controls";
             return false;
         }
         SceneBuilder cursor(doc.scene.lists["cursor"]);
@@ -321,16 +408,19 @@ namespace perlin::ui {
         panel[1] = (static_cast<float>(guiH) - fallbackH) * 0.5f;
         panel[2] = static_cast<float>(kInvPanelW);
         panel[3] = fallbackH;
-        if (const LNode* p = FindNode(*root, "root_panel"); p && p->w > 0 && p->h > 0) {
+        const LNode* p = FindNode(*root, "root_panel");
+        if (!p)
+            p = FindNode(*root, "root_screen_panel");
+        if (p && p->w > 0 && p->h > 0) {
             panel[0] = p->ax;
             panel[1] = p->ay;
             panel[2] = p->w;
             panel[3] = p->h;
         }
 
-        if (dumped.insert(it->first).second) {
+        if (dumped.insert(screen).second) {
             const std::filesystem::path out =
-                std::filesystem::path(paths::DataDir()) / "ui_generated" / (it->first + ".txt");
+                std::filesystem::path(paths::DataDir()) / "ui_generated" / (screen + ".txt");
             std::error_code ec;
             std::filesystem::create_directories(out.parent_path(), ec);
             std::ofstream f(out, std::ios::binary | std::ios::trunc);

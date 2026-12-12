@@ -1,5 +1,6 @@
 #pragma once
 #include "network/java/1.20.1/Java1201Play.hpp"
+#include "client/systems/multiplayer/InventorySlots.hpp"
 
 #include "network/java/JavaPlayState.hpp"
 #include "client/systems/model/EntityTracker.hpp"
@@ -271,8 +272,9 @@ namespace perlin::session {
         bool horseOpen = false;
         int horseChestSlots = 0;
         int64_t horseEntity = 0;
-        ItemStackInfo chest[54];
+        std::vector<ItemStackInfo> chest = std::vector<ItemStackInfo>(inventory::kChestCount);
         bool chestOpen = false;
+        bool virtualContainer = false;
         int chestSlots = 0;
         std::string chestTitle;
 

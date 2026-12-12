@@ -10,7 +10,10 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <string_view>
 #include <thread>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace perlin::ui {
@@ -19,13 +22,15 @@ namespace perlin::ui {
         ChestUi();
         ~ChestUi();
         void Reset();
+        void ResetInteraction();
+        bool SelectTab(std::string_view command);
+        void Scroll(float delta);
+        unsigned InteractionRevision() const;
         void Warm(const std::vector<std::string>& packDirs);
         bool Ready() const {
             return state.load() == 2;
         }
-        bool HasCustomLayout() const {
-            return Ready() && customLayout;
-        }
+        bool CanBuild(std::string_view screen) const;
         bool Build(const InventoryView& view, const std::string& screen, int guiW, int guiH, SceneDoc& doc,
                    float (&panel)[4]);
         const std::string& Problem() const {
@@ -35,15 +40,20 @@ namespace perlin::ui {
     private:
         UiLibrary library;
         std::map<std::string, std::unique_ptr<Node>> trees;
+        std::unique_ptr<Node> contextualTree;
+        std::string contextualKey;
         SceneEmitter emitter;
         UiServices services;
         HudState hudState;
         const InventoryView* current = nullptr;
         std::string problem, key;
         std::set<std::string> dumped;
+        std::unordered_set<std::string> overriddenNamespaces;
+        std::unordered_map<std::string, int> radioSelection;
+        float scroll = 0;
+        unsigned interactionRevision = 0;
         std::thread worker;
         std::atomic<int> state{0};
-        bool customLayout = false;
     };
 
     std::string ChestScreenName(const std::string& titleKey, int rows);

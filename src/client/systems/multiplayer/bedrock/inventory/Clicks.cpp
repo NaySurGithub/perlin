@@ -17,10 +17,11 @@ namespace perlin {
     using inventory::SameRaw;
     using inventory::SameStack;
     namespace {
-        bool ContainerSlotAvailable(const GameSession::InventoryView& view, int address) {
+        bool ContainerSlotAvailable(const GameSession::InventoryView& view, int address, bool legacy) {
             if (address >= inventory::kChest0) {
                 const bool open = view.chestOpen || view.furnaceKind >= 0;
-                return open && address - inventory::kChest0 < view.chestSlots;
+                const int slot = address - inventory::kChest0;
+                return open && slot < view.chestSlots && (legacy || slot < inventory::kStackRequestSlots);
             }
             if (address >= inventory::kHorse0)
                 return view.horseOpen && address - inventory::kHorse0 < 2 + view.horseChestSlots;
@@ -32,7 +33,7 @@ namespace perlin {
         if (addr < 0 || addr >= inventory::kTotal || addr == inventory::kCursor)
             return;
         Enqueue([this, addr, right](ItemStackRequest& r) {
-            if (!ContainerSlotAvailable(game.inventory, addr))
+            if (!ContainerSlotAvailable(game.inventory, addr, legacyInventory))
                 return false;
             InventoryMover mover{*this, r};
             auto& slotItem = InfoLocked(addr);
@@ -118,7 +119,7 @@ namespace perlin {
         Enqueue([this, addr](ItemStackRequest& r) {
             auto& slots = game.inventory;
 
-            if (!ContainerSlotAvailable(game.inventory, addr))
+            if (!ContainerSlotAvailable(game.inventory, addr, legacyInventory))
                 return false;
             InventoryMover mover{*this, r};
             auto& slotItem = InfoLocked(addr);
@@ -179,7 +180,9 @@ namespace perlin {
                 const int target = fuel ? inventory::kChest0 + 1 : inventory::kChest0;
                 ok = mover.QuickMove(addr, {{target, target}});
             } else if (addr < 36 && slots.chestOpen && slots.chestSlots > 0) {
-                ok = mover.QuickMove(addr, {{inventory::kChest0, inventory::kChest0 + slots.chestSlots - 1}});
+                const int count = legacyInventory ? slots.chestSlots
+                                                  : std::min(slots.chestSlots, inventory::kStackRequestSlots);
+                ok = mover.QuickMove(addr, {{inventory::kChest0, inventory::kChest0 + count - 1}});
             } else if (addr >= inventory::kHorse0) {
                 ok = mover.QuickMove(addr, mainThenHotbar);
             } else if (addr < 36 && slots.horseOpen &&
@@ -208,6 +211,17 @@ namespace perlin {
         });
     }
 
+    void bedrock::InventoryState::AutoPlaceOne(int addr) {
+        if (addr < inventory::kChest0 || addr >= inventory::kTotal)
+            return;
+        Enqueue([this, addr](ItemStackRequest& request) {
+            if (!ContainerSlotAvailable(game.inventory, addr, legacyInventory))
+                return false;
+            InventoryMover mover{*this, request};
+            return mover.QuickMove(addr, {{0, 8}, {9, 35}}, 1);
+        });
+    }
+
     bool bedrock::InventoryState::SelectHotbarSlot(int slot) {
         if (slot < 0 || slot > 8)
             return false;
@@ -229,7 +243,7 @@ namespace perlin {
             addr == hotbar)
             return;
         Enqueue([this, addr, hotbar](ItemStackRequest& r) {
-            if (!ContainerSlotAvailable(game.inventory, addr))
+            if (!ContainerSlotAvailable(game.inventory, addr, legacyInventory))
                 return false;
             InventoryMover mover{*this, r};
             const session::ItemStackInfo addressItem = InfoLocked(addr), hotbarItem = InfoLocked(hotbar);
@@ -291,7 +305,7 @@ namespace perlin {
             addr == inventory::kCursor || addr == inventory::kOutput)
             return;
         Enqueue([this, addr](ItemStackRequest& r) {
-            if (!ContainerSlotAvailable(game.inventory, addr))
+            if (!ContainerSlotAvailable(game.inventory, addr, legacyInventory))
                 return false;
             InventoryMover mover{*this, r};
             const auto& slotItem = InfoLocked(addr);
@@ -332,7 +346,8 @@ namespace perlin {
             std::vector<int> valid;
             for (int a : slots) {
                 if (a < 0 || (a >= inventory::kPlayerSlots && a < inventory::kChest0) ||
-                    a >= inventory::kTotal || a == inventory::kCursor || a == inventory::kOutput)
+                    a >= inventory::kTotal || a == inventory::kCursor || a == inventory::kOutput ||
+                    !ContainerSlotAvailable(game.inventory, a, legacyInventory))
                     continue;
                 if (a >= inventory::kArmor0 && a < inventory::kOffhand &&
                     ArmorSlotOf(cursor.name) != a - inventory::kArmor0)

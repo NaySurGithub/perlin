@@ -40,7 +40,8 @@ namespace perlin::ui {
         int chestSlotCount = 54;
         int furnace = -1;
         float cook = 0, burn = 0;
-        std::array<HudItem, 54> chestItems;
+        std::vector<HudItem> chestItems = std::vector<HudItem>(inventory::kChestCount);
+        bool virtualContainer = false;
         bool advancedTooltips = false;
         bool javaEdition = false;
         bool java1122 = false;

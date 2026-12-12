@@ -52,7 +52,7 @@ namespace perlin::ui::layout {
         if (const json::Value* cn = node.props.Find("collection_name");
             cn && cn->IsString() && !cn->string.empty() && node.type != "grid") {
             if (scoped.empty() || scoped.back().name != cn->string)
-                scoped.push_back({cn->string, -1});
+                scoped.push_back({cn->string, data.CollectionSize(cn->string) == 1 ? 0 : -1});
         }
         if (const json::Value* ci = node.props.Find("collection_index"); ci && ci->IsNumber()) {
             std::string collection;
@@ -133,6 +133,21 @@ namespace perlin::ui::layout {
         }
         ApplyBindings(*n, collections, vars, parentVisible);
         ResolveProps(*n, vars);
+        if (services.radioSelection && n->type == "toggle" && n->Bool("radio_toggle_group", false)) {
+            const auto group = n->Str("toggle_name");
+            if (!group.empty()) {
+                int& next = radioIndices[group];
+                const int forced = static_cast<int>(n->Num("toggle_group_forced_index", -1));
+                const int index = forced >= 0 ? forced : next;
+                next = std::max(next, index + 1);
+                const auto found = services.radioSelection->find(group);
+                const int selected = found != services.radioSelection->end()
+                                         ? found->second
+                                         : static_cast<int>(n->Num("toggle_group_default_selected", 0));
+                n->bag.Set("#toggle_state", json::Value(index == selected));
+                n->bag.Set("#toggle_index", json::Value(index));
+            }
+        }
         n->enabled = parentEnabled && n->Bool("enabled", true);
 
         if (const json::Value* ignored = n->p.Find("ignored"); ignored && Truthy(*ignored))
@@ -192,6 +207,28 @@ namespace perlin::ui::layout {
             if (kid)
                 n->kids.push_back(std::move(kid));
         };
+        const std::string gridCollection = n->type == "grid" ? n->Str("collection_name") : std::string();
+        int cols = 1, rows = 1;
+        if (!gridCollection.empty())
+            GridDimensions(*n, cols, rows);
+        const auto buildGridChild = [&](const Node& child, size_t index) {
+            if (gridCollection.empty())
+                return Instantiate(child, collections, vars, n->layer, n->descendantAlpha, n->enabled,
+                                   parentVisible && n->visible);
+            LNode cell;
+            if (const auto* position = child.props.Find("grid_position"))
+                cell.p.Set("grid_position", ResolveValue(*n, *position, vars));
+            size_t col = 0, row = 0;
+            if (!GridCell(*n, cell, index, cols, rows, col, row))
+                return std::unique_ptr<LNode>{};
+            auto inner = collections;
+            const auto slot = n->Str("grid_fill_direction") == "vertical"
+                                  ? col * static_cast<size_t>(rows) + row
+                                  : row * static_cast<size_t>(cols) + col;
+            inner.push_back({gridCollection, static_cast<int>(slot)});
+            return Instantiate(child, inner, vars, n->layer, n->descendantAlpha, n->enabled,
+                               parentVisible && n->visible);
+        };
         // Evaluate source siblings first while preserving authored paint/layout order.
         // Cyclic references are bounded and never recursively instantiate forever.
         const size_t childCount = node.children.size();
@@ -201,9 +238,8 @@ namespace perlin::ui::layout {
                                  });
                              });
         if (!ordered) {
-            for (const auto& child : node.children)
-                addKid(Instantiate(*child, collections, vars, n->layer, n->descendantAlpha, n->enabled,
-                                   parentVisible && n->visible));
+            for (size_t i = 0; i < node.children.size(); ++i)
+                addKid(buildGridChild(*node.children[i], i));
         } else {
             std::vector<std::unique_ptr<LNode>> built(childCount);
             std::vector<uint8_t> marks(childCount, 0);
@@ -222,8 +258,7 @@ namespace perlin::ui::layout {
                     if (found != childNames.end() && found->second != i && !marks[found->second])
                         self(self, found->second);
                 }
-                built[i] = Instantiate(*node.children[i], collections, vars, n->layer, n->descendantAlpha,
-                                       n->enabled, parentVisible && n->visible);
+                built[i] = buildGridChild(*node.children[i], i);
                 marks[i] = 2;
             };
             for (size_t i = 0; i < childCount; ++i)

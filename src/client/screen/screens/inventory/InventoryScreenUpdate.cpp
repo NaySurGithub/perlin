@@ -199,6 +199,7 @@ namespace perlin::screen {
             const auto inv = live->GetInventory();
             chestSlotCount = inv.chestSlots;
             v.chestSlotCount = chestSlotCount;
+            v.virtualContainer = inv.virtualContainer;
             for (int i = 0; i < 9; i++)
                 v.slots[i] = ToHudItem(inv.hotbar[i]);
             for (int i = 0; i < 27; i++)
@@ -228,13 +229,14 @@ namespace perlin::screen {
                 v.chestRows = inv.chestFitRows      ? std::clamp((inv.chestSlots + 8) / 9, 1, 6)
                               : inv.chestSlots > 27 ? 6
                                                     : 3;
-                for (int i = 0; i < 54; i++)
-                    v.chestItems[static_cast<size_t>(i)] = ToHudItem(inv.chest[i]);
+                v.chestItems.resize(inv.chest.size());
+                std::ranges::transform(inv.chest, v.chestItems.begin(), ToHudItem);
                 v.title =
                     i18n::Tr(v.chestRows == 6 && inv.chestTitle == "container.chest" ? "container.chestDouble"
                                                                                      : inv.chestTitle);
-                this->chestScreen =
-                    ui::ChestScreenName(inv.chestFitRows ? "container.chest" : inv.chestTitle, v.chestRows);
+                this->chestScreen = ui::ChestScreenName(
+                    inv.chestFitRows ? "container.chest" : inv.chestTitle,
+                    v.virtualContainer || chestSlotCount > inventory::kChestCount ? 3 : v.chestRows);
             }
             v.offhand = ToHudItem(inv.offhand);
             v.output = ToHudItem(inv.output);
@@ -395,6 +397,20 @@ namespace perlin::screen {
         }
 
         const auto [scale, guiW, guiH] = ui::OverlayViewport(hud, fbW, fbH);
+        std::string jsonScreen = this->chestScreen;
+        if (v.virtualContainer && this->chestUi.CanBuild("virtual_container.virtual_container_screen"))
+            jsonScreen = "virtual_container.virtual_container_screen";
+        else if (v.furnace >= 0)
+            jsonScreen = v.furnace == 1   ? "blast_furnace.blast_furnace_screen"
+                         : v.furnace == 2 ? "smoker.smoker_screen"
+                                          : "furnace.furnace_screen";
+        else if (v.horse)
+            jsonScreen = "horse.horse_screen";
+        else if (v.chestRows <= 0)
+            jsonScreen = v.workbench ? "crafting.crafting_screen" : "crafting.inventory_screen";
+        const bool useCustomLayout = !v.javaEdition && this->chestUi.CanBuild(jsonScreen);
+        if (this->jsonPanel)
+            this->chestUi.Scroll(host.inputManager.Scroll());
         const glm::vec2 pointer = screen::PointerOrPreview(host.input);
         float mx = pointer.x, my = pointer.y;
         const float gx = mx / static_cast<float>(scale), gy = my / static_cast<float>(scale);
@@ -416,6 +432,8 @@ namespace perlin::screen {
                                 std::to_string(this->bookPage) + (this->workbench ? "W" : "w") +
                                 (v.javaEdition ? "J" : "j") + (v.java1122 ? "340" : "") +
                                 std::to_string(v.recipes.size());
+        if (useCustomLayout)
+            signature += jsonScreen + ":" + std::to_string(this->chestUi.InteractionRevision());
         for (const auto& e : v.effects)
             signature += std::to_string(e.id) + ":" + std::to_string(e.amplifier) + ":" +
                          std::to_string(e.ticks / 20) + ";";
@@ -463,10 +481,11 @@ namespace perlin::screen {
         if (v.chestRows > 0) {
             if (!v.javaEdition)
                 this->chestUi.Warm(host.serverPackDirectories());
-            signature += "K" + std::to_string(v.chestRows) + ":" + std::to_string(v.chestSlotCount) +
-                         v.title + (!v.javaEdition && this->chestUi.HasCustomLayout() ? "J" : "j");
-            for (const auto& it : v.chestItems)
+            signature += "K" + std::to_string(v.chestRows) + ":" + std::to_string(v.chestSlotCount) + v.title;
+            for (const auto& it : v.chestItems) {
                 sig(it);
+                signature += std::to_string(it.customName.size()) + ":" + it.customName;
+            }
         }
         if (v.furnace >= 0)
             signature += "F" + std::to_string(v.furnace) + ":" +
@@ -488,11 +507,8 @@ namespace perlin::screen {
             this->signature = signature;
             std::string error;
             ui::SceneDoc chestDoc;
-            const bool useCustomLayout = !v.javaEdition && v.chestRows > 0 &&
-                                         (v.chestSlotCount == 27 || v.chestSlotCount == 54) &&
-                                         this->chestUi.HasCustomLayout();
-            this->jsonPanel = useCustomLayout &&
-                              this->chestUi.Build(v, this->chestScreen, guiW, guiH, chestDoc, this->panel);
+            this->jsonPanel =
+                useCustomLayout && this->chestUi.Build(v, jsonScreen, guiW, guiH, chestDoc, this->panel);
             if (useCustomLayout && !this->jsonPanel && this->chestUi.Problem() != this->chestProblem) {
                 this->chestProblem = this->chestUi.Problem();
                 if (!this->chestProblem.empty())
@@ -523,7 +539,7 @@ namespace perlin::screen {
         // every interaction for 150 ms (which also swallowed fast menu clicks).
         if (live && !v.javaEdition && this->chest && v.furnace < 0) {
             auto validSlot = [&](int addr) {
-                return (addr >= 0 && addr < 36) ||
+                return (addr >= 0 && addr < (this->jsonPanel ? ui::kInvAddrOffhand + 1 : 36)) ||
                        (addr >= ui::kInvAddrChest && addr - ui::kInvAddrChest < chestSlotCount);
             };
             auto hit = [&](float x, float y) {
@@ -568,6 +584,14 @@ namespace perlin::screen {
                     if (id == "close") {
                         this->closeClicked = true;
                         break;
+                    }
+                    if (this->jsonPanel && !isRight && this->chestUi.SelectTab(id))
+                        continue;
+                    if (this->jsonPanel && !isRight && id.starts_with("one:")) {
+                        const int source = ui::InventoryAddrFromId(id.substr(4));
+                        if (validSlot(source) && !host.dispatchSlotClick(source, false, false))
+                            live->Inventory().AutoPlaceOne(source);
+                        continue;
                     }
                     if (validSlot(addr)) {
                         // Pickup/quick-move is immediate; a held stack can
@@ -653,6 +677,7 @@ namespace perlin::screen {
                         if (index >= 0 && size_t(index) < choices.size())
                             live->javaScreens.MenuButton(v.java.window, index, choices[index].id);
                     }
+                } else if (this->jsonPanel && leftButton && this->chestUi.SelectTab(this->hoverId)) {
                 } else if (v.javaKind == ui::kJavaEnchanting && this->hoverId.size() == 3 &&
                            this->hoverId.starts_with("en")) {
                     live->javaScreens.Enchant(this->hoverId[2] - '0');
@@ -724,6 +749,7 @@ namespace perlin::screen {
     }
 
     void InventoryScreen::Open(TimePoint now) {
+        this->chestUi.ResetInteraction();
         host.screens.Open(*this);
         this->openedAt = now;
         this->picked = -1;

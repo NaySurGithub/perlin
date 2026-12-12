@@ -33,6 +33,7 @@ namespace perlin::ui::layout {
         const UiData& data;
         const UiServices& services;
         std::unordered_map<std::string, std::pair<int, int>> imageSizes;
+        std::unordered_map<std::string, int> radioIndices;
         struct NameScope {
             NameScope* parent = nullptr;
             const LNode* owner = nullptr;
