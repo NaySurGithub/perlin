@@ -17,10 +17,6 @@ namespace perlin {
     using inventory::SameRaw;
     using inventory::SameStack;
     namespace bedrock::actions {
-        int MaxStack(const std::string& full) {
-            return inventory::VanillaStackLimit(full);
-        }
-
         int ArmorSlotOf(const std::string& full) {
             CustomItemDef custom;
             if (ServerBlocks::Instance().Item(full, custom) && custom.armorSlot >= 0)
@@ -139,8 +135,9 @@ namespace perlin {
             LockedInSlot(destinationRaw) ||
             (!destinationInfo.Empty() && !SameStack(sourceRaw, destinationRaw)))
             return false;
-        n = inventory::TransferCount(n, sourceInfo.count, destinationInfo.count,
-                                     inventory::SlotCapacity(dst, MaxStack(sourceInfo.name)));
+        n = inventory::TransferCount(
+            n, sourceInfo.count, destinationInfo.count,
+            inventory::SlotCapacity(dst, inventory::VanillaStackLimit(sourceInfo.name)));
         if (n == 0)
             return false;
         ItemStackRequestActionsEntry a;
@@ -180,9 +177,9 @@ namespace perlin {
             session.InvRawLocked(b).count != session.InvInfoLocked(b).count ||
             LockedInSlot(session.InvRawLocked(a)) || LockedInSlot(session.InvRawLocked(b)) ||
             session.InvInfoLocked(a).count >
-                inventory::SlotCapacity(b, MaxStack(session.InvInfoLocked(a).name)) ||
+                inventory::SlotCapacity(b, inventory::VanillaStackLimit(session.InvInfoLocked(a).name)) ||
             session.InvInfoLocked(b).count >
-                inventory::SlotCapacity(a, MaxStack(session.InvInfoLocked(b).name)))
+                inventory::SlotCapacity(a, inventory::VanillaStackLimit(session.InvInfoLocked(b).name)))
             return false;
         ItemStackRequestActionsEntry act;
         act.typeId = ItemStackRequestActionsEntryTypeId::Swap;
@@ -198,7 +195,7 @@ namespace perlin {
         auto& sourceInfo = session.InvInfoLocked(src);
         if (sourceInfo.Empty())
             return false;
-        const int max = MaxStack(sourceInfo.name);
+        const int max = inventory::VanillaStackLimit(sourceInfo.name);
         bool moved = false;
         for (int pass = 0; pass < 2 && !sourceInfo.Empty(); pass++)
             for (const auto& [from, to] : ranges)

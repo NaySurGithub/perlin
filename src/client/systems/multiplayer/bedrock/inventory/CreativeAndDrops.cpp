@@ -62,7 +62,7 @@ namespace perlin {
                 return false;
             auto& dst = InvInfoLocked(addr);
             ItemStackInfo out = found->info;
-            out.count = MaxStack(out.name);
+            out.count = inventory::VanillaStackLimit(out.name);
             ItemV4 raw = rawIt->second;
             raw.count = static_cast<uint16_t>(out.count);
             if (!dst.Empty() && !SameStack(InvRawLocked(addr), raw))
@@ -95,12 +95,13 @@ namespace perlin {
             if (found == creative.items.end() || rawIt == inventoryState.creativeRaw.end())
                 return false;
             ItemStackInfo out = found->info;
-            out.count = mode == 1 ? 1 : MaxStack(out.name);
+            out.count = mode == 1 ? 1 : inventory::VanillaStackLimit(out.name);
             ItemV4 raw = rawIt->second;
             raw.count = static_cast<uint16_t>(out.count);
             auto& C = InvInfoLocked(kInvCursor);
             const ItemV4& cRaw = InvRawLocked(kInvCursor);
-            if (mode != 2 && !C.Empty() && (!SameStack(cRaw, raw) || C.count + out.count > MaxStack(C.name)))
+            if (mode != 2 && !C.Empty() &&
+                (!SameStack(cRaw, raw) || C.count + out.count > inventory::VanillaStackLimit(C.name)))
                 return false;
             InventoryMover mover{*this, r};
             ItemStackRequestActionsEntry craft;

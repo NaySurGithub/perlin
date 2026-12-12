@@ -16,29 +16,39 @@ namespace perlin {
     using namespace bedrock::actions;
     using inventory::SameRaw;
     using inventory::SameStack;
+    namespace {
+        bool ContainerSlotAvailable(const GameSession::InventoryView& view, int address) {
+            if (address >= inventory::kChest0) {
+                const bool open = view.chestOpen || view.furnaceKind >= 0;
+                return open && address - inventory::kChest0 < view.chestSlots;
+            }
+            if (address >= inventory::kHorse0)
+                return view.horseOpen && address - inventory::kHorse0 < 2 + view.horseChestSlots;
+            return true;
+        }
+    }
+
     void GameSession::BedrockInvClick(int addr, bool right) {
         if (addr < 0 || addr >= kInvTotal || addr == kInvCursor)
             return;
         InvEnqueue([this, addr, right](ItemStackRequest& r) {
-            if (addr >= kInvChest0 && (!(inventory.chestOpen || inventory.furnaceKind >= 0) ||
-                                       addr - kInvChest0 >= inventory.chestSlots))
-                return false;
-            if (addr >= kInvHorse0 && addr < kInvChest0 &&
-                (!inventory.horseOpen || addr - kInvHorse0 >= 2 + inventory.horseChestSlots))
+            if (!ContainerSlotAvailable(inventory, addr))
                 return false;
             InventoryMover mover{*this, r};
-            auto& S = InvInfoLocked(addr);
-            auto& C = InvInfoLocked(kInvCursor);
-            const ItemV4& sRaw = InvRawLocked(addr);
-            const ItemV4& cRaw = InvRawLocked(kInvCursor);
+            auto& slotItem = InvInfoLocked(addr);
+            auto& cursor = InvInfoLocked(kInvCursor);
+            const ItemV4& slotRaw = InvRawLocked(addr);
+            const ItemV4& cursorRaw = InvRawLocked(kInvCursor);
             if (addr == kInvOutput) {
-                if (S.Empty() || inventoryState.craftedRecipe < 0 ||
+                if (slotItem.Empty() || inventoryState.craftedRecipe < 0 ||
                     inventoryState.craftedRecipe >= static_cast<int>(inventoryState.recipes.size()))
                     return false;
-                if (!C.Empty() && (!SameStack(cRaw, sRaw) || C.count + S.count > MaxStack(C.name)))
+                if (!cursor.Empty() &&
+                    (!SameStack(cursorRaw, slotRaw) ||
+                     cursor.count + slotItem.count > inventory::VanillaStackLimit(cursor.name)))
                     return false;
-                const ItemStackInfo outInfo = S;
-                const ItemV4 outRaw = sRaw;
+                const ItemStackInfo outInfo = slotItem;
+                const ItemV4 outRaw = slotRaw;
                 mover.CraftPrelude(
                     outInfo, outRaw,
                     inventoryState.recipes[static_cast<size_t>(inventoryState.craftedRecipe)].netId,
@@ -51,30 +61,31 @@ namespace perlin {
                 InvRecomputeOutputLocked();
                 return moved;
             }
-            const bool cEmpty = C.Empty(), sEmpty = S.Empty();
-            if (inventory.furnaceKind >= 0 && addr == kInvChest0 + 2 && !cEmpty &&
-                (sEmpty || !SameStack(sRaw, cRaw)))
+            const bool cursorEmpty = cursor.Empty(), slotEmpty = slotItem.Empty();
+            if (inventory.furnaceKind >= 0 && addr == kInvChest0 + 2 && !cursorEmpty &&
+                (slotEmpty || !SameStack(slotRaw, cursorRaw)))
                 return false;
-            if (!cEmpty) {
-                if (addr >= kInvArmor0 && addr < kInvOffhand && ArmorSlotOf(C.name) != addr - kInvArmor0)
+            if (!cursorEmpty) {
+                if (addr >= kInvArmor0 && addr < kInvOffhand && ArmorSlotOf(cursor.name) != addr - kInvArmor0)
                     return false;
-                if (addr == kInvOffhand && !OffhandAllowed(C.name))
+                if (addr == kInvOffhand && !OffhandAllowed(cursor.name))
                     return false;
-                if (addr == kInvHorse0 && !C.name.contains("saddle"))
+                if (addr == kInvHorse0 && !cursor.name.contains("saddle"))
                     return false;
-                if (addr == kInvHorse0 + 1 && !C.name.contains("horse_armor") && !C.name.contains("carpet"))
+                if (addr == kInvHorse0 + 1 && !cursor.name.contains("horse_armor") &&
+                    !cursor.name.contains("carpet"))
                     return false;
             }
-            const int max = cEmpty ? 64 : MaxStack(C.name);
+            const int max = cursorEmpty ? 64 : inventory::VanillaStackLimit(cursor.name);
             if (!right) {
-                if (cEmpty) {
-                    if (sEmpty)
+                if (cursorEmpty) {
+                    if (slotEmpty)
                         return false;
-                    mover.Move(addr, kInvCursor, S.count);
-                } else if (sEmpty) {
-                    mover.Move(kInvCursor, addr, C.count);
-                } else if (SameStack(sRaw, cRaw)) {
-                    const int n = std::min(C.count, max - S.count);
+                    mover.Move(addr, kInvCursor, slotItem.count);
+                } else if (slotEmpty) {
+                    mover.Move(kInvCursor, addr, cursor.count);
+                } else if (SameStack(slotRaw, cursorRaw)) {
+                    const int n = std::min(cursor.count, max - slotItem.count);
                     if (n <= 0)
                         return false;
                     mover.Move(kInvCursor, addr, n);
@@ -82,14 +93,14 @@ namespace perlin {
                     mover.Swap(kInvCursor, addr);
                 }
             } else {
-                if (cEmpty) {
-                    if (sEmpty)
+                if (cursorEmpty) {
+                    if (slotEmpty)
                         return false;
-                    mover.Move(addr, kInvCursor, (S.count + 1) / 2);
-                } else if (sEmpty) {
+                    mover.Move(addr, kInvCursor, (slotItem.count + 1) / 2);
+                } else if (slotEmpty) {
                     mover.Move(kInvCursor, addr, 1);
-                } else if (SameStack(sRaw, cRaw)) {
-                    if (S.count >= max)
+                } else if (SameStack(slotRaw, cursorRaw)) {
+                    if (slotItem.count >= max)
                         return false;
                     mover.Move(kInvCursor, addr, 1);
                 } else {
@@ -106,15 +117,11 @@ namespace perlin {
         if (addr < 0 || addr >= kInvTotal || addr == kInvCursor)
             return;
         InvEnqueue([this, addr](ItemStackRequest& r) {
-            if (addr >= kInvChest0 && (!(inventory.chestOpen || inventory.furnaceKind >= 0) ||
-                                       addr - kInvChest0 >= inventory.chestSlots))
-                return false;
-            if (addr >= kInvHorse0 && addr < kInvChest0 &&
-                (!inventory.horseOpen || addr - kInvHorse0 >= 2 + inventory.horseChestSlots))
+            if (!ContainerSlotAvailable(inventory, addr))
                 return false;
             InventoryMover mover{*this, r};
-            auto& S = InvInfoLocked(addr);
-            if (S.Empty())
+            auto& slotItem = InvInfoLocked(addr);
+            if (slotItem.Empty())
                 return false;
             const std::vector<std::pair<int, int>> mainThenHotbar = {{9, 35}, {0, 8}};
             bool ok = false;
@@ -122,7 +129,7 @@ namespace perlin {
                 if (inventoryState.craftedRecipe < 0 ||
                     inventoryState.craftedRecipe >= static_cast<int>(inventoryState.recipes.size()))
                     return false;
-                ItemStackInfo outInfo = S;
+                ItemStackInfo outInfo = slotItem;
                 ItemV4 outRaw = InvRawLocked(addr);
                 int room = 0;
                 for (int d = 0; d < 36; ++d) {
@@ -130,7 +137,7 @@ namespace perlin {
                     const auto& raw = InvRawLocked(d);
                     if (raw.count == dst.count && dst.Empty() == (raw.networkId == 0) && !LockedInSlot(raw) &&
                         (dst.Empty() || SameStack(raw, outRaw)))
-                        room += std::max(0, MaxStack(outInfo.name) - dst.count);
+                        room += std::max(0, inventory::VanillaStackLimit(outInfo.name) - dst.count);
                 }
                 // Perlite accepts up to 64 recipe executions in one request. A
                 // normal crafting-grid stack also holds at most 64 ingredients.
@@ -166,7 +173,8 @@ namespace perlin {
             if (addr >= kInvChest0) {
                 ok = mover.QuickMove(addr, {{0, 8}, {9, 35}});
             } else if (addr < 36 && inventory.furnaceKind >= 0) {
-                const std::string n = S.name.starts_with("minecraft:") ? S.name.substr(10) : S.name;
+                const std::string n =
+                    slotItem.name.starts_with("minecraft:") ? slotItem.name.substr(10) : slotItem.name;
                 const bool fuel = n == "coal" || n == "charcoal" || n == "coal_block" || n == "lava_bucket" ||
                                   n == "blaze_rod" || n == "stick" || n.ends_with("_planks") ||
                                   n.contains("_log") || n == "dried_kelp_block" || n == "bamboo";
@@ -177,15 +185,15 @@ namespace perlin {
             } else if (addr >= kInvHorse0) {
                 ok = mover.QuickMove(addr, mainThenHotbar);
             } else if (addr < 36 && inventory.horseOpen &&
-                       ((S.name.contains("saddle") && inventory.horse[0].Empty()) ||
-                        ((S.name.contains("horse_armor") || S.name.contains("carpet")) &&
+                       ((slotItem.name.contains("saddle") && inventory.horse[0].Empty()) ||
+                        ((slotItem.name.contains("horse_armor") || slotItem.name.contains("carpet")) &&
                          inventory.horse[1].Empty()))) {
-                const int target = S.name.contains("saddle") ? kInvHorse0 : kInvHorse0 + 1;
+                const int target = slotItem.name.contains("saddle") ? kInvHorse0 : kInvHorse0 + 1;
                 ok = mover.QuickMove(addr, {{target, target}});
             } else if (addr < 36 && inventory.horseOpen && inventory.horseChestSlots > 0) {
                 ok = mover.QuickMove(addr, {{kInvHorse0 + 2, kInvHorse0 + 1 + inventory.horseChestSlots}});
             } else if (addr < 36) {
-                const int slot = ArmorSlotOf(S.name);
+                const int slot = ArmorSlotOf(slotItem.name);
                 if (slot >= 0 && InvInfoLocked(kInvArmor0 + slot).Empty())
                     ok = mover.QuickMove(addr, {{kInvArmor0 + slot, kInvArmor0 + slot}});
                 if (!ok)
@@ -204,15 +212,11 @@ namespace perlin {
         if (addr < 0 || addr >= kInvTotal || addr == kInvCursor || hotbar < 0 || hotbar > 8 || addr == hotbar)
             return;
         InvEnqueue([this, addr, hotbar](ItemStackRequest& r) {
-            if (addr >= kInvChest0 && (!(inventory.chestOpen || inventory.furnaceKind >= 0) ||
-                                       addr - kInvChest0 >= inventory.chestSlots))
-                return false;
-            if (addr >= kInvHorse0 && addr < kInvChest0 &&
-                (!inventory.horseOpen || addr - kInvHorse0 >= 2 + inventory.horseChestSlots))
+            if (!ContainerSlotAvailable(inventory, addr))
                 return false;
             InventoryMover mover{*this, r};
-            const ItemStackInfo A = InvInfoLocked(addr), H = InvInfoLocked(hotbar);
-            const bool addrEmpty = A.Empty(), hotbarEmpty = H.Empty();
+            const ItemStackInfo addressItem = InvInfoLocked(addr), hotbarItem = InvInfoLocked(hotbar);
+            const bool addrEmpty = addressItem.Empty(), hotbarEmpty = hotbarItem.Empty();
             if (addrEmpty && hotbarEmpty)
                 return false;
             if (addr == kInvOutput) {
@@ -220,9 +224,10 @@ namespace perlin {
                     inventoryState.craftedRecipe >= static_cast<int>(inventoryState.recipes.size()))
                     return false;
                 if ((!hotbarEmpty && !SameStack(InvRawLocked(hotbar), InvRawLocked(kInvOutput))) ||
-                    H.count + A.count > MaxStack(A.name) || LockedInSlot(InvRawLocked(hotbar)))
+                    hotbarItem.count + addressItem.count > inventory::VanillaStackLimit(addressItem.name) ||
+                    LockedInSlot(InvRawLocked(hotbar)))
                     return false;
-                const ItemStackInfo outInfo = A;
+                const ItemStackInfo outInfo = addressItem;
                 ItemV4 outRaw = InvRawLocked(addr);
                 mover.CraftPrelude(
                     outInfo, outRaw,
@@ -253,12 +258,12 @@ namespace perlin {
                     return false;
                 return true;
             };
-            if (!fits(H))
+            if (!fits(hotbarItem))
                 return false;
             if (hotbarEmpty)
-                mover.Move(addr, hotbar, A.count);
+                mover.Move(addr, hotbar, addressItem.count);
             else if (addrEmpty)
-                mover.Move(hotbar, addr, H.count);
+                mover.Move(hotbar, addr, hotbarItem.count);
             else
                 mover.Swap(hotbar, addr);
             if (IsCraftAddr(addr))
@@ -271,21 +276,17 @@ namespace perlin {
         if (addr < 0 || addr >= kInvTotal || addr == kInvOffhand || addr == kInvCursor || addr == kInvOutput)
             return;
         InvEnqueue([this, addr](ItemStackRequest& r) {
-            if (addr >= kInvChest0 && (!(inventory.chestOpen || inventory.furnaceKind >= 0) ||
-                                       addr - kInvChest0 >= inventory.chestSlots))
-                return false;
-            if (addr >= kInvHorse0 && addr < kInvChest0 &&
-                (!inventory.horseOpen || addr - kInvHorse0 >= 2 + inventory.horseChestSlots))
+            if (!ContainerSlotAvailable(inventory, addr))
                 return false;
             InventoryMover mover{*this, r};
-            const auto& S = InvInfoLocked(addr);
-            const auto& O = InvInfoLocked(kInvOffhand);
-            if (S.Empty() && O.Empty())
+            const auto& slotItem = InvInfoLocked(addr);
+            const auto& offhandItem = InvInfoLocked(kInvOffhand);
+            if (slotItem.Empty() && offhandItem.Empty())
                 return false;
-            if (!S.Empty() && !OffhandAllowed(S.name))
+            if (!slotItem.Empty() && !OffhandAllowed(slotItem.name))
                 return false;
-            if (!O.Empty() && addr >= kInvArmor0 && addr < kInvOffhand &&
-                ArmorSlotOf(O.name) != addr - kInvArmor0)
+            if (!offhandItem.Empty() && addr >= kInvArmor0 && addr < kInvOffhand &&
+                ArmorSlotOf(offhandItem.name) != addr - kInvArmor0)
                 return false;
             mover.Swap(addr, kInvOffhand);
             if (IsCraftAddr(addr))
@@ -318,22 +319,22 @@ namespace perlin {
             return;
         InvEnqueue([this, slots, mode](ItemStackRequest& r) {
             InventoryMover mover{*this, r};
-            auto& C = InvInfoLocked(kInvCursor);
-            if (C.Empty())
+            auto& cursor = InvInfoLocked(kInvCursor);
+            if (cursor.Empty())
                 return false;
-            const ItemV4 cRaw = InvRawLocked(kInvCursor);
-            const int max = MaxStack(C.name);
+            const ItemV4 cursorRaw = InvRawLocked(kInvCursor);
+            const int max = inventory::VanillaStackLimit(cursor.name);
             std::vector<int> valid;
             for (int a : slots) {
                 if (a < 0 || (a >= kInvSlots && a < kInvChest0) || a >= kInvTotal || a == kInvCursor ||
                     a == kInvOutput)
                     continue;
-                if (a >= kInvArmor0 && a < kInvOffhand && ArmorSlotOf(C.name) != a - kInvArmor0)
+                if (a >= kInvArmor0 && a < kInvOffhand && ArmorSlotOf(cursor.name) != a - kInvArmor0)
                     continue;
-                if (a == kInvOffhand && !OffhandAllowed(C.name))
+                if (a == kInvOffhand && !OffhandAllowed(cursor.name))
                     continue;
-                const ItemStackInfo& S = InvInfoLocked(a);
-                if (!S.Empty() && !SameStack(InvRawLocked(a), cRaw))
+                const ItemStackInfo& slotItem = InvInfoLocked(a);
+                if (!slotItem.Empty() && !SameStack(InvRawLocked(a), cursorRaw))
                     continue;
                 if (a >= kInvChest0 && (!(inventory.chestOpen || inventory.furnaceKind >= 0) ||
                                         a - kInvChest0 >= inventory.chestSlots ||
@@ -344,7 +345,7 @@ namespace perlin {
             }
             if (valid.empty())
                 return false;
-            const int total = C.count;
+            const int total = cursor.count;
             const int each = mode == 1 ? 1 : std::max(1, total / static_cast<int>(valid.size()));
             for (int a : valid) {
                 if (InvInfoLocked(kInvCursor).Empty())
