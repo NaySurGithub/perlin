@@ -37,10 +37,8 @@ namespace perlin {
         }
     }
 
-    bool GameSession::SendUseItemOnBlock(int bx, int by, int bz, int face, const float click[3],
+bool GameSession::BedrockSendUseItemOnBlock(int bx, int by, int bz, int face, const float click[3],
                                          const float eye[3], int use, const int dest[3], bool repeat) {
-        if (IsJava())
-            return SendJavaPlace(bx, by, bz, face, click);
         if (face < 0 || face > 5)
             return false;
         InventoryTransactionPacket p;
@@ -170,11 +168,7 @@ namespace perlin {
         return true;
     }
 
-    bool GameSession::SendUseItemInAir(const float eye[3], bool held) {
-        if (IsJava()) {
-            const float click[3] = {0, 0, 0};
-            return SendJavaPlace(-1, -1, -1, 255, click);
-        }
+bool GameSession::BedrockSendUseItemInAir(const float eye[3], bool held) {
         if (OpenHeldBook())
             return true;
         const net::context::ScopedSettings codecScope(PacketCodecSettings());
@@ -343,9 +337,7 @@ namespace perlin {
         return true;
     }
 
-    bool GameSession::SendReleaseItem(const float eye[3]) {
-        if (IsJava())
-            return SendJavaReleaseItem();
+bool GameSession::BedrockSendReleaseItem(const float eye[3]) {
         InventoryTransactionPacket p;
         p.transaction.transactionType = TransactionTransactionType::ItemRelease;
         TransactionTransactionDataCase2 r;
@@ -367,9 +359,7 @@ namespace perlin {
         return Send(p);
     }
 
-    bool GameSession::SendAttackEntity(uint64_t targetRuntimeId, const float eye[3], const float click[3]) {
-        if (IsJava())
-            return SendJavaAttack(targetRuntimeId);
+bool GameSession::BedrockSendAttackEntity(uint64_t targetRuntimeId, const float eye[3], const float click[3]) {
         InventoryTransactionPacket p;
         p.transaction.transactionType = TransactionTransactionType::ItemUseOnEntity;
         TransactionTransactionDataCase1 a;
@@ -387,21 +377,7 @@ namespace perlin {
         return Send(p);
     }
 
-    bool GameSession::SendInteractEntity(uint64_t targetRuntimeId, const float eye[3], const float click[3]) {
-        if (IsJava()) {
-            // Minecraft.rightClickMouse: INTERACT_AT with the hit offset; a non-marker armor
-            // stand accepts it on the client, any other entity is then sent INTERACT.
-            entity::Entity target;
-            if (!entities.Find(targetRuntimeId, target))
-                return false;
-            if (!SendJavaInteractAt(targetRuntimeId, static_cast<float>(click[0] - target.pos.x),
-                                    static_cast<float>(click[1] - target.pos.y),
-                                    static_cast<float>(click[2] - target.pos.z)))
-                return false;
-            if (target.type == "minecraft:armor_stand" && target.boxWidth > 0.f)
-                return true;
-            return SendJavaInteract(targetRuntimeId);
-        }
+bool GameSession::BedrockSendInteractEntity(uint64_t targetRuntimeId, const float eye[3], const float click[3]) {
         InventoryTransactionPacket p;
         p.transaction.transactionType = TransactionTransactionType::ItemUseOnEntity;
         TransactionTransactionDataCase1 a;
@@ -420,9 +396,7 @@ namespace perlin {
         return Send(p);
     }
 
-    bool GameSession::SendLeaveVehicle() {
-        if (IsJava())
-            return false; // Java riders dismount with the sneak flag of C0C.
+bool GameSession::BedrockSendLeaveVehicle() {
         const int64_t uid = ridingUid.load();
         if (uid == 0)
             return false;
@@ -437,9 +411,7 @@ namespace perlin {
         return Send(p);
     }
 
-    bool GameSession::SendPickBlock(int bx, int by, int bz) {
-        if (IsJava())
-            return JavaPickBlock(bx, by, bz);
+bool GameSession::BedrockSendPickBlock(int bx, int by, int bz) {
         BlockPickRequestPacket p;
         p.x = bx;
         p.y = by;
@@ -452,21 +424,14 @@ namespace perlin {
         return Send(p);
     }
 
-    bool GameSession::SendCreditsFinished() {
-        if (IsJava()) {
-            java::Writer p;
-            p.Var(0);
-            return SendJava(0x16, p);
-        } // GuiWinGame: PERFORM_RESPAWN
+bool GameSession::BedrockSendCreditsFinished() {
         ShowCreditsPacket p;
         p.runtimeEntityId = runtimeId;
         p.status = 1;
         return Send(p);
     }
 
-    bool GameSession::SendPickEntity(uint64_t runtimeId) {
-        if (IsJava())
-            return JavaPickEntity(runtimeId);
+bool GameSession::BedrockSendPickEntity(uint64_t runtimeId) {
         EntityPickRequestPacket p;
         p.runtimeEntityId = runtimeId;
         p.withData = false;
@@ -477,16 +442,7 @@ namespace perlin {
         return Send(p);
     }
 
-    bool GameSession::SendDropSelected(int count) {
-        if (IsJava()) {
-            if (count < 0)
-                return false;
-            java::Writer p;
-            p.U8(count == 0 || count > 1 ? 3 : 4);
-            p.Position(0, 0, 0);
-            p.U8(0);
-            return SendJava(0x07, p);
-        }
+bool GameSession::BedrockSendDropSelected(int count) {
         int slot;
         {
             std::lock_guard lock(statusMutex);
@@ -768,9 +724,7 @@ namespace perlin {
         Send(stop);
     }
 
-    bool GameSession::OpenInventory() {
-        if (IsJava())
-            return OpenJavaInventory();
+bool GameSession::BedrockOpenInventory() {
         InteractPacket p;
         p.actionId = InteractPacketActionId::OpenInventory;
         p.targetEntityId = runtimeId;
@@ -780,17 +734,7 @@ namespace perlin {
         return Send(p);
     }
 
-    bool GameSession::OpenMountInventory() {
-        // EntityPlayerSP.sendHorseInventory: C0B OPEN_INVENTORY while riding a horse.
-        if (IsJava()) {
-            if (!JavaRidingHorse())
-                return false;
-            java::Writer p;
-            p.Var(static_cast<uint32_t>(runtimeId));
-            p.Var(6);
-            p.Var(0);
-            return SendJava(0x0b, p);
-        }
+bool GameSession::BedrockOpenMountInventory() {
         const int64_t uid = ridingUid.load();
         entity::Entity mount;
         if (uid == 0 || !entities.FindUnique(uid, mount))
@@ -803,9 +747,7 @@ namespace perlin {
         return Send(p);
     }
 
-    bool GameSession::CloseInventory() {
-        if (IsJava())
-            return CloseJavaInventory();
+bool GameSession::BedrockCloseInventory() {
         InvReturnCursor();
         {
             std::lock_guard lock(statusMutex);
@@ -878,11 +820,7 @@ namespace perlin {
         return Send(p);
     }
 
-    bool GameSession::TakeServerClosedInventory() {
-        if (IsJava()) {
-            std::lock_guard lock(statusMutex);
-            return std::exchange(javaPlay.serverClosed, false);
-        }
+bool GameSession::BedrockTakeServerClosedInventory() {
         std::lock_guard lock(statusMutex);
         if (!serverClosedInventory || !inventoryOpen || inventoryWindowType != serverCloseWindowType)
             return false;
