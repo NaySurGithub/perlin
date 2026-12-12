@@ -1,4 +1,5 @@
 #pragma once
+
 #include "client/systems/multiplayer/session/InventoryState.hpp"
 #include "client/systems/multiplayer/session/LocalPlayerState.hpp"
 #include "client/systems/multiplayer/session/MovementState.hpp"
@@ -45,6 +46,7 @@
 
 #include "client/systems/model/BlockEntities.hpp"
 #include "client/systems/camera/CameraEffects.hpp"
+
 #include <array>
 #include <utility>
 #include <deque>
@@ -204,6 +206,7 @@ namespace perlin {
             }
             return Transmit(P::kId, body, true);
         }
+
         template <class P> bool SendUnreliable(const P& packet) {
             const net::context::ScopedSettings codecScope(PacketCodecSettings());
             std::vector<uint8_t> body;
@@ -217,6 +220,7 @@ namespace perlin {
         template <class P, class Fn> void On(Fn&& fn) {
             dispatcher.On<P>(std::forward<Fn>(fn));
         }
+
         template <class P, class Fn> void OnPartial(Fn&& fn) {
             dispatcher.OnPartial<P>(std::forward<Fn>(fn));
         }
@@ -629,8 +633,232 @@ namespace perlin {
         static const char* PacketName(uint32_t id);
 
     private:
-        bool SendJavaUse(const std::optional<java::session::BlockHit>& hit, bool offhand);
+        bool CanUpdate() const;
+        bool ConnectWithRetry(const std::string& host, uint16_t port, bool transfer);
+        bool ConnectImpl(const std::string& host, uint16_t port, const nethernet::JoinPreference& preference);
+        bool FinishAuthentication();
+        void BeginTransfer();
+        void ResetForTransfer();
+        bool IsTransferWorker() const;
+        void UpdateBedrock();
+        void SetDisconnectInfo(int reason, const std::string& message, bool lost);
+        void SetOutdated(int who);
+        java::Connection* JavaTransport() const;
+        void JavaApplyGameType(int type);
+        bool ConnectJava(const std::string& host, uint16_t port);
+
+        bool SendRequestNetworkSettings();
+        bool SendLogin();
+        bool SendResourcePackResponse(proto::ResourcePackClientResponsePacketResponseStatus status);
+        bool SendRequestChunkRadius();
+        bool SendClientCacheStatus();
+        bool SendSetLocalPlayerAsInitialized();
+        void FinishLoadingIfReady();
+        net::context::Settings PacketCodecSettings() const;
+        bool Transmit(uint32_t packetId, const std::vector<uint8_t>& body, bool reliable);
+        void HandleBatch(PreparedBatch batch);
+        bool NextBatch(PreparedBatch& batch);
+        void StartBatchPipeline();
+        void StopBatchPipeline();
+        void OnGamePacket(uint32_t id, const std::vector<uint8_t>& body, bool injected = false);
+
+        void RegisterPacketHandlers();
+        void RegisterSessionHandlers();
+        void RegisterWorldStateHandlers();
+        void RegisterLevelHandlers();
+        void RegisterLocalPlayerHandlers();
+        void RegisterEntityLifecycleHandlers();
+        void RegisterEntityStateHandlers();
+        void RegisterPlayerRuleHandlers();
+        void RegisterServerUiHandlers();
+        void RegisterWorldExtraHandlers();
+        void RegisterProtocolExtras();
+        void RegisterIgnoredHandlers();
+        void RegisterPlayerStateHandlers();
+        void RegisterInventoryHandlers();
+        void RegisterContainerHandlers();
+        void RegisterEquipmentHandlers();
+        void RegisterHudHandlers();
+
+        struct PropertyDef {
+            std::string name;
+            int type = 0;
+            std::vector<std::string> values;
+        };
+        void ParsePropertySchema(const std::vector<uint8_t>& nbt);
+        void ApplyEntityProperties(uint64_t rid, const std::string& type,
+                                   const proto::EntityProperties& props);
+        void RecordLocalActor(uint64_t id, bool removed, const entity::LocalActor& actor = {});
+
+        void ResetWorldForDimension();
+        void DropFormsForWorldChange();
+        void FinishDimensionChange();
+        void ResetPlayerState();
+        void ResetLocalPlayer();
+        void ResetSessionItemsLocked();
+        void ResetActiveEffectsLocked();
+        void ResetCreativeCatalogLocked();
+        void ResetMovementProtocolState();
+        void QueueTeleportAcknowledgment();
+        proto::Vec3F HeadPos(const float fallback[3]) const;
+        void QueueServerMotion(ServerMotion motion);
+        void ApplyMovementAttribute(const proto::PlayerAttributesEntry& entry);
+        void NoteHurt();
+        void NoteKnockback(float vx, float vz);
+
+        using PredictedPlace = session::BlockChanges::PredictedPlace;
+        using CrackState = session::BlockChanges::CrackState;
+        using BrokenSupport = session::BlockChanges::BrokenSupport;
+        bool PredictPlaceState(int x, int y, int z, int32_t runtimeId, bool resolved);
+        void ConfirmPlace(int x, int y, int z, int32_t runtimeId);
+        void ExpirePredictions();
+        void NoteUnknownBlock(int32_t networkId);
+
         using ChunkLoadContext = bedrock::ChunkPipeline::ChunkLoadContext;
+        using DeferredChunkChanges = bedrock::ChunkPipeline::DeferredChunkChanges;
+        using PreparedSubChunk = bedrock::ChunkPipeline::PreparedSubChunk;
+        using ChunkPacket = bedrock::ChunkPipeline::ChunkPacket;
+        using NearestQueue = bedrock::ChunkPipeline::NearestQueue;
+        using ColumnInfo = bedrock::ChunkPipeline::ColumnInfo;
+        using BlobWait = bedrock::ChunkPipeline::BlobWait;
+        using SubChunkBody = bedrock::ChunkPipeline::SubChunkBody;
+        void ParseBlockEntities(const uint8_t* data, size_t size, bool scan,
+                                const ChunkLoadContext* context = nullptr);
+        void HandleLevelChunk(const proto::LevelChunkPacket& packet,
+                              std::optional<ChunkLoadContext> resumed = std::nullopt);
+        void HandleSubChunk(const proto::SubchunkPacket& packet);
+        void QueueSubChunkRequests(int dim, int cx, int cz, int firstSubY, int count, bool distant = false);
+        void UpdateColumnLod();
+        void FillUnstreamedColumns();
+        bool PrepareSubChunk(int cx, int cz, int absSubY, const SubChunkData& sc, PreparedSubChunk& prepared);
+        bool ChunkContextCurrent(const ChunkLoadContext& context, bool requireSlot) const;
+        bool ChunkInputCurrent() const;
+        void RecordChunkCellUpdate(int x, int y, int z, unsigned layer, uint16_t value);
+        void RecordChunkBlockEntityUpdate(int x, int y, int z);
+        std::shared_ptr<DeferredChunkChanges> ActiveChunkChanges(int x, int y, int z);
+        void ApplyPendingChunkChanges(const ChunkLoadContext& context, PreparedSubChunk& prepared) const;
+        bool HasNewerChunkBlockEntity(const ChunkLoadContext& context, int x, int y, int z) const;
+        void ApplyBiomeColumn(int cx, int cz, const std::vector<uint8_t>& payload);
+
+        void ChunkWorkerMain();
+        void StartChunkWorker();
+        void StopChunkWorker();
+        void ResetChunkTracking();
+        void ForgetColumnRequestsIf(const std::function<bool(const ChunkPos&)>& discard,
+                                    bool forgetLoadOrder = true);
+        void CompleteRequest(const std::tuple<int, int, int, int>& key, bool retry);
+        void DropSlot(const std::tuple<int, int, int, int>& key, std::vector<std::pair<int, int>>& completed);
+        void FinishColumns(const std::vector<std::pair<int, int>>& columns);
+        void LogChunkStats();
+        bool LoadBlobs(BlobWait& wait, std::vector<uint64_t>& missing, std::vector<uint64_t>& have);
+        void SendBlobStatus(const std::vector<uint64_t>& missing, const std::vector<uint64_t>& have);
+        void HandleCachedColumn(const proto::LevelChunkPacket& packet, const ChunkLoadContext& context);
+        void HandleCacheMiss(const proto::ClientCacheMissResponsePacket& packet);
+        std::vector<uint8_t> JoinBlobs(BlobWait& wait);
+        void DecodeSubChunkBodies(const std::vector<SubChunkBody>& bodies);
+        void RetryBlobWaits();
+
+        using OpenBookState = session::ServerUiState::OpenBookState;
+        using Objective = session::ServerUiState::Objective;
+        using ScoreKey = session::ServerUiState::ScoreKey;
+        using ScoreValue = session::ServerUiState::ScoreValue;
+        void QueueSignEditor(int x, int y, int z, bool front);
+        void PushChat(const std::string& line);
+        void PushRichChat(java::RichChat line);
+        void PushSound(SoundRequest request);
+        void PushParticle(ParticleEvent event);
+
+        using ActiveEffect = session::LocalPlayerState::ActiveEffect;
+        using PendingWindow = session::InventoryState::PendingWindow;
+        using RecipeIngredientInfo = session::InventoryState::RecipeIngredientInfo;
+        using RecipeInfo = session::InventoryState::RecipeInfo;
+        using InvSnapshot = session::InventoryState::InvSnapshot;
+        struct InventoryMover;
+        void StackAddress(proto::StackRequestSlotInfo& slot, int address, const proto::ItemV4& raw);
+        ItemStackInfo ConvertItemStack(const proto::ItemV4& raw);
+        void StoreInventoryItems(proto::WindowIDVarint window,
+                                 const std::optional<proto::FullContainerName>& container, int firstSlot,
+                                 const std::vector<proto::ItemV4>& items, bool whole);
+        bool RecipeBookUsesUnlocks() const;
+        bool RecipeOutputUnlockedLocked(const RecipeInfo& recipe) const;
+        InvSnapshot CaptureInventoryLocked() const;
+        void RecordInventoryPredictionLocked(InvSnapshot& snapshot);
+        void RollbackInventoryLocked(const InvSnapshot& snapshot);
+        void ForgetInventoryRequestsLocked(bool rollback);
+        bool BuildLegacyInventoryLocked(const InvSnapshot& before, proto::InventoryTransactionPacket& packet);
+        int WearableSwapSlotLocked(int heldAddress, bool creative);
+        void InvRecomputeOutputLocked();
+        ItemStackInfo& InvInfoLocked(int addr);
+        proto::ItemV4& InvRawLocked(int addr);
+        void InvEnqueue(std::function<bool(proto::ItemStackRequest&)> op);
+        bool SendCloseNow();
+        void ResetContainerStateLocked();
+        bool SendDropRequest(int slot, int count);
+        bool ItemOnCooldownLocked(const proto::ItemV4& item,
+                                  std::optional<itemcooldown::Type> action = std::nullopt) const;
+
+        using JavaLocalForm = java::PlayState::JavaLocalForm;
+        using JavaPackJob = java::PlayState::JavaPackJob;
+        using JavaClickRequest = java::PlayState::JavaClickRequest;
+        using JavaSkinRequest = java::PlayState::JavaSkinRequest;
+        using JavaSkinJob = java::PlayState::JavaSkinJob;
+        void ResetJavaAttributesLocked();
+        void ResetJavaConnection();
+        bool JavaWindowPacket(uint32_t id, java::Reader& in);
+        void ResetJavaPlayExtras(bool newConnection);
+        void SetJavaSleeping(uint64_t id, bool asleep);
+        void JavaSendClientSettings();
+        void UpdateJava();
+        void ApplyJavaMetadata(uint64_t eid, const std::vector<java::Metadata>& metadata);
+        void QueueJavaSkin(const std::string& uuid, const java::Textures& textures);
+        void PublishJavaSkin(const std::string& uuid, const std::shared_ptr<const entity::SkinData>& skin);
+        void PumpJavaSkins();
+        bool HandleJavaPacket(uint32_t id, java::Reader& packet);
+        bool DecodeJavaPacket(uint32_t id, java::Reader& packet);
+        bool DecodeJavaPlayerPacket(uint32_t id, java::Reader& in);
+        bool DecodeJavaEntitiesPacket(uint32_t id, java::Reader& in);
+        bool DecodeJavaWorldPacket(uint32_t id, java::Reader& in);
+        bool DecodeJavaInterfacePacket(uint32_t id, java::Reader& in);
+        bool DecodeJava1122Packet(uint32_t id, java::Reader& packet);
+        bool JavaColumn(java::Reader& in, int x, int z, uint16_t mask, bool sky, bool full,
+                        const java::v1122::Column* modern = nullptr);
+        bool JavaColumn1122(java::Reader& in);
+        bool ReadJavaEntityMetadata(java::Reader& in, uint64_t eid, std::string_view type, bool player,
+                                    bool living, std::vector<java::Metadata>& out);
+        uint16_t JavaBlock(uint16_t state);
+        void RefreshJavaAppearance(int x, int y, int z, JavaBlockSnapshotReader& reader);
+        void RefreshJavaColumnBorder(int x, int z);
+        void SetJavaWorldBlock(int x, int y, int z, uint16_t state);
+
+        void JavaWindowOpenedLocked();
+        void JavaWindowChangedLocked(bool serverResult = false);
+        void SendJavaAnvilNameLocked();
+        std::string JavaDisplayName(const java::Slot& s) const;
+        std::string JavaItemViewName(const java::Slot& s) const;
+        bool JavaCustomPayload(const std::string& channel, java::Reader& in);
+        const std::vector<java::Slot>& JavaCreativeStacks(int tab);
+        java::Slot JavaCatalogSlot(int index);
+        void JavaCreativeSyncLocked();
+        bool SendJavaCreativeSlotRaw(int slot, const java::Slot& item);
+        void JavaCreativeDropLocked(const java::Slot& stack);
+        uint32_t PushJavaFormLocked(JavaLocalForm form, const std::string& json);
+        void JavaShowCommandBlock(java::CommandBlockEdit edit);
+        void JavaSpectatorPlayers(const std::vector<std::string>& names);
+        void JavaSpectatorTeams();
+        void JavaResourcePack(const std::string& url, const std::string& hash);
+        void JavaDownloadPack(const std::string& url, const std::string& hash);
+        bool JavaLocalFormResponse(uint32_t id, const std::string* data);
+        ItemStackInfo JavaItemView(const java::Slot& item);
+        void SyncJavaInventoryLocked();
+        bool JavaClick(int addr, int button, int mode);
+        bool JavaClickLocked(int slot, int button, int mode);
+        int JavaWireSlotLocked(int addr) const;
+        void ResetJavaWindowLocked();
+        bool OpenJavaInventory();
+        bool CloseJavaInventory();
+        void JavaInventoryPump();
+
+        bool SendJavaUse(const std::optional<java::session::BlockHit>& hit, bool offhand);
         bool BedrockSendUseItemOnBlock(int bx, int by, int bz, int face, const float click[3],
                                        const float eye[3], int use, const int dest[3], bool repeat);
         bool JavaSendUseItemInAir(const float eye[3], bool held);
@@ -679,208 +907,34 @@ namespace perlin {
         void BedrockSwapOffhand();
         void JavaInvSpread(const std::vector<int>& slots, int mode);
         void BedrockInvSpread(const std::vector<int>& slots, int mode);
-        struct InventoryMover;
-        void StackAddress(proto::StackRequestSlotInfo& slot, int address, const proto::ItemV4& raw);
-        bool CanUpdate() const;
-        void ResetJavaAttributesLocked();
-        void ResetJavaConnection();
-        bool PredictPlaceState(int x, int y, int z, int32_t runtimeId, bool resolved);
-        void HandleBatch(PreparedBatch batch);
-        bool NextBatch(PreparedBatch& batch);
-        void StartBatchPipeline();
-        void StopBatchPipeline();
-        void OnGamePacket(uint32_t id, const std::vector<uint8_t>& body, bool injected = false);
-        void RegisterPacketHandlers();
-        void RegisterSessionHandlers();
-        void RegisterWorldStateHandlers();
-        void RegisterLevelHandlers();
-        void RegisterLocalPlayerHandlers();
-        void RegisterEntityLifecycleHandlers();
-        void RegisterEntityStateHandlers();
-        void RegisterPlayerRuleHandlers();
-        void ParseBlockEntities(const uint8_t* data, size_t size, bool scan,
-                                const ChunkLoadContext* context = nullptr);
+
         BlockEntityStore blockEntities;
-        void RegisterServerUiHandlers();
-        void RegisterWorldExtraHandlers();
-        void RegisterProtocolExtras();
-        void RegisterIgnoredHandlers();
-        struct PropertyDef {
-            std::string name;
-            int type = 0;
-            std::vector<std::string> values;
-        };
-        void ParsePropertySchema(const std::vector<uint8_t>& nbt);
-        void ApplyEntityProperties(uint64_t rid, const std::string& type,
-                                   const proto::EntityProperties& props);
         mutable std::mutex propertyMutex;
         std::unordered_map<std::string, std::vector<PropertyDef>> propertySchemas;
         CameraEffects cameraEffects;
         mutable std::mutex worldExtraMutex;
 
-        using OpenBookState = session::ServerUiState::OpenBookState;
-        using Objective = session::ServerUiState::Objective;
-        using ScoreKey = session::ServerUiState::ScoreKey;
-        using ScoreValue = session::ServerUiState::ScoreValue;
         session::ServerUiState serverUi;
         session::EventInbox inbox;
-
-        using ActiveEffect = session::LocalPlayerState::ActiveEffect;
         session::LocalPlayerState playerState;
-        using PendingWindow = session::InventoryState::PendingWindow;
-        using RecipeIngredientInfo = session::InventoryState::RecipeIngredientInfo;
-        using RecipeInfo = session::InventoryState::RecipeInfo;
-        using InvSnapshot = session::InventoryState::InvSnapshot;
         session::InventoryState inventoryState;
         net::PacketDispatcher dispatcher;
-        bool SendRequestNetworkSettings();
-        bool SendLogin();
-        bool SendResourcePackResponse(proto::ResourcePackClientResponsePacketResponseStatus status);
-        bool SendRequestChunkRadius();
-        bool SendClientCacheStatus();
-        bool SendSetLocalPlayerAsInitialized();
-        void ResetMovementProtocolState();
-        void QueueTeleportAcknowledgment();
-        void FinishLoadingIfReady();
-
-        bool Transmit(uint32_t packetId, const std::vector<uint8_t>& body, bool reliable);
-
-        using DeferredChunkChanges = bedrock::ChunkPipeline::DeferredChunkChanges;
-        using PreparedSubChunk = bedrock::ChunkPipeline::PreparedSubChunk;
-        using ChunkPacket = bedrock::ChunkPipeline::ChunkPacket;
-        using NearestQueue = bedrock::ChunkPipeline::NearestQueue;
-        using ColumnInfo = bedrock::ChunkPipeline::ColumnInfo;
-        using BlobWait = bedrock::ChunkPipeline::BlobWait;
-        using SubChunkBody = bedrock::ChunkPipeline::SubChunkBody;
         bedrock::ChunkPipeline chunkPipeline;
-
-        void HandleLevelChunk(const proto::LevelChunkPacket& packet,
-                              std::optional<ChunkLoadContext> resumed = std::nullopt);
-        void HandleSubChunk(const proto::SubchunkPacket& packet);
-        void QueueSubChunkRequests(int dim, int cx, int cz, int firstSubY, int count, bool distant = false);
-        void UpdateColumnLod();
-        void FillUnstreamedColumns();
         session::WorldState worldState;
         session::LoadingProgress loadProgress;
-        bool PrepareSubChunk(int cx, int cz, int absSubY, const SubChunkData& sc, PreparedSubChunk& prepared);
-        bool ChunkContextCurrent(const ChunkLoadContext& context, bool requireSlot) const;
-        bool ChunkInputCurrent() const;
-        void RecordChunkCellUpdate(int x, int y, int z, unsigned layer, uint16_t value);
-        void RecordChunkBlockEntityUpdate(int x, int y, int z);
-        std::shared_ptr<DeferredChunkChanges> ActiveChunkChanges(int x, int y, int z);
-        void ApplyPendingChunkChanges(const ChunkLoadContext& context, PreparedSubChunk& prepared) const;
-        bool HasNewerChunkBlockEntity(const ChunkLoadContext& context, int x, int y, int z) const;
-        void ApplyBiomeColumn(int cx, int cz, const std::vector<uint8_t>& payload);
-
-        void ChunkWorkerMain();
-        void StartChunkWorker();
-        void StopChunkWorker();
-        void ResetChunkTracking();
-
-        bool ConnectWithRetry(const std::string& host, uint16_t port, bool transfer);
-        bool ConnectImpl(const std::string& host, uint16_t port, const nethernet::JoinPreference& preference);
-        bool FinishAuthentication();
         session::ConnectionState connectionState;
-        void BeginTransfer();
-        void ResetForTransfer();
-        bool IsTransferWorker() const;
-        void UpdateBedrock();
-        void SetDisconnectInfo(int reason, const std::string& message, bool lost);
-        void SetOutdated(int who);
-
         bedrock::Session bedrockSession;
         std::unique_ptr<java::session::Session> javaSession;
-        java::Connection* JavaTransport() const;
-
-        using JavaLocalForm = java::PlayState::JavaLocalForm;
-        using JavaPackJob = java::PlayState::JavaPackJob;
-        using JavaClickRequest = java::PlayState::JavaClickRequest;
-        using JavaSkinRequest = java::PlayState::JavaSkinRequest;
-        using JavaSkinJob = java::PlayState::JavaSkinJob;
         java::PlayState javaPlay;
 
-        void JavaWindowOpenedLocked();
-        void JavaWindowChangedLocked(bool serverResult = false);
-        void SendJavaAnvilNameLocked();
-        std::string JavaDisplayName(const java::Slot& s) const;
-        std::string JavaItemViewName(const java::Slot& s) const;
-        bool JavaCustomPayload(const std::string& channel, java::Reader& in);
-        const std::vector<java::Slot>& JavaCreativeStacks(int tab);
-        java::Slot JavaCatalogSlot(int index);
-        void JavaCreativeSyncLocked();
-        bool SendJavaCreativeSlotRaw(int slot, const java::Slot& item);
-        void JavaCreativeDropLocked(const java::Slot& stack);
-        uint32_t PushJavaFormLocked(JavaLocalForm form, const std::string& json);
-        void JavaShowCommandBlock(java::CommandBlockEdit edit);
-        void JavaSpectatorPlayers(const std::vector<std::string>& names);
-        void JavaSpectatorTeams();
-        void JavaResourcePack(const std::string& url, const std::string& hash);
-        void JavaDownloadPack(const std::string& url, const std::string& hash);
-        bool JavaLocalFormResponse(uint32_t id, const std::string* data);
-        ItemStackInfo JavaItemView(const java::Slot& item);
-        void SyncJavaInventoryLocked();
-        bool JavaClick(int addr, int button, int mode);
-        bool JavaClickLocked(int slot, int button, int mode);
-        int JavaWireSlotLocked(int addr) const;
-        void ResetJavaWindowLocked();
-        bool OpenJavaInventory();
-        bool CloseJavaInventory();
-        void JavaInventoryPump();
-        bool JavaWindowPacket(uint32_t id, java::Reader& in);
-        void ResetJavaPlayExtras(bool newConnection);
-        void SetJavaSleeping(uint64_t id, bool asleep);
-        void JavaSendClientSettings();
-        void JavaApplyGameType(int type);
-        bool ConnectJava(const std::string& host, uint16_t port);
-        void UpdateJava();
-        void ApplyJavaMetadata(uint64_t eid, const std::vector<java::Metadata>& metadata);
-        void QueueJavaSkin(const std::string& uuid, const java::Textures& textures);
-        void PublishJavaSkin(const std::string& uuid, const std::shared_ptr<const entity::SkinData>& skin);
-        void PumpJavaSkins();
-        bool HandleJavaPacket(uint32_t id, java::Reader& packet);
-        bool DecodeJavaPacket(uint32_t id, java::Reader& packet);
-        bool DecodeJavaPlayerPacket(uint32_t id, java::Reader& in);
-        bool DecodeJavaEntitiesPacket(uint32_t id, java::Reader& in);
-        bool DecodeJavaWorldPacket(uint32_t id, java::Reader& in);
-        bool DecodeJavaInterfacePacket(uint32_t id, java::Reader& in);
-        bool DecodeJava1122Packet(uint32_t id, java::Reader& packet);
-        bool JavaColumn(java::Reader& in, int x, int z, uint16_t mask, bool sky, bool full,
-                        const java::v1122::Column* modern = nullptr);
-        bool JavaColumn1122(java::Reader& in);
-        bool ReadJavaEntityMetadata(java::Reader& in, uint64_t eid, std::string_view type, bool player,
-                                    bool living, std::vector<java::Metadata>& out);
-        uint16_t JavaBlock(uint16_t state);
-        void RefreshJavaAppearance(int x, int y, int z, JavaBlockSnapshotReader& reader);
-        void RefreshJavaColumnBorder(int x, int z);
-        void SetJavaWorldBlock(int x, int y, int z, uint16_t state);
-        void QueueSignEditor(int x, int y, int z, bool front);
         SignalingRoute signalingRoute;
         std::unique_ptr<ClientIdentity> identity;
         std::atomic<State> state{State::Disconnected};
         std::string lastError;
         session::PacketObservers observers;
-
         Level netLevel;
         std::atomic<bool> blockNamesLearned{false};
-        using PredictedPlace = session::BlockChanges::PredictedPlace;
-        using CrackState = session::BlockChanges::CrackState;
-        using BrokenSupport = session::BlockChanges::BrokenSupport;
         session::BlockChanges blockChanges;
-        void ConfirmPlace(int x, int y, int z, int32_t runtimeId);
-        void ExpirePredictions();
-        void NoteUnknownBlock(int32_t networkId);
-        void ForgetColumnRequestsIf(const std::function<bool(const ChunkPos&)>& discard,
-                                    bool forgetLoadOrder = true);
-        void CompleteRequest(const std::tuple<int, int, int, int>& key, bool retry);
-        void DropSlot(const std::tuple<int, int, int, int>& key, std::vector<std::pair<int, int>>& completed);
-        void FinishColumns(const std::vector<std::pair<int, int>>& columns);
-        bool LoadBlobs(BlobWait& wait, std::vector<uint64_t>& missing, std::vector<uint64_t>& have);
-        void SendBlobStatus(const std::vector<uint64_t>& missing, const std::vector<uint64_t>& have);
-        void HandleCachedColumn(const proto::LevelChunkPacket& packet, const ChunkLoadContext& context);
-        void HandleCacheMiss(const proto::ClientCacheMissResponsePacket& packet);
-        std::vector<uint8_t> JoinBlobs(BlobWait& wait);
-        void DecodeSubChunkBodies(const std::vector<SubChunkBody>& bodies);
-        void RetryBlobWaits();
 
         std::string playerName = "Perlin";
         LoadedSkin skin;
@@ -891,61 +945,13 @@ namespace perlin {
             entity::LocalActor actor;
         };
         std::map<uint64_t, OwnedLocalActor> localActors;
-        void RecordLocalActor(uint64_t id, bool removed, const entity::LocalActor& actor = {});
         std::shared_ptr<xbox::Account> account;
         session::MovementState motionState;
-        proto::Vec3F HeadPos(const float fallback[3]) const;
-        void QueueServerMotion(ServerMotion motion);
-        void ApplyMovementAttribute(const proto::PlayerAttributesEntry& entry);
-        void LogChunkStats();
-        net::context::Settings PacketCodecSettings() const;
-
-        void NoteHurt();
-        void NoteKnockback(float vx, float vz);
-        void ResetWorldForDimension();
-        void DropFormsForWorldChange();
-        void FinishDimensionChange();
-
         session::NetworkStats networkStats;
 
-        void RegisterPlayerStateHandlers();
-        void RegisterInventoryHandlers();
-        void RegisterContainerHandlers();
-        void RegisterEquipmentHandlers();
-        void RegisterHudHandlers();
-        ItemStackInfo ConvertItemStack(const proto::ItemV4& raw);
-        void StoreInventoryItems(proto::WindowIDVarint window,
-                                 const std::optional<proto::FullContainerName>& container, int firstSlot,
-                                 const std::vector<proto::ItemV4>& items, bool whole);
-        void ResetPlayerState();
-        void ResetLocalPlayer();
-        void ResetSessionItemsLocked();
-        void ResetActiveEffectsLocked();
-        void ResetCreativeCatalogLocked();
         mutable std::mutex statusMutex;
         InventoryView inventory;
-        bool RecipeBookUsesUnlocks() const;
-        bool RecipeOutputUnlockedLocked(const RecipeInfo& recipe) const;
-        InvSnapshot CaptureInventoryLocked() const;
-        void RecordInventoryPredictionLocked(InvSnapshot& snapshot);
-        void RollbackInventoryLocked(const InvSnapshot& snapshot);
-        void ForgetInventoryRequestsLocked(bool rollback);
-        bool BuildLegacyInventoryLocked(const InvSnapshot& before, proto::InventoryTransactionPacket& packet);
-        int WearableSwapSlotLocked(int heldAddress, bool creative);
-        void InvRecomputeOutputLocked();
-        ItemStackInfo& InvInfoLocked(int addr);
-        proto::ItemV4& InvRawLocked(int addr);
-        void InvEnqueue(std::function<bool(proto::ItemStackRequest&)> op);
-        bool SendCloseNow();
-        void ResetContainerStateLocked();
-        bool SendDropRequest(int slot, int count);
-        bool ItemOnCooldownLocked(const proto::ItemV4& item,
-                                  std::optional<itemcooldown::Type> action = std::nullopt) const;
         CreativeCatalog creative;
-        void PushChat(const std::string& line);
-        void PushRichChat(java::RichChat line);
-        void PushSound(SoundRequest request);
-        void PushParticle(ParticleEvent event);
     };
 
 }
