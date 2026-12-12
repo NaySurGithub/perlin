@@ -10,6 +10,11 @@ namespace perlin::java::session {
         uint32_t id = 0;
         Writer body;
     };
+    struct BlockHit {
+        int x, y, z, face;
+        std::array<float, 3> cursor;
+    };
+
     struct Correction {
         PositionLook pose;
         uint32_t confirmation = 0;
@@ -27,6 +32,9 @@ namespace perlin::java::session {
         virtual Version Protocol() const = 0;
         virtual uint32_t IncomingHandler(uint32_t id) const = 0;
         virtual std::optional<Packet> EncodeShared(uint32_t id, const Writer& body) const = 0;
+        virtual Packet EncodeInteract(uint32_t target, bool offhand,
+                const std::optional<std::array<float, 3>>& point) const = 0;
+        virtual Packet EncodeSwing(bool offhand) const = 0;
         virtual void ResetMovement() = 0;
         virtual float ReportedYaw() const = 0;
         // History is committed only after the packet was accepted by the transport.
@@ -39,7 +47,7 @@ namespace perlin::java::session {
 
         bool Open(const std::string& host, uint16_t port, const std::string& username,
                   const Connection::Authorize& authorize);
-        Connection* Transport() const { return connection.get(); }
+        Connection* Transport() const;
         bool SendShared(uint32_t id, const Writer& body);
         bool SendNative(const Packet& packet);
         bool SendMovement(const PositionLook& pose, bool ground, bool& emitted);

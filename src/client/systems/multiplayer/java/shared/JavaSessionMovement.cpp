@@ -1,4 +1,6 @@
 #include "client/systems/multiplayer/GameSession.hpp"
+#include "client/systems/multiplayer/java/1.8.9/Session.hpp"
+#include "client/systems/multiplayer/java/1.12.2/Session.hpp"
 #include "network/java/JavaMovement.hpp"
 
 #include <algorithm>
@@ -184,71 +186,47 @@ namespace perlin {
         j.Var(1);
         return SendJava(0x02, j);
     }
+
     bool GameSession::SendJavaInteractAt(uint64_t target, float x, float y, float z, bool offhand) {
         JavaSyncHeldItem();
-        if (IsJava1122())
-            return SendJava1122(java::v1122::InteractEntity(static_cast<uint32_t>(target),
-                offhand ? java::v1122::Hand::Off : java::v1122::Hand::Main, std::array<float, 3>{x, y, z}));
-        java::Writer j;
-        j.Var(static_cast<uint32_t>(target));
-        j.Var(2);
-        j.F32(x);
-        j.F32(y);
-        j.F32(z);
-        return SendJava(0x02, j);
+        const std::array<float, 3> point{x,y,z};
+        return javaSession && javaSession->SendNative(
+            javaSession->EncodeInteract(static_cast<uint32_t>(target), offhand, point));
     }
+
     bool GameSession::SendJavaInteract(uint64_t target, bool offhand) {
         JavaSyncHeldItem();
-        if (IsJava1122())
-            return SendJava1122(java::v1122::InteractEntity(static_cast<uint32_t>(target),
-                offhand ? java::v1122::Hand::Off : java::v1122::Hand::Main));
-        java::Writer j;
-        j.Var(static_cast<uint32_t>(target));
-        j.Var(0);
-        return SendJava(0x02, j);
+        return javaSession && javaSession->SendNative(
+            javaSession->EncodeInteract(static_cast<uint32_t>(target), offhand, std::nullopt));
     }
-    // C08: hit offsets are written as (int)(offset * 16.0F) truncated to a byte.
+
+    bool GameSession::SendJavaUse(const std::optional<java::session::BlockHit>& hit, bool offhand) {
+        JavaSyncHeldItem();
+        if (!javaSession)
+            return false;
+        if (IsJava1122())
+            return javaSession->SendNative(java::session::v1122::EncodeUse(hit, offhand));
+
+        java::session::Packet packet;
+        {
+            std::lock_guard lock(statusMutex);
+            const auto& held = javaPlay.inventory.player[36 + std::clamp(inventory.selected, 0, 8)];
+            packet = java::session::v189::EncodeUse(hit, held);
+        }
+        return javaSession->SendNative(packet);
+    }
+
     bool GameSession::SendJavaBlockPlacement(int x, int y, int z, int face, float hitX, float hitY,
                                              float hitZ, bool offhand) {
-        JavaSyncHeldItem();
-        if (IsJava1122())
-            return SendJava1122(java::v1122::BlockPlace(x, y, z, face,
-                                                        offhand ? java::v1122::Hand::Off : java::v1122::Hand::Main,
-                                                        hitX, hitY, hitZ));
-        java::Writer p;
-        p.Position(x, y, z);
-        p.U8(static_cast<uint8_t>(face));
-        {
-            std::lock_guard lock(statusMutex);
-            java::WriteSlot(p, javaPlay.inventory.player[36 + std::clamp(inventory.selected, 0, 8)]);
-        }
-        for (float h : {hitX, hitY, hitZ})
-            p.U8(static_cast<uint8_t>(std::isfinite(h) ? static_cast<int>(h * 16.0f) : 0));
-        return SendJava(0x08, p);
+        return SendJavaUse(java::session::BlockHit{x,y,z,face,{hitX,hitY,hitZ}}, offhand);
     }
-    // PlayerControllerMP.sendUseItem: C08 with position (-1,-1,-1) and direction 255.
+
     bool GameSession::SendJavaUseItem(bool offhand) {
-        JavaSyncHeldItem();
-        if (IsJava1122())
-            return SendJava1122(java::v1122::HandPacket(java::v1122::Serverbound::UseItem,
-                                                         offhand ? java::v1122::Hand::Off : java::v1122::Hand::Main));
-        java::Writer p;
-        p.Position(-1, -1, -1);
-        p.U8(255);
-        {
-            std::lock_guard lock(statusMutex);
-            java::WriteSlot(p, javaPlay.inventory.player[36 + std::clamp(inventory.selected, 0, 8)]);
-        }
-        p.U8(0);
-        p.U8(0);
-        p.U8(0);
-        return SendJava(0x08, p);
+        return SendJavaUse(std::nullopt, offhand);
     }
+
     bool GameSession::SendJavaSwing(bool offhand) {
-        if (IsJava1122())
-            return SendJava1122(java::v1122::HandPacket(java::v1122::Serverbound::Animation,
-                offhand ? java::v1122::Hand::Off : java::v1122::Hand::Main));
-        return SendJava(0x0a, java::Writer{});
+        return javaSession && javaSession->SendNative(javaSession->EncodeSwing(offhand));
     }
     // PlayerControllerMP.onStoppedUsingItem: RELEASE_USE_ITEM at BlockPos.ORIGIN facing DOWN.
     bool GameSession::SendJavaReleaseItem() {

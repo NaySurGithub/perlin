@@ -20,6 +20,34 @@ int main() {
     Check(legacy->IncomingHandler(0x08) == 0x08 && modern->IncomingHandler(0x2f) == 0x08, "teleport routing");
     Check(!legacy->EncodeShared(999, {}) && !modern->EncodeShared(999, {}), "unregistered outgoing packets");
     Check(!legacy->Transport() && !modern->Transport(), "connection not constructed before open");
+    const auto legacyInteract = legacy->EncodeInteract(150, true, std::nullopt);
+    const auto modernInteract = modern->EncodeInteract(150, true, std::nullopt);
+    Check(legacyInteract.id == 0x02 && legacyInteract.body.bytes == Bytes{0x96, 1, 0}, "legacy interaction omits hand");
+    Check(modernInteract.id == 0x0a && modernInteract.body.bytes == Bytes{0x96, 1, 0, 1}, "modern offhand interaction");
+    const std::array<float, 3> point{0.5f, 0, 1};
+    const auto legacyAt = legacy->EncodeInteract(42, false, point);
+    const auto modernAt = modern->EncodeInteract(42, false, point);
+    Bytes coordinates{42, 2, 0x3f, 0, 0, 0, 0, 0, 0, 0, 0x3f, 0x80, 0, 0};
+    Check(legacyAt.body.bytes == coordinates, "legacy hit coordinates");
+    coordinates.push_back(0);
+    Check(modernAt.body.bytes == coordinates, "modern hand follows hit coordinates");
+    const auto legacySwing = legacy->EncodeSwing(true);
+    const auto modernSwing = modern->EncodeSwing(true);
+    Check(legacySwing.id == 0x0a && legacySwing.body.bytes.empty(), "legacy swing has no body");
+    Check(modernSwing.id == 0x1d && modernSwing.body.bytes == Bytes{1}, "modern swing uses offhand");
+    const auto legacyAir = sessions::v189::EncodeUse(std::nullopt, {});
+    const auto modernAir = sessions::v1122::EncodeUse(std::nullopt, true);
+    Bytes air(11, 0xff);
+    air.insert(air.end(), 3, 0);
+    Check(legacyAir.id == 8 && legacyAir.body.bytes == air, "legacy air use includes sentinel and empty slot");
+    Check(modernAir.id == 0x20 && modernAir.body.bytes == Bytes{1}, "modern air use has only the hand");
+    const sessions::BlockHit hit{0, 0, 0, 3, point};
+    const auto legacyBlock = sessions::v189::EncodeUse(hit, Slot{5, 1, 2, {}});
+    const auto modernBlock = sessions::v1122::EncodeUse(hit, true);
+    Check(legacyBlock.id == 8 && legacyBlock.body.bytes ==
+        Bytes{0,0,0,0,0,0,0,0, 3, 0,5,1,0,2,0, 8,0,16}, "legacy placement includes item and fractional bytes");
+    Check(modernBlock.id == 0x1f && modernBlock.body.bytes ==
+        Bytes{0,0,0,0,0,0,0,0, 3,1, 0x3f,0,0,0, 0,0,0,0, 0x3f,0x80,0,0}, "modern placement includes hand and floats");
     std::vector<sessions::Packet> packets;
     auto emit = [&](const sessions::Packet& p) { packets.push_back(p); return true; };
     auto fail = [](const sessions::Packet&) { return false; };

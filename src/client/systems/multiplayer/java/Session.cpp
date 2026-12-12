@@ -3,6 +3,9 @@
 #include "client/systems/multiplayer/java/1.12.2/Session.hpp"
 
 namespace perlin::java::session {
+Connection* Session::Transport() const { return connection.get(); }
+
+
     bool Session::Open(const std::string& host, uint16_t port, const std::string& username,
                        const Connection::Authorize& authorize) {
         connection = std::make_unique<Connection>();

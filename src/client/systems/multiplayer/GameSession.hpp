@@ -641,6 +641,7 @@ namespace perlin {
         static const char* PacketName(uint32_t id);
 
     private:
+        bool SendJavaUse(const std::optional<java::session::BlockHit>& hit, bool offhand);
         using ChunkLoadContext = bedrock::ChunkPipeline::ChunkLoadContext;
 bool BedrockSendUseItemOnBlock(int bx, int by, int bz, int face, const float click[3],
                                          const float eye[3], int use, const int dest[3], bool repeat);
