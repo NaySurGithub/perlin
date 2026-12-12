@@ -1,3 +1,4 @@
+#include "util/AndroidPerformance.hpp"
 #include "util/BuildTitle.hpp"
 #include <algorithm>
 #include "client/platform/sdl/AppPlatform_SDL.hpp"
@@ -2183,6 +2184,10 @@ void AppPlatform_SDL::PumpFrame() {
 }
 
 void AppPlatform_SDL::Run() {
+#ifdef SDL_PLATFORM_ANDROID
+    // Events wake SDL immediately. Bound idle touch and controller polling independently of rendering.
+    const int pollMs = perlin::platform::LowMemoryAndroid() ? 8 : 2;
+#endif
     while (isRunning) {
         PumpFrame();
         SDL_Event e;
@@ -2192,7 +2197,7 @@ void AppPlatform_SDL::Run() {
         if (isRunning && SDL_WaitEventTimeout(&e, 1))
             HandleEvent(e);
 #elif defined(SDL_PLATFORM_ANDROID)
-        if (isRunning && SDL_WaitEventTimeout(&e, WindowMinimized() ? 50 : 2))
+        if (isRunning && SDL_WaitEventTimeout(&e, WindowMinimized() ? 50 : pollMs))
             HandleEvent(e);
 #else
         if (isRunning && SDL_WaitEventTimeout(&e, 2))

@@ -11,6 +11,7 @@
 #include "network/JavaTarget.hpp"
 #include "client/services/account/JavaLogin.hpp"
 #include "util/Log.hpp"
+#include "util/AndroidPerformance.hpp"
 #include "util/Platform.hpp"
 #include "util/Resources.hpp"
 #include "util/ServerAddress.hpp"
@@ -90,6 +91,13 @@ namespace perlin {
 
     void Perlin::LoadConfiguration() {
         options = Options::Load();
+#ifdef __ANDROID__
+        if (platform::LowMemoryAndroid()) {
+            options.ApplyLowMemoryAndroidDefaults();
+            Log("android", "Low-memory profile: {} chunks, {}% resolution, fancy graphics {}, clouds {}",
+                options.renderDistance, options.renderResolution, options.fancyGraphics, options.clouds);
+        }
+#endif
         runningRenderer = notifiedRenderer = options.renderer;
         update::Start(options.autoUpdate && !std::getenv("PERLIN_NO_UPDATE") && !args.hidden);
 #ifdef __EMSCRIPTEN__

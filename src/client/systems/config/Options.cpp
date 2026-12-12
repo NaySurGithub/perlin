@@ -480,7 +480,7 @@ namespace perlin {
             o.fancyGraphics = true;
         if (o.mobileTune < 5 && o.maxFps == 60)
             o.maxFps = 0;
-        o.mobileTune = 5;
+        o.mobileTune = std::max(o.mobileTune, 5);
 #endif
         o.padSensitivity = std::clamp(stored.padSensitivity, 0.1f, 3.0f);
         o.padDeadzone = std::clamp(stored.padDeadzone, 0.0f, 0.6f);

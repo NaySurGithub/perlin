@@ -118,8 +118,11 @@ namespace perlin {
 #endif
     }
 
+#ifdef __ANDROID__
+    RenderWorkerBudget DefaultRenderWorkers();
+#else
     inline RenderWorkerBudget DefaultRenderWorkers() {
-#if defined(PERLIN_MOBILE) || defined(__ANDROID__)
+#ifdef PERLIN_MOBILE
         constexpr bool mobile = true;
 #else
         constexpr bool mobile = false;
@@ -129,8 +132,9 @@ namespace perlin {
 #else
         constexpr bool browser = false;
 #endif
-        return ChooseRenderWorkers(HardwareThreads(), mobile, browser, platform::kAndroidArm32);
+        return ChooseRenderWorkers(HardwareThreads(), mobile, browser);
     }
+#endif
     inline unsigned BackgroundThreads() { return DefaultRenderWorkers().assets; }
 
     class ThreadPool {

@@ -4,6 +4,7 @@
 #include "util/Env.hpp"
 #include "client/systems/diagnostics/ProfileSettings.hpp"
 #include "util/ThreadPool.hpp"
+#include "util/AndroidPerformance.hpp"
 #include "util/Platform.hpp"
 #include "client/systems/renderer/LevelRenderer.hpp"
 #include "util/PerformancePolicy.hpp"
@@ -55,8 +56,11 @@ namespace perlin {
         // Retain more reusable working memory on large machines, not more
         // simultaneously executing jobs. Low-end/mobile devices keep a small cap.
         const unsigned cores = HardwareThreads();
-        const unsigned defaultMiB = platform::kAndroidArm32 ? 8u :
-                                    platform::kMobile || cores <= 4 ? 16u : cores <= 8 ? 48u : 96u;
+        unsigned defaultMiB = platform::kMobile || cores <= 4 ? 16u : cores <= 8 ? 48u : 96u;
+#ifdef __ANDROID__
+        if (platform::LowMemoryAndroid())
+            defaultMiB = 8;
+#endif
         const unsigned poolMiB = WorkerOverride(PERLIN_ENV("PERLIN_MESH_CACHE_MIB"), defaultMiB, 0, 512);
         meshObjects = std::make_unique<ReusableObjectPool<Tessellator>>(maxInFlight + 2, size_t(poolMiB) << 20);
         reuseBudget = size_t(poolMiB) << 20;

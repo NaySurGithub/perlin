@@ -53,4 +53,16 @@ ios_fallback, android_fallback = fallback.split("#elif defined(__ANDROID__)")
 assert "conduit::api::metal" in ios_fallback and "conduit::api::vulkan" not in ios_fallback
 assert android_fallback.index("!platform::kAndroidArm32") < android_fallback.index("conduit::api::vulkan") < \
     android_fallback.index("conduit::api::gles")
+# The host policy test cannot cover Android-only startup and per-frame wiring.
+client = root / "src/client"
+app = (client / "application/Perlin.cpp").read_text()
+load = app.split("void Perlin::LoadConfiguration()", 1)[1].split("runningRenderer =", 1)[0]
+assert load.index("Options::Load()") < load.index("#ifdef __ANDROID__") < load.index("LowMemoryAndroid()") < \
+    load.index("ApplyLowMemoryAndroidDefaults()")
+options = (client / "systems/config/Options.cpp").read_text()
+assert "std::max(o.mobileTune, 5)" in options and "stored.mobileTune = mobileTune" in options
+params = (client / "features/worldview/FrameParamsBuilder.cpp").read_text()
+assert "!f.live && !loop->previewLevel && !options.upscalerUserSelected" in params
+assert gpu.index("if (platform::LowMemoryAndroid())") < gpu.index("gpu.Init(s, pack, &error)")
+assert "std::min<uint64_t>(s.terrainPageBytes, 16ull << 20)" in gpu
 print("Mobile packaging and source checks passed")

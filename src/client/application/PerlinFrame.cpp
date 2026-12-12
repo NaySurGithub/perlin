@@ -1154,7 +1154,9 @@ namespace perlin {
         if (elapsedAnimationTicks > 0) {
             animationAt += elapsedAnimationTicks * BlockLibrary::kAnimationTick;
             animationStep += static_cast<uint64_t>(elapsedAnimationTicks);
-            levelRenderer->TickAnimation(animationStep);
+            // Keep time advancing in menus, but upload only the current sample when the world returns.
+            if (platform::kOs != platform::Os::Android || f.live || loop->previewLevel)
+                levelRenderer->TickAnimation(animationStep);
         }
 
         if (submitted)

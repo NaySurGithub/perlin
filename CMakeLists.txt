@@ -832,6 +832,12 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_include_directories(strings_selftest PRIVATE src)
     target_compile_features(strings_selftest PRIVATE cxx_std_23)
     add_test(NAME strings_selftest COMMAND strings_selftest)
+    add_executable(android_performance_selftest tests/android_performance_selftest.cpp
+        src/util/AndroidPerformance.cpp src/client/systems/config/AndroidVideoDefaults.cpp
+        src/client/systems/bindings/KeyMapping.cpp src/client/systems/bindings/Keys.cpp)
+    target_include_directories(android_performance_selftest PRIVATE src)
+    target_compile_features(android_performance_selftest PRIVATE cxx_std_23)
+    add_test(NAME android_performance_selftest COMMAND android_performance_selftest)
     add_executable(android_arm32_selftest tests/android_arm32_selftest.cpp)
     target_include_directories(android_arm32_selftest PRIVATE src)
     target_compile_features(android_arm32_selftest PRIVATE cxx_std_23)
