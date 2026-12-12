@@ -18,15 +18,10 @@
 
 namespace perlin {
     struct ChunkPipelineTestAccess {
+        static void PrepareQueue(GameSession& session);
+        static void StartWorker(GameSession& session, selftest::Checker& check, size_t expectedPackets);
         static void StopWorker(GameSession& session) {
             session.StopChunkWorker();
-            session.chunkPipeline.decodePool.reset();
-        }
-        static void PreparationWorkers(GameSession& session) {
-            session.chunkPipeline.decodePool = std::make_unique<ThreadPool>(2, false, "chunk-test");
-        }
-        static void StartWorker(GameSession& session) {
-            session.StartChunkWorker();
         }
         static void Reset(GameSession& session) {
             session.ResetWorldForDimension();
@@ -85,6 +80,26 @@ namespace perlin {
             return session.inventoryState.inventoryOpen;
         }
     };
+
+    void ChunkPipelineTestAccess::PrepareQueue(GameSession& session) {
+        session.StopChunkWorker();
+        auto& pipeline = session.chunkPipeline;
+        pipeline.decodePool = std::make_unique<ThreadPool>(2, false, "chunk-test");
+        // Accept the entire first batch before the worker can take any of it.
+        std::lock_guard lock(pipeline.mutex);
+        pipeline.stop = false;
+    }
+
+    void ChunkPipelineTestAccess::StartWorker(GameSession& session, selftest::Checker& check,
+                                              size_t expectedPackets) {
+        {
+            std::lock_guard lock(session.chunkPipeline.mutex);
+            check.Equal(session.chunkPipeline.in.size(), expectedPackets,
+                        "the receive queue contains the full batch before the worker starts");
+        }
+        session.StartChunkWorker();
+    }
+
 }
 
 namespace {
@@ -162,8 +177,7 @@ namespace {
         int protocol;
 
         Rig(selftest::Checker& check, int protocol) : check(check), protocol(protocol) {
-            ChunkPipelineTestAccess::StopWorker(session);
-            ChunkPipelineTestAccess::PreparationWorkers(session);
+            ChunkPipelineTestAccess::PrepareQueue(session);
             session.BeginReplayMode("chunk-pipeline", 7, protocol);
         }
 
@@ -251,7 +265,7 @@ namespace {
         SetPersistentResolver(&BlockingResolver);
         rig.Send(Reply(0, -4, 0, persistent), true);
         rig.Send(Column(0, 0, Subchunk(-4, 91), 1), true);
-        ChunkPipelineTestAccess::StartWorker(rig.session);
+        ChunkPipelineTestAccess::StartWorker(rig.session, check, 2);
         bool entered = false;
         {
             std::unique_lock lock(gate.mutex);
@@ -319,7 +333,7 @@ namespace {
             decodeGate = &gate;
             SetPersistentResolver(&BlockingResolver);
             rig.Send(Reply(0, 0, 0, first), true);
-            ChunkPipelineTestAccess::StartWorker(rig.session);
+            ChunkPipelineTestAccess::StartWorker(rig.session, check, 1);
             {
                 std::unique_lock lock(gate.mutex);
                 check.Check(gate.cv.wait_for(lock, std::chrono::seconds(5),
@@ -414,7 +428,7 @@ namespace {
         packet.cacheEnabled = true;
         packet.blobs.push_back(UINT64_C(0x43504c54fffffffe));
         rig.Send(packet, true);
-        ChunkPipelineTestAccess::StartWorker(rig.session);
+        ChunkPipelineTestAccess::StartWorker(rig.session, check, 1);
         rig.session.WaitChunkWorkIdle();
         ChunkPipelineTestAccess::StopWorker(rig.session);
         rig.session.SetSentTap({});
@@ -608,7 +622,7 @@ namespace perlin::selftest {
             rig.Send(BlockUpdate(112, 0, 0, 131), true);
             rig.Send(BlockUpdate(112, 0, 0, 132, 1), true);
             rig.Send(SignUpdate(112, 0, 0, "queued-current"), true);
-            ChunkPipelineTestAccess::StartWorker(rig.session);
+            ChunkPipelineTestAccess::StartWorker(rig.session, check, 4);
             proto::ContainerOpenPacket openContainer;
             openContainer.windowId = static_cast<proto::WindowID>(7);
             openContainer.windowType = proto::WindowType::Container;
