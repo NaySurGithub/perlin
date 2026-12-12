@@ -849,6 +849,7 @@ set(PERLIN_XBOX_AUTH_SOURCES
 
 set(PERLIN_MOLANG_SOURCES
     src/client/systems/attachable/Molang.cpp
+    src/client/systems/attachable/MolangParser.cpp
     src/client/systems/attachable/MolangQueries.cpp)
 
 set(PERLIN_JSON_UI_SOURCES
