@@ -695,6 +695,7 @@ endif()
 
 foreach(PERLIN_PHYSICS_SOURCE IN ITEMS
         "${CMAKE_CURRENT_SOURCE_DIR}/src/world/movement/PlayerPhysics.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/world/movement/PlayerCollision.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/world/movement/VehiclePhysics.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/client/systems/player/LocalPlayer.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/client/systems/player/PlayerCorrections.cpp"
@@ -837,6 +838,14 @@ set(PERLIN_BLOCK_LIBRARY_SOURCES
     src/client/systems/blocks/BlockLibrary.cpp
     src/client/systems/blocks/BlockTiles.cpp
     src/client/systems/blocks/CustomBlocks.cpp)
+
+set(PERLIN_PHYSICS_SOURCES
+    src/world/movement/PlayerPhysics.cpp
+    src/world/movement/PlayerCollision.cpp)
+
+set(PERLIN_XBOX_AUTH_SOURCES
+    src/network/XboxAuth.cpp
+    src/network/XboxRequests.cpp)
 
 include(CheckIPOSupported)
 if(EMSCRIPTEN OR ANDROID OR PERLIN_IOS)
@@ -1112,7 +1121,7 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_link_libraries(java189_events_selftest PRIVATE Threads::Threads)
     add_test(NAME java189_events_selftest COMMAND java189_events_selftest)
     add_executable(java189_play_selftest tests/java/1.8.9/java189_play_selftest.cpp
-        src/util/JsonValue.cpp src/client/systems/model/BlockEntities.cpp src/world/movement/PlayerPhysics.cpp)
+        src/util/JsonValue.cpp src/client/systems/model/BlockEntities.cpp ${PERLIN_PHYSICS_SOURCES})
     target_include_directories(java189_play_selftest PRIVATE src "${CMAKE_CURRENT_BINARY_DIR}/generated")
     target_compile_features(java189_play_selftest PRIVATE cxx_std_23)
     target_link_libraries(java189_play_selftest PRIVATE Threads::Threads)
@@ -1121,26 +1130,26 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_include_directories(java189_mining_selftest PRIVATE src)
     target_compile_features(java189_mining_selftest PRIVATE cxx_std_23)
     add_test(NAME java189_mining_selftest COMMAND java189_mining_selftest)
-    add_executable(java189_world_selftest tests/java/1.8.9/java189_world_selftest.cpp src/world/movement/PlayerPhysics.cpp)
+    add_executable(java189_world_selftest tests/java/1.8.9/java189_world_selftest.cpp ${PERLIN_PHYSICS_SOURCES})
     target_include_directories(java189_world_selftest PRIVATE src "${CMAKE_CURRENT_BINARY_DIR}/generated")
     target_compile_features(java189_world_selftest PRIVATE cxx_std_23)
     add_test(NAME java189_world_selftest COMMAND java189_world_selftest)
-    add_executable(java189_movement_selftest tests/java/1.8.9/java189_movement_selftest.cpp src/world/movement/PlayerPhysics.cpp)
+    add_executable(java189_movement_selftest tests/java/1.8.9/java189_movement_selftest.cpp ${PERLIN_PHYSICS_SOURCES})
     target_include_directories(java189_movement_selftest PRIVATE src "${CMAKE_CURRENT_BINARY_DIR}/generated")
     target_compile_features(java189_movement_selftest PRIVATE cxx_std_23)
     add_test(NAME java189_movement_selftest COMMAND java189_movement_selftest)
 
     add_executable(java189_parity_selftest tests/java/1.8.9/java189_parity_selftest.cpp
-        src/world/movement/PlayerPhysics.cpp ${PERLIN_LEVEL_SOURCES} src/util/JsonValue.cpp)
+        ${PERLIN_PHYSICS_SOURCES} ${PERLIN_LEVEL_SOURCES} src/util/JsonValue.cpp)
     target_include_directories(java189_parity_selftest PRIVATE src "${CMAKE_CURRENT_BINARY_DIR}/generated")
     target_compile_features(java189_parity_selftest PRIVATE cxx_std_23)
     target_link_libraries(java189_parity_selftest PRIVATE Threads::Threads)
     add_test(NAME java189_parity_selftest COMMAND java189_parity_selftest)
-    add_executable(java1122_physics_selftest tests/java/1.12.2/java1122_physics_selftest.cpp src/world/movement/PlayerPhysics.cpp)
+    add_executable(java1122_physics_selftest tests/java/1.12.2/java1122_physics_selftest.cpp ${PERLIN_PHYSICS_SOURCES})
     target_include_directories(java1122_physics_selftest PRIVATE src "${CMAKE_CURRENT_BINARY_DIR}/generated")
     target_compile_features(java1122_physics_selftest PRIVATE cxx_std_23)
     add_test(NAME java1122_physics_selftest COMMAND java1122_physics_selftest)
-    add_executable(java1122_boat_selftest tests/java/1.12.2/java1122_boat_selftest.cpp src/world/movement/PlayerPhysics.cpp)
+    add_executable(java1122_boat_selftest tests/java/1.12.2/java1122_boat_selftest.cpp ${PERLIN_PHYSICS_SOURCES})
     target_include_directories(java1122_boat_selftest PRIVATE src "${CMAKE_CURRENT_BINARY_DIR}/generated")
     target_compile_features(java1122_boat_selftest PRIVATE cxx_std_23)
     add_test(NAME java1122_boat_selftest COMMAND java1122_boat_selftest)
@@ -1669,7 +1678,7 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
         src/util/Resources.cpp
         src/util/Paths.cpp
         src/world/movement/VoxelShapes.cpp
-        src/world/movement/PlayerPhysics.cpp
+        ${PERLIN_PHYSICS_SOURCES}
         src/client/systems/resources/ServerBlocks.cpp
         src/client/systems/resources/BlockBoxDefinition.cpp
         src/client/systems/resources/BlockOffsetDefinition.cpp
@@ -1714,7 +1723,7 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     add_executable(heldbuild_selftest
         tests/heldbuild_selftest.cpp
         src/client/systems/player/HeldBuild.cpp
-        src/world/movement/PlayerPhysics.cpp
+        ${PERLIN_PHYSICS_SOURCES}
         src/client/systems/blocks/BlockUse.cpp)
     target_include_directories(heldbuild_selftest PRIVATE src "${glm_SOURCE_DIR}")
     target_compile_features(heldbuild_selftest PRIVATE cxx_std_23)
@@ -2193,7 +2202,7 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     add_test(NAME status_effect_selftest COMMAND status_effect_selftest)
     add_executable(movement_speed_effect_selftest tests/movement_speed_effect_selftest.cpp
         src/client/systems/multiplayer/MovementSpeedEffect.cpp
-        src/world/movement/PlayerPhysics.cpp)
+        ${PERLIN_PHYSICS_SOURCES})
     target_include_directories(movement_speed_effect_selftest PRIVATE src)
     target_link_libraries(movement_speed_effect_selftest PRIVATE perlin_protocol)
     add_test(NAME movement_speed_effect_selftest COMMAND movement_speed_effect_selftest)
@@ -2294,7 +2303,7 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
 
     add_executable(physics_selftest
         tests/physics_selftest.cpp
-        src/world/movement/PlayerPhysics.cpp)
+        ${PERLIN_PHYSICS_SOURCES})
     target_include_directories(physics_selftest PRIVATE src)
     target_compile_features(physics_selftest PRIVATE cxx_std_23)
     add_test(NAME physics_selftest COMMAND physics_selftest)
@@ -2346,7 +2355,7 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/data/bds_gliding.txt")
 
     add_executable(bds_gliding_trace_selftest tests/bedrock/movement/bds_gliding_trace_selftest.cpp
-        src/world/movement/PlayerPhysics.cpp)
+        ${PERLIN_PHYSICS_SOURCES})
     target_include_directories(bds_gliding_trace_selftest PRIVATE src)
     target_compile_features(bds_gliding_trace_selftest PRIVATE cxx_std_23)
     add_test(NAME bds_gliding_trace_selftest COMMAND bds_gliding_trace_selftest
@@ -2505,7 +2514,7 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
 
     add_executable(bedsim_trace_selftest
         tests/bedsim_trace_selftest.cpp
-        src/world/movement/PlayerPhysics.cpp)
+        ${PERLIN_PHYSICS_SOURCES})
     target_include_directories(bedsim_trace_selftest PRIVATE src)
     target_compile_features(bedsim_trace_selftest PRIVATE cxx_std_23)
     add_test(NAME bedsim_trace_selftest COMMAND bedsim_trace_selftest "${CMAKE_CURRENT_SOURCE_DIR}/tests/data/bedsim_traces.txt")
@@ -2518,7 +2527,7 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
 
     add_executable(trace_diff
         tests/trace_diff.cpp
-        src/world/movement/PlayerPhysics.cpp)
+        ${PERLIN_PHYSICS_SOURCES})
     target_include_directories(trace_diff PRIVATE src)
     target_compile_features(trace_diff PRIVATE cxx_std_23)
 
@@ -2586,7 +2595,7 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
             src/util/Json.cpp src/util/Paths.cpp
             src/world/level/block/BlockPalette.cpp src/util/Resources.cpp
             src/client/systems/resources/ServerPackRegistry.cpp src/client/systems/resources/ServerBlocks.cpp src/util/JsonValue.cpp
-            ${PERLIN_BLOCK_COLLISION_SOURCES} src/world/movement/VoxelShapes.cpp src/world/movement/PlayerPhysics.cpp
+            ${PERLIN_BLOCK_COLLISION_SOURCES} src/world/movement/VoxelShapes.cpp ${PERLIN_PHYSICS_SOURCES}
             src/client/systems/resources/BlockBoxDefinition.cpp src/client/systems/resources/BlockOffsetDefinition.cpp
             ${PERLIN_LEVEL_SOURCES} src/world/level/chunk/ChunkCodec.cpp
             src/world/level/lighting/LightRegistry.cpp src/world/level/lighting/ChunkLighting.cpp
@@ -2629,7 +2638,7 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
 
     add_executable(auth_selftest
         tests/auth_selftest.cpp
-        src/network/XboxAuth.cpp src/network/XboxRelyingParties.cpp src/network/TokenStore.cpp src/network/AtomicFile.cpp src/network/SecretVault.cpp src/network/vault/DpapiVault.cpp src/network/vault/KeychainVault.cpp src/network/vault/LibsecretVault.cpp src/network/vault/KeystoreVault.cpp src/network/bedrock/LoginBuilder.cpp src/network/bedrock/ClientIdentity.cpp src/network/Http.cpp src/network/CaBundle.cpp src/network/bedrock/PacketCipher.cpp src/network/bedrock/PacketCipherHandshake.cpp
+        ${PERLIN_XBOX_AUTH_SOURCES} src/network/XboxRelyingParties.cpp src/network/TokenStore.cpp src/network/AtomicFile.cpp src/network/SecretVault.cpp src/network/vault/DpapiVault.cpp src/network/vault/KeychainVault.cpp src/network/vault/LibsecretVault.cpp src/network/vault/KeystoreVault.cpp src/network/bedrock/LoginBuilder.cpp src/network/bedrock/ClientIdentity.cpp src/network/Http.cpp src/network/CaBundle.cpp src/network/bedrock/PacketCipher.cpp src/network/bedrock/PacketCipherHandshake.cpp
         src/client/systems/resources/SkinLoader.cpp src/client/systems/resources/TextureLoader.cpp src/util/Json.cpp)
     target_include_directories(auth_selftest PRIVATE src "${stb_SOURCE_DIR}" "${httplib_SOURCE_DIR}")
     target_compile_definitions(auth_selftest PRIVATE CPPHTTPLIB_OPENSSL_SUPPORT OPENSSL_SUPPRESS_DEPRECATED)
