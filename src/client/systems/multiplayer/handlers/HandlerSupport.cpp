@@ -199,9 +199,12 @@ namespace perlin::handlers {
                     tracker.SetTarget(rid, target);
                 break;
             }
-            case MetadataDictionaryEntryKey::OwnerEid:
-                tracker.SetOwner(rid, static_cast<int64_t>(n));
+            case MetadataDictionaryEntryKey::OwnerEid: {
+                int64_t owner = 0;
+                if (MetaInt(m, owner))
+                    tracker.SetOwner(rid, owner);
                 break;
+            }
             default:
                 break;
             }
