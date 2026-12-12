@@ -294,7 +294,7 @@ namespace perlin::screen {
                 advancementTab.clear();
                 advancementScroll = 0;
                 advancementDrag.Reset();
-                signature.clear();
+                this->signature.clear();
                 hud.Overlay().ClearOverlay();
             } else if (hover == "javastats" && t.showJavaStats) {
                 this->view = 6;
