@@ -116,14 +116,10 @@ namespace perlin {
         }
         uni.Vec4("u_packEffects", frame.packSettings[32], frame.packSettings[33], frame.packSettings[34],
                  static_cast<float>(quality));
-        // Only vary the bounce sequence when a temporal resolve is really active.
-        // With other upscalers, retain a stable world-space sample.
-        const float phase = plan.temporal && post.upHistoryValid && quality == 2
-                                ? static_cast<float>(frame.frameIndex % 8u) : 0.0f;
         // Modulo keeps the procedural sample hash precise at large coordinates.
         uni.Vec4("u_raySeed", static_cast<float>((origin[0] % 4096 + 4096) % 4096),
                  static_cast<float>((origin[1] % 4096 + 4096) % 4096),
-                 static_cast<float>((origin[2] % 4096 + 4096) % 4096), phase);
+                 static_cast<float>((origin[2] % 4096 + 4096) % 4096), 0.0f);
     }
 
     void RenderContext_rhi::UnloadLevelResources() {

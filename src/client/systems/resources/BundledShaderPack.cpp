@@ -15,12 +15,12 @@ namespace perlin {
   "skyBox": true,
   "settings": [
     {"group": "Lighting", "id": "vvSun", "slot": 3, "label": "Sunlight Intensity", "min": 0.25, "max": 3.0, "step": 0.25, "default": 1.0},
-    {"id": "vvAmbient", "slot": 4, "label": "Sky Light Intensity", "min": 0.25, "max": 3.0, "step": 0.25, "default": 0.95},
+    {"id": "vvAmbient", "slot": 4, "label": "Sky Light Intensity", "min": 0.25, "max": 3.0, "step": 0.25, "default": 1.0},
     {"id": "vvBlock", "slot": 5, "label": "Block Light Intensity", "min": 0.25, "max": 3.0, "step": 0.25, "default": 1.0},
     {"id": "vvNight", "slot": 27, "label": "Night Brightness", "min": 0.25, "max": 3.0, "step": 0.25, "default": 1.0},
     {"group": "Shadows", "id": "vvShadowFilter", "slot": 12, "label": "Shadow Filtering", "min": 0, "max": 3, "step": 1, "default": 1, "labels": ["Hard", "Soft", "Softer", "Softest"]},
     {"id": "vvShadowSoftness", "slot": 13, "label": "Shadow Softness", "min": 0.25, "max": 3.0, "step": 0.25, "default": 1.0},
-    {"id": "vvShadowStrength", "slot": 14, "label": "Shadow Darkness", "min": 0.0, "max": 1.0, "step": 0.05, "default": 1.0},
+    {"id": "vvShadowStrength", "slot": 14, "label": "Shadow Darkness", "min": 0.0, "max": 1.0, "step": 0.05, "default": 0.9},
     {"id": "vvCloudShadows", "slot": 10, "label": "Cloud Shadows", "type": "toggle", "default": 0},
     {"id": "vvCloudShadowStrength", "slot": 31, "label": "Cloud Shadow Darkness", "min": 0.0, "max": 2.0, "step": 0.1, "default": 1.0},
     {"group": "Sky & Clouds", "id": "vvClouds", "slot": 9, "label": "Clouds", "type": "toggle", "default": 1},
@@ -42,27 +42,26 @@ namespace perlin {
     {"group": "Foliage", "id": "vvWaving", "slot": 11, "label": "Waving Foliage", "min": 0.0, "max": 2.0, "step": 0.1, "default": 1.0},
     {"id": "vvFoliage", "slot": 6, "label": "Foliage Translucency", "min": 0.0, "max": 2.0, "step": 0.1, "default": 1.0},
     {"group": "Color", "id": "vvExposure", "slot": 0, "label": "Exposure", "min": -2.0, "max": 2.0, "step": 0.25, "default": 0.0},
-    {"id": "vvSaturation", "slot": 1, "label": "Saturation", "min": 0.0, "max": 2.0, "step": 0.05, "default": 1.0},
+    {"id": "vvSaturation", "slot": 1, "label": "Saturation", "min": 0.0, "max": 2.0, "step": 0.05, "default": 1.05},
     {"id": "vvContrast", "slot": 2, "label": "Contrast", "min": 0.5, "max": 1.5, "step": 0.05, "default": 1.0},
     {"id": "vvTonemap", "slot": 28, "label": "Tonemapper", "min": 0, "max": 2, "step": 1, "default": 0, "labels": ["Cinematic", "Filmic", "Soft"]},
     {"id": "vvTemperature", "slot": 29, "label": "Color Temperature", "min": -1.0, "max": 1.0, "step": 0.1, "default": 0.0},
-    {"group": "Atmosphere & Detail", "id": "vvPixelShadows", "slot": 32, "label": "Pixel-aligned Shadows", "type": "toggle", "default": 1},
+    {"group": "Atmosphere & Detail", "id": "vvPixelShadows", "slot": 32, "label": "Pixel-aligned Shadows", "type": "toggle", "default": 0},
     {"id": "vvLightShafts", "slot": 33, "label": "Atmospheric Light Shafts", "min": 0.0, "max": 2.0, "step": 0.1, "default": 0.8},
     {"id": "vvBounceLight", "slot": 34, "label": "Indirect Light", "min": 0.0, "max": 2.0, "step": 0.1, "default": 1.0}
   ],
   "presets": [
     {"name": "Performance",
      "engine": {"shadowQuality": 1, "shadowDistance": 48, "shadowEntities": 0, "bloom": 0},
-     "settings": {"vvSaturation": 1.0, "vvReflections": 1, "vvReflectedClouds": 0, "vvShadowFilter": 1, "vvShadowSoftness": 1.0, "vvCloudQuality": 0, "vvCloudShadows": 0, "vvWaving": 0, "vvWaterSparkle": 0.6, "vvLightShafts": 0, "vvBounceLight": 0.5}},
+     "settings": {"vvSaturation": 1.05, "vvReflections": 1, "vvReflectedClouds": 0, "vvShadowFilter": 1, "vvShadowSoftness": 1.0, "vvCloudQuality": 0, "vvCloudShadows": 0, "vvWaving": 0, "vvWaterSparkle": 0.6, "vvLightShafts": 0, "vvBounceLight": 0.5}},
     {"name": "Balanced",
      "engine": {"shadowQuality": 2, "shadowDistance": 0, "shadowEntities": 1, "bloom": 0.4},
-     "settings": {"vvSaturation": 1.0, "vvReflections": 2, "vvReflectedClouds": 1, "vvShadowFilter": 1, "vvShadowSoftness": 1.0, "vvCloudQuality": 2, "vvCloudShadows": 0, "vvWaving": 1, "vvWaterSparkle": 1, "vvLightShafts": 0.8, "vvBounceLight": 1}},
+     "settings": {"vvSaturation": 1.05, "vvReflections": 2, "vvReflectedClouds": 1, "vvShadowFilter": 1, "vvShadowSoftness": 1.0, "vvCloudQuality": 2, "vvCloudShadows": 0, "vvWaving": 1, "vvWaterSparkle": 1, "vvLightShafts": 0.8, "vvBounceLight": 1}},
     {"name": "Visuals",
      "engine": {"shadowQuality": 4, "shadowDistance": 160, "shadowEntities": 1, "bloom": 0.6},
-     "settings": {"vvSaturation": 1.0, "vvReflections": 3, "vvReflectedClouds": 1, "vvShadowFilter": 3, "vvShadowSoftness": 1.2, "vvCloudQuality": 2, "vvCloudShadows": 0, "vvWaving": 1, "vvWaterSparkle": 1, "vvLightShafts": 0.8, "vvBounceLight": 1}}
+     "settings": {"vvSaturation": 1.05, "vvReflections": 3, "vvReflectedClouds": 1, "vvShadowFilter": 3, "vvShadowSoftness": 1.2, "vvCloudQuality": 2, "vvCloudShadows": 0, "vvWaving": 1, "vvWaterSparkle": 1, "vvLightShafts": 0.8, "vvBounceLight": 1}}
   ]
 })";
-
     }
 
     const char* BundledShaderMeta() {

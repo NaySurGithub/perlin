@@ -633,7 +633,7 @@ namespace perlin::gpu {
         std::string resolvingProgram;
         int noiseSampler = 2;
         std::string resolvingStage;
-        bool resolvingChain = false;
+        std::map<std::string, std::array<bool, jshader::kMaxColorTex>> stageTextureOverridesRetired;
         std::vector<conduit::texture_handle> owned;
         uint32_t width = 0, height = 0;
         int frameStamp = 0;

@@ -16,8 +16,8 @@ vec4 ptWater(PtVarying v) {
     vec3 geometric=ptNormal(v.rel);
     vec3 n=geometric;
     vec3 view=normalize(v.rel);
-    bool above=geometric.y>0.5;
-    if (above) {
+    bool underwater = u_skyParams.w > 0.5 && u_skyParams.w < 1.5;
+    if (abs(geometric.y) > 0.5) {
         vec2 p=v.rel.xz+u_camera.xz;
         float t=u_time.x;
         float waves=u_packSettings[5].x;
@@ -27,7 +27,7 @@ vec4 ptWater(PtVarying v) {
     float c=clamp(dot(-view,n),0.0,1.0), g=1.0-c;
     float fresnel=0.02037+0.97963*g*g*g*g*g; // dielectric IOR=1.333
     vec3 reflectedDirection=reflect(view,n);
-    vec3 refractedDirection=refract(view,n,above ? 1.0/1.333 : 1.333);
+    vec3 refractedDirection=refract(view,n,underwater ? 1.333 : 1.0/1.333);
     float sky=v.light.y*v.light.y;
     vec2 seed=ptSeed(v.rel);
     float reflDistance, transDistance; bool reflectedHit, transmittedHit;
@@ -37,7 +37,7 @@ vec4 ptWater(PtVarying v) {
     vec3 transmitted=vec3_splat(0.0);
     transDistance=16.0;
     transmittedHit=false;
-    if (dot(refractedDirection,refractedDirection)>0.5 && above && u_rayGrid.w>0.5 && dot(v.rel,v.rel)<1000.0)
+    if (dot(refractedDirection,refractedDirection)>0.5 && !underwater && u_rayGrid.w>0.5 && dot(v.rel,v.rel)<1000.0)
         transmitted=ptTraceRadiance(v.rel-geometric*0.035,refractedDirection,fract(seed+0.37),sky,ptBounces(),transDistance,transmittedHit);
     // Raster scene copy is only a fallback for unavailable refracted geometry;
     // reflections themselves are never screen-space.

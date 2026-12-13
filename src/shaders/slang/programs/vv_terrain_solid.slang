@@ -108,9 +108,7 @@ void stageMain()
     float foliage = mod(floor(v_foliage + 0.5), 16.0);
     float material = floor(v_foliage / 16.0 + 0.01);
     float leaves = step(0.5, foliage) * step(foliage, 1.5);
-    vec3 shadingNormal = terrainDetailNormal(n, v_rel, v_texcoord0, v_layer);
-    shadingNormal = normalize(mix(shadingNormal, n, max(leaves, lava)));
-    vec4 color = vec4(vvLit(tex.rgb, v_color0.rgb, n, v_rel, v_light, leaves, lava * 0.9, vvMainLight(), vvSkyAmbient(), material, shadingNormal), tex.a * v_color0.a);
+    vec4 color = vec4(vvLit(tex.rgb, v_color0.rgb, n, v_rel, v_light, leaves, lava * 0.9, vvMainLight(), vvSkyAmbient(), material), tex.a * v_color0.a);
     color = mix(vec4(vvFogColor(v_haze), color.a), color, v_visibility);
     color.rgb = vvFog(color.rgb, v_fog, v_haze, v_rel);
     gl_FragColor = color;

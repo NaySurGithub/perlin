@@ -34,8 +34,7 @@ float vanillaShade(vec3 n)
     return clamp(up * 1.0 + down * 0.5 + z * 0.8 + x * 0.6, 0.4, 1.0);
 }
 
-// Golden-angle spiral from the original PCF kernel. Only its rotation
-// and global radius vary per fragment; the local tap positions are fixed.
+// Golden-angle spiral with fixed tap positions for spatially stable PCF.
 static const vec2 kShadowDisk[20] = {
     vec2(0.2562377519, 0.6590464434),
     vec2(-1.0983301866, -0.5419140164),
@@ -66,61 +65,25 @@ float shadowDepth(vec2 uv, float which)
     return texture2DLod(s_shadowEnt, uv, 0.0).r;
 }
 
-vec2 rotateShadowTap(vec2 p, vec2 rotation)
+float shadowTap(vec3 sc, float ndl, vec4 info, float which, int taps)
 {
-    return vec2(p.x * rotation.x - p.y * rotation.y,
-                p.x * rotation.y + p.y * rotation.x);
-}
-
-float shadowTap(vec3 p, vec3 sc, float ndl, vec4 info, float which, float taps, inout vec2 rotation, inout bool rotationReady)
-{
-    float texelWorld = info.y * info.x;
-    vec2 edge = min(sc.xy, vec2(1.0, 1.0) - sc.xy);
+    vec2 edge = min(sc.xy, vec2_splat(1.0) - sc.xy);
     float inside = smoothstep(0.0, 0.06, min(edge.x, edge.y));
-    float lit = 1.0;
-    VV_BRANCH if (inside > 0.0)
-    {
-        float bias = (texelWorld * 1.8 * (1.0 - ndl) + 0.05) / info.z;
-        // The single-tap path had zero radius. It never needed hash,
-        // trigonometry, or the PCF loop.
-        VV_BRANCH if (taps < 1.5)
-            return mix(1.0, (sc.z - bias <= shadowDepth(sc.xy, which)) ? 1.0 : 0.0, inside);
-        float radius = clamp(0.07 * S_SHADOW_SOFTNESS / max(texelWorld, 1.0e-4), 1.0, 5.0) * info.x;
-        if (!rotationReady) {
-            float spin = hash12(floor(p.xz * 16.0) + floor(p.y * 16.0) * 7.31) * 6.2831853;
-            rotation = vec2(cos(spin), sin(spin));
-            rotationReady = true;
-        }
-        float sum = 0.0;
-        float start = 0.0;
-        VV_BRANCH if (taps > 4.5)
-        {
-            float probe = 0.0;
-            vec2 axis = rotation * (radius * 0.85);
-            VV_LOOP for (int k = 0; k < 4; k++)
-            {
-                float stored = shadowDepth(sc.xy + axis, which);
-                probe += (sc.z - bias <= stored) ? 1.0 : 0.0;
-                axis = vec2(-axis.y, axis.x);
-            }
-            if (probe < 0.5 || probe > 3.5)
-                return mix(1.0, probe * 0.25, inside);
-            sum = probe;
-            start = 4.0;
-            taps += 4.0;
-        }
-        float scale = radius * inversesqrt(taps);
-        VV_LOOP for (int i = 0; i < 20; i++)
-        {
-            if (float(i) >= taps - start)
-                break;
-            vec2 uv = sc.xy + rotateShadowTap(kShadowDisk[i], rotation) * scale;
-            float stored = shadowDepth(uv, which);
-            sum += (sc.z - bias <= stored) ? 1.0 : 0.0;
-        }
-        lit = mix(1.0, sum / taps, inside);
-    }
-    return lit;
+    if (inside <= 0.0 || sc.z < 0.0 || sc.z > 1.0) return 1.0;
+
+    float texelWorld = info.y * info.x;
+    float bias = (texelWorld * 1.8 * (1.0 - ndl) + 0.05) / max(info.z, 1.0e-4);
+    float receiver = sc.z - bias;
+    if (taps == 1) return mix(1.0, step(receiver, shadowDepth(sc.xy, which)), inside);
+
+    // Keep the kernel fixed on the receiver. Random per-texel rotation and
+    // bailing out after a few agreeing taps made penumbrae visibly speckled.
+    float radius = clamp(0.10 * S_SHADOW_SOFTNESS / max(texelWorld, 1.0e-4), 1.0, 5.0) * info.x;
+    float scale = radius * inversesqrt(float(taps));
+    float lit = 0.0;
+    VV_LOOP for (int i = 0; i < taps; ++i)
+        lit += step(receiver, shadowDepth(sc.xy + kShadowDisk[i] * scale, which));
+    return mix(1.0, lit / float(taps), inside);
 }
 
 vec3 shadowGlass(vec3 sc, float ndl, vec4 info, float second)
@@ -159,53 +122,16 @@ float sunShadow(vec3 world, vec3 n, float ndl, out vec3 tint)
     if (u_shadowInfo.w < 0.5)
         return -1.0;
     float filterLevel = floor(S_SHADOW_FILTER + 0.5);
-    float taps = filterLevel < 0.5 ? 1.0 : (filterLevel < 1.5 ? 6.0 : (filterLevel < 2.5 ? 12.0 : 20.0));
-    float viewDist = length(world - u_camera.xyz);
-    taps = viewDist > 96.0 ? 1.0 : (viewDist > 48.0 ? min(taps, 6.0) : taps);
-    vec2 rotation = vec2(0.0, 0.0);
-    bool rotationReady = false;
-    float lit = shadowTap(p, sc, ndl, u_shadowInfo, 0.0, taps, rotation, rotationReady);
+    int taps = filterLevel < 0.5 ? 1 : (filterLevel < 1.5 ? 8 : (filterLevel < 2.5 ? 12 : 20));
+    float lit = shadowTap(sc, ndl, u_shadowInfo, 0.0, taps);
     VV_BRANCH if (fade > 0.0)
-        lit = mix(lit, shadowTap(p, scB, ndl, u_shadowInfoB, 1.0, taps, rotation, rotationReady), fade);
+        lit = mix(lit, shadowTap(scB, ndl, u_shadowInfoB, 1.0, taps), fade);
     VV_BRANCH if (u_shadowInfoE.w > 0.5)
     {
         vec3 scE = mul(u_shadowMtxE, vec4(p, 1.0)).xyz;
-        lit = min(lit, shadowTap(p, scE, ndl, u_shadowInfoE, 2.0, taps, rotation, rotationReady));
+        lit = min(lit, shadowTap(scE, ndl, u_shadowInfoE, 2.0, taps));
     }
     return lit;
-}
-
-// Both lighting models share geometry, but not the lighting response.
-vec3 terrainDetailNormal(vec3 n, vec3 rel, vec2 uv, float layer)
-{
-    vec3 dx = dFdx(rel), dy = dFdy(rel);
-    vec2 tx = dFdx(uv), ty = dFdy(uv);
-    float texel = u_textureInfo.x;
-    float footprint = max(max(abs(tx.x), abs(tx.y)), max(abs(ty.x), abs(ty.y)));
-    float det = tx.x * ty.y - tx.y * ty.x;
-    // Only magnified, nearby texels benefit from relief. Distant terrain
-    // remains exactly on the ordinary texture-sampling path.
-    if (abs(n.y) > 0.85 || vvFoliageKind(layer) > 0.5 || texel <= 0.0 || footprint > texel * 0.65 || abs(det) < 1.0e-9 || dot(rel, rel) > 144.0)
-        return n;
-#ifdef PERLIN_SOFTWARE_RT
-    if (u_packEffects.w < 0.5) return n;
-#else
-    if (S_SHADOW_FILTER < 0.5) return n;
-#endif
-    vec3 tangent = (dx * ty.y - dy * tx.y) * (det < 0.0 ? -1.0 : 1.0);
-    vec3 bitangent = (dy * tx.x - dx * ty.x) * (det < 0.0 ? -1.0 : 1.0);
-    if (dot(tangent, tangent) < 1.0e-16 || dot(bitangent, bitangent) < 1.0e-16) return n;
-    tangent = normalize(tangent);
-    bitangent = normalize(bitangent);
-    vec2 center = (floor(fract(uv) / texel) + 0.5) * texel;
-    vec2 hi = vec2_splat(1.0 - texel * 0.5);
-    float h = luma(perlinAtlasLod(vec3(center, layer), 0.0).rgb);
-    float hu = luma(perlinAtlasLod(vec3(min(center + vec2(texel, 0.0), hi), layer), 0.0).rgb);
-    float hv = luma(perlinAtlasLod(vec3(min(center + vec2(0.0, texel), hi), layer), 0.0).rgb);
-    float fade = 1.0 - smoothstep(texel * 0.35, texel * 0.65, footprint);
-    float detailStrength = vvFoliageKind(layer) > 0.5 ? 0.16 : 0.24;
-    if (abs(n.y) > 0.85) detailStrength *= 0.8;
-    return normalize(n - (tangent * (hu - h) + bitangent * (hv - h)) * (detailStrength * fade));
 }
 
 // Mesher encodes the exact legacy directional shade in the packed normal's

@@ -580,6 +580,28 @@ namespace perlin::gpu {
         noSkyLight = cfg.dimension != "world0";
         name = instance->Name().empty() ? cfg.path : instance->Name();
         config = jshader::ParsePipelineConfig(*instance);
+        stageTextureOverridesRetired.clear();
+        const std::array<int, 1> defaultTargets{0};
+        const std::map<int, bool> defaultFlips;
+        for (const char* stage : {"begin", "shadowcomp", "prepare", "deferred", "composite"}) {
+            std::array<bool, jshader::kMaxColorTex> retired{};
+            for (const std::string& pass : instance->PassChain(stage)) {
+                if (!instance->ProgramEnabled(pass))
+                    continue;
+                stageTextureOverridesRetired.emplace(pass, retired);
+                const auto source = instance->Program(pass);
+                if (!source || source->fragment.text.empty())
+                    continue;
+                const auto* pc = config.Find(pass);
+                const auto& flips = pc ? pc->flip : defaultFlips;
+                const std::span<const int> targets = source->hasDrawBuffersTag
+                                                         ? std::span<const int>(source->drawBuffers)
+                                                         : std::span<const int>(defaultTargets);
+                PackFlipMask<jshader::kMaxColorTex>(targets, flips, &retired);
+            }
+            if (std::string_view(stage) == "composite")
+                stageTextureOverridesRetired.emplace("final", retired);
+        }
         ResetShadowState(cfg);
         timer.Lap("parsed config");
 
@@ -670,13 +692,15 @@ namespace perlin::gpu {
                 }
             }
         }
+        const auto retired = stageTextureOverridesRetired.find(resolvingProgram);
+        const int color = jshader::ColorBufferIndex(canonical);
+        const bool retiredOverride = retired != stageTextureOverridesRetired.end() && color >= 0 &&
+                                     retired->second[static_cast<size_t>(color)];
         for (const std::string& prefix : {"@" + resolvingProgram, resolvingStage, std::string("*")}) {
+            if (retiredOverride && prefix == resolvingStage)
+                continue;
             const std::string key = prefix + ":" + canonical;
-            // Legacy SEUS declares the block atlas as composite.colortex0
-            // for its initial pass, then reads the ping-pong color buffer in
-            // the numbered chain/final. Preserve that existing compatibility rule.
-            if (customAtlasKeys.contains(key) &&
-                !(resolvingChain && prefix == resolvingStage && canonical == "colortex0")) {
+            if (customAtlasKeys.contains(key)) {
                 b.kind = Kind::Atlas;
                 return b;
             }
@@ -756,7 +780,6 @@ namespace perlin::gpu {
         resolvingWaterShadow = false;
         resolvingStage = TextureStageOf(progName);
         resolvingProgram = progName;
-        resolvingChain = resolvingStage == "composite" && progName != "composite";
         resolvingFullscreen = IsFullscreenPass(progName);
         for (const jshader::RhiSampler& s : samplerList)
             resolvingWaterShadow = resolvingWaterShadow || s.name == "watershadow";

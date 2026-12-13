@@ -509,9 +509,9 @@ namespace perlin::gpu {
         for (int i = 0; i < 2; ++i)
             if (shadowColorUsed[i] && !renderable(config.shadowColorFormat[i], config.shadowColorLinear[i]))
                 return false;
-        constexpr conduit::texture_usage kColor = conduit::texture_usage::color_target |
-                                                  conduit::texture_usage::sampled |
-                                                  conduit::texture_usage::copy_src;
+        constexpr conduit::texture_usage kColor =
+            conduit::texture_usage::color_target | conduit::texture_usage::sampled |
+            conduit::texture_usage::copy_src | conduit::texture_usage::copy_dst;
         for (int i = 0; i < jshader::kMaxColorTex; i++) {
             Buffer& b = bufs[static_cast<size_t>(i)];
             if (!b.used)
@@ -529,16 +529,15 @@ namespace perlin::gpu {
                 lastError = "colortex" + std::to_string(i) + ": requested mipmap generation is unsupported for this format/backend";
                 return false;
             }
-            const auto usage = mips > 1 ? kColor | conduit::texture_usage::copy_dst : kColor;
             if (b.asImage) {
-                b.tex[0] = MakeTexture(b.w, b.h, format,
-                                       usage | conduit::texture_usage::storage, "pack color (image)", mips);
+                b.tex[0] = MakeTexture(b.w, b.h, format, kColor | conduit::texture_usage::storage,
+                                       "pack color (image)", mips);
                 if (!b.tex[0])
                     return false;
                 b.tex[1] = b.tex[0];
             } else {
                 for (auto& k : b.tex) {
-                    k = MakeTexture(b.w, b.h, format, usage, "pack color", mips);
+                    k = MakeTexture(b.w, b.h, format, kColor, "pack color", mips);
                     if (!k)
                         return false;
                 }

@@ -130,11 +130,19 @@ Options > Shader Pack Settings follows the pack's own layout:
 
 Changes are saved to the pack's `.txt` file and applied with Apply Changes.
 
+## Native shader stages
+
+Use Vulkan with native geometry shaders and mipmap blits for SEUS PTGI HRR Test 2.1.
+Derivative 26.3 requires compute, custom images, and native triangle tessellation.
+Its End shader also needs the source typo `#incude "/settings.glsl"` corrected to
+`#include "/Settings.glsl"` in `shaders/lib/Atmosphere/VolumetricFogEnd.glsl`.
+
+Java pack geometry shaders require native Vulkan. Triangle tessellation is implemented
+for Vulkan and tessellation-capable OpenGL ES 3.2. Direct3D, Metal, and WebGPU do not
+currently run Java pack tessellation shaders. See [tessellation preflight](JAVA_TESSELLATION_ROUND2.md).
+
 ## Not done yet
 
-- Geometry shaders (`.gsh`) remain unsupported. Native triangle tessellation (`.tcs` and `.tes`) is implemented
-  for Vulkan and tessellation-capable OpenGL ES 3.2; native execution still requires validation. Direct3D and Metal
-  Java-pack tessellation translation and WebGPU emulation are not implemented. See [tessellation preflight](JAVA_TESSELLATION_ROUND2.md).
 - Instancing (`countInstances` above 1) and `layer.*` render layer overrides in `block.properties`.
 - `occlusion.culling` and `shadow.culling` are read but the engine's own culling is not changed by them.
 - Distant Horizons / Voxy programs (`dh_*`), which Iris also skips without those mods.

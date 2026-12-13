@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <memory>
 #include <mutex>
+#include <string_view>
 
 #if PERLIN_SPIRV_OPT
 #include <spirv-tools/optimizer.hpp>
@@ -175,7 +176,42 @@ namespace perlin::jshader {
 
     bool CompileTessellationToSpirv(const ProgramResult& source,
                                     std::array<std::vector<uint32_t>, 4>& spirv, std::string& log) {
-        return source.tessellated && CompileLinkedGraphics(source, spirv, log);
+        if (!source.tessellated)
+            return false;
+        if (CompileLinkedGraphics(source, spirv, log))
+            return true;
+        // glslang treats a patch-qualified evaluation input array as
+        // per-vertex when linking. Only bypass that diagnostic when every
+        // reported pair has identical declarations. TransformProgram has
+        // already resolved and type-checked the per-patch interface.
+        std::string_view errors(log);
+        constexpr std::string_view header =
+            "ERROR: Linking tessellation control and tessellation evaluation stages: Array sizes must be compatible:\n";
+        constexpr std::string_view control = "    tessellation control stage: ";
+        constexpr std::string_view evaluation = "    tessellation evaluation stage: ";
+        if (!source.ok() || !errors.starts_with(header))
+            return false;
+        while (errors.starts_with(header)) {
+            errors.remove_prefix(header.size());
+            const size_t newline = errors.find('\n');
+            const std::string_view lhs = errors.substr(0, newline);
+            if (newline == std::string_view::npos || !lhs.starts_with(control))
+                return false;
+            errors.remove_prefix(newline + 1);
+            const size_t end = errors.find('\n');
+            const std::string_view rhs = errors.substr(0, end);
+            if (end == std::string_view::npos || !rhs.starts_with(evaluation) ||
+                lhs.substr(control.size()) != rhs.substr(evaluation.size()))
+                return false;
+            errors.remove_prefix(end + 1);
+        }
+        if (errors.find_first_not_of(" \t\r\n") != std::string_view::npos)
+            return false;
+        const auto stages = source.Stages();
+        for (size_t i = 0; i < stages.size(); ++i)
+            if (!CompileToSpirv(stages[i]->glsl, stages[i]->stage, spirv[i], log))
+                return false;
+        return true;
     }
 
     bool CompileGeometryToSpirv(const ProgramResult& source,

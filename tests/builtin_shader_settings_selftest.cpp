@@ -19,7 +19,8 @@ int main() {
         CHECK(ids.insert(s.id).second);
         defaults[s.slot] = s.def;
     }
-    CHECK(defaults[32] == 1 && defaults[33] == 0.8 && defaults[34] == 1);
+    CHECK(defaults[1] == 1.05 && defaults[14] == 0.9 && defaults[32] == 0);
+    CHECK(defaults[33] == 0.8 && defaults[34] == 1);
     slots.clear();
     defaults.fill(0.0);
     for (const auto& s : rt) {

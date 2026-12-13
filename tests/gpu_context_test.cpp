@@ -2,6 +2,7 @@
 #include "client/systems/blocks/BlockLibrary.hpp"
 #include "client/systems/gfx/Tessellator.hpp"
 #include "client/systems/renderer/gpu/RenderContext_rhi.hpp"
+#include "client/systems/renderer/SoftwareRayVolume.hpp"
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
@@ -84,6 +85,7 @@ namespace {
 
 namespace perlin {
     void TestSetBundledPack(bool on);
+    void TestSetPathTracing(bool on);
 }
 
 namespace {
@@ -106,16 +108,25 @@ namespace {
         const std::string vertexScreen = "#version 120\nvarying vec2 texcoord;\nvoid main() { gl_Position = "
                                          "ftransform(); texcoord = gl_MultiTexCoord0.xy; }\n";
         const std::string fragmentComposite =
-            "#version 120\nuniform sampler2D colortex0;\nvarying vec2 texcoord;\n/* DRAWBUFFERS:0 */\n"
-            "void main() { vec4 c = texture2D(colortex0, texcoord); gl_FragData[0] = vec4(c.g, c.r, c.b, "
-            "1.0); }\n";
+            "#version 120\nuniform sampler2D colortex0;\nuniform sampler2D colortex4;\n"
+            "varying vec2 texcoord;\n/* DRAWBUFFERS:04 */\n"
+            "void main() { vec4 c = texture2D(colortex0, texcoord); "
+            "gl_FragData[0] = vec4(c.g, c.r, c.b, 1.0); "
+            "gl_FragData[1] = vec4(0.0, texture2D(colortex4, vec2(0.001)).r, 0.0, 1.0); }\n";
         const std::string fragmentFinal =
-            "#version 120\nuniform sampler2D colortex0;\nvarying vec2 texcoord;\n"
-            "void main() { gl_FragColor = texture2D(colortex0, texcoord); }\n";
+            "#version 120\nuniform sampler2D colortex0;\nuniform sampler2D colortex4;\nvarying vec2 texcoord;\n"
+            "void main() { vec4 c = texture2D(colortex0, texcoord); "
+            "gl_FragColor = vec4(c.r, c.g * texture2D(colortex4, texcoord).g, c.b, 1.0); }\n";
+        WriteText(root / "shaders/shaders.properties",
+                  "texture.composite.colortex4=minecraft:textures/atlas/blocks.png\n"
+                  "flip.composite1.colortex0=true\nclear.colortex4=false\n");
         WriteText(root / "shaders/gbuffers_terrain.vsh", vertexTerrain);
         WriteText(root / "shaders/gbuffers_terrain.fsh", fragmentTerrain);
         WriteText(root / "shaders/composite.vsh", vertexScreen);
         WriteText(root / "shaders/composite.fsh", fragmentComposite);
+        WriteText(root / "shaders/composite1.vsh", vertexScreen);
+        WriteText(root / "shaders/composite1.fsh",
+                  "#version 120\n/* DRAWBUFFERS:0 */\nvoid main() { gl_FragData[0] = vec4(1,0,1,1); }\n");
         WriteText(root / "shaders/final.vsh", vertexScreen);
         WriteText(root / "shaders/final.fsh", fragmentFinal);
         return root;
@@ -482,6 +493,48 @@ int main(int argc, char** argv) {
                 Check(!Background(At(rgba, w, w / 2, h / 2)), "scene copy keeps the ground");
         }
     }
+
+    TestSetPathTracing(true);
+    Check(ctx.ReloadShaders(), "experimental path tracing resolves");
+    if (ctx.ShaderStatus().starts_with("RTX software:")) {
+        using namespace perlin::rayvolume;
+        std::vector<Cell> volume(kPixels);
+        const std::array<int, 3> origin{-32, -32, -32};
+        FrameParams f = MakeFrame({0.5f, 5, 5}, {0.5f, 0, 0}, {0, 1, 0}, 128, 96);
+        f.sky.enabled = true;
+        f.sky.sunAngle = 0.6f;
+        f.waterTile = f.lavaTile = f.waterFlowTile = -1.0f;
+        f.packSettings[4] = 0.25f;
+        f.packSettings[34] = 1.0f;
+        f.packSettings[35] = 2.0f;
+        const auto shot = [&](uint64_t revision, std::vector<uint8_t>& image) {
+            for (int i = 0; i < 3; ++i) {
+                ctx.BeginFrame(f);
+                Check(ctx.WantsRayVolume(), "renderer requests a voxel snapshot");
+                ctx.SetRayVolume(origin, revision, {reinterpret_cast<const uint8_t*>(volume.data()), kBytes});
+                ctx.DrawChunkMeshes(Frustum::FromViewProjection(glm::make_mat4(f.viewProjection)),
+                                    f.cameraPosition[0], f.cameraPosition[2]);
+                ctx.EndFrame();
+                if (!ctx.ReadBackFrame(image, w, h))
+                    return false;
+            }
+            return true;
+        };
+        std::vector<uint8_t> unlit, lit, repeated;
+        Check(shot(1, unlit), "path tracing with an empty voxel volume");
+        for (int z = 0; z < kSide; ++z)
+            for (int x = 0; x < kSide; ++x)
+                volume[Index(x, 35, z)] = Encode(CellKind::Solid, 0, 15);
+        Check(shot(2, lit), "path tracing with an offscreen voxel emitter");
+        Check(shot(2, repeated), "repeat the path tracing frame");
+        if (!unlit.empty() && lit.size() == unlit.size()) {
+            const Pixel before = At(unlit, w, w / 2, h / 2);
+            const Pixel after = At(lit, w, w / 2, h / 2);
+            Check(after.r > before.r + 10, "offscreen emission reaches the rasterized surface");
+            Check(repeated == lit, "static scene path samples are stable");
+        }
+    }
+    TestSetPathTracing(false);
 
     TestSetBundledPack(false);
     ctx.ReloadShaders();

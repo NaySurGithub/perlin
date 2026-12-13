@@ -200,6 +200,10 @@ namespace perlin::gpu {
             if (src && !src->compute.empty() &&
                 !RunCompute(list, n, shadowChain ? res : width, shadowChain ? res : height))
                 return false;
+            if (src && !src->fragment.ok) {
+                lastError = n + ": " + src->fragment.error;
+                return false;
+            }
             if (!src || src->fragment.text.empty())
                 continue;
             Output unused;
@@ -448,6 +452,8 @@ namespace perlin::gpu {
         BucketPackDraws(queued, externalByKind);
         GpuMark(list, "clears");
         ClearImages(list, false);
+        for (Buffer& buffer : bufs)
+            buffer.cur = 0;
         ClearBuffers(list, params);
         resetPackHistory = false;
         if (!RunSetupOnce(list) || !RecordScene(list, out) || frameIncomplete) {
@@ -466,6 +472,19 @@ namespace perlin::gpu {
             resetPackHistory = true;
             GpuTimesEnd(list);
             return false;
+        }
+        // Preserve the last successful image in the physical main buffer.
+        // Each frame starts with the same main/alternate attachment mapping.
+        for (size_t i = 0; i < bufs.size(); ++i) {
+            const Buffer& b = bufs[i];
+            if (!b.used || b.cur == 0 || config.color[i].clear)
+                continue;
+            gpu.Transition(list, b.tex[1], conduit::state::copy_src);
+            gpu.Transition(list, b.tex[0], conduit::state::copy_dst);
+            conduit::texture_copy region;
+            region.width = b.w;
+            region.height = b.h;
+            list.copy_texture(b.tex[0], b.tex[1], std::span(&region, 1));
         }
         GpuMark(list, "depth to engine");
         engineDepthReady = DepthToEngine(list, out);

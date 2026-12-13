@@ -148,5 +148,6 @@ namespace perlin::jshader {
     PipelineConfig ParsePipelineConfig(ShaderPackInstance& pack);
 
     std::string ImageFormatQualifier(const std::string& internalFormat);
+    int ColorBufferIndex(const std::string& name);
     int GlEnumFromName(const std::string& name);
 }

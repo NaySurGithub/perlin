@@ -62,6 +62,9 @@ int main() {
     CHECK(instance.Program("gbuffers_terrain")->tessControl.ok);
     CHECK(instance.Program("gbuffers_water")->HasTessellation());
     CHECK(!instance.Program("gbuffers_water")->tessControl.ok);
+    CHECK(ColorBufferIndex("colortex15") == 15 && ColorBufferIndex("gaux4") == 7);
+    CHECK(ColorBufferIndex("gnormal") == 2 && ColorBufferIndex("composite") == 3);
+    CHECK(ColorBufferIndex("colortex16") == -1 && ColorBufferIndex("colortex") == -1);
     auto config = ParsePipelineConfig(instance);
     CHECK(config.color[4].format == BufferFormat::RGBA16F && !config.color[4].clear);
     CHECK(config.color[2].mipmap && config.color[4].mipmap);

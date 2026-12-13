@@ -126,19 +126,29 @@ namespace perlin::gpu {
                maximum < -std::max(1.0e-6, magnitude * 8.0 * std::numeric_limits<float>::epsilon());
     }
 
-    // Iris fullscreen passes write the alternate target. Flips are independent
-    // of writes: explicit true can expose an earlier alternate-buffer result,
-    // and explicit false leaves that result hidden until a later flip.
+    // Iris applies two flips for an explicit true on a written target.
+    // Even when the flips cancel, a flipped buffer retires its texture override.
     template <std::size_t Count, class Attachments, class Overrides>
-    constexpr std::array<bool, Count> PackFlipMask(const Attachments& written,
-                                                    const Overrides& overrides) {
+    constexpr std::array<bool, Count> PackFlipMask(const Attachments& written, const Overrides& overrides,
+                                                   std::array<bool, Count>* flippedBefore = nullptr) {
         std::array<bool, Count> mask{};
-        for (int index : written)
-            if (index >= 0 && static_cast<std::size_t>(index) < Count)
-                mask[static_cast<std::size_t>(index)] = true;
-        for (const auto& [index, flip] : overrides)
-            if (index >= 0 && static_cast<std::size_t>(index) < Count)
-                mask[static_cast<std::size_t>(index)] = flip;
+        for (int index : written) {
+            if (index < 0 || static_cast<std::size_t>(index) >= Count)
+                continue;
+            const auto override = overrides.find(index);
+            if (override != overrides.end() && !override->second)
+                continue;
+            mask[index] = true;
+            if (flippedBefore)
+                (*flippedBefore)[index] = true;
+        }
+        for (const auto& [index, flip] : overrides) {
+            if (!flip || index < 0 || static_cast<std::size_t>(index) >= Count)
+                continue;
+            mask[index] = !mask[index];
+            if (flippedBefore)
+                (*flippedBefore)[index] = true;
+        }
         return mask;
     }
 

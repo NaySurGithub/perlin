@@ -28,10 +28,10 @@ PtVarying ptVertex(PtVertex v) {
 }
 vec4 ptTerrain(PtVarying v, int layer) {
     vec4 tex=sampleBlock(v.uv,v.tile);
+    vec3 n=ptNormal(v.rel);
     float alpha=tex.a*v.color.a;
     if (layer == 1 && alpha < 0.5) discard;
     if (layer == 2 && alpha < 0.001) discard;
-    vec3 n=ptNormal(v.rel);
     float lava=max(step(abs(v.tile-u_tiles.y),0.5),step(abs(v.tile-u_tiles.w),0.5));
     PtMaterial m=ptMaterial(tex.rgb*v.color.rgb,floor(ptTileFlags(v.tile)/16.0),lava);
     if (u_skyParams.z < 0.5) {

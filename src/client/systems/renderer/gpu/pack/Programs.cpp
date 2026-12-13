@@ -95,7 +95,6 @@ namespace perlin::gpu {
         resolvingWaterShadow = false;
         resolvingStage = TextureStageOf(progName);
         resolvingProgram = progName;
-        resolvingChain = resolvingStage == "composite" && progName != "composite";
         resolvingFullscreen = IsFullscreenPass(progName);
         for (const jshader::RhiSampler& s : samplerList)
             resolvingWaterShadow = resolvingWaterShadow || s.name == "watershadow";

@@ -2,6 +2,7 @@
 #include "util/Strings.hpp"
 
 #include <algorithm>
+#include <charconv>
 #include <cstdlib>
 #include <cctype>
 
@@ -10,26 +11,6 @@ namespace perlin::jshader {
         bool IsTrue(const std::string& v) {
             const std::string l = str::Lower(v);
             return l == "true" || l == "on" || l == "1" || l == "yes";
-        }
-
-        int BufferIndex(const std::string& name) {
-            static const char* const prefixes[] = {"colortex", "gaux", "composite"};
-            if (name.starts_with("colortex")) {
-                const std::string n = name.substr(8);
-                if (!n.empty() && std::ranges::all_of(n, [](unsigned char c) {
-                        return std::isdigit(c);
-                    }))
-                    return std::atoi(n.c_str());
-            }
-            if (name.starts_with("gaux") && name.size() == 5 &&
-                std::isdigit(static_cast<unsigned char>(name[4])))
-                return 3 + (name[4] - '0');
-            if (name == "gcolor")
-                return 0;
-            if (name == "gdepth")
-                return 1;
-            (void)prefixes;
-            return -1;
         }
 
         void ParseBlend(const std::string& value, BlendFactors& out) {
@@ -46,6 +27,21 @@ namespace perlin::jshader {
                 out.dstA = w.size() >= 4 ? GlEnumFromName(w[3]) : out.dst;
             }
         }
+    }
+
+    int ColorBufferIndex(const std::string& name) {
+        static constexpr std::string_view aliases[] = {"gcolor", "gdepth", "gnormal", "composite",
+                                                       "gaux1",  "gaux2",  "gaux3",   "gaux4"};
+        for (size_t i = 0; i < std::size(aliases); ++i)
+            if (name == aliases[i])
+                return static_cast<int>(i);
+        if (!name.starts_with("colortex"))
+            return -1;
+        const char* const end = name.data() + name.size();
+        int buffer = -1;
+        const auto result = std::from_chars(name.data() + 8, end, buffer);
+        return result.ptr == end && result.ec == std::errc{} && buffer >= 0 && buffer < kMaxColorTex ? buffer
+                                                                                                     : -1;
     }
 
     int GlEnumFromName(const std::string& n) {
@@ -309,7 +305,7 @@ namespace perlin::jshader {
                 if (dot == std::string::npos)
                     ParseBlend(val, cfg.programs[rest].blend);
                 else {
-                    const int idx = BufferIndex(rest.substr(dot + 1));
+                    const int idx = ColorBufferIndex(rest.substr(dot + 1));
                     if (idx >= 0)
                         ParseBlend(val, cfg.programs[rest.substr(0, dot)].blendPerBuffer[idx]);
                 }
@@ -344,7 +340,7 @@ namespace perlin::jshader {
                 const std::string rest = key.substr(5);
                 const size_t dot = rest.find('.');
                 if (dot != std::string::npos) {
-                    const int idx = BufferIndex(rest.substr(dot + 1));
+                    const int idx = ColorBufferIndex(rest.substr(dot + 1));
                     if (idx >= 0)
                         cfg.programs[rest.substr(0, dot)].flip[idx] = IsTrue(val);
                 }
@@ -398,7 +394,7 @@ namespace perlin::jshader {
                 });
                 cfg.bufferObjects.push_back(b);
             } else if (key.starts_with("size.buffer.")) {
-                const int idx = BufferIndex(key.substr(12));
+                const int idx = ColorBufferIndex(key.substr(12));
                 const auto w = SplitWords(val);
                 if (idx >= 0 && idx < kMaxColorTex && w.size() >= 2) {
                     BufferSetup& b = cfg.color[static_cast<size_t>(idx)];
