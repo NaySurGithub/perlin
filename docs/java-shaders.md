@@ -135,6 +135,8 @@ Changes are saved to the pack's `.txt` file and applied with Apply Changes.
 Use Vulkan with native geometry shaders and mipmap blits for SEUS PTGI HRR Test 2.1.
 Derivative 26.3 requires compute, custom images, and native triangle tessellation.
 Perlin resolves the misspelled include in its End shader directly from the original archive.
+On Vulkan, Perlin adjusts triangle winding for the tessellation domain. Devices that cannot
+generate mipmaps for `R11F_G11F_B10F` can use `RGBA16F` for those mipmapped color targets.
 
 Java pack geometry shaders require native Vulkan. Triangle tessellation is implemented
 for Vulkan and tessellation-capable OpenGL ES 3.2. Direct3D, Metal, and WebGPU do not

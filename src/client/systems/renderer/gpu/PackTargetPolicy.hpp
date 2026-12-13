@@ -22,11 +22,12 @@ namespace perlin::gpu {
 
     inline constexpr PackTargetChoice ChoosePackTarget(conduit::format_use requested,
                                                        conduit::format_use halfFloat, bool linear,
-                                                       bool checkFilter) {
+                                                       bool checkFilter, bool needsMipBlit = false) {
         using conduit::format_use;
-        const auto usable = [](format_use f) {
+        const auto usable = [needsMipBlit](format_use f) {
             return conduit::has(f, format_use::sampled) && conduit::has(f, format_use::color_target) &&
-                   conduit::has(f, format_use::blendable);
+                   conduit::has(f, format_use::blendable) &&
+                   (!needsMipBlit || conduit::has(f, format_use::mip_blit));
         };
         const auto filterable = [](format_use f) {
             return conduit::has(f, format_use::sampled_linear);

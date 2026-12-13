@@ -786,7 +786,11 @@ namespace perlin::gpu {
         }
 
         gd.raster.cull = st.cull ? conduit::cull_mode::back : conduit::cull_mode::none;
-        gd.raster.front_face = conduit::front_face::counter_clockwise;
+        // Vulkan uses an upper-left tessellation domain. Its triangle winding
+        // is reversed from the OpenGL domain used by the pack.
+        gd.raster.front_face = gpu.Api() == conduit::api::vulkan && p.patchControlPoints
+                                   ? conduit::front_face::clockwise
+                                   : conduit::front_face::counter_clockwise;
         gd.depth_stencil.depth_test = st.depthTest;
         gd.depth_stencil.depth_write = st.depthWrite;
         gd.depth_stencil.depth_compare = st.depthOp;

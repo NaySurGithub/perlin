@@ -447,7 +447,7 @@ namespace perlin::gpu {
     bool JavaPack::CreateTargets(uint32_t w, uint32_t h) {
         width = w;
         height = h;
-        const auto renderable = [&](jshader::BufferFormat& f, bool& linear) {
+        const auto renderable = [&](jshader::BufferFormat& f, bool& linear, bool mipmap = false) {
             const conduit::format_use use = gpu.Caps().format_support(ToFormat(f));
             // Shader packs store packed IDs, bit fields and history in these
             // targets. Quietly substituting half floats corrupts their data.
@@ -480,9 +480,13 @@ namespace perlin::gpu {
                 }
                 return false;
             }
-            const auto choice =
-                ChoosePackTarget(use, gpu.Caps().format_support(conduit::format::rgba16_float), linear,
-                                 gpu.Api() == conduit::api::gles || gpu.Api() == conduit::api::webgpu);
+            // RGBA16F can represent every finite R11G11B10F value and can
+            // supply mipmaps on devices that lack blits for the packed format.
+            const bool needsMipBlit = mipmap && f == F::R11F_G11F_B10F;
+            const auto choice = ChoosePackTarget(use, gpu.Caps().format_support(conduit::format::rgba16_float),
+                                                 linear, gpu.Api() == conduit::api::gles ||
+                                                             gpu.Api() == conduit::api::webgpu,
+                                                 needsMipBlit);
             if (!choice.valid) {
                 Log("jshader",
                     "buffer format {} and RGBA16F cannot be used as sampled blendable render targets on this GPU",
@@ -503,7 +507,7 @@ namespace perlin::gpu {
         for (int i = 0; i < jshader::kMaxColorTex; i++) {
             const size_t index = static_cast<size_t>(i);
             if (bufs[index].used && !bufs[index].asImage &&
-                !renderable(config.color[index].format, config.color[index].linear))
+                !renderable(config.color[index].format, config.color[index].linear, config.color[index].mipmap))
                 return false;
         }
         for (int i = 0; i < 2; ++i)

@@ -30,4 +30,10 @@ int main() {
     assert(!ChoosePackTarget(format_use::none, format_use::none, true, true).valid);
     a = ChoosePackTarget(render, linear, true, false);
     assert(a.valid && !a.fallback && a.linear);
+    constexpr auto mipmapped = linear | format_use::mip_blit;
+    a = ChoosePackTarget(linear, mipmapped, true, false, true);
+    assert(a.valid && a.fallback && a.linear);
+    a = ChoosePackTarget(mipmapped, mipmapped, true, false, true);
+    assert(a.valid && !a.fallback && a.linear);
+    assert(!ChoosePackTarget(linear, linear, true, false, true).valid);
 }
