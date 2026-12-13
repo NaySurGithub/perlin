@@ -52,8 +52,8 @@ gpu = (root / "src/client/systems/renderer/gpu/RenderContext_rhi.cpp").read_text
 fallback = gpu.split("else if (order.empty())", 1)[1].split("#elif defined(__EMSCRIPTEN__)", 1)[0]
 ios_fallback, android_fallback = fallback.split("#elif defined(__ANDROID__)")
 assert "conduit::api::metal" in ios_fallback and "conduit::api::vulkan" not in ios_fallback
-assert android_fallback.index("!platform::kAndroidArm32") < android_fallback.index("conduit::api::vulkan") < \
-    android_fallback.index("conduit::api::gles")
+assert android_fallback.index("conduit::api::gles") < android_fallback.index("!platform::kAndroidArm32") < \
+    android_fallback.index("conduit::api::vulkan")
 # The host policy test cannot cover Android-only startup and per-frame wiring.
 client = root / "src/client"
 app = (client / "application/Perlin.cpp").read_text()

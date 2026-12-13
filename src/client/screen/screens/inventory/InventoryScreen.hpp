@@ -26,7 +26,8 @@ namespace perlin::screen {
         using Clock = std::chrono::steady_clock;
         using TimePoint = Clock::time_point;
 
-        InventoryScreen(Id id, Traits traits, const Host& host) : OverlayScreen(id, traits), host(host) {}
+        InventoryScreen(Id id, Traits traits, const Host& host, ui::UiAssets& assets)
+            : OverlayScreen(id, traits), chestUi(assets), host(host) {}
         Claim Update(Frame& frame) override;
         void Open(TimePoint now);
         void ApplyServerOptions(GameSession& live);

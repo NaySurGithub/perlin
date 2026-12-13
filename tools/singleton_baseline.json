@@ -1,7 +1,7 @@
 {
-  "client/application": 32,
+  "client/application": 27,
   "client/features": 18,
-  "client/screen/screens": 20,
+  "client/screen/screens": 19,
   "client/selftest": 11,
   "client/systems/attachable": 1,
   "client/systems/blocks": 47,

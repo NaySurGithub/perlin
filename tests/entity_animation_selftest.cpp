@@ -65,7 +65,7 @@ void CheckJavaReference(const char* file) {
         s.swinging = true;
         s.right = static_cast<ArmPose>(right);
         s.left = static_cast<ArmPose>(left);
-        const auto p = AnimatePlayer(s);
+        const auto p = AnimatePlayer(s, PlayerModelVersion::Java263);
         const std::array<const Part*, 6> parts = {&p.head,    &p.body,     &p.rightArm,
                                                   &p.leftArm, &p.rightLeg, &p.leftLeg};
         bool match = true;
@@ -393,6 +393,8 @@ int main(int argc, char** argv) {
     state.attack = .3f;
     p = AnimatePlayer(state);
     CHECK(Near(p.head.offset.y, -4.2f));
+    CHECK(Near(p.rightLeg.offset.y, -0.2f));
+    CHECK(Near(p.leftLeg.offset.y, -0.2f));
     CHECK(Near(p.body.rotation.x, .5f));
     CHECK(std::abs(p.body.rotation.y) > .01f);
     attachable::GeometryLibrary lib;
@@ -478,6 +480,14 @@ int main(int argc, char** argv) {
     p = AnimatePlayer(state);
     CHECK(Near(p.rightArm.rotation.x, -1.5707964f));
     CHECK(Near(p.leftArm.rotation.x, -1.5707964f));
+    state.right = ArmPose::Block;
+    state.left = ArmPose::Item;
+    state.pitch = 30;
+    state.headYaw = 20;
+    p = AnimatePlayer(state);
+    CHECK(Near(p.rightArm.rotation.x, -0.9424779f));
+    CHECK(Near(p.rightArm.rotation.y, -0.5235988f));
+    CHECK(Near(p.leftArm.rotation.x, 0));
     state.right = ArmPose::Spyglass;
     state.pitch = 90;
     p = AnimatePlayer(state);

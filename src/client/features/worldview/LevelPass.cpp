@@ -13,7 +13,7 @@ namespace perlin::worldview {
           handRenderer(d.handRenderer), entityRenderer(d.entityRenderer), camera(d.camera), player(d.player),
           cameraDetached(d.cameraDetached), loop(d.loop), previewEntitiesSpawned(d.previewEntitiesSpawned),
           replayCtl(d.replayCtl), session(d.session), deathOpen(std::move(d.deathOpen)),
-          requestQuit(std::move(d.requestQuit)) {}
+          requestQuit(std::move(d.requestQuit)), rayScene(d.palette, d.lights) {}
 
     void LevelPass::RenderLevel(FrameContext& f) {
         auto& frameStart = f.frameStart;

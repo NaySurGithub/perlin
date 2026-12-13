@@ -19,6 +19,8 @@ namespace perlin::worldview {
     public:
         struct Deps {
             ui::UiAssets& uiAssets;
+            BlockPalette& palette;
+            LightRegistry& lights;
             ModHost& modHost;
             replay::Studio& replayStudio;
             Options& options;

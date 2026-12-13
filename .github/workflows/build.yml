@@ -712,7 +712,7 @@ jobs:
           key: cc-bsd-freebsd-14.3-x64-v1-${{ github.sha }}
           restore-keys: cc-bsd-freebsd-14.3-x64-v1-
       - name: Build in FreeBSD
-        uses: vmactions/freebsd-vm@v1
+        uses: vmactions/freebsd-vm@811efaaac0668df8bfb8308c3ec997b5ab50037b # Last verified 14.3 image
         with:
           release: "14.3"
           # The VM actions lack a restore-only mode. Avoid a full image per PR for each BSD.

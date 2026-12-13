@@ -195,7 +195,9 @@ namespace perlin::entity::java {
         bool useLeft = false, mainLeft = false, attackLeft = false, swinging = false;
         ArmPose right = ArmPose::Empty, left = ArmPose::Empty;
     };
-    PlayerPose AnimatePlayer(const PlayerState& state);
+    enum class PlayerModelVersion { Java1201, Java263 };
+    PlayerPose AnimatePlayer(const PlayerState& state,
+                             PlayerModelVersion version = PlayerModelVersion::Java1201);
     PlayerPose AnimatePlayerClassic(const PlayerState& state);
     struct RootState {
         float bodyYaw = 0, pitch = 0, age = 0, deathTicks = 0, swim = 0, glideTicks = 0, flightYaw = 0,

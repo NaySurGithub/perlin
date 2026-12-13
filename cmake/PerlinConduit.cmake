@@ -10,9 +10,15 @@ if(NOT TARGET conduit::conduit)
         add_subdirectory("${PERLIN_CONDUIT_DIR}" "${CMAKE_BINARY_DIR}/_deps/conduit-build")
     else()
         include(FetchContent)
+        if(EMSCRIPTEN)
+            set(_perlin_conduit_patch PATCH_COMMAND "${CMAKE_COMMAND}" -P
+                "${CMAKE_CURRENT_LIST_DIR}/PatchConduitWeb.cmake")
+        endif()
         FetchContent_Declare(conduit
             GIT_REPOSITORY https://github.com/theperlinproject/conduit.git
-            GIT_TAG ${PERLIN_CONDUIT_TAG})
+            GIT_TAG ${PERLIN_CONDUIT_TAG}
+            ${_perlin_conduit_patch})
+        unset(_perlin_conduit_patch)
         FetchContent_MakeAvailable(conduit)
     endif()
 endif()

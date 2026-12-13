@@ -44,6 +44,11 @@ script = (root / 'platforms/xbox/Build-Uwp.ps1').read_text()
 assert 'prepare_conduit' not in script and '.perlin-uwp-prepared' not in script
 assert 'git apply' not in script and 'git patch' not in script
 assert '$ConduitDir' in script and '-DPERLIN_CONDUIT_DIR' in script
+game_setup, game_script = script.split("$batch = Join-Path $BuildDir 'build-game.cmd'", 1)
+assert '$updateArgs = ($env:PERLIN_UPDATE_FLAGS' in game_setup
+game_batch = game_script.split('@"', 1)[1].split('"@', 1)[0]
+assert 'PERLIN_UPDATE_FLAGS' not in game_batch and '$updateArgs =' not in game_batch
+assert '$launcherArgs $updateArgs' in game_batch
 # Both direct CMake and CI must default to the corrected fork; an older
 # cached dependency must not trigger another source rewrite.
 dependencies = (root / 'cmake/PerlinDependencies.cmake').read_text()

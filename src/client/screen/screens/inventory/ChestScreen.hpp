@@ -17,9 +17,11 @@
 #include <vector>
 
 namespace perlin::ui {
+    class UiAssets;
+
     class ChestUi {
     public:
-        ChestUi();
+        explicit ChestUi(UiAssets& assets);
         ~ChestUi();
         void Reset();
         void ResetInteraction();
@@ -38,6 +40,7 @@ namespace perlin::ui {
         }
 
     private:
+        UiAssets& assets;
         UiLibrary library;
         std::map<std::string, std::unique_ptr<Node>> trees;
         std::unique_ptr<Node> contextualTree;

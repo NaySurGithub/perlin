@@ -295,10 +295,12 @@ namespace perlin {
         bool uiClickWasDown = false;
         TexturePack& texturePack = TexturePack::Instance();
         ui::UiAssets& uiAssets = ui::UiAssets::Instance();
+        BlockPalette& blockPalette = BlockPalette::Instance();
+        LightRegistry& lightRegistry = LightRegistry::Instance();
         ui::McFont& uiFont = ui::McFont::Instance();
         ServerPacks& serverPacks = ServerPacks::Instance();
         audio::AudioDirector audioDirector{audio::AudioDirector::Deps{
-            options, sounds, audioEngine, camera, player, hudState, BlockPalette::Instance(),
+            options, sounds, audioEngine, camera, player, hudState, blockPalette,
             [this](const GameSession::SoundRequest& r) {
                 modHost.NoteModSound(r.name, r.x, r.y, r.z, r.volume, r.pitch);
             },
@@ -326,7 +328,7 @@ namespace perlin {
             }}};
         interaction::Player interaction{interaction::Player::Deps{
             options,
-            BlockPalette::Instance(),
+            blockPalette,
             ServerBlocks::Instance(),
             input,
             inputManager,
@@ -354,8 +356,8 @@ namespace perlin {
             }}};
         ui::ChatLog chat;
         debug::Overlay debugOverlay{debug::Overlay::Deps{
-            options, BlockPalette::Instance(), uiAssets, input, inputManager, camera, chat, hudState,
-            entityRenderer, sounds, levelRenderer, renderer, hud, interaction.aimHit, hudAnim.ticks,
+            options, blockPalette, uiAssets, input, inputManager, camera, chat, hudState, entityRenderer,
+            sounds, levelRenderer, renderer, hud, interaction.aimHit, hudAnim.ticks,
             [this](int& w, int& h) {
                 PlatformFramebufferSize(w, h);
             },
@@ -420,8 +422,8 @@ namespace perlin {
                                      ui::JsonScreens::Instance(),
                                      uiFont,
                                      ShaderPack::Instance(),
-                                     BlockPalette::Instance(),
-                                     LightRegistry::Instance(),
+                                     blockPalette,
+                                     lightRegistry,
                                      renderer,
                                      levelRenderer,
                                      hud,
@@ -466,8 +468,8 @@ namespace perlin {
         screen::FormScreen& form =
             screens.Emplace<screen::FormScreen>(screen::Id::Form, screen::Traits{true}, screenHost);
 
-        screen::InventoryScreen& inventory =
-            screens.Emplace<screen::InventoryScreen>(screen::Id::Inventory, screen::Traits{true}, screenHost);
+        screen::InventoryScreen& inventory = screens.Emplace<screen::InventoryScreen>(
+            screen::Id::Inventory, screen::Traits{true}, screenHost, uiAssets);
 
         std::atomic<bool> fontsDownloaded{false};
         std::atomic<bool> themeFontsDownloaded{false};
@@ -824,14 +826,14 @@ namespace perlin {
                 return out;
             }}};
         LightBandCache lightCache{packManager.Lights()};
-        worldview::ViewEnvironment view{worldview::ViewEnvironment::Deps{
-            modHost, BlockPalette::Instance(), lightCache, replayStudio, levelRenderer, camera, loop,
-            debugOverlay, replayCtl, session, [this] {
-                loading.done = false;
-                loading.startAt = {};
-                loading.readyArmed = false;
-                loading.chunkBase = session->Loading().ChunksReceived();
-            }}};
+        worldview::ViewEnvironment view{
+            worldview::ViewEnvironment::Deps{modHost, blockPalette, lightCache, replayStudio, levelRenderer,
+                                             camera, loop, debugOverlay, replayCtl, session, [this] {
+                                                 loading.done = false;
+                                                 loading.startAt = {};
+                                                 loading.readyArmed = false;
+                                                 loading.chunkBase = session->Loading().ChunksReceived();
+                                             }}};
         worldview::GameTick gameTick{worldview::GameTick::Deps{
             modHost, input, inputManager, hudState, handRenderer, sounds, camera, player, blockLight,
             tickDebt, rainLevel, previousRainLevel, thunderLevel, previousThunderLevel, loop,
@@ -882,43 +884,36 @@ namespace perlin {
                                                                 modHost.DrawModGfx(w, h, under);
                                                             },
                                                             &interaction.aimHit}};
-        worldview::EntityPass entityPass{worldview::EntityPass::Deps{BlockPalette::Instance(),
-                                                                     uiAssets,
-                                                                     serverPacks,
-                                                                     debugOverlay,
-                                                                     interaction,
-                                                                     lightCache,
-                                                                     modHost,
-                                                                     replayStudio,
-                                                                     options,
-                                                                     renderer,
-                                                                     levelRenderer,
-                                                                     hudState,
-                                                                     handRenderer,
-                                                                     entityRenderer,
-                                                                     weather,
-                                                                     particles,
-                                                                     dataParticles,
-                                                                     particleLevel,
-                                                                     sounds,
-                                                                     fgActive,
-                                                                     camera,
-                                                                     player,
-                                                                     cameraDetached,
-                                                                     loop,
-                                                                     previewEntities,
-                                                                     dollSelf,
-                                                                     replayCtl}};
-        worldview::LevelPass levelPass{
-            worldview::LevelPass::Deps{uiAssets, modHost, replayStudio, options, renderer, levelRenderer,
-                                       hudState, handRenderer, entityRenderer, camera, player, cameraDetached,
-                                       loop, entityPass.previewEntitiesSpawned, replayCtl, session,
-                                       [this] {
-                                           return death.IsOpen();
-                                       },
-                                       [this] {
-                                           platform->isRunning = false;
-                                       }}};
+        worldview::EntityPass entityPass{worldview::EntityPass::Deps{
+            blockPalette,    uiAssets,       serverPacks, debugOverlay, interaction,    lightCache,
+            modHost,         replayStudio,   options,     renderer,     levelRenderer,  hudState,
+            handRenderer,    entityRenderer, weather,     particles,    dataParticles,  particleLevel,
+            sounds,          fgActive,       camera,      player,       cameraDetached, loop,
+            previewEntities, dollSelf,       replayCtl}};
+        worldview::LevelPass levelPass{worldview::LevelPass::Deps{uiAssets,
+                                                                  blockPalette,
+                                                                  lightRegistry,
+                                                                  modHost,
+                                                                  replayStudio,
+                                                                  options,
+                                                                  renderer,
+                                                                  levelRenderer,
+                                                                  hudState,
+                                                                  handRenderer,
+                                                                  entityRenderer,
+                                                                  camera,
+                                                                  player,
+                                                                  cameraDetached,
+                                                                  loop,
+                                                                  entityPass.previewEntitiesSpawned,
+                                                                  replayCtl,
+                                                                  session,
+                                                                  [this] {
+                                                                      return death.IsOpen();
+                                                                  },
+                                                                  [this] {
+                                                                      platform->isRunning = false;
+                                                                  }}};
         worldview::FrameParamsBuilder frameParams{
             worldview::FrameParamsBuilder::Deps{uiAssets,
                                                 serverPacks,

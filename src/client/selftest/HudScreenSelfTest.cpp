@@ -33,8 +33,8 @@ namespace {
                           advancedTooltips};
         screen::FormScreen& form =
             screens.Emplace<screen::FormScreen>(screen::Id::Form, screen::Traits{true}, host);
-        screen::InventoryScreen& inventory =
-            screens.Emplace<screen::InventoryScreen>(screen::Id::Inventory, screen::Traits{true}, host);
+        screen::InventoryScreen& inventory = screens.Emplace<screen::InventoryScreen>(
+            screen::Id::Inventory, screen::Traits{true}, host, selftest::G().uiAssets);
         replay::ReplayController replayCtl;
         screen::TitleScreen titleScreen{screen::Id::Title, screen::Traits{true}};
         std::unique_ptr<RenderContext> renderer;

@@ -35,7 +35,7 @@ namespace perlin::entity::java {
             return Sines()[static_cast<int64_t>(static_cast<double>(angle) * 10430.378350470453 + 16384.0) &
                            65535];
         }
-        void Arm(PlayerPose& p, const PlayerState& s, bool right, ArmPose mode) {
+        void Arm(PlayerPose& p, const PlayerState& s, bool right, ArmPose mode, PlayerModelVersion version) {
             Part& a = right ? p.rightArm : p.leftArm;
             const float sign = right ? -1.0f : 1.0f;
             switch (mode) {
@@ -51,6 +51,10 @@ namespace perlin::entity::java {
                 // BLOCK: no head tracking, that only arrived in later releases.
                 a.rotation.x = a.rotation.x * 0.5f - 0.9424779f;
                 a.rotation.y = sign * 0.5235988f;
+                if (version == PlayerModelVersion::Java263) {
+                    a.rotation.x += std::clamp(p.head.rotation.x, -1.3962634f, 0.43633232f);
+                    a.rotation.y += std::clamp(p.head.rotation.y, -pi / 6, pi / 6);
+                }
                 break;
             case ArmPose::Trident:
                 a.rotation.x = a.rotation.x * 0.5f - pi;
@@ -97,7 +101,7 @@ namespace perlin::entity::java {
             return TwoHanded(p) || p == ArmPose::Trident;
         }
     }
-    PlayerPose AnimatePlayer(const PlayerState& s) {
+    PlayerPose AnimatePlayer(const PlayerState& s, PlayerModelVersion version) {
         PlayerPose p;
         p.head.rotation = {glm::radians(s.pitch), glm::radians(std::clamp(s.headYaw, -85.0f, 85.0f)), 0};
         if (s.gliding)
@@ -116,18 +120,18 @@ namespace perlin::entity::java {
         }
         const bool prioritizeRight =
             s.usingItem ? !s.useLeft : (TwoHanded(s.mainLeft ? s.right : s.left) ? !s.mainLeft : s.mainLeft);
-        if (s.usingItem) {
+        if (s.usingItem && version == PlayerModelVersion::Java1201) {
             // 1.20.1 HumanoidModel.setupAnim poses only the arm of the hand in use; the
             // other arm keeps its walking swing with no item lowering.
-            Arm(p, s, !s.useLeft, s.useLeft ? s.left : s.right);
+            Arm(p, s, !s.useLeft, s.useLeft ? s.left : s.right, version);
         } else if (prioritizeRight) {
-            Arm(p, s, true, s.right);
+            Arm(p, s, true, s.right, version);
             if (!AffectsOtherArm(s.right))
-                Arm(p, s, false, s.left);
+                Arm(p, s, false, s.left, version);
         } else {
-            Arm(p, s, false, s.left);
+            Arm(p, s, false, s.left, version);
             if (!AffectsOtherArm(s.left))
-                Arm(p, s, true, s.right);
+                Arm(p, s, true, s.right, version);
         }
         const float attack = std::clamp(s.attack, 0.0f, 1.0f);
         if (attack > 0) {
@@ -150,7 +154,8 @@ namespace perlin::entity::java {
             p.rightArm.rotation.x += 0.4f;
             p.leftArm.rotation.x += 0.4f;
             p.rightLeg.offset.z = p.leftLeg.offset.z = 4;
-            p.rightLeg.offset.y = p.leftLeg.offset.y = -0.2f;
+            if (version == PlayerModelVersion::Java1201)
+                p.rightLeg.offset.y = p.leftLeg.offset.y = -0.2f;
             p.head.offset.y = -4.2f;
             p.body.offset.y = p.rightArm.offset.y = p.leftArm.offset.y = -3.2f;
         }
@@ -224,9 +229,9 @@ namespace perlin::entity::java {
             const bool rightFirst = s.usingItem ? !s.useLeft : !s.mainLeft;
             const ArmPose first = rightFirst ? s.right : s.left, second = rightFirst ? s.left : s.right;
             if (isModern(first))
-                Arm(p, s, rightFirst, first);
+                Arm(p, s, rightFirst, first, PlayerModelVersion::Java1201);
             if (isModern(second) && !AffectsOtherArm(first))
-                Arm(p, s, !rightFirst, second);
+                Arm(p, s, !rightFirst, second, PlayerModelVersion::Java1201);
         }
         const float attack = std::clamp(s.attack, 0.0f, 1.0f);
         {

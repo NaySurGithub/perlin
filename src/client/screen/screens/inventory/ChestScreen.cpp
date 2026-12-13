@@ -105,7 +105,7 @@ namespace perlin::ui {
 
         class ChestData final : public UiData {
         public:
-            explicit ChestData(const InventoryView& view) : v(view) {}
+            ChestData(const InventoryView& view, UiAssets& assets) : v(view), assets(assets) {}
 
             bool Global(const std::string& name, json::Value& out) const override {
                 if (name == "#container_title") {
@@ -156,9 +156,8 @@ namespace perlin::ui {
                 if (binding == "#hover_text") {
                     if (empty)
                         return set(json::Value(std::string()));
-                    return set(json::Value(item->customName.empty()
-                                               ? UiAssets::Instance().ItemName(item->name, item->aux)
-                                               : item->customName));
+                    return set(json::Value(item->customName.empty() ? assets.ItemName(item->name, item->aux)
+                                                                    : item->customName));
                 }
                 if (binding == "#item_id_aux" || binding == "#item_renderer_data")
                     return set(json::Value(empty ? 0.0 : 1.0));
@@ -184,6 +183,7 @@ namespace perlin::ui {
 
         private:
             const InventoryView& v;
+            UiAssets& assets;
         };
 
         const LNode* FindNode(const LNode& n, const std::string& id) {
@@ -206,7 +206,7 @@ namespace perlin::ui {
         return rows > 3 ? "large_chest_screen" : "small_chest_screen";
     }
 
-    ChestUi::ChestUi() {
+    ChestUi::ChestUi(UiAssets& assets) : assets(assets) {
         services.radioSelection = &radioSelection;
         services.factoryTemplate = [this](DeferredFactory& factory) {
             BuildReport report;
@@ -316,7 +316,7 @@ namespace perlin::ui {
             roots.push_back(packDirs[i] + "/ui");
         roots.push_back(data + "/ui");
         roots.push_back(data + "/ui_defaults");
-        roots.push_back(UiAssets::Instance().VanillaRoot() + "/ui");
+        roots.push_back(assets.VanillaRoot() + "/ui");
         worker = std::thread([this, roots]() {
             library.SetRoots(roots);
             trees.clear();
@@ -381,7 +381,7 @@ namespace perlin::ui {
         }
         if (!tree)
             return false;
-        ChestData data(view);
+        ChestData data(view, assets);
         services.scrollOffset = scroll;
         emitter.SetScroll(scroll);
         const auto root =

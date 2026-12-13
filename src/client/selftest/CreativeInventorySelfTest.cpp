@@ -1,4 +1,5 @@
 #include "client/selftest/Check.hpp"
+#include "client/selftest/SelfTestGlobals.hpp"
 #include "client/screen/screens/inventory/CreativeScreen.hpp"
 #include "client/screen/screens/inventory/InventoryScreen.hpp"
 #include "client/systems/gfx/RenderContext.hpp"
@@ -142,8 +143,8 @@ namespace {
                               return false;
                           },
                           advanced};
-        screen::InventoryScreen& inventory =
-            screens.Emplace<screen::InventoryScreen>(screen::Id::Inventory, screen::Traits{true}, host);
+        screen::InventoryScreen& inventory = screens.Emplace<screen::InventoryScreen>(
+            screen::Id::Inventory, screen::Traits{true}, host, selftest::G().uiAssets);
         UiRenderer renderer;
         ui::Hud hud;
         GameSession session;
