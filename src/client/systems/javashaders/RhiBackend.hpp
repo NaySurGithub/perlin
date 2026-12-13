@@ -23,7 +23,7 @@ namespace perlin::jshader {
         bool ok = false;
         std::string error;
         RhiShaderKind kind = RhiShaderKind::SpirV;
-        std::vector<uint8_t> vertex, fragment;
+        std::vector<uint8_t> vertex, fragment, tessControl, tessEvaluation;
         std::vector<RhiSampler> samplers;
 
         std::vector<std::string> images;

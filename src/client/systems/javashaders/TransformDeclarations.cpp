@@ -335,9 +335,11 @@ namespace perlin::jshader::transform {
         d.type = t[i].text;
         i++;
         std::string typeArray;
+        int typeArrayDimensions = 0;
         if (i < end && t[i].text == "[") {
             const size_t close = MatchClose(t, i);
             typeArray = StripSpace(Join(t, i + 1, close));
+            typeArrayDimensions = 1;
             i = close + 1;
         }
         while (i < end) {
@@ -346,10 +348,12 @@ namespace perlin::jshader::transform {
             DeclInfo::Name n;
             n.name = t[i].text;
             n.arraySize = typeArray;
+            n.arrayDimensions = typeArrayDimensions;
             i++;
             while (i < end && t[i].text == "[") {
                 const size_t close = MatchClose(t, i);
                 n.arraySize = StripSpace(Join(t, i + 1, close));
+                ++n.arrayDimensions;
                 i = close + 1;
             }
             if (i < end && t[i].text == "=") {

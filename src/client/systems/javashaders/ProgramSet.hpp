@@ -10,7 +10,7 @@
 #include <vector>
 
 namespace perlin::jshader {
-    enum class Stage { Vertex, Geometry, Fragment, Compute };
+    enum class Stage { Vertex, Geometry, Fragment, Compute, TessControl, TessEvaluation };
 
     struct Directives {
         std::map<std::string, std::string> constants;
@@ -23,7 +23,11 @@ namespace perlin::jshader {
         std::string name;
         std::string sourceName;
         ExpandedSource vertex, geometry, fragment, tessControl, tessEvaluation;
-        bool HasTessellation() const { return !tessControl.text.empty() || !tessEvaluation.text.empty() || !tessControl.ok || !tessEvaluation.ok; }
+        bool hasTessControlFile = false, hasTessEvaluationFile = false;
+        bool HasTessellation() const {
+            return hasTessControlFile || hasTessEvaluationFile || !tessControl.text.empty() ||
+                   !tessEvaluation.text.empty() || !tessControl.ok || !tessEvaluation.ok;
+        }
         std::vector<ExpandedSource> compute;
         std::vector<int> drawBuffers;
         bool hasDrawBuffersTag = false;

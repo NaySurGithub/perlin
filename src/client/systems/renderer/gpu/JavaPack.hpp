@@ -82,6 +82,8 @@ namespace perlin::gpu {
             return lastError;
         }
 
+        bool TessellationFailed() const { return tessellationFailed; }
+
         void SetDimension(const std::string& folder);
         void SetAtlas(const uint8_t* rgba, int tilePx, int tiles);
         bool AppendTiles(const uint8_t* rgba, int tilePx, int first, int tiles);
@@ -274,7 +276,8 @@ namespace perlin::gpu {
             const void* entry = nullptr;
         };
         struct Program {
-            conduit::shader_handle vs, fs;
+            conduit::shader_handle vs, fs, tc, te;
+            uint32_t patchControlPoints = 0;
             int regs = 0;
             std::vector<SamplerBind> samplers;
             std::vector<UniformSlot> frameSlots, drawSlots;
@@ -517,6 +520,7 @@ namespace perlin::gpu {
         jshader::FrameState frameState;
         std::string name;
         std::string lastError;
+        bool tessellationFailed = false;
         std::string path;
         std::function<std::string(uint16_t)> blockName;
         std::function<int(uint16_t)> blockEmission;

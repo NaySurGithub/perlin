@@ -8,6 +8,7 @@
 
 #include <cctype>
 #include <cstdlib>
+#include <memory>
 #include <mutex>
 
 #if PERLIN_SPIRV_OPT
@@ -29,6 +30,10 @@ namespace perlin::jshader {
                 return EShLangVertex;
             case Stage::Geometry:
                 return EShLangGeometry;
+            case Stage::TessControl:
+                return EShLangTessControl;
+            case Stage::TessEvaluation:
+                return EShLangTessEvaluation;
             case Stage::Compute:
                 return EShLangCompute;
             default:
@@ -113,6 +118,57 @@ namespace perlin::jshader {
         log = logger.getAllMessages();
         OptimizeSpirv(spirv);
         return !spirv.empty();
+    }
+
+    bool CompileTessellationToSpirv(const ProgramResult& source,
+                                    std::array<std::vector<uint32_t>, 4>& spirv, std::string& log) {
+        Init();
+        if (!source.tessellated || !source.ok()) {
+            log = "incomplete tessellation program";
+            return false;
+        }
+        const auto stages = source.Stages();
+        constexpr const char* names[] = {"vertex", "tessellation control", "tessellation evaluation", "fragment"};
+        std::array<std::unique_ptr<glslang::TShader>, 4> shaders;
+        std::array<const char*, 4> strings{};
+        glslang::TProgram program;
+        const auto messages = static_cast<EShMessages>(EShMsgSpvRules | EShMsgVulkanRules);
+        for (size_t i = 0; i < stages.size(); ++i) {
+            const auto lang = Lang(stages[i]->stage);
+            strings[i] = stages[i]->glsl.c_str();
+            auto& shader = shaders[i];
+            shader = std::make_unique<glslang::TShader>(lang);
+            shader->setStrings(&strings[i], 1);
+            shader->setEnvInput(glslang::EShSourceGlsl, lang, glslang::EShClientVulkan, 450);
+            shader->setEnvClient(glslang::EShClientVulkan, glslang::EShTargetVulkan_1_1);
+            shader->setEnvTarget(glslang::EShTargetSpv, glslang::EShTargetSpv_1_3);
+            if (!shader->parse(GetDefaultResources(), 450, false, messages)) {
+                log = std::string(names[i]) + ": " + shader->getInfoLog();
+                return false;
+            }
+            program.addShader(shader.get());
+        }
+        if (!program.link(messages)) {
+            log = program.getInfoLog();
+            return false;
+        }
+        log.clear();
+        for (size_t i = 0; i < stages.size(); ++i) {
+            const auto* intermediate = program.getIntermediate(Lang(stages[i]->stage));
+            if (!intermediate) {
+                log += std::string("missing intermediate for ") + names[i];
+                return false;
+            }
+            spv::SpvBuildLogger logger;
+            glslang::SpvOptions options;
+            options.disableOptimizer = true;
+            glslang::GlslangToSpv(*intermediate, spirv[i], &logger, &options);
+            log += logger.getAllMessages();
+            OptimizeSpirv(spirv[i]);
+            if (spirv[i].empty())
+                return false;
+        }
+        return true;
     }
 
     bool HlslToSpirv(const std::string& hlslIn, Stage stage, std::vector<uint32_t>& spirv, std::string& log) {

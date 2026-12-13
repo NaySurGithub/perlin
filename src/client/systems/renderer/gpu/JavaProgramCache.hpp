@@ -10,7 +10,7 @@
 #include <vector>
 
 namespace perlin::gpu::program_cache {
-    inline constexpr int kCacheVersion = 10;
+    inline constexpr int kCacheVersion = 12;
 
     struct Program {
         std::vector<jshader::UniformDecl> uniforms;
@@ -20,12 +20,15 @@ namespace perlin::gpu::program_cache {
         std::vector<std::string> images;
         std::vector<jshader::SamplerDecl> imageDecls;
         int uniformRegs = 0;
-        std::vector<uint8_t> vertex, fragment;
+        std::vector<uint8_t> vertex, fragment, tessControl, tessEvaluation;
+        uint32_t patchControlPoints = 0;
     };
 
     std::filesystem::path PathFor(const jshader::ExpandedSource& vertex,
                                   const jshader::ExpandedSource& fragment,
-                                  const jshader::TransformOptions& options, int shaderKind);
+                                  const jshader::TransformOptions& options, int shaderKind,
+                                  const jshader::ExpandedSource* control = nullptr,
+                                  const jshader::ExpandedSource* evaluation = nullptr);
     std::optional<Program> Load(const std::filesystem::path& file);
     void Store(const std::filesystem::path& file, const Program& program);
 }

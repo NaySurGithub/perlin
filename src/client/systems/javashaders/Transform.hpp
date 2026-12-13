@@ -39,6 +39,9 @@ namespace perlin::jshader {
         int arrayCount = 0;
         std::string interpolation;
         int location = -1;
+        bool array = false;
+        bool patch = false;
+        bool nestedArray = false;
     };
 
     struct VertexInputs {
@@ -81,17 +84,41 @@ namespace perlin::jshader {
     };
 
     struct ProgramResult {
-        StageResult vertex, fragment;
+        StageResult vertex, fragment, tessControl, tessEvaluation;
+        bool tessellated = false;
+        uint32_t patchControlPoints = 0;
+        std::string error;
+        std::string Error() const {
+            if (!error.empty())
+                return error;
+            for (const StageResult* stage : Stages())
+                if (!stage->ok)
+                    return stage->error;
+            return {};
+        }
+        std::vector<const StageResult*> Stages() const {
+            if (tessellated)
+                return {&vertex, &tessControl, &tessEvaluation, &fragment};
+            return {&vertex, &fragment};
+        }
+        std::vector<StageResult*> MutableStages() {
+            if (tessellated)
+                return {&vertex, &tessControl, &tessEvaluation, &fragment};
+            return {&vertex, &fragment};
+        }
         std::vector<UniformDecl> uniforms;
         int uniformRegs = 0;
         std::vector<std::string> notes;
         bool ok() const {
-            return vertex.ok && fragment.ok;
+            return error.empty() && vertex.ok && fragment.ok &&
+                   (!tessellated || (tessControl.ok && tessEvaluation.ok));
         }
     };
 
     ProgramResult TransformProgram(const ExpandedSource& vertexSource, const ExpandedSource& fragmentSource,
-                                   const TransformOptions& options);
+                                   const TransformOptions& options,
+                                   const ExpandedSource* tessControl = nullptr,
+                                   const ExpandedSource* tessEvaluation = nullptr);
 
     struct ComputeResult {
         StageResult stage;

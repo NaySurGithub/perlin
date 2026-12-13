@@ -190,6 +190,10 @@ namespace perlin::gpu {
                 dev.destroy(kv.second->vs);
             if (kv.second->fs)
                 dev.destroy(kv.second->fs);
+            if (kv.second->tc)
+                dev.destroy(kv.second->tc);
+            if (kv.second->te)
+                dev.destroy(kv.second->te);
             if (kv.second->cs)
                 dev.destroy(kv.second->cs);
             if (kv.second->computePipeline)
@@ -359,9 +363,14 @@ namespace perlin::gpu {
     std::vector<std::string> JavaPack::ExtraFeatures() const {
 
         const conduit::api api = gpu.Api();
+        std::vector<std::string> features;
         if (api == conduit::api::vulkan || api == conduit::api::d3d12 || api == conduit::api::metal)
-            return {"CUSTOM_IMAGES", "COMPUTE_SHADERS", "SSBO"};
-        return {};
+            features = {"CUSTOM_IMAGES", "COMPUTE_SHADERS", "SSBO"};
+        if ((api == conduit::api::vulkan || api == conduit::api::gles) && gpu.Caps().features.tessellation_shaders &&
+            gpu.Caps().limits.max_patch_control_points >= 3 &&
+            !std::getenv("JSHADER_FORCE_HLSL") && !std::getenv("JSHADER_VIA_HLSL"))
+            features.emplace_back("TESSELLATION_SHADERS");
+        return features;
     }
 
     namespace {

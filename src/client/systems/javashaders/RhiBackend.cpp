@@ -168,12 +168,16 @@ namespace perlin::jshader {
             result.error = "program did not transform";
             return result;
         }
+        if (program.tessellated && kind != RhiShaderKind::SpirV) {
+            result.error = "Java tessellation currently requires a native SPIR-V graphics pipeline (Vulkan or OpenGL ES 3.2)";
+            return result;
+        }
         if (kind == RhiShaderKind::Dxbc && !dxbc) {
             result.error = "no HLSL compiler available";
             return result;
         }
         std::map<std::string, RhiSampler> samplers;
-        for (const StageResult* st : {&program.vertex, &program.fragment})
+        for (const StageResult* st : program.Stages())
             for (const SamplerDecl& s : st->samplers) {
                 if (s.image) {
 
@@ -195,62 +199,78 @@ namespace perlin::jshader {
         std::string* sources[2] = {&result.vertexSource, &result.fragmentSource};
         std::set<std::string> declaredNames, usedNames;
         bool namesKnown = true;
-        for (int i = 0; i < 2; i++) {
-            const bool fragment = i == 1;
-            std::vector<uint32_t> spirv;
+        if (program.tessellated) {
+            std::array<std::vector<uint32_t>, 4> spirv;
             std::string log;
-            if (!CompileToSpirv(stages[i]->glsl, stages[i]->stage, spirv, log)) {
-                result.error =
-                    std::string(fragment ? "fragment" : "vertex") + " shader failed to compile: " + log;
+            if (!CompileTessellationToSpirv(program, spirv, log)) {
+                result.error = "four-stage tessellation compilation/link failed: " + log;
                 return result;
             }
-            if (!SamplerNames(spirv, declaredNames, usedNames))
-                namesKnown = false;
-            if (kind == RhiShaderKind::SpirV) {
-                *outputs[i] = Bytes(spirv);
-                continue;
+            std::vector<uint8_t>* tessOutputs[] = {
+                &result.vertex, &result.tessControl, &result.tessEvaluation, &result.fragment};
+            for (size_t i = 0; i < spirv.size(); ++i) {
+                if (!SamplerNames(spirv[i], declaredNames, usedNames))
+                    namesKnown = false;
+                *tessOutputs[i] = Bytes(spirv[i]);
             }
-            if (kind == RhiShaderKind::Wgsl) {
-                std::string text, error;
-                if (!SpirvToWgsl(spirv, text, error)) {
-                    result.error = std::string(fragment ? "fragment" : "vertex") + " WGSL: " + error;
+        } else {
+            for (int i = 0; i < 2; i++) {
+                const bool fragment = i == 1;
+                std::vector<uint32_t> spirv;
+                std::string log;
+                if (!CompileToSpirv(stages[i]->glsl, stages[i]->stage, spirv, log)) {
+                    result.error =
+                        std::string(fragment ? "fragment" : "vertex") + " shader failed to compile: " + log;
                     return result;
                 }
-                *sources[i] = text;
-                outputs[i]->assign(text.begin(), text.end());
-                continue;
-            }
-            if (kind == RhiShaderKind::Msl) {
-                std::string msl, err;
-                if (!CrossMsl(spirv, stages[i]->stage, msl, err)) {
-                    result.error = std::string(fragment ? "fragment" : "vertex") +
-                                   " shader conversion to MSL failed: " + err;
+                if (!SamplerNames(spirv, declaredNames, usedNames))
+                    namesKnown = false;
+                if (kind == RhiShaderKind::SpirV) {
+                    *outputs[i] = Bytes(spirv);
+                    continue;
+                }
+                if (kind == RhiShaderKind::Wgsl) {
+                    std::string text, error;
+                    if (!SpirvToWgsl(spirv, text, error)) {
+                        result.error = std::string(fragment ? "fragment" : "vertex") + " WGSL: " + error;
+                        return result;
+                    }
+                    *sources[i] = text;
+                    outputs[i]->assign(text.begin(), text.end());
+                    continue;
+                }
+                if (kind == RhiShaderKind::Msl) {
+                    std::string msl, err;
+                    if (!CrossMsl(spirv, stages[i]->stage, msl, err)) {
+                        result.error = std::string(fragment ? "fragment" : "vertex") +
+                                       " shader conversion to MSL failed: " + err;
+                        return result;
+                    }
+                    *sources[i] = msl;
+                    outputs[i]->assign(msl.begin(), msl.end());
+                    continue;
+                }
+                std::string hlsl, err;
+                if (!CrossHlsl(spirv, stages[i]->stage, hlsl, err)) {
+                    result.error =
+                        std::string(fragment ? "fragment" : "vertex") + " shader conversion failed: " + err;
                     return result;
                 }
-                *sources[i] = msl;
-                outputs[i]->assign(msl.begin(), msl.end());
-                continue;
-            }
-            std::string hlsl, err;
-            if (!CrossHlsl(spirv, stages[i]->stage, hlsl, err)) {
-                result.error =
-                    std::string(fragment ? "fragment" : "vertex") + " shader conversion failed: " + err;
-                return result;
-            }
 
-            int unrolled = 0;
-            for (size_t at = hlsl.find("[unroll]"); at != std::string::npos; at = hlsl.find("[unroll]", at)) {
-                hlsl.replace(at, 8, "");
-                unrolled++;
-            }
-            if (unrolled && std::getenv("JSHADER_TRACE"))
-                std::fprintf(stderr, "[jshader] dropped %d unroll attributes from the %s shader\n", unrolled,
-                             fragment ? "pixel" : "vertex");
+                int unrolled = 0;
+                for (size_t at = hlsl.find("[unroll]"); at != std::string::npos; at = hlsl.find("[unroll]", at)) {
+                    hlsl.replace(at, 8, "");
+                    unrolled++;
+                }
+                if (unrolled && std::getenv("JSHADER_TRACE"))
+                    std::fprintf(stderr, "[jshader] dropped %d unroll attributes from the %s shader\n", unrolled,
+                                 fragment ? "pixel" : "vertex");
 
-            for (size_t at = hlsl.find(".SampleCmp("); at != std::string::npos;
-                 at = hlsl.find(".SampleCmp(", at))
-                hlsl.replace(at, 11, ".SampleCmpLevelZero(");
-            *sources[i] = hlsl;
+                for (size_t at = hlsl.find(".SampleCmp("); at != std::string::npos;
+                     at = hlsl.find(".SampleCmp(", at))
+                    hlsl.replace(at, 11, ".SampleCmpLevelZero(");
+                *sources[i] = hlsl;
+            }
         }
         if (std::getenv("JSHADER_SAMPLER_DEBUG")) {
             std::string d, u;

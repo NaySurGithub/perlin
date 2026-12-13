@@ -132,8 +132,9 @@ Changes are saved to the pack's `.txt` file and applied with Apply Changes.
 
 ## Not done yet
 
-- Geometry shaders (`.gsh`) and tessellation. The engine's pipelines have no geometry stage, and Metal has
-  none at all.
+- Geometry shaders (`.gsh`) remain unsupported. Native triangle tessellation (`.tcs` and `.tes`) is implemented
+  for Vulkan and tessellation-capable OpenGL ES 3.2; native execution still requires validation. Direct3D and Metal
+  Java-pack tessellation translation and WebGPU emulation are not implemented. See [tessellation preflight](JAVA_TESSELLATION_ROUND2.md).
 - Instancing (`countInstances` above 1) and `layer.*` render layer overrides in `block.properties`.
 - `occlusion.culling` and `shadow.culling` are read but the engine's own culling is not changed by them.
 - Distant Horizons / Voxy programs (`dh_*`), which Iris also skips without those mods.

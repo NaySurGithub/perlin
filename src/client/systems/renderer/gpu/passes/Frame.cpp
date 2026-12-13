@@ -121,10 +121,11 @@ namespace perlin {
             Log("javapack", "{}; using normal renderer", jpackError);
         }
 #endif
-        if (jpack && jpackReady && gpu.Api() == conduit::api::webgpu && !jpack->Error().empty()) {
+        if (jpack && jpackReady &&
+            (gpu.Api() == conduit::api::webgpu || jpack->TessellationFailed()) && !jpack->Error().empty()) {
             jpackError = jpack->Error();
             jpackReady = false;
-            Log("javapack", "WebGPU pack disabled: {} (using normal renderer)", jpackError);
+            Log("javapack", "shader pack disabled: {} (using normal renderer)", jpackError);
         }
         if (jpack && !jpackReady && jpackError.empty()) {
             static uint32_t waitFrames = 0;

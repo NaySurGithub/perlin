@@ -1,6 +1,7 @@
 #pragma once
 #include "client/systems/javashaders/Transform.hpp"
 
+#include <array>
 #include <cstdint>
 #include <set>
 #include <string>
@@ -12,6 +13,9 @@ namespace perlin::jshader {
     bool HlslToSpirv(const std::string& hlsl, Stage stage, std::vector<uint32_t>& spirv, std::string& log);
     bool CompileToSpirv(const std::string& glsl450, Stage stage, std::vector<uint32_t>& spirv,
                         std::string& log);
+
+    bool CompileTessellationToSpirv(const ProgramResult& program,
+                                    std::array<std::vector<uint32_t>, 4>& spirv, std::string& log);
 
     struct EngineEnvironment {
         std::string vendor, renderer;

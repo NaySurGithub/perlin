@@ -30,6 +30,7 @@ namespace perlin::jshader::transform {
         struct Name {
             std::string name;
             std::string arraySize;
+            int arrayDimensions = 0;
             std::string init;
         };
         std::vector<Name> names;

@@ -619,6 +619,9 @@ namespace perlin::gpu {
     bool JavaPack::DepthPrepass(conduit::command_list& list, Program& p, const jshader::PackDrawState& draw,
                                 conduit::bind_group_handle textures, conduit::texture_handle depthTarget,
                                 uint32_t w, uint32_t h) {
+        // The legacy depth-only fragment override is not linked to the evaluation stage.
+        if (p.patchControlPoints)
+            return false;
         if (prepassState < 0) {
             prepassState = 0;
             if (std::getenv("PERLIN_PACK_PREPASS") && !p.imageMask && config.bufferObjects.empty() &&

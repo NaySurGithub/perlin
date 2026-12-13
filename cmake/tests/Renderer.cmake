@@ -252,6 +252,12 @@ add_executable(jshader_check tools/jshader_check.cpp)
 target_include_directories(jshader_check PRIVATE src)
 target_link_libraries(jshader_check PRIVATE perlin_gpu)
 
+add_executable(java_tessellation_selftest tests/java_tessellation_selftest.cpp)
+target_compile_definitions(java_tessellation_selftest PRIVATE PERLIN_TESS_TEST_NATIVE=1)
+target_include_directories(java_tessellation_selftest PRIVATE src)
+target_link_libraries(java_tessellation_selftest PRIVATE perlin_gpu)
+add_test(NAME java_tessellation_selftest COMMAND java_tessellation_selftest)
+
 add_executable(cpu_terrain_indices_selftest tests/cpu_terrain_indices_selftest.cpp)
 target_include_directories(cpu_terrain_indices_selftest PRIVATE src)
 add_test(NAME cpu_terrain_indices_selftest COMMAND cpu_terrain_indices_selftest)

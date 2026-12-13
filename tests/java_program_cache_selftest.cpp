@@ -90,6 +90,20 @@ int main() {
     Check(!pc::Load(dir / "missing.prog").has_value(), "a missing file is a miss");
     Check(!pc::Load({}).has_value(), "an empty path is a miss");
 
+    Program tess = Sample();
+    tess.patchControlPoints = 3;
+    tess.tessControl = {11, 12, 13, 14};
+    tess.tessEvaluation = {21, 22, 23, 24};
+    pc::Store(file, tess);
+    const auto loadedTess = pc::Load(file);
+    Check(loadedTess && loadedTess->patchControlPoints == 3 &&
+              loadedTess->tessControl == tess.tessControl &&
+              loadedTess->tessEvaluation == tess.tessEvaluation,
+          "four-stage code and patch size survive");
+    tess.tessControl.clear();
+    pc::Store(file, tess);
+    Check(!pc::Load(file), "incomplete tessellation cache entry is rejected");
+
     std::filesystem::remove_all(dir);
     if (failures)
         return 1;

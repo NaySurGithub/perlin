@@ -575,6 +575,9 @@ namespace perlin::jshader::transform {
                     v.arrayCount = n.arraySize.empty() ? 0 : EvalSize(n.arraySize, arrayConsts);
                     v.interpolation = interp;
                     v.location = loc;
+                    v.array = n.arrayDimensions > 0;
+                    v.nestedArray = n.arrayDimensions > 1;
+                    v.patch = HasQualifier(d, "patch");
                     if (stage == Stage::Fragment && outputDecl)
                         ctx.outputs.push_back(v);
                     else if (outputDecl)

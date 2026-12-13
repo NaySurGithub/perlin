@@ -29,9 +29,182 @@ namespace perlin::jshader {
         return decls;
     }
 
+
+    namespace {
+        struct TessInterface {
+            std::string output, input;
+        };
+
+        bool LinkTessInterface(const StageResult& producer, const StageResult& consumer,
+                               TessInterface& result, std::string& error) {
+            const bool arrayOutput = producer.stage == Stage::TessControl;
+            const bool arrayInput = consumer.stage == Stage::TessControl ||
+                                    consumer.stage == Stage::TessEvaluation;
+            struct Entry {
+                const InterfaceVar* var;
+                int location;
+                int slots;
+            };
+            std::vector<Entry> entries;
+            std::set<int> used;
+            const auto valid = [&](const InterfaceVar& v, bool perVertex) {
+                if (v.nestedArray || v.arrayCount < 0 ||
+                    !(IsPlainVaryingType(v.type) || v.type.starts_with("mat")))
+                    return false;
+                // Only the outer per-control-point array is implicit in location
+                // assignment. Ordinary and patch arrays require fixed lengths.
+                if (perVertex && !v.patch)
+                    return v.array;
+                return !v.array || (v.arrayCount > 0 && v.arrayCount <= 128 / TypeSlots(v.type));
+            };
+            const auto declare = [](const InterfaceVar& v, int location, bool output) {
+                std::string s = "layout(location = " + std::to_string(location) + ") ";
+                if (v.patch)
+                    s += "patch ";
+                if (!v.interpolation.empty())
+                    s += v.interpolation + " ";
+                s += std::string(output ? "out " : "in ") + v.type + " " + v.name;
+                if (v.array)
+                    s += v.arrayCount > 0 ? "[" + std::to_string(v.arrayCount) + "]" : "[]";
+                return s + ";\n";
+            };
+            for (const InterfaceVar& v : producer.outputs) {
+                if (!valid(v, arrayOutput) || (v.patch && !arrayOutput)) {
+                    error = "unsupported tessellation output interface: " + v.name;
+                    return false;
+                }
+                const int elements = v.array && (!arrayOutput || v.patch) ? v.arrayCount : 1;
+                entries.push_back({&v, v.location, TypeSlots(v.type) * elements});
+            }
+            std::vector<size_t> matches;
+            std::set<size_t> matchedOutputs;
+            for (const InterfaceVar& v : consumer.inputs) {
+                if (!valid(v, arrayInput) || (v.patch && consumer.stage != Stage::TessEvaluation)) {
+                    error = "unsupported tessellation input interface: " + v.name;
+                    return false;
+                }
+                // An explicitly located input matches an explicitly located output
+                // before considering names (names may differ between GLSL stages).
+                auto it = entries.end();
+                if (v.location >= 0)
+                    it = std::find_if(entries.begin(), entries.end(), [&](const Entry& e) {
+                        return e.location == v.location && e.var->patch == v.patch;
+                    });
+                if (it == entries.end())
+                    it = std::find_if(entries.begin(), entries.end(), [&](const Entry& e) {
+                        return e.var->name == v.name && e.var->patch == v.patch;
+                    });
+                if (it == entries.end() || it->var->type != v.type ||
+                    (v.location >= 0 && it->location >= 0 && v.location != it->location)) {
+                    error = "unmatched tessellation stage input: " + v.name;
+                    return false;
+                }
+                const bool outputValueArray = it->var->array && (!arrayOutput || it->var->patch);
+                const bool inputValueArray = v.array && (!arrayInput || v.patch);
+                if (outputValueArray != inputValueArray ||
+                    (inputValueArray && it->var->arrayCount != v.arrayCount)) {
+                    error = "tessellation varying array mismatch: " + v.name;
+                    return false;
+                }
+                const size_t index = static_cast<size_t>(it - entries.begin());
+                if (!matchedOutputs.insert(index).second) {
+                    error = "duplicate tessellation stage input: " + v.name;
+                    return false;
+                }
+                if (v.location >= 0)
+                    it->location = v.location;
+                matches.push_back(index);
+            }
+            for (const Entry& e : entries) {
+                if (e.location < 0)
+                    continue;
+                if (e.location > 127 || e.slots > 128 - e.location) {
+                    error = "tessellation interface location out of range";
+                    return false;
+                }
+                for (int i = 0; i < e.slots; ++i)
+                    if (!used.insert(e.location + i).second) {
+                        error = "overlapping tessellation interface locations";
+                        return false;
+                    }
+            }
+            for (Entry& e : entries) {
+                if (e.location < 0) {
+                    for (int loc = 0; loc + e.slots <= 128; ++loc) {
+                        bool available = true;
+                        for (int i = 0; i < e.slots; ++i)
+                            available = available && !used.contains(loc + i);
+                        if (!available)
+                            continue;
+                        e.location = loc;
+                        for (int i = 0; i < e.slots; ++i)
+                            used.insert(loc + i);
+                        break;
+                    }
+                    if (e.location < 0) {
+                        error = "tessellation interface location budget exhausted";
+                        return false;
+                    }
+                }
+                result.output += declare(*e.var, e.location, true);
+            }
+            for (size_t i = 0; i < matches.size(); ++i)
+                result.input += declare(consumer.inputs[i], entries[matches[i]].location, false);
+            return true;
+        }
+
+        bool ExtractTessLayout(std::string& body, Stage stage, std::string& layout, std::string& error) {
+            static const std::regex declaration(R"(\blayout\s*\(([^)]*)\)\s*(in|out)\s*;)");
+            std::smatch match;
+            bool topology = false;
+            while (std::regex_search(body, match, declaration)) {
+                const std::string fields = StripSpace(match[1].str());
+                if (stage == Stage::TessControl && match[2] == "out" && fields == "vertices=3")
+                    topology = true;
+                if (stage == Stage::TessEvaluation && match[2] == "in") {
+                    std::stringstream stream(fields);
+                    std::string token;
+                    while (std::getline(stream, token, ','))
+                        topology = topology || token == "triangles";
+                }
+                layout += match[0].str() + "\n";
+                body.erase(static_cast<size_t>(match.position()), static_cast<size_t>(match.length()));
+            }
+            if (!topology) {
+                error = "tessellation requires 3 control outputs and a triangle evaluation domain";
+                return false;
+            }
+            return true;
+        }
+    }
+
     ProgramResult TransformProgram(const ExpandedSource& vertexSource, const ExpandedSource& fragmentSource,
-                                   const TransformOptions& options) {
+                                   const TransformOptions& options, const ExpandedSource* tessControl,
+                                   const ExpandedSource* tessEvaluation) {
         ProgramResult program;
+        program.tessellated = tessControl || tessEvaluation;
+        if (!vertexSource.ok || !fragmentSource.ok) {
+            program.error = !vertexSource.ok ? "vertex source: " + vertexSource.error
+                                             : "fragment source: " + fragmentSource.error;
+            return program;
+        }
+        if (program.tessellated) {
+            if (!tessControl || !tessEvaluation || !tessControl->ok || !tessEvaluation->ok ||
+                tessControl->text.empty() || tessEvaluation->text.empty()) {
+                if (tessControl && !tessControl->ok)
+                    program.error = "tessellation control source: " + tessControl->error;
+                else if (tessEvaluation && !tessEvaluation->ok)
+                    program.error = "tessellation evaluation source: " + tessEvaluation->error;
+                else
+                    program.error = "tessellation requires both valid control and evaluation stages";
+                return program;
+            }
+            if (vertexSource.text.empty() || fragmentSource.text.empty()) {
+                program.error = "tessellation requires explicit vertex and fragment stages";
+                return program;
+            }
+            program.patchControlPoints = 3;
+        }
         static const char* kDefaultVertex =
             "#version 120\nvarying vec4 color;\nvarying vec2 texcoord;\nvoid main(){ gl_Position = "
             "ftransform(); texcoord = gl_MultiTexCoord0.st; color = gl_Color; }\n";
@@ -48,6 +221,10 @@ namespace perlin::jshader {
         const std::string fs = fragmentSource.text.empty() ? kDefaultFragment : fragmentSource.text;
         program.vertex = TransformStage(Stage::Vertex, vs, options);
         program.fragment = TransformStage(Stage::Fragment, fs, options);
+        if (program.tessellated) {
+            program.tessControl = TransformStage(Stage::TessControl, tessControl->text, options);
+            program.tessEvaluation = TransformStage(Stage::TessEvaluation, tessEvaluation->text, options);
+        }
         if (!program.ok())
             return program;
 
@@ -69,32 +246,29 @@ namespace perlin::jshader {
             add({"perlinDynamicCount", "float", "", 0});
         }
         {
-            std::vector<UniformDecl> merged = program.vertex.uniforms;
-            for (const UniformDecl& u : program.fragment.uniforms) {
-                bool found = false;
-                for (const UniformDecl& m : merged)
-                    if (m.name == u.name) {
-                        found = true;
-                        if (m.type != u.type || m.arrayCount != u.arrayCount) {
-                            program.fragment.ok = false;
-                            program.fragment.error =
-                                "uniform '" + u.name + "' is declared with different types in the two stages";
-                        }
+            std::vector<UniformDecl> merged;
+            for (StageResult* stage : program.MutableStages()) {
+                for (const UniformDecl& u : stage->uniforms) {
+                    const auto found = std::find_if(merged.begin(), merged.end(), [&](const auto& m) {
+                        return m.name == u.name;
+                    });
+                    if (found == merged.end())
+                        merged.push_back(u);
+                    else if (found->type != u.type || found->arrayCount != u.arrayCount) {
+                        program.error = "uniform '" + u.name + "' has incompatible stage declarations";
+                        return program;
                     }
-                if (!found)
-                    merged.push_back(u);
+                }
             }
             program.uniforms = std::move(merged);
-            program.vertex.uniforms = program.uniforms;
-            program.fragment.uniforms = program.uniforms;
-            if (!program.ok())
-                return program;
+            for (StageResult* stage : program.MutableStages())
+                stage->uniforms = program.uniforms;
         }
 
         std::map<std::string, int> samplerBindings;
         {
             std::set<int> used;
-            for (const StageResult* st : {&program.vertex, &program.fragment})
+            for (const StageResult* st : program.Stages())
                 for (const SamplerDecl& smp : st->samplers) {
                     const auto fixed = options.fixedSamplerSlots.find(smp.name);
                     if (fixed != options.fixedSamplerSlots.end()) {
@@ -103,7 +277,7 @@ namespace perlin::jshader {
                     }
                 }
             int cursor = 0;
-            for (const StageResult* st : {&program.vertex, &program.fragment})
+            for (const StageResult* st : program.Stages())
                 for (const SamplerDecl& smp : st->samplers) {
                     if (samplerBindings.contains(smp.name))
                         continue;
@@ -112,6 +286,19 @@ namespace perlin::jshader {
                     samplerBindings[smp.name] = cursor;
                     used.insert(cursor);
                 }
+        }
+
+        TessInterface vertexControl, controlEvaluation, evaluationFragment;
+        if (program.tessellated) {
+            for (const StageResult* stage : program.Stages())
+                if (HasFlag(stage->glsl, "FOGCOORD") || HasFlag(stage->glsl, "FRONTCOLOR")) {
+                    program.error = "legacy implicit varyings are unsupported across tessellation stages";
+                    return program;
+                }
+            if (!LinkTessInterface(program.vertex, program.tessControl, vertexControl, program.error) ||
+                !LinkTessInterface(program.tessControl, program.tessEvaluation, controlEvaluation, program.error) ||
+                !LinkTessInterface(program.tessEvaluation, program.fragment, evaluationFragment, program.error))
+                return program;
         }
 
         struct Link {
@@ -321,7 +508,11 @@ namespace perlin::jshader {
             }
             body = str::ReplaceAll(body, "/*ATTR*/", "");
             std::string varyings, flatCopy;
+            if (program.tessellated)
+                varyings = vertexControl.output;
             for (const InterfaceVar& v : r.outputs) {
+                if (program.tessellated)
+                    break;
                 const Link& l = links[v.name];
                 varyings += varyingDecl(v.name, l, true, &flatCopy);
             }
@@ -332,7 +523,7 @@ namespace perlin::jshader {
 
             std::string zeroFill;
             for (const auto& [linkName, l] : links) {
-                if (!l.inFragmentIn || l.inVertexOut)
+                if (program.tessellated || !l.inFragmentIn || l.inVertexOut)
                     continue;
                 varyings += varyingDecl(linkName, l, true, &flatCopy, true);
                 if (!piecesOf(l).empty())
@@ -381,9 +572,9 @@ namespace perlin::jshader {
                 footer += std::string("    iris_FrontColorIn = ") +
                           (body.contains("iris_FrontColorSink") ? "iris_FrontColorSink" : "vec4(1.0)") +
                           ";\n";
-            if (options.flipVertexY)
+            if (options.flipVertexY && !program.tessellated)
                 footer += "    gl_Position.y = -gl_Position.y;\n";
-            if (options.zeroToOneDepth)
+            if (options.zeroToOneDepth && !program.tessellated)
                 footer += "    gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;\n";
             footer += "}\n";
             const std::string structs = HoistStructs(body);
@@ -397,7 +588,11 @@ namespace perlin::jshader {
             const size_t sep = text.find('\x01');
             std::string samplerText = text.substr(0, sep), body = text.substr(sep + 1);
             std::string varyings, flatLoad;
+            if (program.tessellated)
+                varyings = evaluationFragment.input;
             for (const InterfaceVar& v : r.inputs) {
+                if (program.tessellated)
+                    break;
                 const Link& l = links[v.name];
                 varyings += varyingDecl(v.name, l, false, &flatLoad);
             }
@@ -488,8 +683,39 @@ namespace perlin::jshader {
                 r.error = "internal: iris_ViewHeight requested without uniform block";
             }
         }
-        program.vertex.glsl = RepackBlockComponents(program.vertex.glsl);
-        program.fragment.glsl = RepackBlockComponents(program.fragment.glsl);
+        if (program.tessellated) {
+            for (StageResult* r : {&program.tessControl, &program.tessEvaluation}) {
+                const bool control = r->stage == Stage::TessControl;
+                const std::string flags = r->glsl;
+                const std::string text = sharedPrelude(*r, false);
+                const size_t sep = text.find('\x01');
+                std::string body = text.substr(sep + 1);
+                std::string layout;
+                if (!ExtractTessLayout(body, r->stage, layout, program.error))
+                    return program;
+                body = str::ReplaceAll(body, "/*VARYING_IN*/", "");
+                body = str::ReplaceAll(body, "/*VARYING_OUT*/", "");
+                std::string prelude = "#define PERLIN_VULKAN_GLSL 1\n";
+                if (HasFlag(flags, "SHADOW2D"))
+                    prelude += "#define iris_shadow2D(s,c) vec4(textureLod(s,c,0.0))\n";
+                if (HasFlag(flags, "SHADOW2DLOD"))
+                    prelude += "#define iris_shadow2DLod(s,c,l) vec4(textureLod(s,c,l))\n";
+                if (HasFlag(flags, "SHADOW2DPROJ"))
+                    prelude += "#define iris_shadow2DProj(s,c) vec4(textureProj(s,c))\n";
+                std::string footer = "\nvoid main() {\n    iris_user_main();\n";
+                if (!control && options.flipVertexY)
+                    footer += "    gl_Position.y = -gl_Position.y;\n";
+                if (!control && options.zeroToOneDepth)
+                    footer += "    gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;\n";
+                const std::string structs = HoistStructs(body);
+                r->glsl = "#version 450\n" + layout + structs +
+                          (control ? vertexControl.input + controlEvaluation.output
+                                   : controlEvaluation.input + evaluationFragment.output) +
+                          text.substr(0, sep) + prelude + body + footer + "}\n";
+            }
+        }
+        for (StageResult* stage : program.MutableStages())
+            stage->glsl = RepackBlockComponents(stage->glsl);
         program.uniforms = program.vertex.uniforms;
         program.uniformRegs = 0;
         for (const UniformDecl& u : program.uniforms)

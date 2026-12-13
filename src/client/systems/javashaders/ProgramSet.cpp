@@ -587,7 +587,7 @@ namespace perlin::jshader {
             for (const std::string& f : missingFeatures)
                 firstError += " " + f;
             if (std::find(missingFeatures.begin(), missingFeatures.end(), "TESSELLATION_SHADERS") != missingFeatures.end())
-                firstError += " (Java tessellation stage translation is not implemented)";
+                firstError += " (requires a supported native tessellation backend)";
         }
     }
 
@@ -813,6 +813,8 @@ namespace perlin::jshader {
         };
         expand(".vsh", program->vertex);
         expand(".gsh", program->geometry);
+        program->hasTessControlFile = !FindFile(use, ".tcs").empty();
+        program->hasTessEvaluationFile = !FindFile(use, ".tes").empty();
         expand(".tcs", program->tessControl);
         expand(".tes", program->tessEvaluation);
         expand(".fsh", program->fragment);
