@@ -440,10 +440,8 @@ namespace perlin::screen {
         ports.PollServers(title);
         if (ports.TakeFeaturedPing()) {
             std::vector<std::string> addresses;
-            for (const ui::ServerEntry& e : title.featured) {
-                ports.ForgetPing(e.address);
+            for (const ui::ServerEntry& e : title.featured)
                 addresses.push_back(e.address);
-            }
             if (!addresses.empty())
                 ports.Ping(addresses);
         }
@@ -607,10 +605,8 @@ namespace perlin::screen {
         title::LoadServers(title.servers, options.server);
         title.selected = -1;
         std::vector<std::string> addresses;
-        for (const ui::ServerEntry& e : title.servers) {
-            ports.ForgetPing(e.address);
+        for (const ui::ServerEntry& e : title.servers)
             addresses.push_back(e.address);
-        }
         ports.Ping(addresses);
     }
 

@@ -717,7 +717,7 @@ namespace perlin {
                                                          replayCtl,
                                                          replayHost}};
         servers::ServerBrowser serverBrowser{
-            servers::ServerBrowser::Deps{options, uiAssets, workers, tasks,
+            servers::ServerBrowser::Deps{options, uiAssets, tasks,
                                          [this] {
                                              return Accounts().HasBedrockAccount();
                                          },

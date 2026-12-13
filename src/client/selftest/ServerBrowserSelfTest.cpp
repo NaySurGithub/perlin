@@ -5,6 +5,7 @@
 #include "client/selftest/TestEnvironment.hpp"
 
 #include <chrono>
+#include <future>
 #include <thread>
 
 namespace {
@@ -12,33 +13,33 @@ namespace {
 
     struct Rig {
         Options options;
-        std::unique_ptr<ThreadPool> workers = std::make_unique<ThreadPool>(2);
         TaskGroup tasks;
         bool microsoft = false;
         std::function<std::string(bool)> editionError;
         std::string authPath = "/nonexistent/perlin_selftest_auth.json";
         std::vector<std::string> hints;
         int hidden = 0, connected = 0;
-        servers::ServerBrowser browser{
-            servers::ServerBrowser::Deps{options, selftest::G().uiAssets, workers, tasks,
-                                         [this] {
-                                             return microsoft;
-                                         },
-                                         [this] {
-                                             return authPath;
-                                         },
-                                         [this](const std::string& h) {
-                                             hints.push_back(h);
-                                         },
-                                         [this] {
-                                             hidden++;
-                                         },
-                                         [this] {
-                                             connected++;
-                                         },
-                                         [this](bool isJava) {
-                                             return editionError ? editionError(isJava) : std::string();
-                                         }}};
+        servers::ServerBrowser browser{servers::ServerBrowser::Deps{options, selftest::G().uiAssets, tasks,
+                                                                    [this] {
+                                                                        return microsoft;
+                                                                    },
+                                                                    [this] {
+                                                                        return authPath;
+                                                                    },
+                                                                    [this](const std::string& h) {
+                                                                        hints.push_back(h);
+                                                                    },
+                                                                    [this] {
+                                                                        hidden++;
+                                                                    },
+                                                                    [this] {
+                                                                        connected++;
+                                                                    },
+                                                                    [this](bool isJava) {
+                                                                        return editionError
+                                                                                   ? editionError(isJava)
+                                                                                   : std::string();
+                                                                    }}};
 
         template <class Pred> bool WaitFor(Pred done, int timeoutMs = 8000) {
             const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
@@ -211,6 +212,24 @@ namespace perlin::selftest {
                 return r.browser.PingResult(address).status == ui::ServerEntry::Status::Offline;
             }),
                     "duplicate addresses in one ping settle");
+        }
+        {
+            Rig r;
+            std::promise<void> release;
+            const auto unblocked = release.get_future().share();
+            for (int i = 0; i < 6; ++i)
+                r.tasks.Run([unblocked] {
+                    unblocked.wait();
+                });
+            const std::string address = "not a valid deleted address";
+            r.browser.Ping({address, address});
+            const bool queued = r.browser.PingResult(address).status == ui::ServerEntry::Status::Pinging;
+            r.browser.ForgetPing(address);
+            release.set_value();
+            r.tasks.WaitIdle();
+            t.Check(queued, "server status probes run on the I/O lane");
+            t.Check(r.browser.PingResult(address).status == ui::ServerEntry::Status::Unknown,
+                    "an obsolete probe cannot restore a deleted server's status");
         }
         {
             Rig r;

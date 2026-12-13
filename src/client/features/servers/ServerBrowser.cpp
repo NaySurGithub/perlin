@@ -36,7 +36,7 @@
 
 namespace perlin::servers {
     ServerBrowser::ServerBrowser(Deps d)
-        : options(d.options), uiAssets(d.uiAssets), workers(d.workers), tasks(d.tasks),
+        : options(d.options), uiAssets(d.uiAssets), tasks(d.tasks),
           activeIsMicrosoft(std::move(d.activeIsMicrosoft)), activeAuthPath(std::move(d.activeAuthPath)),
           setStatusHint(std::move(d.setStatusHint)), hideTitle(std::move(d.hideTitle)),
           connect(std::move(d.connect)), accountEditionError(std::move(d.accountEditionError)) {}
@@ -184,14 +184,24 @@ namespace perlin::servers {
 
     void ServerBrowser::Ping(const std::vector<std::string>& addresses) {
         for (const std::string& address : addresses) {
+            uint64_t generation;
             {
                 std::lock_guard lock(pingMutex);
-                ui::ServerEntry& r = pingResults[address];
-                if (r.status == ui::ServerEntry::Status::Pinging)
+                PingEntry& entry = pingResults[address];
+                if (entry.result.status == ui::ServerEntry::Status::Pinging)
                     continue;
-                r.status = ui::ServerEntry::Status::Pinging;
+                entry.result.status = ui::ServerEntry::Status::Pinging;
+                generation = entry.generation = ++nextPingGeneration;
             }
-            const bool accepted = workers && workers->TrySubmit([this, address] {
+            const auto finish = [this, address, generation](ui::ServerEntry result) {
+                std::lock_guard lock(pingMutex);
+                const auto it = pingResults.find(address);
+                if (it != pingResults.end() && it->second.generation == generation)
+                    it->second.result = std::move(result);
+            };
+            const bool accepted = tasks.Run([address, finish](StopToken stop) {
+                if (stop.stop_requested())
+                    return;
                 ui::ServerEntry r;
                 std::string error;
                 const auto start = Clock::now();
@@ -204,7 +214,7 @@ namespace perlin::servers {
                         connection.Open(host, port, {}, {}, true, java::VersionForTarget(address))) {
                         const auto deadline = Clock::now() + std::chrono::seconds(5);
                         while (!got && connection.GetState() != java::Connection::State::Failed &&
-                               Clock::now() < deadline) {
+                               Clock::now() < deadline && !stop.stop_requested()) {
                             connection.Poll([&](uint32_t id, java::Reader& in) {
                                 if (id != 0)
                                     return false;
@@ -248,8 +258,7 @@ namespace perlin::servers {
                     r.status = got ? ui::ServerEntry::Status::Online : ui::ServerEntry::Status::Offline;
                     r.pingMs = static_cast<int>(
                         std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - start).count());
-                    std::lock_guard lock(pingMutex);
-                    pingResults[address] = std::move(r);
+                    finish(std::move(r));
                     return;
                 }
                 auto target = ParseServerTarget(address);
@@ -265,13 +274,10 @@ namespace perlin::servers {
                     r.players = info.players;
                     r.maxPlayers = info.maxPlayers;
                 }
-                std::lock_guard lock(pingMutex);
-                pingResults[address] = std::move(r);
+                finish(std::move(r));
             });
-            if (!accepted) {
-                std::lock_guard lock(pingMutex);
-                pingResults[address] = ui::ServerEntry{};
-            }
+            if (!accepted)
+                finish({});
         }
     }
 
@@ -620,8 +626,8 @@ namespace perlin::servers {
                 std::lock_guard lock(tabMutex);
                 tabFeatured = FeaturedRows(uiAssets, list);
                 featuredPing = true;
+                tabDirty = true;
             }
-            tabDirty = true;
 
             std::vector<std::future<bool>> downloads;
             for (const featured::Server* f : missing)
@@ -899,7 +905,7 @@ namespace perlin::servers {
     ui::ServerEntry ServerBrowser::PingResult(const std::string& address) const {
         std::lock_guard lock(pingMutex);
         const auto it = pingResults.find(address);
-        return it == pingResults.end() ? ui::ServerEntry{} : it->second;
+        return it == pingResults.end() ? ui::ServerEntry{} : it->second.result;
     }
 
     void ServerBrowser::ForgetPing(const std::string& address) {

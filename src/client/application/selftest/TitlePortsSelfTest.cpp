@@ -36,14 +36,12 @@ namespace {
 
     struct Rig {
         Options options;
-        std::unique_ptr<ThreadPool> workers = std::make_unique<ThreadPool>(2);
         TaskGroup tasks;
         bool microsoft = false;
         int hidden = 0, connected = 0;
         servers::ServerBrowser browser{
             servers::ServerBrowser::Deps{options,
                                          selftest::G().uiAssets,
-                                         workers,
                                          tasks,
                                          [this] {
                                              return microsoft;

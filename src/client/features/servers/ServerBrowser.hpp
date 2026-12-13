@@ -5,7 +5,6 @@
 #include "network/FriendWorld.hpp"
 #include "network/LanDiscovery.hpp"
 #include "util/TaskGroup.hpp"
-#include "util/ThreadPool.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -22,7 +21,6 @@ namespace perlin::servers {
         struct Deps {
             Options& options;
             ui::UiAssets& uiAssets;
-            std::unique_ptr<ThreadPool>& workers;
             TaskGroup& tasks;
             std::function<bool()> activeIsMicrosoft;
             std::function<std::string()> activeAuthPath;
@@ -79,7 +77,6 @@ namespace perlin::servers {
 
         Options& options;
         ui::UiAssets& uiAssets;
-        std::unique_ptr<ThreadPool>& workers;
         TaskGroup& tasks;
         std::function<bool()> activeIsMicrosoft;
         std::function<std::string()> activeAuthPath;
@@ -89,7 +86,12 @@ namespace perlin::servers {
         std::function<std::string(bool)> accountEditionError;
 
         mutable std::mutex pingMutex;
-        std::map<std::string, ui::ServerEntry> pingResults;
+        struct PingEntry {
+            ui::ServerEntry result;
+            uint64_t generation = 0;
+        };
+        std::map<std::string, PingEntry> pingResults;
+        uint64_t nextPingGeneration = 0;
         mutable std::mutex tabMutex;
         std::vector<ui::ServerEntry> tabLan, tabRealms, tabFriends, tabFeatured;
         std::string tabLanMsg, tabRealmsMsg, tabFriendsMsg, tabJoinMsg, realmJoinAddress;
