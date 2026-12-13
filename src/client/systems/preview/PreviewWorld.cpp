@@ -192,6 +192,7 @@ namespace perlin {
                 CustomBlockCollision collision;
                 collision.base = ParseBlockBoxComponent(components.Find("minecraft:collision_box"));
                 collision.selection = ParseBlockBoxComponent(components.Find("minecraft:selection_box"));
+                collision.transform = ParseBlockTransform(components.Find("minecraft:transformation"));
                 ServerBlocks::Instance().SetCollision(name, std::move(collision));
             }
         }

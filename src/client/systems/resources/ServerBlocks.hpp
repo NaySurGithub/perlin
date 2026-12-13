@@ -1,9 +1,11 @@
 #pragma once
+#include "client/systems/blocks/BlockTransform.hpp"
 #include "world/movement/PerlinBlockOffset.hpp"
 #include <array>
 #include <atomic>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -23,6 +25,8 @@ namespace perlin {
         std::vector<std::pair<std::string, CollisionSet>> permutations;
         CollisionSet selection;
         std::vector<std::pair<std::string, CollisionSet>> selectionPermutations;
+        std::optional<BlockTransform> transform;
+        std::vector<std::pair<std::string, BlockTransform>> transformPermutations;
         float friction = -1.0f;
         std::optional<physics::bds::BlockRandomOffset> randomOffset;
         std::vector<std::pair<std::string, physics::bds::BlockRandomOffset>> randomOffsetPermutations;

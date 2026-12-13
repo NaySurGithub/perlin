@@ -1,3 +1,4 @@
+#include "client/systems/resources/BlockBoxDefinition.hpp"
 #include "client/systems/blocks/BlockPassability.hpp"
 #include "client/systems/blocks/BlockCollision.hpp"
 #include "world/movement/VoxelShapes.hpp"
@@ -322,6 +323,11 @@ namespace perlin {
                 info = ClassifyVanilla(id, blocks);
             }
         }
+        const BlockTransform* transform = custom.transform ? &*custom.transform : nullptr;
+        for (const auto& [condition, candidate] : custom.transformPermutations)
+            if (EvaluateBlockCondition(condition, id))
+                transform = &candidate;
+
         const CollisionSet* selection = hasCustom && custom.selection.defined ? &custom.selection : nullptr;
         if (hasCustom)
             for (const auto& [condition, set] : custom.selectionPermutations)
@@ -331,8 +337,11 @@ namespace perlin {
             info.selectionDefined = true;
             info.selectionUsesOffset = false;
             info.selection.clear();
-            for (const auto& b : selection->boxes)
-                info.selection.push_back({b[0], b[1], b[2], b[3], b[4], b[5]});
+            for (const auto& box : selection->boxes) {
+                const auto b = transform ? TransformBlockBox(box, *transform) : box;
+                if (b[0] < b[3] && b[1] < b[4] && b[2] < b[5])
+                    info.selection.push_back({b[0], b[1], b[2], b[3], b[4], b[5]});
+            }
         } else if (voxelShaped) {
 
             info.selectionDefined = true;
@@ -345,8 +354,11 @@ namespace perlin {
         }
         bool replacedGeometry = chosen != nullptr || voxelShaped;
         if (chosen)
-            for (const CollisionBox& box : chosen->boxes)
-                Add(info.shape, box[0], box[1], box[2], box[3], box[4], box[5]);
+            for (const CollisionBox& box : chosen->boxes) {
+                const auto b = transform ? TransformBlockBox(box, *transform) : box;
+                if (b[0] < b[3] && b[1] < b[4] && b[2] < b[5])
+                    Add(info.shape, b[0], b[1], b[2], b[3], b[4], b[5]);
+            }
         if (hasCustom) {
             if (custom.friction >= 0.0f)
                 info.shape.friction = custom.friction;

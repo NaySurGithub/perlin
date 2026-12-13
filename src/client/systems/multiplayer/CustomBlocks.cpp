@@ -292,6 +292,7 @@ namespace perlin {
                 components && components->IsObject()) {
                 collision.base = ParseBlockBoxComponent(components->Find("minecraft:collision_box"));
                 collision.selection = ParseBlockBoxComponent(components->Find("minecraft:selection_box"));
+                collision.transform = ParseBlockTransform(components->Find("minecraft:transformation"));
                 collision.randomOffset =
                     ParseBlockOffsetDefinition(components->Find("minecraft:random_offset"));
                 if (const json::Value* f = components->Find("minecraft:friction")) {
@@ -334,6 +335,8 @@ namespace perlin {
                     CollisionSet selection = ParseBlockBoxComponent(comps->Find("minecraft:selection_box"));
                     if (selection.defined)
                         collision.selectionPermutations.emplace_back(cond->string, std::move(selection));
+                    if (auto transform = ParseBlockTransform(comps->Find("minecraft:transformation")))
+                        collision.transformPermutations.emplace_back(cond->string, *transform);
                     if (auto offset = ParseBlockOffsetDefinition(comps->Find("minecraft:random_offset")))
                         collision.randomOffsetPermutations.emplace_back(cond->string, *offset);
                 }

@@ -2,6 +2,7 @@
 #include <mutex>
 #include <iostream>
 #include "client/systems/blocks/BlockGeometry.hpp"
+#include "client/systems/blocks/BlockTransform.hpp"
 
 #include "util/Json.hpp"
 #include "world/level/block/BlockPalette.hpp"
@@ -20,45 +21,11 @@ namespace fs = std::filesystem;
 
 namespace perlin {
     namespace {
-        using Mat3 = std::array<std::array<float, 3>, 3>;
-
-        Mat3 Identity() {
-            return {{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}};
-        }
-        Mat3 Mul(const Mat3& a, const Mat3& b) {
-            Mat3 r{};
-            for (int i = 0; i < 3; i++)
-                for (int j = 0; j < 3; j++)
-                    for (int k = 0; k < 3; k++)
-                        r[i][j] += a[i][k] * b[k][j];
-            return r;
-        }
-        Mat3 Rx(float a) {
-            const float c = std::cos(a), s = std::sin(a);
-            return {{{1, 0, 0}, {0, c, -s}, {0, s, c}}};
-        }
-        Mat3 Ry(float a) {
-            const float c = std::cos(a), s = std::sin(a);
-            return {{{c, 0, s}, {0, 1, 0}, {-s, 0, c}}};
-        }
-        Mat3 Rz(float a) {
-            const float c = std::cos(a), s = std::sin(a);
-            return {{{c, -s, 0}, {s, c, 0}, {0, 0, 1}}};
-        }
-        Mat3 BedrockRotation(const float r[3]) {
-            constexpr float kRad = 3.14159265358979f / 180.0f;
-            return Mul(Rz(r[2] * kRad), Mul(Ry(-r[1] * kRad), Rx(-r[0] * kRad)));
-        }
-
-        Mat3 TransformRotation(const float r[3]) {
-            constexpr float kRad = 3.14159265358979f / 180.0f;
-            return Mul(Rz(r[2] * kRad), Mul(Ry(r[1] * kRad), Rx(r[0] * kRad)));
-        }
-        void Apply(const Mat3& m, const float pivot[3], float v[3]) {
-            const float d[3] = {v[0] - pivot[0], v[1] - pivot[1], v[2] - pivot[2]};
-            for (int i = 0; i < 3; i++)
-                v[i] = pivot[i] + m[i][0] * d[0] + m[i][1] * d[1] + m[i][2] * d[2];
-        }
+        using block_transform::Apply;
+        using block_transform::BedrockRotation;
+        using block_transform::Identity;
+        using block_transform::Mat3;
+        using block_transform::TransformRotation;
 
         constexpr const char* kFaceNames[6] = {"down", "up", "north", "south", "west", "east"};
         constexpr int kFaceVerts[6][4][3] = {
@@ -579,14 +546,8 @@ namespace perlin {
             v[0] = v[0] / 16.0f + 0.5f;
             v[1] = v[1] / 16.0f;
             v[2] = v[2] / 16.0f + 0.5f;
-            if (c.hasTransform) {
-                const float centre[3] = {0.5f, 0.5f, 0.5f};
-                for (int i = 0; i < 3; i++)
-                    v[i] = centre[i] + (v[i] - centre[i]) * c.scale[i];
-                Apply(blockRot, centre, v);
-                for (int i = 0; i < 3; i++)
-                    v[i] += c.trans[i] / 16.0f;
-            }
+            if (c.hasTransform)
+                block_transform::Place(blockRot, c.trans, c.scale, v);
         };
         std::unordered_map<std::string, const Bone*> byName;
         for (const Bone& b : g.bones)
