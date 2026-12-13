@@ -574,13 +574,16 @@ namespace perlin {
         uniformCache.clear();
         emptyUniform = {};
         softwareRayTracing = packActive && softwareRayRequested && !javaActive;
-        if (softwareRayTracing &&
-            (!gpu.GraphicsProgramAvailable(gpu.Program("vv_terrain_solid_software_rt")) ||
-             !gpu.GraphicsProgramAvailable(gpu.Program("vv_terrain_cutout_software_rt")) ||
-             !gpu.GraphicsProgramAvailable(gpu.Program("vv_terrain_translucent_software_rt")) ||
-             !gpu.GraphicsProgramAvailable(gpu.Program("vv_sky_software_rt")))) {
-            Log("shaders", "software ray variants unavailable; falling back to Vibrant Visuals");
-            softwareRayTracing = false;
+        if (softwareRayTracing) {
+            for (const char* program : {"pt_terrain_solid", "pt_terrain_cutout", "pt_terrain_translucent",
+                                        "pt_sky", "pt_shadow", "pt_shadow_cutout", "pt_shadow_glass"}) {
+                if (!gpu.GraphicsProgramAvailable(gpu.Program(program))) {
+                    Log("shaders", "independent path tracer unavailable: {}. Using vanilla, not Vibrant Visuals", program);
+                    softwareRayTracing = false;
+                    packActive = false;
+                    break;
+                }
+            }
         }
         for (size_t i = 0; i < programIds.size(); i++) {
             const ProgramName& n = kPrograms[i];
@@ -588,13 +591,17 @@ namespace perlin {
             const char* name = javaActive && n.java ? n.java : (packActive && n.pack ? n.pack : n.builtin);
             if (softwareRayTracing && !javaActive && packActive) {
                 if (i == static_cast<size_t>(Program::TerrainSolid))
-                    name = "vv_terrain_solid_software_rt";
+                    name = "pt_terrain_solid";
                 else if (i == static_cast<size_t>(Program::TerrainCutout))
-                    name = "vv_terrain_cutout_software_rt";
+                    name = "pt_terrain_cutout";
                 else if (i == static_cast<size_t>(Program::TerrainTranslucent))
-                    name = "vv_terrain_translucent_software_rt";
+                    name = "pt_terrain_translucent";
                 else if (i == static_cast<size_t>(Program::Sky))
-                    name = "vv_sky_software_rt";
+                    name = "pt_sky";
+                else if (i == static_cast<size_t>(Program::Shadow)) name = "pt_shadow";
+                else if (i == static_cast<size_t>(Program::ShadowCutout)) name = "pt_shadow_cutout";
+                else if (i == static_cast<size_t>(Program::ShadowGlass)) name = "pt_shadow_glass";
+                else name = n.builtin;
             }
             programIds[i] = name ? gpu.Program(name) : -1;
             builtinPrograms[i] = name && name == n.builtin;

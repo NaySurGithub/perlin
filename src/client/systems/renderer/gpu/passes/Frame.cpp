@@ -652,6 +652,11 @@ namespace perlin {
             if (plan.temporal)
                 gpu::ApplyJitter(packFrame.projection, plan.jitter[0], plan.jitter[1]);
             const bool recorded = jpack->Record(*list, packFrame, po);
+            if (!recorded && !jpack->Error().empty()) {
+                jpackError = jpack->Error();
+                jpackReady = false;
+                Log("javapack", "shader pass aborted: {} (using normal renderer next frame)", jpackError);
+            }
             if (recorded && plan.packUpscale && post.packLow) {
                 if (plan.temporal) {
                     if (jpack->EngineDepthReady())

@@ -315,7 +315,7 @@ namespace perlin {
                    conduit::index_type::u16, 0, skyFanIndexCount);
         }
 
-        if (!javaActive && sky.sunrise[3] > 0.001f) {
+        if (!javaActive && !softwareRayTracing && sky.sunrise[3] > 0.001f) {
             glm::mat4 pose = glm::rotate(view, kHalfPi, glm::vec3(1.0f, 0.0f, 0.0f));
             const float flip = std::sin(sky.sunAngle) < 0.0f ? 3.14159265358979323846f : 0.0f;
             pose = glm::rotate(pose, flip + kHalfPi, glm::vec3(0.0f, 0.0f, 1.0f));
@@ -350,7 +350,7 @@ namespace perlin {
             BindTexture("s_sky", customSkyTex[index].handle, gpu::SamplerKind::PointClamp);
             return true;
         };
-        if (!javaActive && (sunTex.used || sky.sunTexture >= 0)) {
+        if (!javaActive && !softwareRayTracing && (sunTex.used || sky.sunTexture >= 0)) {
             matrix(body(sky.sunAngle, 30.0f));
             DrawState s = drawState(Program::Celestial, gpu::VertexLayout::Texture);
             if (!replaced(sky.sunTexture, sky.sunBlend, s)) {
@@ -360,7 +360,7 @@ namespace perlin {
             }
             Submit(skyView, s, {sunVerts, 0}, &quad, conduit::index_type::u16, 0, 6);
         }
-        if (!javaActive && (moonTex.used || sky.moonTexture >= 0)) {
+        if (!javaActive && !softwareRayTracing && (moonTex.used || sky.moonTexture >= 0)) {
             matrix(body(sky.moonAngle, 20.0f));
             DrawState s = drawState(Program::Celestial, gpu::VertexLayout::Texture);
             if (!replaced(sky.moonTexture, sky.moonBlend, s)) {

@@ -94,19 +94,8 @@ if(PERLIN_BUILD_INDEXED_ATLAS AND (CONDUIT_VULKAN OR CONDUIT_D3D12))
     endforeach()
 endif()
 
-# Software ray variants share the normal terrain vertex stage. No compute or RT extensions are required.
-# A target-specific experimental compiler failure must not prevent the normal renderer from building.
-if(PERLIN_BUILD_SOFTWARE_RT)
-    file(READ "${CONDUIT_PACK_SHADERS}" _ray_shader_packer)
-    if(_ray_shader_packer MATCHES "--optional-variant")
-        foreach(_program vv_terrain_solid vv_terrain_cutout vv_terrain_translucent vv_sky)
-            list(APPEND _atlas_variants --optional-variant "${_program}:_software_rt:PERLIN_SOFTWARE_RT:spirv,dxil,hlsl,msl,wgsl")
-        endforeach()
-    else()
-        message(WARNING "Experimental software rays require the updated Conduit shader packer; building raster shaders only")
-    endif()
-endif()
-
+# The path tracer has standalone programs, independent from Vibrant Visuals.
+# Conduit treats them as optional so unsupported shader targets never break vanilla.
 set(PERLIN_SLANG_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/src/shaders/slang")
 # atlas_scatter writes an rgba8 storage texture, which WGSL cannot do read-write.
 # It carries a `conduit:targets spirv,dxil` line; a packer that does not read
@@ -118,6 +107,13 @@ if("wgsl" IN_LIST PERLIN_SHADER_TARGETS)
     string(FIND "${_packer_source}" "conduit:targets" _packer_directives)
     if(_packer_directives EQUAL -1)
         file(GLOB _pack_args CONFIGURE_DEPENDS "${PERLIN_SLANG_ROOT}/programs/*.slang")
+        list(FILTER _pack_args EXCLUDE REGEX "/atlas_scatter\\.slang$")
+    endif()
+endif()
+if(NOT PERLIN_BUILD_SOFTWARE_RT)
+    file(GLOB _pack_args CONFIGURE_DEPENDS "${PERLIN_SLANG_ROOT}/programs/*.slang")
+    list(FILTER _pack_args EXCLUDE REGEX "/pt_.*\\.slang$")
+    if("wgsl" IN_LIST PERLIN_SHADER_TARGETS AND _packer_directives EQUAL -1)
         list(FILTER _pack_args EXCLUDE REGEX "/atlas_scatter\\.slang$")
     endif()
 endif()

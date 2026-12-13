@@ -146,6 +146,7 @@ namespace perlin::gpu::program_cache {
             PutString(out, s.name);
             Put<int32_t>(out, s.slot);
             Put<uint8_t>(out, s.shadow ? 1 : 0);
+            PutString(out, s.type);
         }
         Put<uint32_t>(out, static_cast<uint32_t>(c.images.size()));
         for (const auto& img : c.images)
@@ -210,6 +211,7 @@ namespace perlin::gpu::program_cache {
             s.name = r.Str();
             s.slot = r.Get<int32_t>();
             s.shadow = r.Get<uint8_t>() != 0;
+            s.type = r.Str();
             c.samplers.push_back(std::move(s));
         }
         for (uint32_t i = 0, n = r.Count(sizeof(uint32_t)); i < n && r.ok; i++)

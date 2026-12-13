@@ -6,7 +6,7 @@ import random
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = (ROOT / "src/shaders/slang/software_ray.slang").read_text()
+SOURCE = (ROOT / "src/shaders/slang/world_voxel_trace.slang").read_text()
 assert "i < 96" in SOURCE and "cell.x + 64 * (cell.z + 64 * cell.y)" in SOURCE
 assert "endT > t" in SOURCE and "endT >= limit" in SOURCE
 

@@ -247,11 +247,12 @@ namespace perlin::gpu {
         customTextures.clear();
         customSamplers.clear();
         customDims.clear();
+        customTypedKeys.clear();
         customAtlasKeys.clear();
     }
 
     conduit::texture_handle JavaPack::MakeTexture(uint32_t w, uint32_t h, conduit::format format,
-                                                  conduit::texture_usage usage, const char* texName) {
+                                                  conduit::texture_usage usage, const char* texName, uint32_t mips) {
         if (gpu.Api() == conduit::api::webgpu &&
             (w > gpu.Caps().limits.max_texture2d || h > gpu.Caps().limits.max_texture2d)) {
             lastError = "shader pack texture exceeds WebGPU dimension limit";
@@ -262,6 +263,7 @@ namespace perlin::gpu {
         td.width = std::max(1u, w);
         td.height = std::max(1u, h);
         td.usage = usage;
+        td.mips = mips;
         td.name = texName;
         const conduit::texture_handle t = gpu.Dev().create_texture(td);
         if (t) {
@@ -286,6 +288,14 @@ namespace perlin::gpu {
             sd.mip = conduit::filter::nearest;
             break;
         case SLinearClamp:
+            break;
+        case SLinearBaseClamp:
+            sd.max_lod = 0.0f;
+            break;
+        case SPointBaseClamp:
+            point();
+            sd.mip = conduit::filter::nearest;
+            sd.max_lod = 0.0f;
             break;
         case SLinearRepeat:
             sd.u = sd.v = sd.w = conduit::address_mode::repeat;
@@ -649,6 +659,17 @@ namespace perlin::gpu {
         int idx = 0;
 
         const std::string canonical = CanonicalSamplerName(n);
+        const bool needsVolume = s.type.contains("3D");
+        if (needsVolume) {
+            for (const std::string& stage : {resolvingStage, std::string("*")}) {
+                const auto it = customTypedKeys.find(stage + ":" + canonical + ":3D");
+                if (it != customTypedKeys.end()) {
+                    b.kind = Kind::Custom;
+                    b.customKey = it->second;
+                    return b;
+                }
+            }
+        }
         for (const std::string& prefix : {"@" + resolvingProgram, resolvingStage, std::string("*")}) {
             const std::string key = prefix + ":" + canonical;
             // Legacy SEUS declares the block atlas as composite.colortex0
@@ -660,6 +681,9 @@ namespace perlin::gpu {
                 return b;
             }
             if (customTextures.contains(key)) {
+                const auto dim = customDims.find(key);
+                if (dim != customDims.end() && (dim->second == conduit::texture_dim::tex3d) != needsVolume && !s.type.empty())
+                    continue;
                 b.kind = Kind::Custom;
                 b.customKey = key;
                 return b;

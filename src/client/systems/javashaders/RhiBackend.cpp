@@ -193,6 +193,7 @@ namespace perlin::jshader {
                 r.name = s.name;
                 r.slot = s.binding;
                 r.shadow = s.type.contains("Shadow");
+                r.type = s.type;
                 samplers[s.name] = r;
             }
         for (const auto& kv : samplers)
@@ -344,6 +345,7 @@ namespace perlin::jshader {
             r.name = s.name;
             r.slot = s.binding;
             r.shadow = s.type.contains("Shadow");
+            r.type = s.type;
             result.samplers.push_back(r);
         }
         std::vector<uint32_t> spirv;

@@ -30,14 +30,14 @@ def main():
            '--cache', str(args.out / 'cache'), '-o', str(args.out / 'validation.pack')]
     if args.library_path:
         cmd += ['--library-path', args.library_path]
-    for name in ('vv_terrain_solid', 'vv_terrain_cutout', 'vv_terrain_translucent', 'vv_sky'):
-        cmd += ['--variant', f'{name}:_software_rt:PERLIN_SOFTWARE_RT:{args.targets}']
+    cmd += ['--strict-optional']
     indexed_targets = ','.join(t for t in args.targets.split(',') if t in ('spirv', 'dxil'))
     if indexed_targets:
         for name in ('vv_terrain_solid', 'vv_terrain_cutout', 'vv_terrain_translucent',
                      'vv_shadow', 'vv_shadow_cutout', 'vv_shadow_glass'):
             cmd += ['--variant', f'{name}:_indexed_atlas:PERLIN_INDEXED_ATLAS:{indexed_targets}']
     cmd += [str(p) for p in sorted((root / 'programs').glob('vv_*.slang'))]
+    cmd += [str(p) for p in sorted((root / 'programs').glob('pt_*.slang'))]
     subprocess.run(cmd, check=True)
     print('Native built-in shader preflight passed. Proceed with the regular full shader pack and client build.')
 

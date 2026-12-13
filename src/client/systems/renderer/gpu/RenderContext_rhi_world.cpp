@@ -273,7 +273,7 @@ namespace perlin {
         // for equal depth without writing it, so each visible pixel is shaded
         // once. A layout whose depth pipeline is unavailable keeps the normal
         // single-pass state for its draws.
-        const bool prepass = terrainPrepass && layer == RenderLayer::Solid && view == View::World && !late &&
+        const bool prepass = !softwareRayTracing && terrainPrepass && layer == RenderLayer::Solid && view == View::World && !late &&
                              ProgramIndex(Program::TerrainDepth) >= 0;
         const size_t drawsBegin = views[static_cast<size_t>(view)].draws.size();
         DrawCall templates[3], depthTemplates[3];

@@ -288,3 +288,6 @@ add_executable(builtin_shader_settings_selftest tests/builtin_shader_settings_se
     src/client/systems/resources/BundledShaderPack.cpp src/util/JsonValue.cpp)
 target_include_directories(builtin_shader_settings_selftest PRIVATE src)
 add_test(NAME builtin_shader_settings_selftest COMMAND builtin_shader_settings_selftest)
+
+add_test(NAME cloud_transport_selftest COMMAND "${Python3_EXECUTABLE}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/cloud_transport_selftest.py")

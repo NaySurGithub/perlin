@@ -3,6 +3,7 @@
 #include "client/systems/javashaders/PackSource.hpp"
 #include "client/systems/javashaders/Properties.hpp"
 
+#include <array>
 #include <map>
 #include <memory>
 #include <set>
@@ -30,6 +31,7 @@ namespace perlin::jshader {
         }
         std::vector<ExpandedSource> compute;
         std::vector<int> drawBuffers;
+        std::array<bool, 16> colorMips{};
         bool hasDrawBuffersTag = false;
         bool found = false;
     };

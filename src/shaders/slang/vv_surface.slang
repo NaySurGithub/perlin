@@ -20,10 +20,10 @@ vec3 vibrantSurface(vec3 albedo, vec3 n, vec3 shadingNormal, vec3 rel, vec2 ligh
     // Cool sky fill and warm ground bounce keep shaded areas legible without
     // flattening the difference between sunlight and shadow.
     float hemi = 0.5 + 0.5 * n.y;
-    vec3 ambient = skyLight * sky * sky * mix(vec3(0.23, 0.25, 0.31), vec3(0.64, 0.74, 0.95), hemi);
+    vec3 ambient = skyLight * sky * sky * mix(vec3(0.25, 0.27, 0.31), vec3(0.67, 0.72, 0.82), hemi);
     ambient += sunLight * (0.075 * sky * sky * (0.30 + 0.70 * (1.0 - hemi)) * u_packEffects.z);
     ambient += vec3(0.008, 0.010, 0.018) * S_NIGHT;
-    vec3 direct = sunLight * glass * facing * visibility * smoothstep(0.0, 0.10, L.y) * 0.98;
+    vec3 direct = sunLight * glass * facing * visibility * smoothstep(0.0, 0.10, L.y) * 0.86;
     if (leaf > 0.0 && visibility > 0.0) {
         float through = max(dot(normalize(rel), L), 0.0);
         direct += sunLight * glass * leaf * visibility * (0.12 + 0.24 * through * through) * day;

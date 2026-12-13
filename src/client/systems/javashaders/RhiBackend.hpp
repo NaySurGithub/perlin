@@ -17,6 +17,7 @@ namespace perlin::jshader {
         std::string name;
         int slot = 0;
         bool shadow = false;
+        std::string type;
     };
 
     struct RhiProgram {

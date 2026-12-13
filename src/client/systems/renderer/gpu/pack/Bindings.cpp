@@ -199,11 +199,14 @@ namespace perlin::gpu {
         };
         for (const SamplerBind& s : p.samplers) {
             conduit::texture_handle t = white;
-            const int smp = ChooseSampler(s);
+            int smp = ChooseSampler(s);
             switch (s.kind) {
             case Kind::Color: {
                 const Buffer& b = bufs[static_cast<size_t>(s.index)];
                 t = b.used ? b.tex[b.cur] : blackTex;
+                if (config.color[static_cast<size_t>(s.index)].mipmap &&
+                    (!p.source || !p.source->colorMips[static_cast<size_t>(s.index)]))
+                    smp = smp == SPointClamp ? SPointBaseClamp : SLinearBaseClamp;
                 break;
             }
             case Kind::Depth:
@@ -260,6 +263,9 @@ namespace perlin::gpu {
                     std::fprintf(stderr, "[jshader] %s samples %s while drawing to it\n",
                                  p.source ? p.source->name.c_str() : "?", s.name.c_str());
                 t = FeedbackCopy(list, t);
+                if (!t) return {};
+                if (s.kind == Kind::Color && p.source && p.source->colorMips[static_cast<size_t>(s.index)] &&
+                    !GeneratePackMips(list, t)) return {};
             }
             if (!t) {
                 t = white;
@@ -440,6 +446,7 @@ namespace perlin::gpu {
             const bool used = (mask >> i) & 1u && i < images.size() && images[i].tex;
             e.texture.texture = used ? images[i].tex : dummyStorage;
             e.texture.view_dim = used ? images[i].dim : conduit::texture_dim::tex2d;
+            e.texture.range.mip_count = 1;
             entries.push_back(e);
         }
         conduit::bind_group_desc gd;
@@ -472,13 +479,14 @@ namespace perlin::gpu {
     }
 
     JavaPack::Program* JavaPack::GetCompute(const std::string& progName, size_t index) {
-        if (gpu.Api() == conduit::api::webgpu)
-            return nullptr;
-        static const char* const skip = std::getenv("JSHADER_SKIP");
-        if (skip &&
-            (" " + std::string(skip) + " ").contains(" " + progName + ":" + std::to_string(index) + " "))
-            return nullptr;
         const std::string key = "cs:" + progName + ":" + std::to_string(index);
+        static const char* const skip = std::getenv("JSHADER_SKIP");
+        if (gpu.Api() == conduit::api::webgpu || (skip &&
+            (" " + std::string(skip) + " ").contains(" " + progName + ":" + std::to_string(index) + " "))) {
+            if (!programs.contains(key)) programs[key] = std::make_unique<Program>();
+            lastError = progName + ": compute unavailable or disabled";
+            return nullptr;
+        }
         const auto ready = programs.find(key);
         if (ready != programs.end())
             return ready->second->valid ? ready->second.get() : nullptr;
@@ -543,7 +551,9 @@ namespace perlin::gpu {
             if (progName == dump)
                 std::fprintf(stderr, "---- %s compute\n%s\n", progName.c_str(),
                              c->computeTransform.stage.glsl.c_str());
-        return FinishCompute(key, progName, *c);
+        auto* result = FinishCompute(key, progName, *c);
+        if (result) result->source = instance->Program(progName);
+        return result;
     }
 
     JavaPack::Program* JavaPack::FinishCompute(const std::string& key, const std::string& progName,
@@ -596,24 +606,22 @@ namespace perlin::gpu {
         const std::shared_ptr<jshader::ProgramSource> source = instance->Program(progName);
         if (!source)
             return true;
-        bool allReady = true;
+        if (!PreparePassMips(list, source.get())) return false;
         for (size_t i = 0; i < source->compute.size(); i++) {
-            const std::string key = "cs:" + progName + ":" + std::to_string(i);
             Program* p = GetCompute(progName, i);
-            if (!p) {
-
-                if (pending.contains(key))
-                    allReady = false;
-                continue;
+            if (!p) return false;
+            const auto status = gpu.Dev().get_pipeline_status(p->computePipeline);
+            if (status != conduit::pipeline_status::ready) {
+                if (status != conduit::pipeline_status::pending)
+                    lastError = progName + ": native compute pipeline failed";
+                return false;
             }
             const conduit::bind_group_handle textures = Textures(list, *p, {});
-            if (!textures)
-                continue;
+            if (!textures) { lastError = progName + ": compute texture bindings failed"; return false; }
             list.set_pipeline(p->computePipeline);
             jshader::PackDrawState d;
             d.viewHeight = static_cast<int>(renderH);
-            if (!BindUniforms(list, *p, d))
-                continue;
+            if (!BindUniforms(list, *p, d)) return false;
             list.set_bind_group(1, textures);
             BindStorage(list, *p);
             const jshader::ComputeResult& cr = p->dispatch;
@@ -633,12 +641,13 @@ namespace perlin::gpu {
             if (groups[0] && groups[1] && groups[2] && groups[0] <= limit && groups[1] <= limit &&
                 groups[2] <= limit)
                 list.dispatch(groups[0], groups[1], groups[2]);
+            else { lastError = progName + ": invalid compute dispatch dimensions"; return false; }
             StorageBarrier(list, *p);
             if (trace)
                 std::fprintf(stderr, "[jshader] compute %s #%zu groups %ux%ux%u\n", progName.c_str(), i,
                              groups[0], groups[1], groups[2]);
         }
-        return allReady;
+        return true;
     }
 
 }

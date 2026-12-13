@@ -185,7 +185,7 @@ vec3 terrainDetailNormal(vec3 n, vec3 rel, vec2 uv, float layer)
     float det = tx.x * ty.y - tx.y * ty.x;
     // Only magnified, nearby texels benefit from relief. Distant terrain
     // remains exactly on the ordinary texture-sampling path.
-    if (texel <= 0.0 || footprint > texel * 0.65 || abs(det) < 1.0e-9 || dot(rel, rel) > 144.0)
+    if (abs(n.y) > 0.85 || vvFoliageKind(layer) > 0.5 || texel <= 0.0 || footprint > texel * 0.65 || abs(det) < 1.0e-9 || dot(rel, rel) > 144.0)
         return n;
 #ifdef PERLIN_SOFTWARE_RT
     if (u_packEffects.w < 0.5) return n;

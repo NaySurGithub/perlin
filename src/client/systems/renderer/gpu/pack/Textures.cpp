@@ -5,6 +5,7 @@
 #include "client/systems/renderer/gpu/pack/ProgramResources.hpp"
 #include "client/systems/renderer/gpu/FeedbackPoolPlan.hpp"
 #include "client/systems/renderer/gpu/PackTargetPolicy.hpp"
+#include "client/systems/renderer/gpu/PackMipPolicy.hpp"
 #include "client/systems/renderer/gpu/PackFrameWork.hpp"
 #include "client/systems/renderer/gpu/PackEntityPolicy.hpp"
 #include "client/systems/renderer/gpu/JavaPack.hpp"
@@ -341,6 +342,8 @@ namespace perlin::gpu {
                     customTextures[key] = t;
                     customSamplers[key] = SamplerForPackTexture(ct.path);
                     customDims[key] = dim;
+                    if (dim == conduit::texture_dim::tex3d)
+                        customTypedKeys[ct.stage + ":" + CanonicalSamplerName(ct.sampler) + ":3D"] = key;
                 } else {
                     Log("jshader", "texture {}: raw data {} could not be loaded", ct.sampler.c_str(),
                         ct.path.c_str());
@@ -520,15 +523,22 @@ namespace perlin::gpu {
             b.h = cfg.fixedHeight > 0
                       ? static_cast<uint32_t>(cfg.fixedHeight)
                       : std::max(1u, static_cast<uint32_t>(static_cast<float>(h) * cfg.scaleY));
+            const auto format = ToFormat(cfg.format);
+            const uint32_t mips = PackMipCount(b.w, b.h, cfg.mipmap, gpu.Caps().format_support(format));
+            if (!mips) {
+                lastError = "colortex" + std::to_string(i) + ": requested mipmap generation is unsupported for this format/backend";
+                return false;
+            }
+            const auto usage = mips > 1 ? kColor | conduit::texture_usage::copy_dst : kColor;
             if (b.asImage) {
-                b.tex[0] = MakeTexture(b.w, b.h, ToFormat(cfg.format),
-                                       kColor | conduit::texture_usage::storage, "pack color (image)");
+                b.tex[0] = MakeTexture(b.w, b.h, format,
+                                       usage | conduit::texture_usage::storage, "pack color (image)", mips);
                 if (!b.tex[0])
                     return false;
                 b.tex[1] = b.tex[0];
             } else {
                 for (auto& k : b.tex) {
-                    k = MakeTexture(b.w, b.h, ToFormat(cfg.format), kColor, "pack color");
+                    k = MakeTexture(b.w, b.h, format, usage, "pack color", mips);
                     if (!k)
                         return false;
                 }
@@ -547,9 +557,16 @@ namespace perlin::gpu {
         }
         if (shadowUsed) {
             const uint32_t res = static_cast<uint32_t>(config.shadowMapResolution);
-            shadowDepth = MakeTexture(res, res, conduit::format::d32_float, kDepth, "pack shadow depth");
+            const auto support = gpu.Caps().format_support(conduit::format::d32_float);
+            const uint32_t m0 = PackMipCount(res, res, config.shadowMipmap[0], support);
+            const uint32_t m1 = PackMipCount(res, res, config.shadowMipmap[1], support);
+            if (!m0 || !m1) {
+                lastError = "requested shadow depth mipmaps unsupported by this renderer";
+                return false;
+            }
+            shadowDepth = MakeTexture(res, res, conduit::format::d32_float, kDepth, "pack shadow depth", m0);
             shadowDepthNoTranslucents = MakeTexture(res, res, conduit::format::d32_float, kDepth,
-                                                    "pack shadow depth (no translucents)");
+                                                    "pack shadow depth (no translucents)", m1);
             for (int i = 0; i < 2; i++)
                 if (shadowColorUsed[i])
                     shadowColor[i] =

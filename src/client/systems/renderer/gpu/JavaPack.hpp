@@ -368,7 +368,7 @@ namespace perlin::gpu {
         void DestroyTargets();
         void ReleaseAll();
         conduit::texture_handle MakeTexture(uint32_t w, uint32_t h, conduit::format format,
-                                            conduit::texture_usage usage, const char* name);
+                                            conduit::texture_usage usage, const char* name, uint32_t mips = 1);
         conduit::sampler_handle SamplerFor(int id);
         void BuildBlockMap();
         int PackBlockId(uint16_t palette);
@@ -440,7 +440,9 @@ namespace perlin::gpu {
                        bool overwrite = false);
         bool RunPass(conduit::command_list& list, const std::string& name, bool toBackbuffer,
                      const Output& out);
-        void RunChain(conduit::command_list& list, const char* base);
+        bool RunChain(conduit::command_list& list, const char* base);
+        bool GeneratePackMips(conduit::command_list& list, conduit::texture_handle tex);
+        bool PreparePassMips(conduit::command_list& list, const jshader::ProgramSource* source);
         void ClearBuffers(conduit::command_list& list, const FrameParams& params);
         void DrawShadows(conduit::command_list& list);
         std::set<std::string> UsageProgramNames() const;
@@ -462,8 +464,8 @@ namespace perlin::gpu {
         void DrawSky(conduit::command_list& list);
         bool PrepareFrame(const FrameParams& params, const Output& out);
         bool SetupProgramsCompiled();
-        void RunSetupOnce(conduit::command_list& list);
-        void RecordScene(conduit::command_list& list, const Output& out);
+        bool RunSetupOnce(conduit::command_list& list);
+        bool RecordScene(conduit::command_list& list, const Output& out);
         bool CopyColorToOutput(conduit::command_list& list, const Output& out, const char* debugTex);
         void DrawEndSky(conduit::command_list& list, const float* rotation);
         void DrawOverworldSky(conduit::command_list& list, const float* rotation);
@@ -562,6 +564,8 @@ namespace perlin::gpu {
         conduit::bind_group_handle bufferGroup;
         std::unordered_map<uint32_t, conduit::bind_group_handle> imageGroups;
         bool setupDone = false;
+        bool frameIncomplete = false;
+        bool resetPackHistory = false;
         std::vector<ExternalDraw> queued;
         std::array<std::vector<size_t>, static_cast<size_t>(ExternalDraw::Kind::Glowing) + 1> externalByKind;
         std::vector<std::vector<uint8_t>> spareVertices;
@@ -610,6 +614,7 @@ namespace perlin::gpu {
             uint64_t serial = 0;
             uint32_t width = 0, height = 0;
             conduit::format format = conduit::format::unknown;
+            uint32_t mips = 1;
         };
         std::vector<Feedback> feedback;
         uint64_t passSerial = 1;
@@ -623,6 +628,7 @@ namespace perlin::gpu {
         std::map<std::string, conduit::texture_handle> customTextures;
         std::map<std::string, int> customSamplers;
         std::map<std::string, conduit::texture_dim> customDims;
+        std::map<std::string, std::string> customTypedKeys;
         std::set<std::string> customAtlasKeys;
         std::string resolvingProgram;
         int noiseSampler = 2;

@@ -40,7 +40,8 @@ int main() {
         {"gbuffers_terrain.tcs", "#version 430\nvoid main() {}\n"},
         {"gbuffers_terrain.tes", "#version 430\nvoid main() {}\n"},
         {"gbuffers_water.tcs", "#include \"missing.glsl\"\n"},
-        {"final.fsh", "#version 330\nvoid main() {}\n"}};
+        {"final.fsh", "#version 330\nconst bool colortex2MipmapEnabled = false;\nvoid main() {}\n"},
+        {"deferred.fsh", "#version 330\nconst bool colortex2MipmapEnabled = true;\nconst bool gaux1MipmapEnabled = true;\nvoid main() {}\n"}};
     const MacroMap caps{{"IRIS_FEATURE_COMPUTE_SHADERS", ""}, {"IRIS_FEATURE_CUSTOM_IMAGES", ""},
                         {"IRIS_FEATURE_ENTITY_TRANSLUCENT", ""}};
     ShaderPackInstance instance(pack, {{"RT_STEPS", "32"}}, caps);
@@ -63,6 +64,9 @@ int main() {
     CHECK(!instance.Program("gbuffers_water")->tessControl.ok);
     auto config = ParsePipelineConfig(instance);
     CHECK(config.color[4].format == BufferFormat::RGBA16F && !config.color[4].clear);
+    CHECK(config.color[2].mipmap && config.color[4].mipmap);
+    CHECK(instance.Program("deferred")->colorMips[2] && instance.Program("deferred")->colorMips[4]);
+    CHECK(!instance.Program("final")->colorMips[2]);
     instance.SetDimension("world0");
     CHECK(instance.PassChain("composite") == std::vector<std::string>{"composite2"});
     CHECK(instance.Program("composite2")->compute[0].text.contains("// dimension"));

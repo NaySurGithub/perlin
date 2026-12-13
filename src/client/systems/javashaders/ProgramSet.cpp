@@ -6,6 +6,8 @@
 #include <cctype>
 #include <cstdlib>
 #include <sstream>
+#include <string_view>
+#include <iterator>
 
 namespace perlin::jshader {
     namespace {
@@ -168,6 +170,8 @@ namespace perlin::jshader {
                                                  "shadowHardwareFiltering",
                                                  "shadowHardwareFiltering0",
                                                  "shadowHardwareFiltering1",
+                                                 "shadowtexMipmap",
+                                                 "shadowtexNearest",
                                                  "shadowtex0Mipmap",
                                                  "shadowtex1Mipmap",
                                                  "shadowtex0Nearest",
@@ -887,8 +891,25 @@ namespace perlin::jshader {
                     const std::string var = str::Trim(left.substr(sp + 1));
                     if (!IsDirectiveName(var))
                         continue;
-                    directives.constants[var] =
-                        SubstituteMacros(str::Trim(t.substr(eq + 1, semi - eq - 1)), local);
+                    const std::string value = SubstituteMacros(str::Trim(t.substr(eq + 1, semi - eq - 1)), local);
+                    if (var.ends_with("MipmapEnabled")) {
+                        static constexpr const char* aliases[] = {"gcolor", "gdepth", "gnormal", "composite",
+                                                                  "gaux1", "gaux2", "gaux3", "gaux4"};
+                        const std::string prefix = var.substr(0, var.size() - std::string_view("MipmapEnabled").size());
+                        for (size_t i = 0; i < src->colorMips.size(); ++i) {
+                            if (prefix != "colortex" + std::to_string(i) &&
+                                (i >= std::size(aliases) || prefix != aliases[i]))
+                                continue;
+                            if (value == "true" || value == "1") {
+                                src->colorMips[i] = true;
+                                directives.constants["colortex" + std::to_string(i) + "MipmapEnabled"] = "true";
+                            }
+                            break;
+                        }
+                        // False in a different pass must not cancel the allocation.
+                        continue;
+                    }
+                    directives.constants[var] = value;
                 }
             }
         }

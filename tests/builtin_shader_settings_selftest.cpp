@@ -10,7 +10,7 @@ using namespace perlin;
 int main() {
     const auto vv = ParseShaderSettings(BundledShaderMeta());
     const auto rt = ParseShaderSettings(BundledPathTracingMeta());
-    CHECK(vv.size() == 35 && rt.size() == 36);
+    CHECK(vv.size() == 35 && rt.size() == 10);
     std::array<double, 36> defaults{};
     std::set<std::string> ids;
     std::set<int> slots;
@@ -21,12 +21,13 @@ int main() {
     }
     CHECK(defaults[32] == 1 && defaults[33] == 0.8 && defaults[34] == 1);
     slots.clear();
+    defaults.fill(0.0);
     for (const auto& s : rt) {
         CHECK(s.slot >= 0 && s.slot < 36 && slots.insert(s.slot).second);
         CHECK(!ids.contains(s.id));
         defaults[s.slot] = s.def;
     }
-    CHECK(defaults[12] == 0 && defaults[32] == 0 && defaults[33] == 0.8 && defaults[34] == 1 && defaults[35] == 3);
+    CHECK(defaults[12] == 0 && defaults[32] == 0 && defaults[33] == 0 && defaults[34] == 1 && defaults[35] == 3 && defaults[19] == 1.5);
     json::Value root;
     std::string error;
     CHECK(json::Value::Parse(BundledPathTracingMeta(), root, error));
@@ -35,7 +36,7 @@ int main() {
     const int expected[] = {0, 3, 2};
     for (size_t i = 0; i < 3; ++i) {
         const auto* settings = presets->array[i].Find("settings");
-        CHECK(settings && settings->Find("rtShadowFilter")->NumberOr(-1) == 0);
+        CHECK(settings && settings->Find("rtRayBudget") && !settings->Find("rtShadowFilter"));
         CHECK(settings->Find("rtRayBudget")->NumberOr(-1) == expected[i]);
     }
     using namespace rayvolume;

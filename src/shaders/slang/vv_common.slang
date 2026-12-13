@@ -219,7 +219,7 @@ vec3 vvHorizonColor(vec3 dir)
     vec2 flatDir = dir.xz / max(length(dir.xz), 0.0001);
     vec2 sunFlat = u_sunDir.xz / max(length(u_sunDir.xz), 0.0001);
     float sunward = clamp(dot(flatDir, sunFlat) * 0.5 + 0.5, 0.0, 1.0);
-    vec3 dayHorizon = vec3(0.87, 0.92, 1.02);
+    vec3 dayHorizon = vec3(0.76, 0.81, 0.90);
     vec3 twHorizon = mix(vec3(0.62, 0.49, 0.72), mix(vec3(1.0, 0.68, 0.40), vec3(1.0, 0.54, 0.26), sunward), sunward * sunward);
     vec3 nightHorizon = vec3(0.095, 0.120, 0.200) * S_NIGHT;
     vec3 c = mix(nightHorizon, dayHorizon, day);
@@ -232,7 +232,7 @@ vec3 vvSkyGradient(vec3 dir)
     float day = vvDay();
     float tw = vvTwilight();
 
-    vec3 dayZenith = vec3(0.35, 0.57, 0.97);
+    vec3 dayZenith = vec3(0.23, 0.45, 0.84);
     vec3 twZenith = vec3(0.24, 0.31, 0.56);
     vec3 nightZenith = vec3(0.018, 0.028, 0.072) * S_NIGHT;
     vec3 zenith = mix(nightZenith, dayZenith, day);
@@ -395,8 +395,8 @@ void vvCloudColors(out vec3 body, out vec3 rim)
     float day = vvDay();
     float tw = vvTwilight();
     vec3 sun = vvSunColor();
-    body = mix(vec3(0.15, 0.17, 0.27), vec3(0.91, 0.93, 0.99), day);
-    rim = mix(vec3(0.26, 0.29, 0.41), vec3(1.08, 1.07, 1.03), day);
+    body = mix(vec3(0.15, 0.17, 0.27), vec3(0.82, 0.84, 0.89), day);
+    rim = mix(vec3(0.26, 0.29, 0.41), vec3(0.98, 0.94, 0.89), day);
     body = mix(body, vec3(0.75, 0.63, 0.77), tw * day * 0.8);
     rim = mix(rim, sun * vec3(1.0, 0.92, 0.86), tw * day);
     float rain = vvRain();
@@ -414,89 +414,53 @@ float cloudCoverage(vec2 coord)
     float c = cloudCell(i + vec2(0.0, 1.0));
     float d = cloudCell(i + vec2(1.0, 1.0));
     float blend = mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-    float average = 0.25 * (a + b + c + d);
-    return smoothstep(0.10, 0.72, mix(blend, average, 0.45));
+    // Continuous coverage across the entire texture, including filled cells.
+    return smoothstep(0.40, 0.62, blend);
 }
 
-// Integrate the actual rectangular cells of the cloud texture. The previous
-// fixed-distance sampling could miss narrow cloud edges or change shape as
-// the camera moved. A bounded 2-D DDA gives stable, block-aligned silhouettes.
+// Integrate a continuous cloud density field over a fixed vertical slab.
+// No per-cell normals, lighting, or segment-length discontinuities.
 vec4 vvCloudMarch(vec3 origin, vec3 dir, float maxDistance, float steps)
 {
     vec4 clearSky = vec4(0.0, 0.0, 0.0, 1.0);
     if (u_skyParams.z < 0.5 || S_CLOUDS < 0.5) return clearSky;
     float base = u_skyParams.x;
     float top = base + CLOUD_THICKNESS;
-    float t0 = 0.0;
-    float t1 = maxDistance;
+    float t0 = 0.0, t1 = maxDistance;
     if (abs(dir.y) > 1.0e-6) {
-        float a = (base - origin.y) / dir.y;
-        float b = (top - origin.y) / dir.y;
-        t0 = max(min(a, b), 0.0);
-        t1 = min(max(a, b), maxDistance);
+        float a = (base-origin.y)/dir.y, b = (top-origin.y)/dir.y;
+        t0 = max(min(a,b),0.0);
+        t1 = min(max(a,b),maxDistance);
     } else if (origin.y < base || origin.y > top) return clearSky;
     if (t1 <= t0 || t0 > 2600.0) return clearSky;
-    t1 = min(t1, t0 + min(240.0, steps * 16.0));
-
-    vec2 entry = cloudCoord(origin.xz + dir.xz * t0);
-    vec2 velocity = dir.xz / 12.0;
-    vec2 cell = floor(entry);
-    vec2 advance = vec2(velocity.x < 0.0 ? -1.0 : 1.0, velocity.y < 0.0 ? -1.0 : 1.0);
-    vec2 delta = 1.0 / max(abs(velocity), vec2_splat(1.0e-8));
-    vec2 edge = cell + max(advance, vec2_splat(0.0));
-    vec2 crossing = abs(edge - entry) * delta;
-    if (abs(velocity.x) < 1.0e-8) crossing.x = 1.0e8;
-    if (abs(velocity.y) < 1.0e-8) crossing.y = 1.0e8;
-    vec3 L = lightDirection();
+    t1 = min(t1,t0+min(192.0,steps*12.0));
+    int count = int(clamp(max(steps,ceil((t1-t0)/8.0)),4.0,18.0));
+    float dt = (t1-t0)/float(count);
     vec3 body, rim;
-    vvCloudColors(body, rim);
+    vvCloudColors(body,rim);
     float rain = vvRain();
-    float extinction = mix(0.66, 0.9, rain) * S_CLOUD_OPACITY;
-    float viewSun = max(dot(dir, L), 0.0);
-    float glow = viewSun * viewSun;
-    glow *= glow * glow * S_CLOUD_GLOW;
+    float sunward = pow(max(dot(dir,lightDirection()),0.0),10.0)*vvDay()*(1.0-rain);
+    vec3 warmth = mix(vec3_splat(1.0),vec3(1.13,0.94,0.88),clamp(sunward*S_CLOUD_GLOW,0.0,1.0));
+    float extinction = mix(1.45,1.7,rain)*S_CLOUD_OPACITY;
     vec3 scatter = vec3_splat(0.0);
     float trans = 1.0;
-    float t = 0.0;
-    float firstHit = -1.0;
-    float stop = t1 - t0;
-    vec3 face = vec3(0.0, dir.y > 0.0 ? -1.0 : 1.0, 0.0);
-    VV_LOOP for (int i = 0; i < 32; ++i) {
-        float nextCrossing = min(crossing.x, crossing.y);
-        float end = min(nextCrossing, stop);
-        vec2 sampleCoord = entry + velocity * ((t + end) * 0.5);
-        float coverage = cloudCoverage(sampleCoord);
-        if (end > t && coverage > 0.001) {
-            if (firstHit < 0.0) firstHit = t0 + t;
-            float h = clamp((origin.y + dir.y * (t0 + (t + end) * 0.5) - base) / CLOUD_THICKNESS, 0.0, 1.0);
-            float sideLight = max(dot(normalize(vec3(-dir.x * 0.22, 0.95, -dir.z * 0.22)), L), 0.0);
-            // Sample the neighbouring cell toward the sun to distinguish
-            // a lit outer wall from an interior cloud cell.
-            vec2 toward = L.xz / max(max(abs(L.x), abs(L.z)), 0.001);
-            float exposed = 1.0 - cloudCoverage(sampleCoord + toward * 0.65);
-            float illumination = (0.18 + 0.52 * h + 0.30 * sideLight) * mix(0.68, 1.0, exposed);
-            vec3 light = body * (0.62 + 0.32 * illumination) + rim * ((0.20 + 0.18 * coverage) * illumination + 0.32 * glow * exposed) * (1.0 - rain);
-            float alpha = 1.0 - exp(-extinction * (end - t) * (0.35 + 1.10 * coverage) * coverage);
-            scatter += trans * alpha * light * mix(0.84, 1.08, coverage);
-            trans *= 1.0 - alpha;
-        }
-        if (end >= stop || trans < 0.025) break;
-        if (crossing.x <= crossing.y) {
-            cell.x += advance.x;
-            crossing.x += delta.x;
-            face = vec3(-advance.x, 0.0, 0.0);
-        } else {
-            cell.y += advance.y;
-            crossing.y += delta.y;
-            face = vec3(0.0, 0.0, -advance.y);
-        }
-        t = nextCrossing;
+    VV_LOOP for (int i=0; i<18; ++i) {
+        if (i>=count) break;
+        float t = t0+(float(i)+0.5)*dt;
+        vec3 p = origin+dir*t;
+        float coverage = cloudCoverage(cloudCoord(p.xz));
+        float h = clamp((p.y-base)/max(CLOUD_THICKNESS,0.001),0.0,1.0);
+        float profile = smoothstep(0.0,0.12,h)*smoothstep(0.0,0.12,1.0-h);
+        float density = extinction*coverage*profile;
+        float alpha = 1.0-exp(-density*dt);
+        vec3 light = mix(body,rim,0.32+0.45*h)*warmth;
+        scatter += trans*alpha*light;
+        trans *= 1.0-alpha;
+        if (trans<0.005) break;
     }
-    if (firstHit < 0.0) return clearSky;
-    float fade = 1.0 - smoothstep(950.0, 2550.0, firstHit);
-    vec3 haze = vvHorizonColor(dir);
-    scatter = mix(scatter, haze * (1.0 - trans), smoothstep(140.0, 1600.0, firstHit) * 0.8);
-    return vec4(scatter * fade, mix(1.0, trans, fade));
+    float fade = 1.0-smoothstep(950.0,2550.0,t0);
+    scatter = mix(scatter,vvHorizonColor(dir)*(1.0-trans),smoothstep(180.0,1600.0,t0)*0.70);
+    return vec4(scatter*fade,mix(1.0,trans,fade));
 }
 
 vec4 vvClouds(vec3 origin, vec3 dir, float maxDistance)

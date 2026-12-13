@@ -107,6 +107,12 @@ namespace perlin::gpu {
                 continue;
             }
             auto binding = ResolveSampler(s);
+            if (s.type.contains("3D") && (binding.kind != Kind::Custom ||
+                !customDims.contains(binding.customKey) || customDims.at(binding.customKey) != conduit::texture_dim::tex3d)) {
+                lastError = progName + ": missing 3D texture for " + s.name;
+                p.valid = false;
+                continue;
+            }
             if (binding.kind == Kind::Dummy)
                 Log("jshader", "{}: unknown sampler '{}' (using dummy texture)", progName, s.name);
             p.samplers.push_back(std::move(binding));
@@ -347,7 +353,7 @@ namespace perlin::gpu {
             opts.alphaTest = alpha;
             opts.dynamicLights = progName.starts_with("gbuffers") && !progName.starts_with("gbuffers_sky") &&
                                  !progName.starts_with("gbuffers_hand");
-            opts.explicitLod = !progName.starts_with("gbuffers") && !progName.starts_with("shadow") &&
+            opts.explicitLod = gpu.Api() == conduit::api::webgpu && !progName.starts_with("gbuffers") && !progName.starts_with("shadow") &&
                                !progName.starts_with("hand") && !progName.starts_with("entity");
 
             opts.flipVertexY = !toBackbuffer;
@@ -593,9 +599,12 @@ namespace perlin::gpu {
                 if (instance->ProgramEnabled(n) &&
                     (std::string(base) != "shadowcomp" || config.shadowEnabled))
                     passNames.push_back(n);
-        for (const std::string& n : passNames)
-            wants.push_back({n.c_str(), -2.0f, false});
-        wants.push_back({"final", -2.0f, true});
+        for (const std::string& n : passNames) {
+            const auto src = instance->Program(n);
+            if (src && !src->fragment.text.empty()) wants.push_back({n.c_str(), -2.0f, false});
+        }
+        if (instance->ProgramExists("final") && instance->ProgramEnabled("final"))
+            wants.push_back({"final", -2.0f, true});
 
         const auto started = std::chrono::steady_clock::now();
         int remaining = 0, done = 0, total = 0;
@@ -629,6 +638,21 @@ namespace perlin::gpu {
                 remaining++;
                 if (current.empty())
                     current = w.name;
+            }
+        }
+        for (const auto& n : instance->PassChain("setup"))
+            if (instance->ProgramEnabled(n)) passNames.push_back(n);
+        for (const auto& n : passNames) {
+            const auto src = instance->Program(n);
+            if (!src) continue;
+            for (size_t i = 0; i < src->compute.size(); ++i) {
+                ++total;
+                const std::string key = "cs:" + n + ":" + std::to_string(i);
+                if (!programs.contains(key) && (pending.contains(key) ||
+                    std::chrono::steady_clock::now() - started < std::chrono::milliseconds(12)))
+                    GetCompute(n, i);
+                if (programs.contains(key)) ++done;
+                else { ++remaining; if (current.empty()) current = n; }
             }
         }
         if (gpu.Api() == conduit::api::webgpu) {
@@ -665,8 +689,18 @@ namespace perlin::gpu {
         const std::string alpha = AlphaFor("gbuffers_terrain_solid", -1.0f);
         const auto it =
             programs.find(KeyFor("gbuffers_terrain_solid", false) + (alpha.empty() ? "" : "@" + alpha));
-        return !tessellationFailed && it != programs.end() && it->second->valid &&
-               (gpu.Api() != conduit::api::webgpu || lastError.empty());
+        if (tessellationFailed || it == programs.end() || !it->second->valid) return false;
+        for (const auto& [key, program] : programs) {
+            if (program->valid) continue;
+            const bool required = key.starts_with("cs:") || key.starts_with("begin") ||
+                                  key.starts_with("prepare") || key.starts_with("deferred") ||
+                                  key.starts_with("shadowcomp") || key.starts_with("composite") || key.starts_with("final");
+            if (required) {
+                if (lastError.empty()) lastError = key + ": required pass failed to compile";
+                return false;
+            }
+        }
+        return gpu.Api() != conduit::api::webgpu || lastError.empty();
     }
 
     conduit::pipeline_handle JavaPack::PipelineFor(Program& p, const PipeState& st) {
@@ -690,16 +724,14 @@ namespace perlin::gpu {
             *b++ = static_cast<uint8_t>(st.colors[i]);
         *b++ = fragmentOverride ? 1 : 0;
         const auto checked = [&](conduit::pipeline_handle h) {
-            if (p.patchControlPoints) {
-                const auto status = gpu.Dev().get_pipeline_status(h);
-                if (status == conduit::pipeline_status::failed || status == conduit::pipeline_status::invalid) {
-                    tessellationFailed = true;
-                    lastError = "native tessellation pipeline creation failed";
-                    return conduit::pipeline_handle{};
-                }
-                if (status == conduit::pipeline_status::pending)
-                    return conduit::pipeline_handle{};
+            const auto status = gpu.Dev().get_pipeline_status(h);
+            if (status == conduit::pipeline_status::failed || status == conduit::pipeline_status::invalid) {
+                frameIncomplete = true;
+                if (p.patchControlPoints) tessellationFailed = true;
+                lastError = (p.source ? p.source->name : std::string("internal pass")) + ": native graphics pipeline creation failed";
+                return conduit::pipeline_handle{};
             }
+            if (status == conduit::pipeline_status::pending) { frameIncomplete = true; return conduit::pipeline_handle{}; }
             return h;
         };
         conduit::pipeline_handle recent;

@@ -10,6 +10,8 @@ namespace perlin::gpu::pack_detail {
         SAtlas,
         SCompareLinear,
         SComparePoint,
+        SLinearBaseClamp,
+        SPointBaseClamp,
         SCount
     };
 

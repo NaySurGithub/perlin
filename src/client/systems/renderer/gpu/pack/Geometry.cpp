@@ -243,12 +243,12 @@ namespace perlin::gpu {
         const conduit::texture_desc* sd = gpu.Dev().get_desc(src);
         if (!sd)
             return {};
-        const uint32_t w = sd->width, h = sd->height;
+        const uint32_t w = sd->width, h = sd->height, mips = sd->mips;
         const conduit::format format = sd->format;
         const size_t slot = FindFeedbackSlot(
             std::span<const Feedback>(feedback), passSerial,
             [&](const Feedback& f) {
-                return f.width == w && f.height == h && f.format == format;
+                return f.width == w && f.height == h && f.format == format && f.mips == mips;
             },
             [&](const Feedback& f) {
                 return f.source == src;
@@ -258,11 +258,11 @@ namespace perlin::gpu {
             auto tex = MakeTexture(
                 w, h, format,
                 (isDepth ? conduit::texture_usage::depth_target : conduit::texture_usage::color_target) |
-                    conduit::texture_usage::sampled | conduit::texture_usage::copy_dst,
-                "pack feedback copy");
+                    conduit::texture_usage::sampled | conduit::texture_usage::copy_dst | conduit::texture_usage::copy_src,
+                "pack feedback copy", mips);
             if (!tex)
                 return {};
-            feedback.push_back({tex, {}, ~0ull, w, h, format});
+            feedback.push_back({tex, {}, ~0ull, w, h, format, mips});
         }
         Feedback& f = feedback[slot];
         if (f.serial != passSerial) {
@@ -347,7 +347,7 @@ namespace perlin::gpu {
                 if (!t || (k == 1 && t == b.tex[0]))
                     continue;
 
-                const bool clear = PackNeedsClear(cfg.clear, gpu.StateOf(t) == conduit::state::undefined);
+                const bool clear = PackNeedsClear(cfg.clear || resetPackHistory, gpu.StateOf(t) == conduit::state::undefined);
                 // A load/store-only render pass cannot change a persistent image.
                 // Keep both ping-pong images intact and avoid redundant attachment transitions.
                 if (clear)
