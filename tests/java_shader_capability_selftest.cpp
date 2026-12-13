@@ -70,6 +70,12 @@ int main() {
     CHECK(config.color[2].mipmap && config.color[4].mipmap);
     CHECK(instance.Program("deferred")->colorMips[2] && instance.Program("deferred")->colorMips[4]);
     CHECK(!instance.Program("final")->colorMips[2]);
+    pack->files["world1/composite.fsh"] = "#incude \"/settings.glsl\"\nvoid main() {}\n";
+    pack->files["Settings.glsl"] = "// shader settings\n";
+    instance.Reload({});
+    instance.SetDimension("world1");
+    CHECK(instance.Program("composite")->fragment.ok);
+    CHECK(instance.Program("composite")->fragment.text.contains("// shader settings"));
     instance.SetDimension("world0");
     CHECK(instance.PassChain("composite") == std::vector<std::string>{"composite2"});
     CHECK(instance.Program("composite2")->compute[0].text.contains("// dimension"));

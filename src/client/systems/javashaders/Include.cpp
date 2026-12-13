@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cctype>
 #include <sstream>
+#include <string_view>
 
 namespace perlin::jshader {
     namespace {
@@ -218,20 +219,43 @@ namespace perlin::jshader {
                 if (!line.empty() && line.back() == '\r')
                     line.pop_back();
                 const std::string t = str::Trim(line);
-                if (t.starts_with("#include") ||
-                    (t.size() > 2 && t[0] == '#' && str::Trim(t.substr(1)).starts_with("include"))) {
+                const std::string directive = t.starts_with('#') ? str::Trim(t.substr(1)) : std::string();
+                const std::string_view word =
+                    std::string_view(directive).substr(0, directive.find_first_of(" \t\"<"));
+                // Some shipped packs misspell the include directive.
+                if (word == "include" || word == "incude") {
                     const size_t q1 = t.find_first_of("\"<");
                     const size_t q2 = q1 == std::string::npos ? q1 : t.find_first_of("\">", q1 + 1);
                     if (q1 != std::string::npos && q2 != std::string::npos) {
                         const std::string target = t.substr(q1 + 1, q2 - q1 - 1);
-                        const std::string resolved = JoinPath(DirectoryOf(path), target);
+                        std::string resolved = JoinPath(DirectoryOf(path), target);
                         if (depth > 32) {
                             out.ok = false;
                             out.error = "include depth exceeded at " + path + ":" + std::to_string(number);
                             return;
                         }
                         std::string content;
-                        if (!ctx.pack->Read(resolved, content)) {
+                        bool found = ctx.pack->Read(resolved, content);
+                        if (!found) {
+                            // Fall back to a unique case-insensitive match. Exact
+                            // archive entries always win over the fallback.
+                            const std::string folded = str::Lower(resolved);
+                            std::string match;
+                            for (const std::string& entry : ctx.pack->List({})) {
+                                if (str::Lower(entry) != folded)
+                                    continue;
+                                if (!match.empty()) {
+                                    match.clear();
+                                    break;
+                                }
+                                match = entry;
+                            }
+                            if (!match.empty()) {
+                                resolved = std::move(match);
+                                found = ctx.pack->Read(resolved, content);
+                            }
+                        }
+                        if (!found) {
                             out.ok = false;
                             out.error = path + ":" + std::to_string(number) + ": cannot include " + resolved;
                             out.text += "\n";

@@ -452,6 +452,7 @@ namespace perlin::gpu {
         BucketPackDraws(queued, externalByKind);
         GpuMark(list, "clears");
         ClearImages(list, false);
+        resetPackHistory = resetPackHistory || params.teleported;
         for (Buffer& buffer : bufs)
             buffer.cur = 0;
         ClearBuffers(list, params);
