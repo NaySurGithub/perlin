@@ -188,7 +188,13 @@ namespace perlin::gpu {
             sd.code = rp.tessEvaluation;
             p->te = gpu.Dev().create_shader(sd);
         }
-        p->valid = p->vs && p->fs && (!p->patchControlPoints || (p->tc && p->te));
+        if (c.transform.geometryEnabled) {
+            sd.stage = conduit::shader_stage::geometry;
+            sd.code = rp.geometry;
+            p->gs = gpu.Dev().create_shader(sd);
+        }
+        p->valid = p->vs && p->fs && (!p->patchControlPoints || (p->tc && p->te)) &&
+                   (!c.transform.geometryEnabled || p->gs);
         for (const std::string& img : rp.images)
             if (!imageSlotOf.contains(img))
                 for (const jshader::StageResult* stage : c.transform.Stages())
@@ -282,6 +288,16 @@ namespace perlin::gpu {
                 return nullptr;
             }
         }
+        const bool geometry = source && (!source->geometry.text.empty() || !source->geometry.ok);
+        if (geometry && (gpu.Api() != conduit::api::vulkan || !gpu.Caps().features.geometry_shaders ||
+                         IsFullscreenPass(progName) || std::getenv("JSHADER_FORCE_HLSL") ||
+                         std::getenv("JSHADER_VIA_HLSL"))) {
+            tessellationFailed = true; // required graphics stage unavailable
+            lastError = progName + ": requires native Vulkan geometry shaders";
+            Log("jshader", "{}", lastError);
+            programs[key] = std::make_unique<Program>();
+            return nullptr;
+        }
         const bool tessellated = source && source->HasTessellation();
         if (tessellated && ((gpu.Api() != conduit::api::vulkan && gpu.Api() != conduit::api::gles) ||
                             !gpu.Caps().features.tessellation_shaders ||
@@ -296,13 +312,14 @@ namespace perlin::gpu {
         }
         auto it = pending.find(key);
         if (it == pending.end()) {
-            jshader::ExpandedSource vertex, fragment, control, evaluation;
+            jshader::ExpandedSource vertex, fragment, control, evaluation, geometrySource;
             if (vs) {
                 vertex = *vs;
                 fragment = *fs;
             } else {
                 vertex = source->vertex;
                 fragment = source->fragment;
+                if (geometry) geometrySource = source->geometry;
                 if (tessellated) {
                     control = source->tessControl;
                     evaluation = source->tessEvaluation;
@@ -311,6 +328,7 @@ namespace perlin::gpu {
             if (shadowResPatch > 0) {
                 PatchShadowResolution(vertex.text, shadowResPatch);
                 PatchShadowResolution(fragment.text, shadowResPatch);
+                if (geometry) PatchShadowResolution(geometrySource.text, shadowResPatch);
                 if (tessellated) {
                     PatchShadowResolution(control.text, shadowResPatch);
                     PatchShadowResolution(evaluation.text, shadowResPatch);
@@ -336,6 +354,7 @@ namespace perlin::gpu {
             opts.flipFragCoordY = toBackbuffer;
             PlaceholdersForUndeclaredImages(vertex.text);
             PlaceholdersForUndeclaredImages(fragment.text);
+            if (geometry) PlaceholdersForUndeclaredImages(geometrySource.text);
             if (tessellated) {
                 PlaceholdersForUndeclaredImages(control.text);
                 PlaceholdersForUndeclaredImages(evaluation.text);
@@ -392,10 +411,11 @@ namespace perlin::gpu {
                         b.kind == Kind::Atlas ? std::string("atlas") : std::to_string(ChooseSampler(b));
             }
             auto fut = pool.Submit([vertex = std::move(vertex), fragment = std::move(fragment),
-                                    control = std::move(control), evaluation = std::move(evaluation), tessellated, opts,
+                                    control = std::move(control), evaluation = std::move(evaluation), tessellated,
+                                    geometrySource = std::move(geometrySource), geometry, opts,
                                     kind = kindUsed, dxbc, cacheFile, via, viaKeys]() {
                 auto c = std::make_shared<Converted>();
-                const bool canCache = vertex.ok && fragment.ok && (!tessellated || (control.ok && evaluation.ok));
+                const bool canCache = !geometry && vertex.ok && fragment.ok && (!tessellated || (control.ok && evaluation.ok));
                 if (auto cached = (via || !canCache) ? std::nullopt : program_cache::Load(cacheFile)) {
                     c->transform.uniforms = std::move(cached->uniforms);
                     c->transform.fragment.drawBuffers = std::move(cached->drawBuffers);
@@ -418,7 +438,8 @@ namespace perlin::gpu {
                     return c;
                 }
                 c->transform = jshader::TransformProgram(vertex, fragment, opts,
-                    tessellated ? &control : nullptr, tessellated ? &evaluation : nullptr);
+                    tessellated ? &control : nullptr, tessellated ? &evaluation : nullptr,
+                    geometry ? &geometrySource : nullptr);
                 if (!c->transform.ok()) {
                     c->error = c->transform.Error();
                     return c;
@@ -459,7 +480,7 @@ namespace perlin::gpu {
                 }
                 if (!c->ok) {
                     c->error = c->program.error;
-                } else if (!via) {
+                } else if (!via && canCache) {
                     program_cache::Program save;
                     save.uniforms = c->transform.uniforms;
                     save.drawBuffers = c->transform.fragment.drawBuffers;
@@ -496,7 +517,7 @@ namespace perlin::gpu {
                         std::fprintf(stderr, "---- control\n%s\n---- evaluation\n%s\n",
                                      c->transform.tessControl.glsl.c_str(), c->transform.tessEvaluation.glsl.c_str());
                 }
-            if (tessellated)
+            if (tessellated || geometry)
                 tessellationFailed = true;
             lastError = c->error;
             programs[key] = std::make_unique<Program>();
@@ -515,7 +536,10 @@ namespace perlin::gpu {
         if (const size_t sp = alpha.find(' '); sp != std::string::npos)
             p->alphaRef = static_cast<float>(std::atof(alpha.c_str() + sp + 1));
         if (!p->valid) {
-            if (p->patchControlPoints) {
+            if (geometry) {
+                tessellationFailed = true;
+                lastError = progName + ": could not create native geometry shader module";
+            } else if (p->patchControlPoints) {
                 tessellationFailed = true;
                 lastError = progName + ": could not create native tessellation shader modules";
             } else if (gpu.Api() == conduit::api::webgpu)
@@ -688,6 +712,11 @@ namespace perlin::gpu {
         }
         conduit::graphics_pipeline_desc gd;
         gd.vertex = p.vs;
+        gd.geometry = p.gs;
+        if (p.gs && (!st.scene || fragmentOverride)) {
+            lastError = "incompatible geometry pipeline override";
+            return {};
+        }
         gd.fragment = fragmentOverride ? fragmentOverride : p.fs;
         if (p.patchControlPoints) {
             if (!st.scene || fragmentOverride) {
@@ -777,10 +806,29 @@ namespace perlin::gpu {
                     }
                 }
         }
+        for (uint32_t i = 0; i < st.colorCount; ++i) {
+            auto& bt = gd.blend.targets[i];
+            if (bt.enable && bt.src_color == conduit::blend_factor::one &&
+                bt.dst_color == conduit::blend_factor::zero && bt.src_alpha == conduit::blend_factor::one &&
+                bt.dst_alpha == conduit::blend_factor::zero)
+                bt.enable = false; // exact replacement; no blending capability needed
+            const auto use = gpu.Caps().format_support(st.colors[i]);
+            if (bt.enable && use != conduit::format_use::none &&
+                !conduit::has(use, conduit::format_use::blendable)) {
+                lastError = "shader pack requests blending on a non-blendable render target";
+                Log("jshader", "{}", lastError);
+                pipelines.emplace(k, conduit::pipeline_handle{});
+                return {};
+            }
+        }
         gd.color_count = st.colorCount;
         gd.depth_format = st.depth;
         gd.name = "java pack";
         const conduit::pipeline_handle h = gpu.Dev().create_graphics_pipeline(gd);
+        if (!h && p.gs) {
+            tessellationFailed = true;
+            lastError = "native geometry pipeline could not be created";
+        }
         if (!h && (gpu.Api() == conduit::api::webgpu || p.patchControlPoints))
             lastError = p.patchControlPoints ? "native tessellation pipeline could not be created"
                                             : "WebGPU shader pack pipeline could not be created";

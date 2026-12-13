@@ -577,7 +577,8 @@ namespace perlin {
         if (softwareRayTracing &&
             (!gpu.GraphicsProgramAvailable(gpu.Program("vv_terrain_solid_software_rt")) ||
              !gpu.GraphicsProgramAvailable(gpu.Program("vv_terrain_cutout_software_rt")) ||
-             !gpu.GraphicsProgramAvailable(gpu.Program("vv_terrain_translucent_software_rt")))) {
+             !gpu.GraphicsProgramAvailable(gpu.Program("vv_terrain_translucent_software_rt")) ||
+             !gpu.GraphicsProgramAvailable(gpu.Program("vv_sky_software_rt")))) {
             Log("shaders", "software ray variants unavailable; falling back to Vibrant Visuals");
             softwareRayTracing = false;
         }
@@ -592,6 +593,8 @@ namespace perlin {
                     name = "vv_terrain_cutout_software_rt";
                 else if (i == static_cast<size_t>(Program::TerrainTranslucent))
                     name = "vv_terrain_translucent_software_rt";
+                else if (i == static_cast<size_t>(Program::Sky))
+                    name = "vv_sky_software_rt";
             }
             programIds[i] = name ? gpu.Program(name) : -1;
             builtinPrograms[i] = name && name == n.builtin;

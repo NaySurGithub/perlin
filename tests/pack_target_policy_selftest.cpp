@@ -8,6 +8,13 @@ using perlin::gpu::ChoosePackTarget;
 int main() {
     constexpr auto render = format_use::sampled | format_use::color_target | format_use::blendable;
     constexpr auto linear = render | format_use::sampled_linear;
+    using perlin::gpu::ChooseExactPackTarget;
+    constexpr auto noBlend = format_use::sampled | format_use::color_target;
+    static_assert(ChooseExactPackTarget(noBlend, true, false).valid);
+    static_assert(!ChooseExactPackTarget(noBlend, true, false).linear);
+    static_assert(!ChooseExactPackTarget(noBlend, true, true).valid);
+    static_assert(!ChooseExactPackTarget(format_use::none, true, false).valid);
+    static_assert(!ChooseExactPackTarget(linear, true, true).fallback);
     auto a = ChoosePackTarget(linear, linear, true, true);
     assert(a.valid && !a.fallback && a.linear);
     a = ChoosePackTarget(format_use::none, linear, true, true);

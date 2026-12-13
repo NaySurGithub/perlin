@@ -5,12 +5,18 @@
 #include <cassert>
 #include <cstdio>
 #include <random>
+#include <map>
 using namespace perlin::gpu;
 int main() {
     static_assert(!PackNeedsClear(false, false));
     static_assert(PackNeedsClear(false, true));
     static_assert(PackNeedsClear(true, false));
     static_assert(PackNeedsClear(true, true));
+    const std::array<int, 3> written{0, 2, 4};
+    const std::map<int, bool> overrides{{0, false}, {1, true}, {4, true}, {-1, true}, {16, true}};
+    auto flip = PackFlipMask<16>(written, overrides);
+    assert(!flip[0] && flip[1] && flip[2] && !flip[3] && flip[4]);
+    assert(std::count(flip.begin(), flip.end(), true) == 3);
     struct Draw {
         unsigned kind, count;
     };

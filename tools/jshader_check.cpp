@@ -435,15 +435,16 @@ int main(int argc, char** argv) {
                                     cr.workGroups[2]);
                 }
                 const bool tessellated = src->HasTessellation();
+                const bool geometry = !src->geometry.text.empty();
                 if (!src->vertex.ok || !src->fragment.ok || !src->geometry.ok ||
-                    !src->geometry.text.empty() || (tessellated &&
+                    (tessellated && geometry) || ((tessellated || geometry) &&
                         (src->vertex.text.empty() || src->fragment.text.empty()))) {
                     ++bad;
                     ++reasons["graphics-source"];
                     const std::string why = !src->vertex.ok ? src->vertex.error
                                             : !src->fragment.ok ? src->fragment.error
                                             : !src->geometry.ok ? src->geometry.error
-                                            : !src->geometry.text.empty() ? "geometry stages are unsupported"
+                                            : !src->geometry.text.empty() ? "combined geometry and tessellation stages are unsupported"
                                             : "tessellation requires explicit vertex and fragment stages";
                     std::printf("FAIL  %-40s graphics source: %s\n", tag.c_str(), why.c_str());
                     continue;
@@ -472,12 +473,13 @@ int main(int argc, char** argv) {
                     if (!opts.explicitLod)
                         opts.alphaTest = "> 0.1";
                     const ProgramResult result = TransformProgram(src->vertex, src->fragment, opts,
-                        tessellated ? &src->tessControl : nullptr, tessellated ? &src->tessEvaluation : nullptr);
+                        tessellated ? &src->tessControl : nullptr, tessellated ? &src->tessEvaluation : nullptr,
+                        geometry ? &src->geometry : nullptr);
                     if (std::getenv("JSHADER_HASHES"))
                         std::printf("HASH %s %zx\n", tag.c_str(),
                                     std::hash<std::string>{}(result.vertex.glsl + "\x02" +
                                                              result.tessControl.glsl + "\x02" +
-                                                             result.tessEvaluation.glsl + "\x02" +
+                                                             result.tessEvaluation.glsl + "\x02" + result.geometry.glsl + "\x02" +
                                                              result.fragment.glsl + "\x02" + result.Error()));
                     if (const char* dump = std::getenv("JSHADER_DUMP"); dump && name == dump)
                         std::printf("%s\n----\n%s\n", result.vertex.glsl.c_str(),
@@ -502,6 +504,7 @@ int main(int argc, char** argv) {
                             if (verbose) {
                                 Dump(name + ".vert", result.vertex.glsl);
                                 Dump(name + ".frag", result.fragment.glsl);
+                                if (result.geometryEnabled) Dump(name + ".geom", result.geometry.glsl);
                                 if (result.tessellated) {
                                     Dump(name + ".tesc", result.tessControl.glsl);
                                     Dump(name + ".tese", result.tessEvaluation.glsl);

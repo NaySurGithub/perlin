@@ -8,6 +8,18 @@ namespace perlin::gpu {
         bool linear = false;
     };
 
+    // Packed targets must not be demoted to half float. A nearest sampler
+    // preserves precision where the backend permits unfilterable textures.
+    inline constexpr PackTargetChoice ChooseExactPackTarget(conduit::format_use use,
+                                                            bool linear, bool requireFilterable) {
+        using conduit::format_use;
+        const bool filterable = conduit::has(use, format_use::sampled_linear);
+        if (!conduit::has(use, format_use::sampled) || !conduit::has(use, format_use::color_target) ||
+            (requireFilterable && !filterable))
+            return {};
+        return {true, false, linear && filterable};
+    }
+
     inline constexpr PackTargetChoice ChoosePackTarget(conduit::format_use requested,
                                                        conduit::format_use halfFloat, bool linear,
                                                        bool checkFilter) {

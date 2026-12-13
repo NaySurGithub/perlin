@@ -24,11 +24,11 @@ namespace perlin {
     {"id": "vvCloudShadows", "slot": 10, "label": "Cloud Shadows", "type": "toggle", "default": 0},
     {"id": "vvCloudShadowStrength", "slot": 31, "label": "Cloud Shadow Darkness", "min": 0.0, "max": 2.0, "step": 0.1, "default": 1.0},
     {"group": "Sky & Clouds", "id": "vvClouds", "slot": 9, "label": "Clouds", "type": "toggle", "default": 1},
-    {"id": "vvCloudQuality", "slot": 15, "label": "Cloud Quality", "min": 0, "max": 2, "step": 1, "default": 1, "labels": ["Low", "Medium", "High"]},
+    {"id": "vvCloudQuality", "slot": 15, "label": "Cloud Quality", "min": 0, "max": 2, "step": 1, "default": 2, "labels": ["Low", "Medium", "High"]},
     {"id": "vvCloudOpacity", "slot": 16, "label": "Cloud Density", "min": 0.25, "max": 2.0, "step": 0.05, "default": 1.0},
     {"id": "vvCloudThickness", "slot": 17, "label": "Cloud Thickness", "min": 2, "max": 12, "step": 1, "default": 4},
-    {"id": "vvCloudGlow", "slot": 18, "label": "Cloud Edge Glow", "min": 0.0, "max": 2.0, "step": 0.1, "default": 1.0},
-    {"id": "vvSkyBrightness", "slot": 30, "label": "Sky Brightness", "min": 0.5, "max": 2.0, "step": 0.05, "default": 1.0},
+    {"id": "vvCloudGlow", "slot": 18, "label": "Cloud Edge Glow", "min": 0.0, "max": 2.0, "step": 0.1, "default": 1.2},
+    {"id": "vvSkyBrightness", "slot": 30, "label": "Sky Brightness", "min": 0.5, "max": 2.0, "step": 0.05, "default": 1.05},
     {"id": "vvSunSize", "slot": 24, "label": "Sun & Moon Size", "min": 0.5, "max": 2.0, "step": 0.1, "default": 1.0},
     {"id": "vvSunGlow", "slot": 25, "label": "Sun Glow", "min": 0.0, "max": 2.0, "step": 0.1, "default": 1.0},
     {"id": "vvStars", "slot": 26, "label": "Star Brightness", "min": 0.0, "max": 2.0, "step": 0.1, "default": 1.0},
@@ -42,7 +42,7 @@ namespace perlin {
     {"group": "Foliage", "id": "vvWaving", "slot": 11, "label": "Waving Foliage", "min": 0.0, "max": 2.0, "step": 0.1, "default": 1.0},
     {"id": "vvFoliage", "slot": 6, "label": "Foliage Translucency", "min": 0.0, "max": 2.0, "step": 0.1, "default": 1.0},
     {"group": "Color", "id": "vvExposure", "slot": 0, "label": "Exposure", "min": -2.0, "max": 2.0, "step": 0.25, "default": 0.0},
-    {"id": "vvSaturation", "slot": 1, "label": "Saturation", "min": 0.0, "max": 2.0, "step": 0.05, "default": 1.20},
+    {"id": "vvSaturation", "slot": 1, "label": "Saturation", "min": 0.0, "max": 2.0, "step": 0.05, "default": 1.0},
     {"id": "vvContrast", "slot": 2, "label": "Contrast", "min": 0.5, "max": 1.5, "step": 0.05, "default": 1.0},
     {"id": "vvTonemap", "slot": 28, "label": "Tonemapper", "min": 0, "max": 2, "step": 1, "default": 0, "labels": ["Cinematic", "Filmic", "Soft"]},
     {"id": "vvTemperature", "slot": 29, "label": "Color Temperature", "min": -1.0, "max": 1.0, "step": 0.1, "default": 0.0},
@@ -53,13 +53,13 @@ namespace perlin {
   "presets": [
     {"name": "Performance",
      "engine": {"shadowQuality": 1, "shadowDistance": 48, "shadowEntities": 0, "bloom": 0},
-     "settings": {"vvReflections": 1, "vvReflectedClouds": 0, "vvShadowFilter": 1, "vvShadowSoftness": 1.0, "vvCloudQuality": 0, "vvCloudShadows": 0, "vvWaving": 0, "vvWaterSparkle": 0.6, "vvLightShafts": 0, "vvBounceLight": 0.5}},
+     "settings": {"vvSaturation": 1.0, "vvReflections": 1, "vvReflectedClouds": 0, "vvShadowFilter": 1, "vvShadowSoftness": 1.0, "vvCloudQuality": 0, "vvCloudShadows": 0, "vvWaving": 0, "vvWaterSparkle": 0.6, "vvLightShafts": 0, "vvBounceLight": 0.5}},
     {"name": "Balanced",
      "engine": {"shadowQuality": 2, "shadowDistance": 0, "shadowEntities": 1, "bloom": 0.4},
-     "settings": {"vvReflections": 2, "vvReflectedClouds": 1, "vvShadowFilter": 1, "vvShadowSoftness": 1.0, "vvCloudQuality": 1, "vvCloudShadows": 0, "vvWaving": 1, "vvWaterSparkle": 1, "vvLightShafts": 0.8, "vvBounceLight": 1}},
+     "settings": {"vvSaturation": 1.0, "vvReflections": 2, "vvReflectedClouds": 1, "vvShadowFilter": 1, "vvShadowSoftness": 1.0, "vvCloudQuality": 2, "vvCloudShadows": 0, "vvWaving": 1, "vvWaterSparkle": 1, "vvLightShafts": 0.8, "vvBounceLight": 1}},
     {"name": "Visuals",
      "engine": {"shadowQuality": 4, "shadowDistance": 160, "shadowEntities": 1, "bloom": 0.6},
-     "settings": {"vvReflections": 3, "vvReflectedClouds": 1, "vvShadowFilter": 3, "vvShadowSoftness": 1.2, "vvCloudQuality": 2, "vvCloudShadows": 0, "vvWaving": 1, "vvWaterSparkle": 1, "vvLightShafts": 0.8, "vvBounceLight": 1}}
+     "settings": {"vvSaturation": 1.0, "vvReflections": 3, "vvReflectedClouds": 1, "vvShadowFilter": 3, "vvShadowSoftness": 1.2, "vvCloudQuality": 2, "vvCloudShadows": 0, "vvWaving": 1, "vvWaterSparkle": 1, "vvLightShafts": 0.8, "vvBounceLight": 1}}
   ]
 })";
 
@@ -89,12 +89,17 @@ namespace perlin {
             };
             setDefault("vvShadowFilter", "0");
             setDefault("vvPixelShadows", "0");
-            setDefault("vvSaturation", "1.05");
-            setDefault("vvContrast", "1.10");
-            setDefault("vvWaterWaves", "0.65");
+            setDefault("vvSaturation", "1.0");
+            setDefault("vvContrast", "1.0");
+            setDefault("vvExposure", "-0.25");
+            setDefault("vvClouds", "0");
+            setDefault("vvWaterWaves", "0.35");
+            setDefault("vvWaterClarity", "2.0");
+            setDefault("vvReflections", "3");
+
             setDefault("vvCloudShadows", "0");
             text.insert(text.find("\n  ],\n  \"presets\""), R"meta(,
-    {"id": "rtRayBudget", "slot": 35, "label": "Software Ray Quality", "min": 0, "max": 3, "step": 1, "default": 3, "labels": ["Low (12 blocks)", "Medium (24 blocks)", "High (32 blocks + bounce)", "Adaptive (GPU budget)"]})meta");
+    {"id": "rtRayBudget", "slot": 35, "label": "Software Ray Quality", "min": 0, "max": 3, "step": 1, "default": 3, "labels": ["Low (16 blocks)", "Medium (32 blocks)", "High (48 blocks + bounce)", "Adaptive (GPU budget)"]})meta");
             // Separate option IDs so changing Vibrant doesn't silently change RTX.
             for (size_t at = 0; (at = text.find("\"vv", at)) != std::string::npos; at += 3)
                 text.replace(at + 1, 2, "rt");
@@ -106,7 +111,7 @@ namespace perlin {
                 if (at == std::string::npos) break;
                 const auto first = at + std::string("\"rtShadowFilter\": ").size();
                 const auto last = text.find_first_of(",}", first);
-                text.replace(first, last - first, std::string("0, \"rtRayBudget\": ") + quality[i]);
+                text.replace(first, last - first, std::string("0, \"rtClouds\": 0, \"rtWaterWaves\": 0.35, \"rtExposure\": -0.25, \"rtRayBudget\": ") + quality[i]);
                 at = first + 1;
             }
             return text;

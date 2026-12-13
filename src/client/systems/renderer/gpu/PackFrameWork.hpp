@@ -126,6 +126,22 @@ namespace perlin::gpu {
                maximum < -std::max(1.0e-6, magnitude * 8.0 * std::numeric_limits<float>::epsilon());
     }
 
+    // Iris fullscreen passes write the alternate target. Flips are independent
+    // of writes: explicit true can expose an earlier alternate-buffer result,
+    // and explicit false leaves that result hidden until a later flip.
+    template <std::size_t Count, class Attachments, class Overrides>
+    constexpr std::array<bool, Count> PackFlipMask(const Attachments& written,
+                                                    const Overrides& overrides) {
+        std::array<bool, Count> mask{};
+        for (int index : written)
+            if (index >= 0 && static_cast<std::size_t>(index) < Count)
+                mask[static_cast<std::size_t>(index)] = true;
+        for (const auto& [index, flip] : overrides)
+            if (index >= 0 && static_cast<std::size_t>(index) < Count)
+                mask[static_cast<std::size_t>(index)] = flip;
+        return mask;
+    }
+
     constexpr bool PackNeedsClear(bool clearEveryFrame, bool undefined) {
         return clearEveryFrame || undefined;
     }

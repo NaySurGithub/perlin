@@ -168,6 +168,10 @@ namespace perlin::jshader {
             result.error = "program did not transform";
             return result;
         }
+        if (program.geometryEnabled && kind != RhiShaderKind::SpirV) {
+            result.error = "Java geometry currently requires a native SPIR-V graphics pipeline";
+            return result;
+        }
         if (program.tessellated && kind != RhiShaderKind::SpirV) {
             result.error = "Java tessellation currently requires a native SPIR-V graphics pipeline (Vulkan or OpenGL ES 3.2)";
             return result;
@@ -212,6 +216,18 @@ namespace perlin::jshader {
                 if (!SamplerNames(spirv[i], declaredNames, usedNames))
                     namesKnown = false;
                 *tessOutputs[i] = Bytes(spirv[i]);
+            }
+        } else if (program.geometryEnabled) {
+            std::array<std::vector<uint32_t>, 3> spirv;
+            std::string log;
+            if (!CompileGeometryToSpirv(program, spirv, log)) {
+                result.error = "three-stage geometry compilation/link failed: " + log;
+                return result;
+            }
+            std::vector<uint8_t>* output[] = {&result.vertex, &result.geometry, &result.fragment};
+            for (size_t i = 0; i < spirv.size(); ++i) {
+                if (!SamplerNames(spirv[i], declaredNames, usedNames)) namesKnown = false;
+                *output[i] = Bytes(spirv[i]);
             }
         } else {
             for (int i = 0; i < 2; i++) {

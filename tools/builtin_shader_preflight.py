@@ -30,7 +30,7 @@ def main():
            '--cache', str(args.out / 'cache'), '-o', str(args.out / 'validation.pack')]
     if args.library_path:
         cmd += ['--library-path', args.library_path]
-    for name in ('vv_terrain_solid', 'vv_terrain_cutout', 'vv_terrain_translucent'):
+    for name in ('vv_terrain_solid', 'vv_terrain_cutout', 'vv_terrain_translucent', 'vv_sky'):
         cmd += ['--variant', f'{name}:_software_rt:PERLIN_SOFTWARE_RT:{args.targets}']
     indexed_targets = ','.join(t for t in args.targets.split(',') if t in ('spirv', 'dxil'))
     if indexed_targets:

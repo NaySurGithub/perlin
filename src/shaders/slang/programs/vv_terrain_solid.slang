@@ -7,6 +7,7 @@
 struct VsIn
 {
     [[vk::location(0)]] vec3 a_position : TEXCOORD0;
+    [[vk::location(1)]] vec4 a_normal : TEXCOORD1;
     [[vk::location(2)]] vec4 a_color0 : TEXCOORD2;
     [[vk::location(4)]] vec2 a_texcoord0 : TEXCOORD4;
     [[vk::location(5)]] vec4 a_texcoord1 : TEXCOORD5;
@@ -43,6 +44,7 @@ namespace vs_stage
 static vec4 gl_Position;
 static vec3 a_position;
 static vec4 a_color0;
+static vec4 a_normal;
 static vec2 a_texcoord0;
 static vec4 a_texcoord1;
 static vec4 v_color0;
@@ -73,7 +75,7 @@ void stageMain()
     }
     v_rel = relative;
     v_light = clamp(light / 240.0, 0.0, 1.0);
-    v_color0 = vec4(a_color0.rgb, a_color0.a);
+    v_color0 = vec4(unshadeTerrainTint(a_color0.rgb, a_normal.w), a_color0.a);
     v_texcoord0 = a_texcoord0;
     v_layer = layer;
 
@@ -120,6 +122,7 @@ VsOut vsMain(VsIn input)
 {
     vs_stage::a_position = input.a_position;
     vs_stage::a_color0 = input.a_color0;
+    vs_stage::a_normal = input.a_normal;
     vs_stage::a_texcoord0 = input.a_texcoord0;
     vs_stage::a_texcoord1 = input.a_texcoord1;
     vs_stage::stageMain();

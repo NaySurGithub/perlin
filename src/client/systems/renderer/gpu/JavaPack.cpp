@@ -190,6 +190,8 @@ namespace perlin::gpu {
                 dev.destroy(kv.second->vs);
             if (kv.second->fs)
                 dev.destroy(kv.second->fs);
+            if (kv.second->gs)
+                dev.destroy(kv.second->gs);
             if (kv.second->tc)
                 dev.destroy(kv.second->tc);
             if (kv.second->te)
@@ -648,10 +650,12 @@ namespace perlin::gpu {
 
         const std::string canonical = CanonicalSamplerName(n);
         for (const std::string& prefix : {"@" + resolvingProgram, resolvingStage, std::string("*")}) {
-            if (prefix == resolvingStage && resolvingChain && canonical == "colortex0")
-                continue;
             const std::string key = prefix + ":" + canonical;
-            if (customAtlasKeys.contains(key)) {
+            // Legacy SEUS declares the block atlas as composite.colortex0
+            // for its initial pass, then reads the ping-pong color buffer in
+            // the numbered chain/final. Preserve that existing compatibility rule.
+            if (customAtlasKeys.contains(key) &&
+                !(resolvingChain && prefix == resolvingStage && canonical == "colortex0")) {
                 b.kind = Kind::Atlas;
                 return b;
             }
@@ -700,7 +704,7 @@ namespace perlin::gpu {
             b.index = 1;
         } else if (n == "noisetex")
             b.kind = Kind::Noise;
-        else if (n == "gtexture" || n == "tex" || n == "texture" || n == "iris_texture")
+        else if (n == "gtexture" || n == "tex" || n == "texture" || n == "iris_texture" || n == "iris_texture_default")
             b.kind = Kind::Atlas;
         else if (n == "lightmap" || n == "iris_lightmap")
             b.kind = Kind::Lightmap;

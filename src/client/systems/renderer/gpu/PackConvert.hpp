@@ -33,6 +33,7 @@ namespace perlin::gpu {
         int gridCols = 1;
         int gridRows = 1;
         bool separateAo = false;
+        bool oldLighting = false;
         bool noSkyLight = false;
         bool dropBlockIds = false;
         std::array<int, 4> fluidTiles{-1, -1, -1, -1};

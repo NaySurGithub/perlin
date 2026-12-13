@@ -84,7 +84,8 @@ namespace perlin::jshader {
     };
 
     struct ProgramResult {
-        StageResult vertex, fragment, tessControl, tessEvaluation;
+        StageResult vertex, fragment, tessControl, tessEvaluation, geometry;
+        bool geometryEnabled = false;
         bool tessellated = false;
         uint32_t patchControlPoints = 0;
         std::string error;
@@ -99,11 +100,15 @@ namespace perlin::jshader {
         std::vector<const StageResult*> Stages() const {
             if (tessellated)
                 return {&vertex, &tessControl, &tessEvaluation, &fragment};
+            if (geometryEnabled)
+                return {&vertex, &geometry, &fragment};
             return {&vertex, &fragment};
         }
         std::vector<StageResult*> MutableStages() {
             if (tessellated)
                 return {&vertex, &tessControl, &tessEvaluation, &fragment};
+            if (geometryEnabled)
+                return {&vertex, &geometry, &fragment};
             return {&vertex, &fragment};
         }
         std::vector<UniformDecl> uniforms;
@@ -111,14 +116,16 @@ namespace perlin::jshader {
         std::vector<std::string> notes;
         bool ok() const {
             return error.empty() && vertex.ok && fragment.ok &&
-                   (!tessellated || (tessControl.ok && tessEvaluation.ok));
+                   (!tessellated || (tessControl.ok && tessEvaluation.ok)) &&
+                   (!geometryEnabled || geometry.ok);
         }
     };
 
     ProgramResult TransformProgram(const ExpandedSource& vertexSource, const ExpandedSource& fragmentSource,
                                    const TransformOptions& options,
                                    const ExpandedSource* tessControl = nullptr,
-                                   const ExpandedSource* tessEvaluation = nullptr);
+                                   const ExpandedSource* tessEvaluation = nullptr,
+                                   const ExpandedSource* geometry = nullptr);
 
     struct ComputeResult {
         StageResult stage;

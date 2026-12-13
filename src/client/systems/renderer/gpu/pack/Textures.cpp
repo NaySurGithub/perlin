@@ -431,6 +431,10 @@ namespace perlin::gpu {
     void JavaPack::ScanUsage() {
         depthTexUsed[0] = true;
         ApplyUsage(CollectUsage());
+        for (const auto& [name, program] : config.programs)
+            for (const auto& [index, flip] : program.flip)
+                if (flip && index >= 0 && index < jshader::kMaxColorTex)
+                    bufs[static_cast<size_t>(index)].used = true;
         CreateImplicitImages();
         config.shadowEnabled = instance->ProgramExists("shadow") && instance->ProgramEnabled("shadow");
         if (config.shadowEnabled)
@@ -442,9 +446,25 @@ namespace perlin::gpu {
         height = h;
         const auto renderable = [&](jshader::BufferFormat& f, bool& linear) {
             const conduit::format_use use = gpu.Caps().format_support(ToFormat(f));
+            // Shader packs store packed IDs, bit fields and history in these
+            // targets. Quietly substituting half floats corrupts their data.
+            using F = jshader::BufferFormat;
+            const bool exact = f == F::RGBA32F || f == F::R32F || f == F::RG32F ||
+                               f == F::RGBA32I || f == F::RGBA16 || f == F::RGB16 ||
+                               f == F::RG16 || f == F::R16;
             if (gpu.Api() != conduit::api::gles && gpu.Api() != conduit::api::webgpu &&
                 use == conduit::format_use::none)
                 return true;
+            if (exact) {
+                const auto choice = ChooseExactPackTarget(use, linear, gpu.Api() == conduit::api::webgpu);
+                if (!choice.valid) {
+                    Log("jshader", "required high-precision buffer format {} unsupported (no lossy fallback)",
+                        static_cast<int>(f));
+                    return false;
+                }
+                linear = choice.linear;
+                return true;
+            }
             // WebGPU's fixed Java sampler layout declares filterable floats.
             if (gpu.Api() == conduit::api::webgpu &&
                 !conduit::has(use, conduit::format_use::sampled_linear)) {

@@ -276,7 +276,7 @@ namespace perlin::gpu {
             const void* entry = nullptr;
         };
         struct Program {
-            conduit::shader_handle vs, fs, tc, te;
+            conduit::shader_handle vs, fs, tc, te, gs;
             uint32_t patchControlPoints = 0;
             int regs = 0;
             std::vector<SamplerBind> samplers;

@@ -66,13 +66,22 @@ namespace perlin::gpu {
             st.colors[0] = out.colorFormat;
             st.colorCount = 1;
         } else {
+            if (p->attachments.size() > conduit::max_color_targets) {
+                lastError = passName + ": too many color attachments";
+                return false;
+            }
             for (int idx : p->attachments) {
-                if (idx < 0 || idx >= jshader::kMaxColorTex)
-                    idx = 0;
+                if (idx < 0 || idx >= jshader::kMaxColorTex) {
+                    lastError = passName + ": invalid color attachment index";
+                    return false;
+                }
                 Buffer& b = bufs[static_cast<size_t>(idx)];
-                if (!b.used)
-                    b.used = true;
-                targets.push_back(b.tex[1 - b.cur]);
+                const auto target = b.tex[1 - b.cur];
+                if (!b.used || !target || std::ranges::find(targets, target) != targets.end()) {
+                    lastError = passName + ": missing or duplicate color attachment";
+                    return false;
+                }
+                targets.push_back(target);
                 const conduit::texture_desc* td = gpu.Dev().get_desc(b.tex[1 - b.cur]);
                 st.colors[st.colorCount++] = td ? td->format : conduit::format::rgba8_unorm;
             }
@@ -82,9 +91,19 @@ namespace perlin::gpu {
                 std::max(0, std::min(p->attachments[0], jshader::kMaxColorTex - 1)))];
             rw = b0.w;
             rh = b0.h;
+            for (int idx : p->attachments) {
+                const Buffer& b = bufs[static_cast<size_t>(idx)];
+                if (b.w != rw || b.h != rh) {
+                    lastError = passName + ": color attachments have different sizes";
+                    return false;
+                }
+            }
         }
-        const uint32_t vw = std::max(1u, static_cast<uint32_t>(static_cast<float>(rw) * scale));
-        const uint32_t vh = std::max(1u, static_cast<uint32_t>(static_cast<float>(rh) * scale));
+        const auto fraction = [](float x) { return std::isfinite(x) ? std::clamp(x, 0.0f, 1.0f) : 0.0f; };
+        const uint32_t vx = std::min(rw - 1, static_cast<uint32_t>(rw * fraction(pc ? pc->offsetX : 0.0f)));
+        const uint32_t vy = std::min(rh - 1, static_cast<uint32_t>(rh * fraction(pc ? pc->offsetY : 0.0f)));
+        const uint32_t vw = std::max(1u, std::min(rw - vx, static_cast<uint32_t>(rw * fraction(scale))));
+        const uint32_t vh = std::max(1u, std::min(rh - vy, static_cast<uint32_t>(rh * fraction(scale))));
         if (pc && pc->blend.set && !pc->blend.off) {
             st.blend = true;
             st.src = GlFactor(pc->blend.src);
@@ -100,11 +119,13 @@ namespace perlin::gpu {
         std::vector<std::array<float, 4>> clears;
         if (toBackbuffer)
             clears.push_back({0, 0, 0, 1});
-        const bool overwrite = !toBackbuffer && !st.blend && !(pc && !pc->blendPerBuffer.empty()) &&
-                               vw == rw && vh == rh && p->source &&
-                               !p->source->fragment.text.contains("discard") &&
-                               !std::getenv("PERLIN_PACK_KEEP_LOADS");
-        BeginPass(list, targets, {}, vw, vh, false, toBackbuffer ? &clears : nullptr, "pack pass", overwrite);
+        // Alternate targets may intentionally retain old contents (partial
+        // writes, discard, blend or explicit no-flip passes). Do not invalidate
+        // them just because a program happens to cover the full viewport.
+        BeginPass(list, targets, {}, rw, rh, false, toBackbuffer ? &clears : nullptr, "pack pass");
+        list.set_viewport({static_cast<float>(vx), static_cast<float>(vy), static_cast<float>(vw),
+                           static_cast<float>(vh), 0.0f, 1.0f});
+        list.set_scissor({static_cast<int32_t>(vx), static_cast<int32_t>(vy), vw, vh});
         jshader::PackDrawState d;
         const float mv[16] = {2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 1, 0, -1, -1, 0, 1};
         std::memcpy(d.modelView, mv, sizeof(mv));
@@ -124,16 +145,22 @@ namespace perlin::gpu {
         if (trace)
             std::fprintf(stderr, "[jshader] pass %s %ux%u targets %zu\n", passName.c_str(), vw, vh,
                          targets.size());
-        for (int idx : p->attachments) {
-            if (idx < 0 || idx >= jshader::kMaxColorTex)
-                continue;
-            Buffer& b = bufs[static_cast<size_t>(idx)];
-            b.cur = 1 - b.cur;
+        if (!toBackbuffer) {
+            const std::map<int, bool> noOverrides;
+            const auto flips = PackFlipMask<jshader::kMaxColorTex>(p->attachments, pc ? pc->flip : noOverrides);
+            for (size_t i = 0; i < flips.size(); ++i)
+                if (flips[i] && bufs[i].used && !bufs[i].asImage)
+                    bufs[i].cur = 1 - bufs[i].cur;
         }
         return true;
     }
 
     void JavaPack::RunChain(conduit::command_list& list, const char* base) {
+        // Virtual pre-passes perform explicit flips without executing a shader.
+        if (const auto* pre = config.Find(std::string(base) + "_pre"))
+            for (const auto& [index, flip] : pre->flip)
+                if (flip && index >= 0 && index < jshader::kMaxColorTex && bufs[index].used && !bufs[index].asImage)
+                    bufs[index].cur = 1 - bufs[index].cur;
         const bool shadowChain = std::strcmp(base, "shadowcomp") == 0;
         const uint32_t res = static_cast<uint32_t>(config.shadowMapResolution);
         for (const std::string& n : instance->PassChain(base)) {

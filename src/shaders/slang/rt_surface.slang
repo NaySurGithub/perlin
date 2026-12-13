@@ -25,12 +25,12 @@ vec3 rtSurface(vec3 albedo, vec3 n, vec3 shadingNormal, vec3 rel, vec2 light, fl
         if (result != 1) visible = rasterVisibility(rel, n, L, glass);
         visible *= outside;
     }
-    vec3 direct = sunLight * glass * facing * visible * 1.05 * smoothstep(0.0, 0.08, L.y);
+    vec3 direct = sunLight * glass * facing * visible * 1.15 * smoothstep(0.0, 0.08, L.y);
     float hemi = 0.5 + 0.5 * n.y;
-    vec3 indirect = skyLight * sky * sky * (0.12 + 0.28 * hemi);
+    vec3 indirect = skyLight * sky * sky * (0.20 + 0.40 * hemi);
     // Only one diffuse ray per nearby surface. At low quality this is a short
     // visibility query; the other presets also shade the hit's material.
-    VV_BRANCH if (canTrace && d2 < 196.0 && u_packEffects.z > 0.01) {
+    VV_BRANCH if (canTrace && d2 < 576.0 && u_packEffects.z > 0.01) {
         indirect = softwareIndirect(rel, n, L, indirect, sky, u_packEffects.z);
     }
     vec3 hdr = albedo * (direct + indirect + localBlockLighting(n, rel, light.x) + vec3_splat(0.003 * S_NIGHT + emission * 4.0));
@@ -42,14 +42,14 @@ vec3 rtSurface(vec3 albedo, vec3 n, vec3 shadingNormal, vec3 rel, vec2 light, fl
         float g = 1.0 - clamp(dot(V, shadingNormal), 0.0, 1.0);
         float g2 = g * g;
         vec3 F = mix(F0, vec3_splat(1.0), g2 * g2 * g);
-        vec3 reflected = skyLight * sky * sky * (0.18 + 1.25 * max(R.y, 0.0));
+        vec3 reflected = rtEnvironmentRadiance(R) * sky * sky;
         if (canTrace && d2 < 576.0) {
             SoftwareRayHit surface;
             if (traceSoftwareRay(rel + n * 0.035, R, rayBudget(), surface) == 1)
                 reflected = softwareRayRadiance(surface, L);
         }
         float gloss = vvPow(max(dot(R, L), 0.0), metallic ? 90.0 : 160.0);
-        hdr = hdr * (vec3_splat(1.0) - F * (metallic ? 0.85 : 0.4)) + F * (reflected + sunLight * visible * gloss * 2.0);
+        hdr = hdr * (vec3_splat(1.0) - F) * (metallic ? 0.12 : 1.0) + F * (reflected + sunLight * visible * gloss);
     }
     return vvTonemap(hdr);
 }

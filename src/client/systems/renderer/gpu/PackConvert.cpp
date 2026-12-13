@@ -1,4 +1,5 @@
 #include "client/systems/renderer/gpu/PackConvert.hpp"
+#include "client/systems/renderer/gpu/PackTerrainColor.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -163,19 +164,6 @@ namespace perlin::gpu {
             return a;
         }
 
-        uint32_t ShadeColour(uint32_t abgr, float tangentField, bool separateAo) {
-            const float ao = std::clamp((tangentField - std::floor(tangentField)) * 16.0f, 0.0f, 1.0f);
-            const uint32_t aoQ = static_cast<uint32_t>(ao * 255.0f + 0.5f);
-            if (separateAo)
-                return (abgr & 0x00FFFFFFu) | (aoQ << 24);
-            if (aoQ == 255u)
-                return abgr;
-            uint32_t mixed = abgr & 0xFF000000u;
-            for (int ch = 0; ch < 3; ch++)
-                mixed |= (((abgr >> (ch * 8)) & 0xFFu) * aoQ + 127u) / 255u << (ch * 8);
-            return mixed;
-        }
-
         void Put(uint8_t* base, uint32_t offset, const void* data, size_t bytes) {
             std::memcpy(base + offset, data, bytes);
         }
@@ -183,7 +171,7 @@ namespace perlin::gpu {
         void WriteVertex(uint8_t* o, const Vertex& v, int corner, const QuadBasis& basis,
                          const PackedQuad& packed, const AtlasCoords& atlas, const PackConvertContext& ctx) {
             const float pos[3] = {v.x, v.y, v.z};
-            const uint32_t abgr = ShadeColour(v.rgba, v.tangent, ctx.separateAo);
+            const uint32_t abgr = PackTerrainColor(v.rgba, v.normal, v.tangent, ctx.oldLighting, ctx.separateAo);
             const float uv[2] = {atlas.u[corner], atlas.v[corner]};
             const float light[2] = {static_cast<float>(v.light & 0xFF),
                                     ctx.noSkyLight ? 0.0f : static_cast<float>((v.light >> 8) & 0xFF)};

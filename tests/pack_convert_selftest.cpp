@@ -105,15 +105,15 @@ namespace {
                 uint8_t* o = out.data() + (q + static_cast<size_t>(i)) * kPackVertexBytes;
                 const float pos[3] = {v[i].x, v[i].y, v[i].z};
                 const float ao = std::clamp((v[i].tangent - std::floor(v[i].tangent)) * 16.0f, 0.0f, 1.0f);
-                uint32_t abgr = v[i].rgba;
-                const uint32_t aoQ = static_cast<uint32_t>(ao * 255.0f + 0.5f);
-                if (c.separateAo) {
-                    abgr = (abgr & 0x00FFFFFFu) | (aoQ << 24);
-                } else if (aoQ != 255u) {
-                    uint32_t mixed = abgr & 0xFF000000u;
-                    for (int ch = 0; ch < 3; ch++)
-                        mixed |= (((abgr >> (ch * 8)) & 0xFFu) * aoQ + 127u) / 255u << (ch * 8);
-                    abgr = mixed;
+                const unsigned shadeQ = v[i].normal >> 24;
+                const float shade = shadeQ ? float(shadeQ) / 255.0f : 1.0f;
+                const float divisor = (c.oldLighting ? 1.0f : shade) * (c.separateAo ? ao : 1.0f);
+                const float inv = divisor > 0.0001f ? 1.0f / divisor : 0.0f;
+                uint32_t abgr = c.separateAo ? (static_cast<uint32_t>(ao * 255.0f + 0.5f) << 24)
+                                             : (v[i].rgba & 0xFF000000u);
+                for (unsigned ch = 0; ch < 3; ++ch) {
+                    const float original = float((v[i].rgba >> (ch * 8)) & 255u);
+                    abgr |= static_cast<uint32_t>(std::clamp(original * inv, 0.0f, 255.0f) + 0.5f) << (ch * 8);
                 }
                 const float uv[2] = {au[i], av[i]};
                 const float light[2] = {static_cast<float>(v[i].light & 0xFF),

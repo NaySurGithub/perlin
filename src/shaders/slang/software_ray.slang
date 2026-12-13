@@ -18,7 +18,7 @@ bool rayCellInside(int3 cell)
 
 float rayBudget()
 {
-    return u_packEffects.w < 0.5 ? 12.0 : (u_packEffects.w < 1.5 ? 24.0 : 32.0);
+    return u_packEffects.w < 0.5 ? 16.0 : (u_packEffects.w < 1.5 ? 32.0 : 48.0);
 }
 
 // Returns 1 for a hit, 0 for a verified clear segment, -1 for unavailable
@@ -49,7 +49,7 @@ int traceSoftwareRay(vec3 relative, vec3 direction, float limit, out SoftwareRay
     float t = 0.0;
     vec3 normal = -direction;
     int3 clearBrick = int3(-1, -1, -1);
-    VV_LOOP for (int i = 0; i < 64; ++i) {
+    VV_LOOP for (int i = 0; i < 96; ++i) {
         if (!rayCellInside(cell)) return -1;
         // At an edge/corner, skip cells touched only at zero-length segments.
         float endT = min(nextT.x, min(nextT.y, nextT.z));
@@ -116,7 +116,7 @@ int traceSoftwareRay(vec3 relative, vec3 direction, float limit, out SoftwareRay
     return -1;
 }
 
-vec3 softwareRayRadiance(SoftwareRayHit hit, vec3 L)
+vec3 softwareRayAlbedo(SoftwareRayHit hit)
 {
     vec3 p = fract(hit.localPosition - hit.normal * 0.001);
     vec2 uv = abs(hit.normal.y) > 0.5 ? p.xz :
@@ -134,44 +134,84 @@ vec3 softwareRayRadiance(SoftwareRayHit hit, vec3 L)
     vec3 tex = perlinAtlasLod(vec3(uv, tile), 0.0).rgb;
     if (tinted) tex *= vec3(m1.b, m1.a, m2.r);
     vec3 albedo = vvPow(clamp(tex, 0.0, 1.0), vec3_splat(2.2));
-    vec3 light = vvSkyAmbient() * (0.18 + 0.30 * max(hit.normal.y, 0.0));
-    // A second world-space ray tests direct illumination of the reflected
-    // surface. Unknown/beyond-range geometry gets ambient, not invented sun.
-    if (dot(hit.normal, L) > 0.0 && L.y > 0.0) {
-        SoftwareRayHit blocker;
-        int visibility = traceSoftwareRay(u_rayGrid.xyz + hit.localPosition + hit.normal * 0.025,
-                                          L, min(rayBudget(), 16.0), blocker);
-        float sun = visibility == 0 ? 1.0 : (visibility < 0 ? 0.25 : 0.0);
-        light += vvMainLight() * (0.85 * sun * max(dot(hit.normal, L), 0.0));
-    }
-    return albedo * (light + vec3_splat(hit.emission * 2.5));
+    return albedo;
 }
 
-vec3 softwareIndirect(vec3 relative, vec3 normal, vec3 L, vec3 baseline, float skylight, float strength)
+vec3 rtHitDirect(SoftwareRayHit hit, vec3 L)
 {
-    // One stratified hemisphere direction per half-block. If the existing
-    // temporal upscaler is active, rotate samples over eight real frames.
-    // This is not a dedicated ray-space denoiser.
-    vec3 local = relative - u_rayGrid.xyz;
-    vec3 pos = local + u_raySeed.xyz;
-    pos -= floor(pos / 4096.0) * 4096.0;
-    vec3 cell = floor(pos * 2.0);
-    float a = fract(hash12(cell.xz + cell.y * 3.17) + u_raySeed.w * 0.61803399);
-    float b = fract(hash12(cell.zx + cell.y * 7.19 + 17.0) + u_raySeed.w * 0.75487767);
+    float ndl = max(dot(hit.normal, L), 0.0);
+    if (ndl <= 0.0 || L.y <= 0.0) return vec3_splat(0.0);
+    SoftwareRayHit blocker;
+    int v = traceSoftwareRay(u_rayGrid.xyz + hit.localPosition + hit.normal * 0.035,
+                            L, rayBudget(), blocker);
+    // Unknown space cannot establish visibility. Keep a limited ambient
+    // approximation in the caller rather than fabricating a sun hit.
+    if (v == 1) return vec3_splat(0.0);
+    // Raster shadow coverage extends beyond the camera-local ray grid and
+    // includes non-voxel objects; avoid black reflected faces at grid edges.
+    vec3 tint;
+    float shadow = rasterVisibility(u_rayGrid.xyz + hit.localPosition, hit.normal, L, tint);
+    return vvMainLight() * tint * ndl * shadow;
+}
+
+vec3 softwareRayRadiance(SoftwareRayHit hit, vec3 L)
+{
+    vec3 albedo = softwareRayAlbedo(hit);
+    vec3 ambient = vvSkyAmbient() * (0.15 + 0.28 * max(hit.normal.y, 0.0));
+    return vec3_splat(hit.emission * 3.0) + albedo * (rtHitDirect(hit, L) + ambient);
+}
+
+vec3 rtCosineDirection(vec3 normal, float a, float b)
+{
     vec3 tangent = normalize(cross(abs(normal.y) > 0.8 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0), normal));
     vec3 bitangent = cross(normal, tangent);
     float phi = 6.2831853 * a;
     float r = sqrt(b);
-    vec3 direction = normalize(tangent * (r * cos(phi)) + bitangent * (r * sin(phi)) + normal * sqrt(1.0 - b));
-    SoftwareRayHit hit;
-    float reach = u_packEffects.w < 0.5 ? 3.0 : (u_packEffects.w < 1.5 ? 6.0 : 12.0);
-    int result = traceSoftwareRay(relative + normal * 0.035, direction, reach, hit);
-    if (result < 0) return baseline;
-    if (result == 0) return baseline * (1.0 + 0.22 * min(strength, 1.0));
-    float distance = length(hit.localPosition - local);
-    float occlusion = 1.0 - 0.65 * (1.0 - smoothstep(0.25, reach, distance)) * min(strength, 1.0);
-    vec3 indirect = baseline * occlusion;
-    if (u_packEffects.w > 0.5)
-        indirect += softwareRayRadiance(hit, L) * 0.22 * strength * max(skylight, hit.emission);
-    return indirect;
+    return normalize(tangent * (r * cos(phi)) + bitangent * (r * sin(phi)) + normal * sqrt(1.0 - b));
+}
+
+vec3 softwareIndirect(vec3 relative, vec3 normal, vec3 L, vec3 baseline, float skylight, float strength)
+{
+    // Cosine-weighted Lambertian transport. BRDF*cos/pdf reduces to albedo;
+    // multiply throughput at every hit, accumulate emitted and direct light.
+    // Raster primary visibility is retained, and unknown geometry terminates
+    // in a conservative approximation. No independent additive fake bounces.
+    vec3 pos = relative - u_rayGrid.xyz + u_raySeed.xyz;
+    pos -= floor(pos / 4096.0) * 4096.0;
+    vec3 cell = floor(pos * 4.0);
+    vec3 throughput = vec3_splat(1.0);
+    vec3 radiance = vec3_splat(0.0);
+    vec3 origin = relative + normal * 0.035;
+    vec3 n = normal;
+    float reach = u_packEffects.w < 0.5 ? 6.0 : (u_packEffects.w < 1.5 ? 12.0 : 24.0);
+    int bounces = u_packEffects.w > 1.5 ? 2 : 1;
+    VV_LOOP for (int bounce = 0; bounce < 2; ++bounce) {
+        if (bounce >= bounces) break;
+        float phase = float(bounce) * 0.37 + u_raySeed.w;
+        float a = fract(hash12(cell.xz + cell.y * 3.17) + phase * 0.61803399);
+        float b = fract(hash12(cell.zx + cell.y * 7.19 + 17.0) + phase * 0.75487767);
+        vec3 direction = rtCosineDirection(n, a, b);
+        SoftwareRayHit hit;
+        int result = traceSoftwareRay(origin, direction, reach, hit);
+        if (result != 1) {
+            // A bounded clear segment is not proof of an unobstructed sky.
+            vec3 environment = rtEnvironmentRadiance(direction) * skylight * skylight;
+            radiance += throughput * (result == 0 ? mix(baseline, environment, 0.55) : baseline);
+            break;
+        }
+        vec3 albedo = softwareRayAlbedo(hit);
+        radiance += throughput * vec3_splat(hit.emission * 3.0);
+        throughput *= albedo;
+        radiance += throughput * rtHitDirect(hit, L);
+        if (bounce + 1 == bounces) {
+            radiance += throughput * baseline * 0.45;
+            break;
+        }
+        n = hit.normal;
+        origin = u_rayGrid.xyz + hit.localPosition + n * 0.035;
+        cell = floor((hit.localPosition + u_raySeed.xyz) * 4.0);
+    }
+    // Bound variance without changing the direct shadow term. The user can
+    // reduce indirect strength; values above one amplify only this estimate.
+    return mix(baseline, min(radiance, vec3_splat(4.0)), clamp(strength, 0.0, 1.0));
 }

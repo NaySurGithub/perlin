@@ -774,7 +774,7 @@ namespace perlin {
             float mainLight[4] = {0.0f, 0.0f, 0.0f, 0.0f};
             if (h >= 0.0f) {
                 const float airmass = 1.0f / (std::max(h, 0.0f) + 0.075f);
-                const float k = 2.7f * smooth(-0.04f, 0.10f, h) * sSun;
+                const float k = 1.95f * smooth(-0.04f, 0.10f, h) * sSun;
                 const float ext[3] = {0.19f, 0.46f, 1.05f};
                 const float warm[3] = {1.0f, 0.97f, 0.91f};
                 for (int i = 0; i < 3; i++)
@@ -787,6 +787,13 @@ namespace perlin {
             }
             for (int i = 0; i < 3; i++)
                 mainLight[i] *= mixf(1.0f, 0.18f, rain);
+            if (softwareRayTracing && h >= 0.0f) {
+                const float k = 2.45f * smooth(-0.04f, 0.10f, h) * sSun * mixf(1.0f, 0.18f, rain);
+                const float warm = smooth(0.02f, 0.55f, h);
+                mainLight[0] = k;
+                mainLight[1] = k * mixf(0.68f, 0.95f, warm);
+                mainLight[2] = k * mixf(0.38f, 0.86f, warm);
+            }
             uni.Set("u_lightMain", mainLight, 4);
             const float day = smooth(-0.18f, 0.12f, h);
             const float twilight = smooth(-0.24f, 0.0f, h) * (1.0f - smooth(0.02f, 0.40f, h));
@@ -800,6 +807,11 @@ namespace perlin {
             const float grey[3] = {luma * 0.88f * 0.8f, luma * 0.92f * 0.8f, luma * 1.0f * 0.8f};
             for (int i = 0; i < 3; i++)
                 sky[i] = mixf(sky[i], grey[i], rain) * sAmbient;
+            if (softwareRayTracing) {
+                const float neutral[3] = {0.62f, 0.70f, 0.83f};
+                for (int i = 0; i < 3; ++i)
+                    sky[i] = mixf(night[i], neutral[i], day) * sAmbient * mixf(1.0f, 0.65f, rain);
+            }
             uni.Set("u_lightSky", sky, 4);
         }
         const float tiles[4] = {params.waterTile, params.lavaTile, params.waterFlowTile, params.lavaFlowTile};

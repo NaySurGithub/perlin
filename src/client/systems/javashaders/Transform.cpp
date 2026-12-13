@@ -39,7 +39,7 @@ namespace perlin::jshader {
                                TessInterface& result, std::string& error) {
             const bool arrayOutput = producer.stage == Stage::TessControl;
             const bool arrayInput = consumer.stage == Stage::TessControl ||
-                                    consumer.stage == Stage::TessEvaluation;
+                                    consumer.stage == Stage::TessEvaluation || consumer.stage == Stage::Geometry;
             struct Entry {
                 const InterfaceVar* var;
                 int location;
@@ -180,9 +180,16 @@ namespace perlin::jshader {
 
     ProgramResult TransformProgram(const ExpandedSource& vertexSource, const ExpandedSource& fragmentSource,
                                    const TransformOptions& options, const ExpandedSource* tessControl,
-                                   const ExpandedSource* tessEvaluation) {
+                                   const ExpandedSource* tessEvaluation, const ExpandedSource* geometry) {
         ProgramResult program;
         program.tessellated = tessControl || tessEvaluation;
+        program.geometryEnabled = geometry != nullptr;
+        const bool multiStage = program.tessellated || program.geometryEnabled;
+        if (geometry && (program.tessellated || !geometry->ok || geometry->text.empty() ||
+                         vertexSource.text.empty() || fragmentSource.text.empty())) {
+            program.error = "geometry requires explicit valid vertex/geometry/fragment sources (no combined tessellation yet)";
+            return program;
+        }
         if (!vertexSource.ok || !fragmentSource.ok) {
             program.error = !vertexSource.ok ? "vertex source: " + vertexSource.error
                                              : "fragment source: " + fragmentSource.error;
@@ -225,6 +232,8 @@ namespace perlin::jshader {
             program.tessControl = TransformStage(Stage::TessControl, tessControl->text, options);
             program.tessEvaluation = TransformStage(Stage::TessEvaluation, tessEvaluation->text, options);
         }
+        if (program.geometryEnabled)
+            program.geometry = TransformStage(Stage::Geometry, geometry->text, options);
         if (!program.ok())
             return program;
 
@@ -288,7 +297,49 @@ namespace perlin::jshader {
                 }
         }
 
+        // Legacy SEUS PTGI HRR shadow fragments declare inputs omitted by
+        // their geometry stage. Only repair this specific interface: its
+        // emitted volume triangles were already filtered by the geometry
+        // stage and its water block ID is 8 (legacy 9 also accepted).
+        std::string geometryFragmentCompatibility;
+        if (program.geometryEnabled) {
+            const auto has = [](const auto& vars, const char* name, const char* type) {
+                return std::ranges::any_of(vars, [&](const InterfaceVar& v) {
+                    return v.name == name && v.type == type;
+                });
+            };
+            const auto& outputs = program.geometry.outputs;
+            if (has(outputs, "mcEntity", "float") && has(outputs, "materialIDs", "float") &&
+                has(program.geometry.inputs, "vMCEntity", "float") &&
+                has(program.fragment.inputs, "invalidForVolume", "float") &&
+                has(program.fragment.inputs, "isWater", "float") &&
+                has(program.fragment.inputs, "isStainedGlass", "float")) {
+                std::erase_if(program.fragment.inputs, [&](const InterfaceVar& v) {
+                    if (v.type != "float" || has(outputs, v.name.c_str(), "float")) return false;
+                    if (v.name == "isWater") {
+                        geometryFragmentCompatibility += "#define isWater float(mcEntity == 8.0 || mcEntity == 9.0)\n";
+                        return true;
+                    }
+                    if (v.name == "invalidForVolume") {
+                        geometryFragmentCompatibility += "#define invalidForVolume 0.0\n";
+                        return true;
+                    }
+                    return v.name == "isStainedGlass" && !UsesWord(program.fragment.glsl, v.name);
+                });
+                program.notes.push_back("legacy SEUS shadow varying compatibility");
+            }
+        }
         TessInterface vertexControl, controlEvaluation, evaluationFragment;
+        if (program.geometryEnabled) {
+            for (const StageResult* stage : program.Stages())
+                if (HasFlag(stage->glsl, "FOGCOORD") || HasFlag(stage->glsl, "FRONTCOLOR")) {
+                    program.error = "legacy implicit varyings are unsupported across geometry stages";
+                    return program;
+                }
+            if (!LinkTessInterface(program.vertex, program.geometry, vertexControl, program.error) ||
+                !LinkTessInterface(program.geometry, program.fragment, evaluationFragment, program.error))
+                return program;
+        }
         if (program.tessellated) {
             for (const StageResult* stage : program.Stages())
                 if (HasFlag(stage->glsl, "FOGCOORD") || HasFlag(stage->glsl, "FRONTCOLOR")) {
@@ -508,10 +559,10 @@ namespace perlin::jshader {
             }
             body = str::ReplaceAll(body, "/*ATTR*/", "");
             std::string varyings, flatCopy;
-            if (program.tessellated)
+            if (multiStage)
                 varyings = vertexControl.output;
             for (const InterfaceVar& v : r.outputs) {
-                if (program.tessellated)
+                if (multiStage)
                     break;
                 const Link& l = links[v.name];
                 varyings += varyingDecl(v.name, l, true, &flatCopy);
@@ -523,7 +574,7 @@ namespace perlin::jshader {
 
             std::string zeroFill;
             for (const auto& [linkName, l] : links) {
-                if (program.tessellated || !l.inFragmentIn || l.inVertexOut)
+                if (multiStage || !l.inFragmentIn || l.inVertexOut)
                     continue;
                 varyings += varyingDecl(linkName, l, true, &flatCopy, true);
                 if (!piecesOf(l).empty())
@@ -572,9 +623,9 @@ namespace perlin::jshader {
                 footer += std::string("    iris_FrontColorIn = ") +
                           (body.contains("iris_FrontColorSink") ? "iris_FrontColorSink" : "vec4(1.0)") +
                           ";\n";
-            if (options.flipVertexY && !program.tessellated)
+            if (options.flipVertexY && !multiStage)
                 footer += "    gl_Position.y = -gl_Position.y;\n";
-            if (options.zeroToOneDepth && !program.tessellated)
+            if (options.zeroToOneDepth && !multiStage)
                 footer += "    gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;\n";
             footer += "}\n";
             const std::string structs = HoistStructs(body);
@@ -588,10 +639,10 @@ namespace perlin::jshader {
             const size_t sep = text.find('\x01');
             std::string samplerText = text.substr(0, sep), body = text.substr(sep + 1);
             std::string varyings, flatLoad;
-            if (program.tessellated)
+            if (multiStage)
                 varyings = evaluationFragment.input;
             for (const InterfaceVar& v : r.inputs) {
-                if (program.tessellated)
+                if (multiStage)
                     break;
                 const Link& l = links[v.name];
                 varyings += varyingDecl(v.name, l, false, &flatLoad);
@@ -677,7 +728,8 @@ namespace perlin::jshader {
             std::string footer =
                 "\nvoid main() {\n" + mainPrefix + flatLoad + "    iris_user_main();\n" + alphaTest + "}\n";
             const std::string structs = HoistStructs(body);
-            r.glsl = head + structs + varyings + outs + samplerText + prelude + fragCoord + body + footer;
+            r.glsl = head + structs + varyings + outs + samplerText + prelude + fragCoord +
+                     geometryFragmentCompatibility + body + footer;
             if (!mainPrefix.empty() && !r.glsl.contains("IrisGlobals")) {
                 r.ok = false;
                 r.error = "internal: iris_ViewHeight requested without uniform block";
@@ -713,6 +765,45 @@ namespace perlin::jshader {
                                    : controlEvaluation.input + evaluationFragment.output) +
                           text.substr(0, sep) + prelude + body + footer + "}\n";
             }
+        }
+        if (program.geometryEnabled) {
+            StageResult& r = program.geometry;
+            const std::string flags = r.glsl;
+            const std::string text = sharedPrelude(r, false);
+            const size_t sep = text.find('\x01');
+            std::string body = text.substr(sep + 1), layout;
+            static const std::regex declaration(R"(\blayout\s*\(([^)]*)\)\s*(in|out)\s*;)");
+            std::smatch match;
+            bool triangles = false, strip = false;
+            while (std::regex_search(body, match, declaration)) {
+                const std::string fields = StripSpace(match[1].str());
+                triangles = triangles || (match[2] == "in" && fields == "triangles");
+                strip = strip || (match[2] == "out" && fields.contains("triangle_strip") && fields.contains("max_vertices="));
+                layout += match[0].str() + "\n";
+                body.erase(static_cast<size_t>(match.position()), static_cast<size_t>(match.length()));
+            }
+            if (!triangles || !strip) {
+                program.error = "geometry currently requires triangle input and triangle-strip output";
+                return program;
+            }
+            body = str::ReplaceAll(body, "/*VARYING_IN*/", "");
+            body = str::ReplaceAll(body, "/*VARYING_OUT*/", "");
+            std::string prelude = "#define PERLIN_VULKAN_GLSL 1\n";
+            if (HasFlag(flags, "SHADOW2D"))
+                prelude += "#define iris_shadow2D(s,c) vec4(textureLod(s,c,0.0))\n";
+            if (HasFlag(flags, "SHADOW2DLOD"))
+                prelude += "#define iris_shadow2DLod(s,c,l) vec4(textureLod(s,c,l))\n";
+            if (HasFlag(flags, "SHADOW2DPROJ"))
+                prelude += "#define iris_shadow2DProj(s,c) vec4(textureProj(s,c))\n";
+            // Convert at each emitted vertex, not in the vertex shader or after
+            // the geometry main, because user code works in GL clip space.
+            prelude += "void iris_emit_vertex() { vec4 saved = gl_Position;\n";
+            if (options.flipVertexY) prelude += "gl_Position.y = -gl_Position.y;\n";
+            if (options.zeroToOneDepth) prelude += "gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;\n";
+            prelude += "EmitVertex(); gl_Position = saved; }\n#define EmitVertex iris_emit_vertex\n";
+            const std::string structs = HoistStructs(body);
+            r.glsl = "#version 450\n" + layout + structs + vertexControl.input + evaluationFragment.output +
+                     text.substr(0, sep) + prelude + body + "\nvoid main() { iris_user_main(); }\n";
         }
         for (StageResult* stage : program.MutableStages())
             stage->glsl = RepackBlockComponents(stage->glsl);

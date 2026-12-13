@@ -7,7 +7,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = (ROOT / "src/shaders/slang/software_ray.slang").read_text()
-assert "i < 64" in SOURCE and "cell.x + 64 * (cell.z + 64 * cell.y)" in SOURCE
+assert "i < 96" in SOURCE and "cell.x + 64 * (cell.z + 64 * cell.y)" in SOURCE
 assert "endT > t" in SOURCE and "endT >= limit" in SOURCE
 
 
@@ -25,7 +25,7 @@ def trace(p, d, limit, grid):
     next_t = [abs(c + (a > 0) - x) * dt if abs(v) >= 1e-7 else 1e8
               for c, a, x, dt, v in zip(cell, step, p, delta, d)]
     t = 0
-    for i in range(64):
+    for i in range(96):
         if not all(0 <= x < 64 for x in cell):
             return -1, None
         end = min(next_t)
@@ -58,7 +58,7 @@ rng = random.Random(20261213)
 for _ in range(20000):
     p = tuple(rng.uniform(8.01, 55.99) for _ in range(3))
     d = normalize(tuple(rng.uniform(-1, 1) for _ in range(3)))
-    limit = rng.choice((12., 24., 32.))
+    limit = rng.choice((16., 32., 48.))
     # Guaranteed occupied and missing cells near the ray, plus unrelated ones.
     grid = {}
     for _ in range(20):
@@ -93,7 +93,7 @@ def trace_bricks(p, d, limit, grid, occupied_bricks):
               for c, a, x, dt, v in zip(cell, step, p, delta, d)]
     t, reads, naive = 0., 0, 0
     empty_brick = None
-    for _ in range(64):
+    for _ in range(96):
         if not all(0 <= x < 64 for x in cell):
             return (-1, None), reads, naive
         end = min(next_t)
@@ -152,7 +152,7 @@ reads = naive = 0
 for _ in range(20000):
     p = tuple(rng.uniform(8.01, 55.99) for _ in range(3))
     d = normalize(tuple(rng.uniform(-1, 1) for _ in range(3)))
-    limit = rng.choice((12.,24.,32.))
+    limit = rng.choice((16.,32.,48.))
     grid = {}
     for _ in range(6):
         t = rng.uniform(0.5, limit + 1)

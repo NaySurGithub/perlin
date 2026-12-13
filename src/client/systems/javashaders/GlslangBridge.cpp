@@ -120,17 +120,19 @@ namespace perlin::jshader {
         return !spirv.empty();
     }
 
-    bool CompileTessellationToSpirv(const ProgramResult& source,
-                                    std::array<std::vector<uint32_t>, 4>& spirv, std::string& log) {
+    template <size_t N>
+    static bool CompileLinkedGraphics(const ProgramResult& source,
+                                       std::array<std::vector<uint32_t>, N>& spirv, std::string& log) {
         Init();
-        if (!source.tessellated || !source.ok()) {
-            log = "incomplete tessellation program";
+        if (!source.ok() || source.Stages().size() != N) {
+            log = "incomplete multi-stage graphics program";
             return false;
         }
         const auto stages = source.Stages();
-        constexpr const char* names[] = {"vertex", "tessellation control", "tessellation evaluation", "fragment"};
-        std::array<std::unique_ptr<glslang::TShader>, 4> shaders;
-        std::array<const char*, 4> strings{};
+        const char* names[] = {"vertex", N == 3 ? "geometry" : "tessellation control",
+                               N == 3 ? "fragment" : "tessellation evaluation", "fragment"};
+        std::array<std::unique_ptr<glslang::TShader>, N> shaders;
+        std::array<const char*, N> strings{};
         glslang::TProgram program;
         const auto messages = static_cast<EShMessages>(EShMsgSpvRules | EShMsgVulkanRules);
         for (size_t i = 0; i < stages.size(); ++i) {
@@ -169,6 +171,16 @@ namespace perlin::jshader {
                 return false;
         }
         return true;
+    }
+
+    bool CompileTessellationToSpirv(const ProgramResult& source,
+                                    std::array<std::vector<uint32_t>, 4>& spirv, std::string& log) {
+        return source.tessellated && CompileLinkedGraphics(source, spirv, log);
+    }
+
+    bool CompileGeometryToSpirv(const ProgramResult& source,
+                                 std::array<std::vector<uint32_t>, 3>& spirv, std::string& log) {
+        return source.geometryEnabled && CompileLinkedGraphics(source, spirv, log);
     }
 
     bool HlslToSpirv(const std::string& hlslIn, Stage stage, std::vector<uint32_t>& spirv, std::string& log) {

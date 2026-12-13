@@ -9,6 +9,7 @@ SAMPLER2D(s_sceneDepth, 10, 11);
 struct VsIn
 {
     [[vk::location(0)]] vec3 a_position : TEXCOORD0;
+    [[vk::location(1)]] vec4 a_normal : TEXCOORD1;
     [[vk::location(2)]] vec4 a_color0 : TEXCOORD2;
     [[vk::location(4)]] vec2 a_texcoord0 : TEXCOORD4;
     [[vk::location(5)]] vec4 a_texcoord1 : TEXCOORD5;
@@ -45,6 +46,7 @@ namespace vs_stage
 static vec4 gl_Position;
 static vec3 a_position;
 static vec4 a_color0;
+static vec4 a_normal;
 static vec2 a_texcoord0;
 static vec4 a_texcoord1;
 static vec4 v_color0;
@@ -74,7 +76,7 @@ void stageMain()
     }
     v_rel = relative;
     v_light = clamp(light / 240.0, 0.0, 1.0);
-    v_color0 = vec4(a_color0.rgb, a_color0.a);
+    v_color0 = vec4(unshadeTerrainTint(a_color0.rgb, a_normal.w), a_color0.a);
     v_texcoord0 = a_texcoord0;
     v_layer = layer;
 
@@ -288,7 +290,11 @@ void stageMain()
         float skyVisible = mix(0.15, 1.0, smoothstep(0.35, 0.9, skyl));
         bool scene = u_sceneInfo.x > 0.5;
 
+#ifdef PERLIN_SOFTWARE_RT
+        bool wantReflection = fromAbove && S_REFLECTIONS > 0.5;
+#else
         bool wantReflection = fromAbove && fresnel > 0.025;
+#endif
         vec4 hit = vec4(0.0, 0.0, 0.0, 0.0);
 #ifdef PERLIN_SOFTWARE_RT
         VV_BRANCH if (wantReflection && top && S_REFLECTIONS > 0.5 && dist < 40.0 && u_rayGrid.w > 0.5) {
@@ -348,7 +354,11 @@ void stageMain()
         float sparkle = twinkle * vvPow(rl, 24.0) * S_WATER_SPARKLE * (1.0 - smoothstep(12.0, 48.0, dist));
         vec3 lightCol = u_sunDir.y >= 0.0 ? vec3(1.0, 0.95, 0.85) : vec3(0.70, 0.78, 1.0) * 0.5;
         float glintVisible = u_time.y * smoothstep(0.4, 0.8, skyl) * smoothstep(0.0, 0.06, L.y) * (fromAbove ? 1.0 : 0.0);
+        #ifdef PERLIN_SOFTWARE_RT
+        float g = vvPow(rl, 500.0) * 1.6 * glintVisible;
+#else
         float g = (core + sparkle * 0.5) * glintVisible;
+#endif
         // Sun glitter must disappear under an opaque roof or cliff.
         VV_BRANCH if (g > 0.003) {
             vec3 glass;
@@ -424,6 +434,22 @@ void stageMain()
             alpha = clamp(mix(color.a, 1.0, fresnel * 0.7), 0.0, 1.0);
         }
 
+#ifdef PERLIN_SOFTWARE_RT
+        // Refraction uses the actual loaded voxel scene, including hidden
+        // riverbeds. Unknown geometry keeps the raster scene-copy fallback.
+        if (fromAbove && top && u_rayGrid.w > 0.5 && dist < 30.0 && S_REFRACTION > 0.01) {
+            vec3 refractedRay = refract(viewDir, calmN, 1.0 / 1.333);
+            SoftwareRayHit bottomHit;
+            if (traceSoftwareRay(v_rel - N * 0.035, refractedRay, rayBudget(), bottomHit) == 1) {
+                float thickness = length(u_rayGrid.xyz + bottomHit.localPosition - v_rel);
+                vec3 transmission = exp(-biomeExtinction * thickness);
+                vec3 radiance = softwareRayRadiance(bottomHit, lightDirection());
+                body = rtDisplay(radiance * transmission + deep * lightLevel * (vec3_splat(1.0) - transmission));
+                alpha = 1.0;
+            }
+        }
+        foam = 0.0;
+#endif
         if (!fromAbove)
         {
             fresnel = cosV < 0.66 ? 1.0 : fresnel * 0.3;
@@ -450,6 +476,7 @@ VsOut vsMain(VsIn input)
 {
     vs_stage::a_position = input.a_position;
     vs_stage::a_color0 = input.a_color0;
+    vs_stage::a_normal = input.a_normal;
     vs_stage::a_texcoord0 = input.a_texcoord0;
     vs_stage::a_texcoord1 = input.a_texcoord1;
     vs_stage::stageMain();

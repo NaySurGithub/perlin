@@ -17,6 +17,9 @@ namespace perlin::jshader {
     bool CompileTessellationToSpirv(const ProgramResult& program,
                                     std::array<std::vector<uint32_t>, 4>& spirv, std::string& log);
 
+    bool CompileGeometryToSpirv(const ProgramResult& program,
+                                 std::array<std::vector<uint32_t>, 3>& spirv, std::string& log);
+
     struct EngineEnvironment {
         std::string vendor, renderer;
 

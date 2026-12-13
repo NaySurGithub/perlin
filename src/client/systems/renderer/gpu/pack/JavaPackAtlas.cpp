@@ -295,6 +295,7 @@ namespace perlin::gpu {
         context.gridCols = gridCols;
         context.gridRows = gridRows;
         context.separateAo = config.separateAo;
+        context.oldLighting = config.oldLighting;
         context.noSkyLight = noSkyLight;
         static const bool dropIds = std::getenv("JSHADER_NOIDS") != nullptr;
         context.dropBlockIds = dropIds;

@@ -17,6 +17,9 @@ add_executable(java_program_cache_selftest "${PERLIN_ROOT}/tests/java_program_ca
     "${PERLIN_ROOT}/src/client/systems/renderer/gpu/JavaProgramCache.cpp")
 target_include_directories(java_program_cache_selftest PRIVATE "${PERLIN_ROOT}/src")
 add_test(NAME java_program_cache_selftest COMMAND java_program_cache_selftest)
+add_executable(java_geometry_selftest "${PERLIN_ROOT}/tests/java_geometry_selftest.cpp")
+target_link_libraries(java_geometry_selftest PRIVATE preflight_transform)
+add_test(NAME java_geometry_selftest COMMAND java_geometry_selftest)
 if(PERLIN_PREFLIGHT_TRANSFORM_ONLY)
     return()
 endif()
@@ -52,3 +55,8 @@ add_executable(java_tessellation_native_selftest "${PERLIN_ROOT}/tests/java_tess
 target_compile_definitions(java_tessellation_native_selftest PRIVATE PERLIN_TESS_TEST_NATIVE=1)
 target_link_libraries(java_tessellation_native_selftest PRIVATE preflight_native)
 add_test(NAME java_tessellation_native_selftest COMMAND java_tessellation_native_selftest)
+
+add_executable(java_geometry_native_selftest "${PERLIN_ROOT}/tests/java_geometry_selftest.cpp")
+target_compile_definitions(java_geometry_native_selftest PRIVATE PERLIN_TESS_TEST_NATIVE=1)
+target_link_libraries(java_geometry_native_selftest PRIVATE preflight_native)
+add_test(NAME java_geometry_native_selftest COMMAND java_geometry_native_selftest)

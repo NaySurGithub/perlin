@@ -219,8 +219,8 @@ vec3 vvHorizonColor(vec3 dir)
     vec2 flatDir = dir.xz / max(length(dir.xz), 0.0001);
     vec2 sunFlat = u_sunDir.xz / max(length(u_sunDir.xz), 0.0001);
     float sunward = clamp(dot(flatDir, sunFlat) * 0.5 + 0.5, 0.0, 1.0);
-    vec3 dayHorizon = vec3(0.79, 0.88, 0.99);
-    vec3 twHorizon = mix(vec3(0.58, 0.44, 0.66), mix(vec3(1.0, 0.62, 0.36), vec3(1.0, 0.48, 0.22), sunward), sunward * sunward);
+    vec3 dayHorizon = vec3(0.87, 0.92, 1.02);
+    vec3 twHorizon = mix(vec3(0.62, 0.49, 0.72), mix(vec3(1.0, 0.68, 0.40), vec3(1.0, 0.54, 0.26), sunward), sunward * sunward);
     vec3 nightHorizon = vec3(0.095, 0.120, 0.200) * S_NIGHT;
     vec3 c = mix(nightHorizon, dayHorizon, day);
     return mix(c, twHorizon, tw * mix(0.45, 1.0, day));
@@ -232,20 +232,22 @@ vec3 vvSkyGradient(vec3 dir)
     float day = vvDay();
     float tw = vvTwilight();
 
-    vec3 dayZenith = vec3(0.30, 0.50, 0.90);
-    vec3 twZenith = vec3(0.19, 0.25, 0.49);
+    vec3 dayZenith = vec3(0.35, 0.57, 0.97);
+    vec3 twZenith = vec3(0.24, 0.31, 0.56);
     vec3 nightZenith = vec3(0.018, 0.028, 0.072) * S_NIGHT;
     vec3 zenith = mix(nightZenith, dayZenith, day);
     zenith = mix(zenith, twZenith, tw * mix(0.4, 1.0, day));
 
     vec3 horizon = vvHorizonColor(dir);
-    float band = exp(-up * mix(3.2, 6.0, tw));
+    float band = exp(-up * mix(2.5, 4.6, tw));
     vec3 c = mix(zenith, horizon, band);
 
     float toSun = max(dot(dir, u_sunDir.xyz), 0.0);
     float spread = vvPow(toSun * toSun, up * 2.0 + 1.0);
     vec3 sunTint = vvSunColor();
-    c += sunTint * spread * (0.10 + 0.55 * tw) * smoothstep(-0.20, 0.0, u_sunDir.y) * u_time.y;
+    float lowAltitude = 1.0 - smoothstep(0.02, 0.42, max(u_sunDir.y, 0.0));
+    c += sunTint * spread * (0.14 + 0.62 * tw + 0.10 * (1.0 - up)) * smoothstep(-0.20, 0.02, u_sunDir.y) * u_time.y;
+    c += sunTint * vvPow(toSun, 18.0) * (0.04 + 0.16 * lowAltitude) * (1.0 - up) * u_time.y;
 
     float toMoon = max(-dot(dir, u_sunDir.xyz), 0.0);
     c += vec3(0.10, 0.13, 0.22) * vvPow(toMoon, 6.0) * (1.0 - day) * 0.35 * S_NIGHT;
@@ -309,8 +311,51 @@ vec3 vvSunGlow(vec3 dir)
 }
 
 
+#ifdef PERLIN_SOFTWARE_RT
+// Neutral environment for the voxel transport integrator. Values are linear
+// radiance, not the display-space colors used by Vibrant's artistic sky.
+vec3 rtEnvironmentRadiance(vec3 direction)
+{
+    float h = max(direction.y, 0.0);
+    vec3 daySky = mix(vec3(0.78, 0.85, 0.94), vec3(0.26, 0.43, 0.72), sqrt(h));
+    vec3 nightSky = mix(vec3(0.016, 0.023, 0.039), vec3(0.005, 0.010, 0.026), h) * S_NIGHT;
+    float twilight = vvTwilight();
+    vec3 sky = mix(nightSky, daySky, vvDay());
+    sky = mix(sky, vec3(0.65, 0.29, 0.16), twilight * (1.0 - h) * 0.65);
+    sky = mix(sky, vec3_splat(luma(sky) * 0.65), vvRain());
+    return sky * S_SKY_BRIGHTNESS;
+}
+
+vec3 rtDisplay(vec3 hdr)
+{
+    // Luminance-based shoulder preserves material hue. No Vibrant ACES
+    // channel curve, pink atmospheric wash, or saturation boost by default.
+    vec3 c = max(hdr, vec3_splat(0.0)) * exp2(S_EXPOSURE);
+    float y = luma(c);
+    float mode = floor(S_TONEMAP + 0.5);
+    float shoulder = mode < 0.5 ? 0.55 : (mode < 1.5 ? 0.85 : 0.35);
+    c *= 1.0 / (1.0 + shoulder * y);
+    c /= max(1.0, max(c.r, max(c.g, c.b)));
+    vec3 hi = 1.055 * vvPow(c, vec3_splat(1.0 / 2.4)) - 0.055;
+    vec3 lo = c * 12.92;
+    c = mix(lo, hi, step(vec3_splat(0.0031308), c));
+    c = saturateColor(c, S_SATURATION);
+    c *= vec3(1.0 + 0.06 * S_TEMPERATURE, 1.0, 1.0 - 0.08 * S_TEMPERATURE);
+    return clamp((c - 0.5) * S_CONTRAST + 0.5, 0.0, 1.0);
+}
+#endif
+
 vec3 vvSky(vec3 dir, bool bodies)
 {
+#ifdef PERLIN_SOFTWARE_RT
+    vec3 radiance = rtEnvironmentRadiance(dir);
+    if (bodies && u_skyParams.z > 0.5) {
+        float sun = max(dot(dir, u_sunDir.xyz), 0.0);
+        float disk = smoothstep(0.9995, 0.9999, sun);
+        radiance += vvMainLight() * (disk * 12.0 + vvPow(sun, 32.0) * 0.20) * vvDay() * u_time.y;
+    }
+    return rtDisplay(radiance);
+#else
     vec3 c = vvSkyGradient(dir);
     if (u_skyParams.z > 0.5)
         c += vvSunGlow(dir);
@@ -330,6 +375,7 @@ vec3 vvSky(vec3 dir, bool bodies)
         c = mix(c, moonCol, moonCover) + moonHalo;
     }
     return c;
+#endif
 }
 
 float cloudCell(vec2 cell)
@@ -349,13 +395,27 @@ void vvCloudColors(out vec3 body, out vec3 rim)
     float day = vvDay();
     float tw = vvTwilight();
     vec3 sun = vvSunColor();
-    body = mix(vec3(0.15, 0.17, 0.27), vec3(0.85, 0.89, 0.99), day);
-    rim = mix(vec3(0.26, 0.28, 0.40), vec3(1.0, 1.0, 1.0), day);
-    body = mix(body, vec3(0.62, 0.52, 0.66), tw * day);
-    rim = mix(rim, sun * vec3(1.0, 0.86, 0.80), tw * day);
+    body = mix(vec3(0.15, 0.17, 0.27), vec3(0.91, 0.93, 0.99), day);
+    rim = mix(vec3(0.26, 0.29, 0.41), vec3(1.08, 1.07, 1.03), day);
+    body = mix(body, vec3(0.75, 0.63, 0.77), tw * day * 0.8);
+    rim = mix(rim, sun * vec3(1.0, 0.92, 0.86), tw * day);
     float rain = vvRain();
     body = mix(body, vec3_splat(luma(body)) * 0.62, rain);
     rim = mix(rim, vec3_splat(luma(rim)) * 0.68, rain);
+}
+
+float cloudCoverage(vec2 coord)
+{
+    vec2 p = coord - 0.5;
+    vec2 i = floor(p);
+    vec2 f = smoothstep(0.0, 1.0, fract(p));
+    float a = cloudCell(i);
+    float b = cloudCell(i + vec2(1.0, 0.0));
+    float c = cloudCell(i + vec2(0.0, 1.0));
+    float d = cloudCell(i + vec2(1.0, 1.0));
+    float blend = mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+    float average = 0.25 * (a + b + c + d);
+    return smoothstep(0.10, 0.72, mix(blend, average, 0.45));
 }
 
 // Integrate the actual rectangular cells of the cloud texture. The previous
@@ -404,18 +464,20 @@ vec4 vvCloudMarch(vec3 origin, vec3 dir, float maxDistance, float steps)
     VV_LOOP for (int i = 0; i < 32; ++i) {
         float nextCrossing = min(crossing.x, crossing.y);
         float end = min(nextCrossing, stop);
-        if (end > t && cloudCell(cell) > 0.5) {
+        vec2 sampleCoord = entry + velocity * ((t + end) * 0.5);
+        float coverage = cloudCoverage(sampleCoord);
+        if (end > t && coverage > 0.001) {
             if (firstHit < 0.0) firstHit = t0 + t;
             float h = clamp((origin.y + dir.y * (t0 + (t + end) * 0.5) - base) / CLOUD_THICKNESS, 0.0, 1.0);
-            float sideLight = max(dot(face, L), 0.0);
+            float sideLight = max(dot(normalize(vec3(-dir.x * 0.22, 0.95, -dir.z * 0.22)), L), 0.0);
             // Sample the neighbouring cell toward the sun to distinguish
             // a lit outer wall from an interior cloud cell.
             vec2 toward = L.xz / max(max(abs(L.x), abs(L.z)), 0.001);
-            float exposed = 1.0 - cloudCell(cell + floor(toward + 0.5));
-            float illumination = (0.15 + 0.55 * h + 0.30 * sideLight) * (0.6 + 0.4 * exposed);
-            vec3 light = body * (0.56 + 0.36 * illumination) + rim * (0.26 * illumination + 0.23 * glow * exposed) * (1.0 - rain);
-            float alpha = 1.0 - exp(-extinction * (end - t));
-            scatter += trans * alpha * light;
+            float exposed = 1.0 - cloudCoverage(sampleCoord + toward * 0.65);
+            float illumination = (0.18 + 0.52 * h + 0.30 * sideLight) * mix(0.68, 1.0, exposed);
+            vec3 light = body * (0.62 + 0.32 * illumination) + rim * ((0.20 + 0.18 * coverage) * illumination + 0.32 * glow * exposed) * (1.0 - rain);
+            float alpha = 1.0 - exp(-extinction * (end - t) * (0.35 + 1.10 * coverage) * coverage);
+            scatter += trans * alpha * light * mix(0.84, 1.08, coverage);
             trans *= 1.0 - alpha;
         }
         if (end >= stop || trans < 0.025) break;
@@ -450,11 +512,7 @@ float vvCloudShadow(vec3 world)
     float mid = u_skyParams.x + CLOUD_THICKNESS * 0.5;
     float enabled = step(0.5, u_skyParams.z) * step(0.5, S_CLOUDS) * step(0.5, S_CLOUD_SHADOWS) * step(world.y, mid);
     vec3 p = world + L * ((mid - world.y) / max(L.y, 0.05));
-    vec2 cc = cloudCoord(p.xz) - 0.5;
-    vec2 i = floor(cc);
-    vec2 f = smoothstep(0.0, 1.0, cc - i);
-    float c = mix(mix(cloudCell(i), cloudCell(i + vec2(1.0, 0.0)), f.x),
-                  mix(cloudCell(i + vec2(0.0, 1.0)), cloudCell(i + vec2(1.0, 1.0)), f.x), f.y);
+    float c = cloudCoverage(cloudCoord(p.xz));
     return max(1.0 - 0.3 * c * smoothstep(0.05, 0.25, L.y) * enabled * S_CLOUD_SHADOW_STRENGTH, 0.2);
 }
 
@@ -466,10 +524,9 @@ vec3 vvHable(vec3 x)
 vec3 vvTonemap(vec3 hdr)
 {
 #ifdef PERLIN_SOFTWARE_RT
-    vec3 x = max(hdr, vec3_splat(0.0)) * 0.82 * exp2(S_EXPOSURE);
+    return rtDisplay(hdr);
 #else
     vec3 x = max(hdr, vec3_splat(0.0)) * 0.92 * exp2(S_EXPOSURE);
-#endif
     // The curve is a frame-uniform setting. Evaluate only the selected one;
     // a vector select would compute all three for every pixel.
     float mode = floor(S_TONEMAP + 0.5);
@@ -480,7 +537,11 @@ vec3 vvTonemap(vec3 hdr)
         float lx = luma(x);
         float acesLum = clamp((lx * (2.51 * lx + 0.03)) / (lx * (2.43 * lx + 0.59) + 0.14), 0.0, 1.0);
         vec3 acesHue = x * (acesLum / max(lx, 1.0e-5));
-        mapped = clamp(mix(acesHue, acesChannels, clamp((acesLum - 0.6) / 0.4, 0.0, 1.0)), 0.0, 1.0);
+        // Compress the entire RGB vector when highlights exceed gamut. Per-channel
+        // clipping/ACES creates neon yellow-green on highly saturated biome tints.
+        float peak = max(acesHue.r, max(acesHue.g, acesHue.b));
+        vec3 hueMapped = acesHue / max(1.0, peak);
+        mapped = mix(hueMapped, acesChannels, 0.22 * smoothstep(0.6, 1.0, acesLum));
     }
     else if (mode < 1.5)
     {
@@ -496,6 +557,7 @@ vec3 vvTonemap(vec3 hdr)
     display = (display - 0.5) * S_CONTRAST + 0.5;
     display *= vec3(1.0 + 0.06 * S_TEMPERATURE, 1.0, 1.0 - 0.08 * S_TEMPERATURE);
     return clamp(display, 0.0, 1.0);
+#endif
 }
 
 float vvUnderwater()
@@ -520,6 +582,9 @@ float vvCaustics(vec3 p, float t)
 
 vec3 vvHazeColor(vec3 dir)
 {
+#ifdef PERLIN_SOFTWARE_RT
+    return rtDisplay(rtEnvironmentRadiance(dir));
+#else
     float tw = vvTwilight();
     vec3 c = mix(vvHorizonColor(dir), mix(vec3(0.028, 0.040, 0.085) * S_NIGHT, vec3(0.30, 0.50, 0.90), vvDay()), 0.12);
     float t = max(dot(dir, u_sunDir.xyz), 0.0);
@@ -534,6 +599,7 @@ vec3 vvHazeColor(vec3 dir)
     float rain = vvRain();
     c = mix(c, vec3_splat(luma(c)) * vec3(0.86, 0.89, 0.93) * 0.78, rain);
     return min(c * S_SKY_BRIGHTNESS, vec3_splat(1.2));
+#endif
 }
 
 vec4 vvHaze(vec3 rel, float dist, bool needColorWithoutSky)

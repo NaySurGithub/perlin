@@ -1,9 +1,6 @@
 #pragma once
 #include "vv_common.slang"
 #include "vv_block_sampling.slang"
-#ifdef PERLIN_SOFTWARE_RT
-#include "software_ray.slang"
-#endif
 
 
 // Shared by the vv terrain vertex shaders and vv_terrain_depth so the depth
@@ -206,12 +203,22 @@ vec3 terrainDetailNormal(vec3 n, vec3 rel, vec2 uv, float layer)
     float hu = luma(perlinAtlasLod(vec3(min(center + vec2(texel, 0.0), hi), layer), 0.0).rgb);
     float hv = luma(perlinAtlasLod(vec3(min(center + vec2(0.0, texel), hi), layer), 0.0).rgb);
     float fade = 1.0 - smoothstep(texel * 0.35, texel * 0.65, footprint);
-    return normalize(n - (tangent * (hu - h) + bitangent * (hv - h)) * (0.42 * fade));
+    float detailStrength = vvFoliageKind(layer) > 0.5 ? 0.16 : 0.24;
+    if (abs(n.y) > 0.85) detailStrength *= 0.8;
+    return normalize(n - (tangent * (hu - h) + bitangent * (hv - h)) * (detailStrength * fade));
+}
+
+// Mesher encodes the exact legacy directional shade in the packed normal's
+// alpha. Color already includes vertex AO. Remove only directional shade;
+// never estimate it from a derivative normal or multiply AO a second time.
+vec3 unshadeTerrainTint(vec3 tint, float faceShade)
+{
+    return clamp(tint / (faceShade > 0.001 ? faceShade : 1.0), 0.0, 1.0);
 }
 
 vec3 surfaceAlbedo(vec3 textureColor, vec3 tint, vec3 n)
 {
-    return vvPow(clamp(textureColor * clamp(tint / max(vanillaShade(n), 0.01), 0.0, 1.5), 0.0, 1.0), vec3_splat(2.2));
+    return vvPow(clamp(textureColor * tint, 0.0, 1.0), vec3_splat(2.2));
 }
 
 vec3 localBlockLighting(vec3 n, vec3 rel, float blockLevel)
@@ -235,6 +242,7 @@ float rasterVisibility(vec3 rel, vec3 n, vec3 L, out vec3 glass)
 
 #include "vv_surface.slang"
 #ifdef PERLIN_SOFTWARE_RT
+#include "software_ray.slang"
 #include "rt_surface.slang"
 #endif
 

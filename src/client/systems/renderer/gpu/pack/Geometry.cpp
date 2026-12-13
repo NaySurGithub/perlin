@@ -343,7 +343,8 @@ namespace perlin::gpu {
                 c = {1.0f, 1.0f, 1.0f, 1.0f};
             for (int k = 0; k < 2; k++) {
                 const conduit::texture_handle t = b.tex[k];
-                if (!t)
+                // Image aliases have one physical texture, not two color attachments.
+                if (!t || (k == 1 && t == b.tex[0]))
                     continue;
 
                 const bool clear = PackNeedsClear(cfg.clear, gpu.StateOf(t) == conduit::state::undefined);
