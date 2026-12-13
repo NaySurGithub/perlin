@@ -124,7 +124,7 @@ Options > Shader Pack Settings follows the pack's own layout:
 
 - sub-screens, with a Back row;
 - `<profile>` rows, which cycle through the pack's profiles;
-- sliders for the options in `sliders=`;
+- sliders for the options in `sliders=`, including numerical limits declared with `.min` and `.max`;
 - value labels from `value.<option>.<value>`, plus `prefix.` / `suffix.`;
 - tooltips from `option.<name>.comment`.
 

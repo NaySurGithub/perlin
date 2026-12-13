@@ -4,7 +4,10 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdlib>
+#include <iomanip>
+#include <locale>
 #include <sstream>
 #include <string_view>
 #include <iterator>
@@ -426,17 +429,59 @@ namespace perlin::jshader {
         declaredValues.clear();
         std::string properties;
         if (pack->Read("shaders.properties", properties)) {
-            for (const auto& [key, value] : ParseProperties(properties, {}, false).entries) {
+            const auto settings = ParseProperties(properties, {}, false);
+            const auto optionName = [](std::string_view name) {
+                return !name.empty() && std::ranges::all_of(name, [](unsigned char c) {
+                    return std::isalnum(c) || c == '_';
+                });
+            };
+            for (const auto& [key, value] : settings.entries) {
                 if (!key.ends_with(".values"))
                     continue;
                 const std::string name = key.substr(0, key.size() - 7);
-                if (name.empty() || !std::ranges::all_of(name, [](unsigned char c) {
-                        return std::isalnum(c) || c == '_';
-                    }))
+                if (!optionName(name))
                     continue;
                 auto words = SplitWords(value);
                 if (!words.empty())
                     declaredValues[name] = std::move(words);
+            }
+            for (const std::string& name : SplitWords(settings.Get("sliders"))) {
+                if (declaredValues.contains(name) || !optionName(name))
+                    continue;
+                const std::string defaultText = settings.Get(name);
+                const std::string minText = settings.Get(name + ".min");
+                const std::string maxText = settings.Get(name + ".max");
+                const std::string literals = defaultText + minText + maxText;
+                if (literals.find_first_not_of("0123456789.+-eE") != std::string::npos)
+                    continue;
+                const auto initial = str::ParseDouble(defaultText);
+                const auto lower = str::ParseDouble(minText);
+                const auto upper = str::ParseDouble(maxText);
+                if (!initial || !lower || !upper || !std::isfinite(*initial) || !std::isfinite(*lower) ||
+                    !std::isfinite(*upper) || *lower >= *upper || *initial < *lower || *initial > *upper)
+                    continue;
+                const bool integer = literals.find_first_of(".eE") == std::string::npos;
+                std::map<double, std::string> ticks{{*initial, defaultText}};
+                constexpr int kIntervals = 20;
+                for (int i = 0; i <= kIntervals; ++i) {
+                    const double number = std::lerp(*lower, *upper, static_cast<double>(i) / kIntervals);
+                    std::ostringstream value;
+                    value.imbue(std::locale::classic());
+                    const double tick = integer ? std::round(number) : number;
+                    if (integer) {
+                        value << std::fixed << std::setprecision(0) << tick;
+                    } else {
+                        value << std::setprecision(7) << tick;
+                    }
+                    std::string literal = value.str();
+                    if (!integer && literal.find_first_of(".eE") == std::string::npos)
+                        literal += ".0";
+                    ticks.try_emplace(tick, std::move(literal));
+                }
+                auto& values = declaredValues[name];
+                for (const auto& [number, literal] : ticks)
+                    if (std::ranges::find(values, literal) == values.end())
+                        values.push_back(literal);
             }
         }
         MacroMap guardedDefines;

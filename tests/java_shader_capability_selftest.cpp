@@ -33,14 +33,16 @@ int main() {
     auto pack = std::make_shared<MemoryPack>();
     pack->files = {{"shaders.properties", "iris.features.required=COMPUTE_SHADERS\n"
         "iris.features.optional=CUSTOM_IMAGES\n"
-        "RT_STEPS.values=8 16 32\ncolortex4Format=RGBA16F\nclear.colortex4=false\n"},
+        "RT_STEPS.values=8 16 32\ncolortex4Format=RGBA16F\nclear.colortex4=false\n"
+        "sliders=RT_STEPS EXPOSURE\nEXPOSURE=1.0\nEXPOSURE.min=0.2\nEXPOSURE.max=3.0\n"},
         {"setup_b.csh", "#version 430\n#ifndef RT_STEPS\n#define RT_STEPS 16\n#endif\nvoid main() {}\n"},
         {"composite2_a.csh", "#version 430\nvoid main() {}\n"},
         {"world0/composite2_a.csh", "#version 430\n// dimension\nvoid main() {}\n"},
         {"gbuffers_terrain.tcs", "#version 430\nvoid main() {}\n"},
         {"gbuffers_terrain.tes", "#version 430\nvoid main() {}\n"},
         {"gbuffers_water.tcs", "#include \"missing.glsl\"\n"},
-        {"final.fsh", "#version 330\nconst bool colortex2MipmapEnabled = false;\nvoid main() {}\n"},
+        {"final.fsh", "#version 330\n#define EXPOSURE 1.0\n"
+         "const bool colortex2MipmapEnabled = false;\nvoid main() {}\n"},
         {"deferred.fsh", "#version 330\nconst bool colortex2MipmapEnabled = true;\nconst bool gaux1MipmapEnabled = true;\nvoid main() {}\n"}};
     const MacroMap caps{{"IRIS_FEATURE_COMPUTE_SHADERS", ""}, {"IRIS_FEATURE_CUSTOM_IMAGES", ""},
                         {"IRIS_FEATURE_ENTITY_TRANSLUCENT", ""}};
@@ -82,6 +84,17 @@ int main() {
     instance.Reload({{"RT_STEPS", "not-a-choice"}});
     CHECK(instance.Macros().at("RT_STEPS") == "16");
     CHECK(instance.Program("setup")->compute[0].text.contains("#define RT_STEPS 16"));
+    CHECK(std::ranges::any_of(instance.Options(), [](const ShaderOption& opt) {
+        return opt.name == "EXPOSURE" && opt.values.size() > 2 && opt.values.front() == "0.2" &&
+               opt.values.back() == "3.0" &&
+               std::ranges::find(opt.values, "1.0") != opt.values.end();
+    }));
+    instance.Reload({{"EXPOSURE", "0.62"}});
+    CHECK(instance.Macros().at("EXPOSURE") == "0.62");
+    CHECK(instance.Program("final")->fragment.text.contains("#define EXPOSURE 0.62"));
+    instance.Reload({{"EXPOSURE", "-1.0"}});
+    CHECK(instance.Macros().at("EXPOSURE") == "1.0");
+    CHECK(instance.Program("final")->fragment.text.contains("#define EXPOSURE 1.0"));
     pack->files["shaders.properties"] += "iris.features.required=COMPUTE_SHADERS TESSELLATION_SHADERS\n";
     instance.Reload({});
     CHECK(instance.MissingFeatures() == std::vector<std::string>{"TESSELLATION_SHADERS"});
