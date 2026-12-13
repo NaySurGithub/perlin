@@ -72,6 +72,18 @@ void main(){ for(int j=0;j<2;j++){for(int i=0;i<3;i++){
 #if PERLIN_TESS_TEST_NATIVE
     auto native = BuildRhiProgram(p, RhiShaderKind::SpirV, {});
     if (!native.ok || native.geometry.empty()) { std::fprintf(stderr, "%s\n", native.error.c_str()); return 1; }
+    const auto hlsl = BuildRhiProgram(p, RhiShaderKind::Hlsl, {});
+    if (!hlsl.ok || hlsl.geometry.empty() || hlsl.vertex.empty() || hlsl.fragment.empty()) {
+        std::fprintf(stderr, "HLSL geometry: %s\n", hlsl.error.c_str());
+        return 1;
+    }
+#ifdef _WIN32
+    const auto dxbc = BuildRhiProgram(p, RhiShaderKind::Dxbc, SystemDxbcCompiler());
+    if (!dxbc.ok || dxbc.geometry.empty()) {
+        std::fprintf(stderr, "DXBC geometry: %s\n", dxbc.error.c_str());
+        return 1;
+    }
+#endif
     std::array<std::vector<uint32_t>, 3> linked;
     std::vector<uint32_t> standalone;
     std::string log;

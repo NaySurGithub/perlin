@@ -1,4 +1,5 @@
 #include "client/systems/entity/BlockEntityView.hpp"
+#include "client/systems/entity/SignPlacement.hpp"
 
 #include "world/level/block/BlockPalette.hpp"
 
@@ -337,11 +338,11 @@ namespace perlin::entity {
                     const bool attached = palette.StateInt(s.id, "attached_bit", 0) != 0;
                     const int k = attached ? palette.StateInt(s.id, "ground_sign_direction", 0) % 16
                                            : FacingToGround(facing);
-                    d.yaw = static_cast<float>(k) * 22.5f;
+                    d.yaw = SignModelYaw(k);
                 } else
                     d.yaw = FacingYaw(facing);
             } else {
-                d.yaw = static_cast<float>(palette.StateInt(s.id, "ground_sign_direction", 0) % 16) * 22.5f;
+                d.yaw = SignModelYaw(palette.StateInt(s.id, "ground_sign_direction", 0));
             }
             out.push_back(std::move(d));
         }

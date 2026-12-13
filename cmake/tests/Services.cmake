@@ -149,3 +149,9 @@ add_test(NAME renderer_startup_options_selftest COMMAND "${Python3_EXECUTABLE}" 
 perlin_selftest(post_effects_selftest
     tests/post_effects_selftest.cpp
     src/client/systems/renderer/gpu/PostEffects.cpp)
+
+add_executable(pack_mip_validity_selftest tests/pack_mip_validity_selftest.cpp)
+target_include_directories(pack_mip_validity_selftest PRIVATE src)
+target_link_libraries(pack_mip_validity_selftest PRIVATE conduit::conduit)
+target_compile_features(pack_mip_validity_selftest PRIVATE cxx_std_23)
+add_test(NAME pack_mip_validity_selftest COMMAND pack_mip_validity_selftest)

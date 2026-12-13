@@ -166,15 +166,15 @@ namespace perlin::gpu {
         sd.name = progName.c_str();
         if (format == conduit::shader_format::msl)
             sd.entry = "main0";
-        std::vector<uint8_t> vsCode = rp.vertex, fsCode = rp.fragment;
+        std::vector<uint8_t> vsCode = rp.vertex, fsCode = rp.fragment, gsCode = rp.geometry;
 
         static const char* viaHlsl = std::getenv("JSHADER_VIA_HLSL");
         const bool d3d11Samplers =
             gpu.Api() == conduit::api::d3d11 || (viaHlsl && std::string(viaHlsl) == "11");
         if (format == conduit::shader_format::hlsl && d3d11Samplers) {
             const std::vector<SamplerBind> binds = ResolveAll(progName, rp.samplers);
-            for (std::vector<uint8_t>* code : {&vsCode, &fsCode}) {
-                const std::string merged = MergeHlslSamplers(std::string(code->begin(), code->end()), binds);
+            for (std::vector<uint8_t>* code : {&vsCode, &fsCode, &gsCode}) {
+                const std::string merged = MergeHlslSamplers(std::string(code->begin(), code->end()), binds, p->source.get());
                 code->assign(merged.begin(), merged.end());
             }
         }
@@ -195,7 +195,7 @@ namespace perlin::gpu {
         }
         if (c.transform.geometryEnabled) {
             sd.stage = conduit::shader_stage::geometry;
-            sd.code = rp.geometry;
+            sd.code = gsCode;
             p->gs = gpu.Dev().create_shader(sd);
         }
         p->valid = p->vs && p->fs && (!p->patchControlPoints || (p->tc && p->te)) &&
@@ -294,11 +294,13 @@ namespace perlin::gpu {
             }
         }
         const bool geometry = source && (!source->geometry.text.empty() || !source->geometry.ok);
-        if (geometry && (gpu.Api() != conduit::api::vulkan || !gpu.Caps().features.geometry_shaders ||
+        if (geometry && ((gpu.Api() != conduit::api::vulkan && gpu.Api() != conduit::api::d3d12 &&
+                          gpu.Api() != conduit::api::d3d11) ||
+                         !gpu.Caps().features.geometry_shaders ||
                          IsFullscreenPass(progName) || std::getenv("JSHADER_FORCE_HLSL") ||
                          std::getenv("JSHADER_VIA_HLSL"))) {
             tessellationFailed = true; // required graphics stage unavailable
-            lastError = progName + ": requires native Vulkan geometry shaders";
+            lastError = progName + ": requires native geometry shaders (Vulkan, D3D12 or D3D11)";
             Log("jshader", "{}", lastError);
             programs[key] = std::make_unique<Program>();
             return nullptr;
@@ -384,7 +386,8 @@ namespace perlin::gpu {
             const jshader::DxbcCompiler dxbc = jshader::SystemDxbcCompiler();
             const std::filesystem::path cacheFile =
                 program_cache::PathFor(vertex, fragment, opts, static_cast<int>(kindUsed),
-                                       tessellated ? &control : nullptr, tessellated ? &evaluation : nullptr);
+                                       tessellated ? &control : nullptr, tessellated ? &evaluation : nullptr,
+                                       geometry ? &geometrySource : nullptr);
 
             std::map<std::string, std::string> viaKeys;
             static const char* viaHlslEnv = std::getenv("JSHADER_VIA_HLSL");
@@ -413,15 +416,18 @@ namespace perlin::gpu {
                 const std::vector<SamplerBind> binds = ResolveAll(progName, names);
                 for (const SamplerBind& b : binds)
                     viaKeys[(b.shadow ? "S:" : "P:") + b.name] =
-                        b.kind == Kind::Atlas ? std::string("atlas") : std::to_string(ChooseSampler(b));
+                        b.kind == Kind::Atlas ? std::string("atlas") : std::to_string(ChooseSampler(b, source.get()));
             }
             auto fut = pool.Submit([vertex = std::move(vertex), fragment = std::move(fragment),
                                     control = std::move(control), evaluation = std::move(evaluation), tessellated,
                                     geometrySource = std::move(geometrySource), geometry, opts,
                                     kind = kindUsed, dxbc, cacheFile, via, viaKeys]() {
                 auto c = std::make_shared<Converted>();
-                const bool canCache = !geometry && vertex.ok && fragment.ok && (!tessellated || (control.ok && evaluation.ok));
-                if (auto cached = (via || !canCache) ? std::nullopt : program_cache::Load(cacheFile)) {
+                const bool canCache = vertex.ok && fragment.ok && (!geometry || geometrySource.ok) &&
+                                      (!tessellated || (control.ok && evaluation.ok));
+                if (auto cached = (via || !canCache) ? std::nullopt : program_cache::Load(cacheFile);
+                    cached && (cached->patchControlPoints != 0) == tessellated &&
+                    (!cached->geometry.empty()) == geometry) {
                     c->transform.uniforms = std::move(cached->uniforms);
                     c->transform.fragment.drawBuffers = std::move(cached->drawBuffers);
                     c->transform.fragment.silentOutputs = std::move(cached->silentOutputs);
@@ -433,6 +439,8 @@ namespace perlin::gpu {
                     c->transform.patchControlPoints = cached->patchControlPoints;
                     c->program.tessControl = std::move(cached->tessControl);
                     c->program.tessEvaluation = std::move(cached->tessEvaluation);
+                    c->transform.geometryEnabled = geometry;
+                    c->program.geometry = std::move(cached->geometry);
                     c->program.samplers = std::move(cached->samplers);
                     c->program.images = std::move(cached->images);
                     c->transform.fragment.samplers = std::move(cached->imageDecls);
@@ -502,6 +510,7 @@ namespace perlin::gpu {
                     save.patchControlPoints = c->transform.patchControlPoints;
                     save.tessControl = c->program.tessControl;
                     save.tessEvaluation = c->program.tessEvaluation;
+                    save.geometry = c->program.geometry;
                     program_cache::Store(cacheFile, save);
                 }
                 return c;
@@ -511,6 +520,7 @@ namespace perlin::gpu {
         if (it->second.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
             return nullptr;
         std::shared_ptr<Converted> c = it->second.get();
+        pending.erase(it);
         if (!c->ok) {
             Log("jshader", "program {} failed: {}", progName, c->error.substr(0, 1500));
             if (const char* dump = std::getenv("JSHADER_DUMP"))

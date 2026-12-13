@@ -104,6 +104,31 @@ int main() {
     pc::Store(file, tess);
     Check(!pc::Load(file), "incomplete tessellation cache entry is rejected");
 
+    Program geom = Sample();
+    geom.geometry = {31, 32, 33, 34};
+    pc::Store(file, geom);
+    const auto loadedGeom = pc::Load(file);
+    Check(loadedGeom && loadedGeom->geometry == geom.geometry, "geometry payload survives");
+    const auto geomBytes = ReadAll(file);
+    for (size_t keep = 0; keep < geomBytes.size(); ++keep) {
+        WriteAll(dir / "cut.prog", geomBytes.substr(0, keep));
+        Check(!pc::Load(dir / "cut.prog"), "truncated geometry payload rejected");
+    }
+    WriteAll(dir / "trailing.prog", geomBytes + "extra");
+    Check(!pc::Load(dir / "trailing.prog"), "trailing cache bytes rejected");
+    geom.patchControlPoints = 3;
+    geom.tessControl = {1};
+    geom.tessEvaluation = {2};
+    pc::Store(file, geom);
+    Check(!pc::Load(file), "mixed geometry and tessellation cache rejected");
+    perlin::jshader::ExpandedSource vs, fs, gs;
+    vs.text = "vertex"; fs.text = "fragment"; gs.text = "geometry";
+    perlin::jshader::TransformOptions opts;
+    const auto plain = pc::PathFor(vs, fs, opts, 0);
+    const auto path = pc::PathFor(vs, fs, opts, 0, nullptr, nullptr, &gs);
+    gs.text += " changed";
+    Check(!plain.empty() && path != plain && path != pc::PathFor(vs, fs, opts, 0, nullptr, nullptr, &gs),
+          "geometry stages participate in cache key");
     std::filesystem::remove_all(dir);
     if (failures)
         return 1;

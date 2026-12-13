@@ -148,10 +148,15 @@ namespace perlin::gpu {
         return g;
     }
 
-    int JavaPack::ChooseSampler(const SamplerBind& s) const {
+    int JavaPack::ChooseSampler(const SamplerBind& s, const jshader::ProgramSource* source) const {
         switch (s.kind) {
-        case Kind::Color:
-            return config.color[static_cast<size_t>(s.index)].linear ? SLinearClamp : SPointClamp;
+        case Kind::Color: {
+            const size_t i = static_cast<size_t>(s.index);
+            const auto& cfg = config.color[i];
+            if (cfg.mipmap && (!source || !source->colorMips[i]))
+                return cfg.linear ? SLinearBaseClamp : SPointBaseClamp;
+            return cfg.linear ? SLinearClamp : SPointClamp;
+        }
         case Kind::Depth:
             return SPointClamp;
         case Kind::ShadowDepth: {
@@ -179,11 +184,12 @@ namespace perlin::gpu {
     }
 
     std::string JavaPack::MergeHlslSamplers(const std::string& src,
-                                            const std::vector<SamplerBind>& binds) const {
+                                            const std::vector<SamplerBind>& binds,
+                                            const jshader::ProgramSource* source) const {
         return jshader::MergeHlslSamplers(src, [&](const std::string& texture, bool) -> std::string {
             for (const SamplerBind& b : binds)
                 if (b.name == texture)
-                    return b.kind == Kind::Atlas ? std::string("atlas") : std::to_string(ChooseSampler(b));
+                    return b.kind == Kind::Atlas ? std::string("atlas") : std::to_string(ChooseSampler(b, source));
             return {};
         });
     }
@@ -199,14 +205,11 @@ namespace perlin::gpu {
         };
         for (const SamplerBind& s : p.samplers) {
             conduit::texture_handle t = white;
-            int smp = ChooseSampler(s);
+            int smp = ChooseSampler(s, p.source.get());
             switch (s.kind) {
             case Kind::Color: {
                 const Buffer& b = bufs[static_cast<size_t>(s.index)];
                 t = b.used ? b.tex[b.cur] : blackTex;
-                if (config.color[static_cast<size_t>(s.index)].mipmap &&
-                    (!p.source || !p.source->colorMips[static_cast<size_t>(s.index)]))
-                    smp = smp == SPointClamp ? SPointBaseClamp : SLinearBaseClamp;
                 break;
             }
             case Kind::Depth:
@@ -332,7 +335,8 @@ namespace perlin::gpu {
             if (!img.tex) {
                 Log("jshader", "image {} ({}x{}x{}) could not be created", info.name.c_str(), img.w, img.h,
                     img.d);
-                continue;
+                lastError = "could not allocate shader image " + info.name;
+                return false;
             }
             gpu.SetState(img.tex, conduit::state::undefined);
             owned.push_back(img.tex);
@@ -361,6 +365,10 @@ namespace perlin::gpu {
                     : std::max<uint64_t>(16, b.size);
             bd.name = "pack ssbo";
             ssbo[static_cast<size_t>(b.index)] = dev.create_buffer(bd);
+            if (!ssbo[static_cast<size_t>(b.index)]) {
+                lastError = "could not allocate shader buffer " + std::to_string(b.index);
+                return false;
+            }
             zero = std::max(zero, bd.size);
         }
         bd.size = 256;
@@ -420,6 +428,7 @@ namespace perlin::gpu {
         for (Image& img : images) {
             if (img.colorBuffer >= 0 || !img.tex || !(all || storageFresh || img.info.clear))
                 continue;
+            mipValidity.written(img.tex);
             gpu.Transition(list, img.tex, conduit::state::copy_dst);
             conduit::buffer_texture_copy c;
             c.buffer_row_pitch = static_cast<uint32_t>(
@@ -469,9 +478,13 @@ namespace perlin::gpu {
     }
 
     void JavaPack::StorageBarrier(conduit::command_list& list, const Program& p) {
-        for (int slot : p.imageSlots)
-            if (images[static_cast<size_t>(slot)].tex)
-                list.uav_barrier(images[static_cast<size_t>(slot)].tex);
+        for (int slot : p.imageSlots) {
+            const auto tex = images[static_cast<size_t>(slot)].tex;
+            if (tex) {
+                mipValidity.written(tex);
+                list.uav_barrier(tex);
+            }
+        }
         if (!config.bufferObjects.empty())
             for (conduit::buffer_handle b : ssbo)
                 if (b)
@@ -560,6 +573,7 @@ namespace perlin::gpu {
                                                const Converted& c) {
         auto p = std::make_unique<Program>();
         p->compute = true;
+        p->source = instance->Program(progName);
         p->dispatch = c.computeTransform;
         const jshader::RhiCompute& rc = c.computeProgram;
         conduit::shader_desc sd;
@@ -575,7 +589,7 @@ namespace perlin::gpu {
         std::vector<uint8_t> csCode = rc.code;
         if (sd.format == conduit::shader_format::hlsl && gpu.Api() == conduit::api::d3d11) {
             const std::string merged = MergeHlslSamplers(std::string(rc.code.begin(), rc.code.end()),
-                                                         ResolveAll(progName, rc.samplers));
+                                                         ResolveAll(progName, rc.samplers), p->source.get());
             csCode.assign(merged.begin(), merged.end());
         }
         sd.code = csCode;
@@ -606,16 +620,20 @@ namespace perlin::gpu {
         const std::shared_ptr<jshader::ProgramSource> source = instance->Program(progName);
         if (!source)
             return true;
-        if (!PreparePassMips(list, source.get())) return false;
         for (size_t i = 0; i < source->compute.size(); i++) {
             Program* p = GetCompute(progName, i);
-            if (!p) return false;
+            if (!p) {
+                if (lastError.empty() && programs.contains("cs:" + progName + ":" + std::to_string(i)))
+                    lastError = progName + ": required compute pass unavailable";
+                return false;
+            }
             const auto status = gpu.Dev().get_pipeline_status(p->computePipeline);
             if (status != conduit::pipeline_status::ready) {
                 if (status != conduit::pipeline_status::pending)
                     lastError = progName + ": native compute pipeline failed";
                 return false;
             }
+            if (!PreparePassMips(list, source.get())) return false;
             const conduit::bind_group_handle textures = Textures(list, *p, {});
             if (!textures) { lastError = progName + ": compute texture bindings failed"; return false; }
             list.set_pipeline(p->computePipeline);

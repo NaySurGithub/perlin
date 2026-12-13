@@ -1,4 +1,5 @@
 #pragma once
+#include "client/systems/renderer/gpu/PackMipPolicy.hpp"
 #include "client/systems/renderer/gpu/PackFrameWork.hpp"
 #include <chrono>
 #include "client/systems/javashaders/BlockStates.hpp"
@@ -407,8 +408,9 @@ namespace perlin::gpu {
         SamplerBind ResolveSampler(const jshader::RhiSampler& s);
         std::vector<SamplerBind> ResolveAll(const std::string& progName,
                                             const std::vector<jshader::RhiSampler>& samplerList);
-        int ChooseSampler(const SamplerBind& s) const;
-        std::string MergeHlslSamplers(const std::string& src, const std::vector<SamplerBind>& binds) const;
+        int ChooseSampler(const SamplerBind& s, const jshader::ProgramSource* source = nullptr) const;
+        std::string MergeHlslSamplers(const std::string& src, const std::vector<SamplerBind>& binds,
+                                      const jshader::ProgramSource* source) const;
         conduit::pipeline_handle PipelineFor(Program& p, const PipeState& state);
         void FillUniforms(Program& p, const jshader::PackDrawState& draw, bool perDrawOnly);
         bool BindUniforms(conduit::command_list& list, Program& p, const jshader::PackDrawState& draw);
@@ -583,6 +585,7 @@ namespace perlin::gpu {
         bool noSkyLight = false;
         bool overrideRepeat = false;
         bool resolvingFullscreen = false;
+        PackMipValidity mipValidity;
         uint32_t statPasses = 0, statCopies = 0;
         static constexpr uint32_t kTimerMarks = 96;
         struct GpuTiming {

@@ -173,7 +173,7 @@ int main(int argc, char** argv) {
     if (argc < 2) {
         std::fprintf(
             stderr,
-            "usage: jshader_check <pack> [-d dims] [-b spirv,hlsl,msl] [-o NAME=VALUE] [-v] [-p program]\n");
+            "usage: jshader_check <pack> [-d dims] [-b spirv,hlsl,msl,dxbc] [-o NAME=VALUE] [-v] [-p program]\n");
         return 2;
     }
     std::vector<std::string> dims = {"world0", "world-1", "world1"};
@@ -207,7 +207,7 @@ int main(int argc, char** argv) {
         }
     }
     for (const std::string& backend : backends) {
-        if (backend != "spirv" && backend != "hlsl" && backend != "msl") {
+        if (backend != "spirv" && backend != "hlsl" && backend != "msl" && backend != "dxbc") {
             std::fprintf(stderr, "unknown backend: %s\n", backend.c_str());
             return 2;
         }
@@ -412,9 +412,10 @@ int main(int argc, char** argv) {
                     bool pass = true;
                     for (const std::string& b : backends) {
                         const RhiShaderKind kind = b == "msl"    ? RhiShaderKind::Msl
+                                                   : b == "dxbc" ? RhiShaderKind::Dxbc
                                                    : b == "hlsl" ? RhiShaderKind::Hlsl
                                                                  : RhiShaderKind::SpirV;
-                        const RhiCompute rc = BuildRhiCompute(cr, kind, {});
+                        const RhiCompute rc = BuildRhiCompute(cr, kind, SystemDxbcCompiler());
                         if (!rc.ok) {
                             pass = false;
                             reasons["compute-" + b]++;
@@ -493,9 +494,10 @@ int main(int argc, char** argv) {
                     bool pass = true;
                     for (const std::string& b : backends) {
                         const RhiShaderKind kind = b == "msl"    ? RhiShaderKind::Msl
+                                                   : b == "dxbc" ? RhiShaderKind::Dxbc
                                                    : b == "hlsl" ? RhiShaderKind::Hlsl
                                                                  : RhiShaderKind::SpirV;
-                        const RhiProgram rp = BuildRhiProgram(result, kind, {});
+                        const RhiProgram rp = BuildRhiProgram(result, kind, SystemDxbcCompiler());
                         if (!rp.ok) {
                             pass = false;
                             reasons[b]++;

@@ -590,6 +590,9 @@ namespace perlin::gpu {
     }
 
     void JavaPack::DestroyTargets() {
+        mipValidity.clear();
+        setupDone = false;
+        resetPackHistory = true;
         conduit::device& dev = gpu.Dev();
         for (auto& kv : groups)
             dev.destroy(kv.second);

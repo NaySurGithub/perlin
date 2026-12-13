@@ -183,3 +183,5 @@ add_test(NAME ui_deferred_text COMMAND screen_dump regression.deferred_screen 32
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/ui_deferred")
 set_tests_properties(ui_deferred_text PROPERTIES ENVIRONMENT "SCREEN_TREE=1"
     PASS_REGULAR_EXPRESSION "text=deferred-label-correct")
+
+perlin_selftest(sign_placement_selftest tests/sign_placement_selftest.cpp)

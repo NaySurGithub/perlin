@@ -266,6 +266,7 @@ namespace perlin::gpu {
         }
         Feedback& f = feedback[slot];
         if (f.serial != passSerial) {
+            mipValidity.written(f.tex);
             gpu.Transition(list, src, conduit::state::copy_src);
             gpu.Transition(list, f.tex, conduit::state::copy_dst);
             conduit::texture_copy c;
@@ -294,6 +295,7 @@ namespace perlin::gpu {
         std::array<Gpu::TextureTransition, conduit::max_color_targets + 1> transitions{};
         size_t transitionCount = 0;
         for (size_t i = 0; i < colors.size(); i++) {
+            mipValidity.written(colors[i]);
             transitions[transitionCount++] = {colors[i], conduit::state::color_target};
             rd.colors[i].texture = colors[i];
             const bool clear = clears && i < clears->size() && (*clears)[i][0] > -1e20f;
@@ -305,6 +307,7 @@ namespace perlin::gpu {
                 rd.colors[i].clear = (*clears)[i];
         }
         if (depthTex) {
+            mipValidity.written(depthTex);
             transitions[transitionCount++] = {depthTex, conduit::state::depth_write};
             rd.depth.texture = depthTex;
             rd.depth.load = clearDepth ? conduit::load_op::clear : conduit::load_op::load;
@@ -364,11 +367,9 @@ namespace perlin::gpu {
             const uint32_t w = targets.front().w, h = targets.front().h;
             tex.clear();
             clears.clear();
-            const uint32_t batchLimit =
-                gpu.Api() == conduit::api::webgpu
-                    ? std::max(1u, std::min(gpu.Caps().limits.max_color_targets,
-                                            gpu.Caps().limits.max_color_attachment_bytes_per_sample / 16u))
-                    : conduit::max_color_targets;
+            uint32_t batchLimit = std::clamp(gpu.Caps().limits.max_color_targets, 1u, conduit::max_color_targets);
+            if (gpu.Api() == conduit::api::webgpu)
+                batchLimit = std::max(1u, std::min(batchLimit, gpu.Caps().limits.max_color_attachment_bytes_per_sample / 16u));
             for (auto it = targets.begin(); it != targets.end() && tex.size() < batchLimit;) {
                 if (it->w == w && it->h == h) {
                     tex.push_back(it->tex);

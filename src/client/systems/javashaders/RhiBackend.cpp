@@ -29,7 +29,7 @@
 #endif
 
 namespace perlin::jshader {
-    void MatchStageInterface(std::string& vs, std::string& ps);
+    void MatchStageInterface(std::string& vs, std::string& ps, bool pad = true);
     namespace {
         constexpr uint32_t kMslImageBase = 96, kMslStorageBufferBase = 10;
 
@@ -168,8 +168,9 @@ namespace perlin::jshader {
             result.error = "program did not transform";
             return result;
         }
-        if (program.geometryEnabled && kind != RhiShaderKind::SpirV) {
-            result.error = "Java geometry currently requires a native SPIR-V graphics pipeline";
+        if (program.geometryEnabled && kind != RhiShaderKind::SpirV && kind != RhiShaderKind::Dxbc &&
+            kind != RhiShaderKind::Hlsl) {
+            result.error = "Java geometry requires native SPIR-V or HLSL geometry support";
             return result;
         }
         if (program.tessellated && kind != RhiShaderKind::SpirV) {
@@ -226,9 +227,41 @@ namespace perlin::jshader {
                 return result;
             }
             std::vector<uint8_t>* output[] = {&result.vertex, &result.geometry, &result.fragment};
+            const Stage types[] = {Stage::Vertex, Stage::Geometry, Stage::Fragment};
+            std::string hlsl[3];
             for (size_t i = 0; i < spirv.size(); ++i) {
                 if (!SamplerNames(spirv[i], declaredNames, usedNames)) namesKnown = false;
-                *output[i] = Bytes(spirv[i]);
+                if (kind == RhiShaderKind::SpirV) {
+                    *output[i] = Bytes(spirv[i]);
+                    continue;
+                }
+                if (!CrossHlsl(spirv[i], types[i], hlsl[i], log)) {
+                    result.error = "geometry pipeline stage " + std::to_string(i) + " HLSL conversion: " + log;
+                    return result;
+                }
+                for (size_t at = hlsl[i].find("[unroll]"); at != std::string::npos; at = hlsl[i].find("[unroll]", at))
+                    hlsl[i].erase(at, 8);
+                for (size_t at = hlsl[i].find(".SampleCmp("); at != std::string::npos; at = hlsl[i].find(".SampleCmp(", at))
+                    hlsl[i].replace(at, 11, ".SampleCmpLevelZero(");
+            }
+            if (kind == RhiShaderKind::Dxbc || kind == RhiShaderKind::Hlsl) {
+                // Link semantic ordering to each immediate producer, not vertex -> fragment.
+                MatchStageInterface(hlsl[0], hlsl[1]);
+                // Do not pad missing geometry outputs by inserting a return assignment:
+                // geometry emits vertices into a stream, not a returned struct.
+                MatchStageInterface(hlsl[1], hlsl[2], false);
+                for (size_t i = 0; i < spirv.size(); ++i) {
+                    if (kind == RhiShaderKind::Hlsl) {
+                        output[i]->assign(hlsl[i].begin(), hlsl[i].end());
+                        continue;
+                    }
+                    if (!dxbc(hlsl[i], types[i], *output[i], log)) {
+                        result.error = "geometry pipeline stage " + std::to_string(i) + " DXBC compilation: " + log;
+                        return result;
+                    }
+                }
+                result.vertexSource = std::move(hlsl[0]);
+                result.fragmentSource = std::move(hlsl[2]);
             }
         } else {
             for (int i = 0; i < 2; i++) {
@@ -304,7 +337,7 @@ namespace perlin::jshader {
                                                      return !NamedIn(usedNames, r.name);
                                                  }),
                                   result.samplers.end());
-        if (kind == RhiShaderKind::Hlsl || kind == RhiShaderKind::Dxbc) {
+        if (!program.geometryEnabled && (kind == RhiShaderKind::Hlsl || kind == RhiShaderKind::Dxbc)) {
             MatchStageInterface(result.vertexSource, result.fragmentSource);
             for (int i = 0; i < 2; i++) {
                 const bool fragment = i == 1;
@@ -383,7 +416,7 @@ namespace perlin::jshader {
         return result;
     }
 
-    void MatchStageInterface(std::string& vs, std::string& ps) {
+    void MatchStageInterface(std::string& vs, std::string& ps, bool pad) {
         auto body = [](const std::string& src, const char* structName, size_t& b, size_t& e) {
             b = src.find(std::string("struct ") + structName);
             if (b == std::string::npos)
@@ -416,7 +449,7 @@ namespace perlin::jshader {
             add += "    " + decl + " : " + sem + ";\n";
             init += "    stage_output." + decl.substr(sp + 1) + " = (" + decl.substr(0, sp) + ")0;\n";
         }
-        if (!add.empty()) {
+        if (pad && !add.empty()) {
             vs.insert(ve, add);
             size_t ret = vs.rfind("return stage_output;");
             if (ret == std::string::npos)
@@ -524,7 +557,8 @@ namespace perlin::jshader {
                         h ^= c;
                         h *= 1099511628211ull;
                     }
-                    h ^= stage == Stage::Compute ? 0x2545f4914f6cdd1dull
+                    h ^= stage == Stage::Geometry ? 0x728a15d47c9d08e3ull
+                         : stage == Stage::Compute ? 0x2545f4914f6cdd1dull
                          : fragment              ? 0x9e3779b97f4a7c15ull
                                                  : 0x517cc1b727220a95ull;
                     char name[48];
@@ -559,7 +593,8 @@ namespace perlin::jshader {
                     ID3DBlob* code = nullptr;
                     ID3DBlob* messages = nullptr;
                     const HRESULT hr = compile(text.data(), text.size(), "javapack", nullptr, nullptr, "main",
-                                               stage == Stage::Compute ? "cs_5_1"
+                                               stage == Stage::Geometry ? "gs_5_1"
+                                               : stage == Stage::Compute ? "cs_5_1"
                                                : fragment              ? "ps_5_1"
                                                                        : "vs_5_1",
                                                flags, 0, &code, &messages);

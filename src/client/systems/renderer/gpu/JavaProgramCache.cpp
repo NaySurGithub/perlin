@@ -11,7 +11,7 @@
 
 namespace perlin::gpu::program_cache {
     namespace {
-        constexpr uint32_t kCacheMagic = 0x4a504b35u;
+        constexpr uint32_t kCacheMagic = 0x4a504b36u;
 
         uint64_t HashBytes(uint64_t h, const void* data, size_t n) {
             const unsigned char* p = static_cast<const unsigned char*>(data);
@@ -75,7 +75,8 @@ namespace perlin::gpu::program_cache {
     std::filesystem::path PathFor(const jshader::ExpandedSource& vs, const jshader::ExpandedSource& fs,
                                   const jshader::TransformOptions& o, int kind,
                                   const jshader::ExpandedSource* control,
-                                  const jshader::ExpandedSource* evaluation) {
+                                  const jshader::ExpandedSource* evaluation,
+                                  const jshader::ExpandedSource* geometry) {
         uint64_t h = 1469598103934665603ull;
         h = HashString(h, vs.text);
         h = HashString(h, fs.text);
@@ -83,6 +84,10 @@ namespace perlin::gpu::program_cache {
             h = HashString(h, "tessellation");
             h = HashString(h, control->text);
             h = HashString(h, evaluation->text);
+        }
+        if (geometry) {
+            h = HashString(h, "geometry");
+            h = HashString(h, geometry->text);
         }
         for (const auto& m : o.macros) {
             h = HashString(h, m.first);
@@ -162,6 +167,7 @@ namespace perlin::gpu::program_cache {
         Put<uint32_t>(out, c.patchControlPoints);
         PutString(out, std::string(c.tessControl.begin(), c.tessControl.end()));
         PutString(out, std::string(c.tessEvaluation.begin(), c.tessEvaluation.end()));
+        PutString(out, std::string(c.geometry.begin(), c.geometry.end()));
         const std::filesystem::path tmp =
             file.string() + "." + std::to_string(std::hash<std::thread::id>{}(std::this_thread::get_id())) +
             ".tmp";
@@ -231,9 +237,12 @@ namespace perlin::gpu::program_cache {
         const std::string tc = r.Str(), te = r.Str();
         c.tessControl.assign(tc.begin(), tc.end());
         c.tessEvaluation.assign(te.begin(), te.end());
+        const std::string gs = r.Str();
+        c.geometry.assign(gs.begin(), gs.end());
         const bool tessValid = c.patchControlPoints == 3 && !tc.empty() && !te.empty();
         const bool plainValid = c.patchControlPoints == 0 && tc.empty() && te.empty();
-        if (!r.ok || c.vertex.empty() || c.fragment.empty() || (!tessValid && !plainValid))
+        if (!r.ok || r.at != data.size() || c.vertex.empty() || c.fragment.empty() ||
+            (!tessValid && !plainValid) || (tessValid && !gs.empty()))
             return std::nullopt;
         return c;
     }

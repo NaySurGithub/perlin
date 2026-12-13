@@ -50,13 +50,14 @@ namespace perlin::gpu {
     bool JavaPack::GeneratePackMips(conduit::command_list& list, conduit::texture_handle tex) {
         const auto* desc = gpu.Dev().get_desc(tex);
         if (!desc) return false;
-        if (desc->mips <= 1) return true;
+        if (desc->mips <= 1 || mipValidity.valid(tex)) return true;
         gpu.Transition(list, tex, conduit::state::copy_dst);
         if (!list.generate_mips(tex)) {
             lastError = "shader pack mipmap generation failed";
             return false;
         }
         gpu.Transition(list, tex, conduit::state::shader_read);
+        mipValidity.generated(tex);
         return true;
     }
 
@@ -77,8 +78,11 @@ namespace perlin::gpu {
                            const Output& out) {
         GpuMark(list, passName);
         Program* p = GetProgram(passName, toBackbuffer);
-        if (!p)
+        if (!p) {
+            if (lastError.empty() && programs.contains(KeyFor(passName, toBackbuffer)))
+                lastError = passName + ": required shader pass unavailable";
             return false;
+        }
         const jshader::ProgramConfig* pc = config.Find(passName);
         const float scale = pc && pc->hasScale ? pc->scale : 1.0f;
         uint32_t rw = width, rh = height;
@@ -137,11 +141,11 @@ namespace perlin::gpu {
             st.srcA = GlFactor(pc->blend.srcA);
             st.dstA = GlFactor(pc->blend.dstA);
         }
-        if (!PreparePassMips(list, p->source.get())) return false;
-        const conduit::bind_group_handle textures = Textures(list, *p, targets);
         const conduit::pipeline_handle pipe = PipelineFor(*p, st);
-        if (!textures || !pipe) {
-            if (!textures && lastError.empty()) lastError = passName + ": texture binding failed";
+        if (!pipe || !PreparePassMips(list, p->source.get())) return false;
+        const conduit::bind_group_handle textures = Textures(list, *p, targets);
+        if (!textures) {
+            if (lastError.empty()) lastError = passName + ": texture binding failed";
             return false;
         }
 
@@ -216,6 +220,7 @@ namespace perlin::gpu {
                              conduit::texture_handle dst) {
         if (src == dst)
             return;
+        mipValidity.written(dst);
         gpu.Transition(list, src, conduit::state::copy_src);
         gpu.Transition(list, dst, conduit::state::copy_dst);
         conduit::texture_copy c;
@@ -354,7 +359,11 @@ namespace perlin::gpu {
         GpuMark(list, "shadow");
         if (!shadowReuse) {
             DrawShadows(list);
-            if (frameIncomplete) { shadowReuse = false; return false; }
+            if (frameIncomplete) {
+                shadowReuse = shadowCacheValid = false;
+                tracker.ForgetShadow();
+                return false;
+            }
             if (config.shadowMipmap[0] && shadowDepth && !GeneratePackMips(list, shadowDepth)) return false;
             if (config.shadowMipmap[1] && shadowDepthNoTranslucents &&
                 !GeneratePackMips(list, shadowDepthNoTranslucents)) return false;
@@ -437,6 +446,7 @@ namespace perlin::gpu {
 
     bool JavaPack::Record(conduit::command_list& list, const FrameParams& params, const Output& out) {
         engineDepthReady = false;
+        mipValidity.clear();
         lastError.clear();
         frameIncomplete = false;
         if (!instance || !out.color || out.width == 0 || out.height == 0)
