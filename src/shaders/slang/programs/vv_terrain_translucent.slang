@@ -99,7 +99,7 @@ static vec2 v_light;
 static float v_foliage;
 static vec4 v_haze;
 
-#define WATER_EXTINCTION (vec3(0.46, 0.075, 0.11) / max(S_WATER_CLARITY, 0.1))
+#define WATER_EXTINCTION (vec3(0.27, 0.055, 0.075) / max(S_WATER_CLARITY, 0.1))
 #define WATER_DEFAULT_TINT vec3(0.247, 0.463, 0.894)
 
 vec2 ndcToUv(vec2 ndc)
@@ -264,12 +264,23 @@ void stageMain()
         vec2 slope = waveSlope(pw, t, detail);
         float cosN = clamp(dot(-viewDir, N), 0.0, 1.0);
         float flatten = 1.0 - 0.7 * vvPow(1.0 - cosN, 5.0);
-        float strength = (top ? 0.17 : 0.22) * S_WATER_WAVES * flatten * mix(0.35, 1.0, smoothstep(0.3, 0.8, skyl)) * (1.0 - smoothstep(24.0, 128.0, dist) * 0.8);
+#ifdef PERLIN_SOFTWARE_RT
+        float strength = (top ? 0.11 : 0.16)
+#else
+        float strength = (top ? 0.095 : 0.13)
+#endif
+             * S_WATER_WAVES * flatten * mix(0.35, 1.0, smoothstep(0.3, 0.8, skyl)) * (1.0 - smoothstep(24.0, 128.0, dist) * 0.8);
         vec3 wn = normalize(N - (T * slope.x + B * slope.y) * strength);
 
         float cosV = clamp(dot(-viewDir, wn), 0.0, 1.0);
-        float fresnel = clamp(0.03 + 0.97 * vvPow(1.0 - cosV, 4.0), 0.0, 1.0);
-        vec3 calmN = normalize(mix(N, wn, 0.45));
+        float grazing = 1.0 - cosV;
+        float g2 = grazing * grazing;
+        float fresnel = 0.0204 + 0.9796 * g2 * g2 * grazing;
+#ifdef PERLIN_SOFTWARE_RT
+        vec3 calmN = normalize(mix(N, wn, 0.36));
+#else
+        vec3 calmN = normalize(mix(N, wn, 0.58));
+#endif
         vec3 R = reflect(viewDir, calmN);
         if (top && fromAbove)
             R.y = max(abs(R.y), 0.002);
@@ -277,21 +288,34 @@ void stageMain()
         float skyVisible = mix(0.15, 1.0, smoothstep(0.35, 0.9, skyl));
         bool scene = u_sceneInfo.x > 0.5;
 
-        bool wantReflection = fromAbove && fresnel > 0.05;
+        bool wantReflection = fromAbove && fresnel > 0.025;
         vec4 hit = vec4(0.0, 0.0, 0.0, 0.0);
 #ifdef PERLIN_SOFTWARE_RT
         VV_BRANCH if (wantReflection && top && S_REFLECTIONS > 0.5 && dist < 40.0 && u_rayGrid.w > 0.5) {
             SoftwareRayHit voxelHit;
-            if (traceSoftwareRay(v_rel + N * 0.025, normalize(R), rayBudget(), voxelHit) == 1)
-                hit = vec4(vvTonemap(softwareRayRadiance(voxelHit, lightDirection())), 1.0);
+            if (traceSoftwareRay(v_rel + N * 0.035, normalize(R), rayBudget(), voxelHit) == 1) {
+                // If this actual world-space hit is also visible, re-use its
+                // already shaded surface. Otherwise shade the hit's atlas material.
+                vec3 q = u_camera.xyz + u_rayGrid.xyz + voxelHit.localPosition;
+                vec4 clip = mul(u_mvp, vec4(q, 1.0));
+                vec2 screenUv = ndcToUv(clip.xy / max(clip.w, 0.05));
+                if (scene && clip.w > 0.05 && all(screenUv > vec2_splat(0.0)) && all(screenUv < vec2_splat(1.0))) {
+                    float depth = sceneDepthAt(screenUv);
+                    if (depth > 0.00001 && length(sceneWorld(screenUv, depth) - q) < 0.15)
+                        hit = vec4(sceneColorAt(screenUv), 1.0);
+                }
+                if (hit.a < 0.5)
+                    hit = vec4(vvTonemap(softwareRayRadiance(voxelHit, lightDirection())), 1.0);
+            }
         }
 #endif
 #ifndef VV_DX_NO_SSR
         float reflQuality = floor(S_REFLECTIONS + 0.5);
         VV_BRANCH if (hit.a < 0.999 && wantReflection && top && scene && reflQuality > 0.5 && dist < 96.0)
         {
-            float jitter = hash12(gl_FragCoord.xy + vec2(fract(t * 7.0) * 61.0, 0.0));
-            hit = traceReflection(world, R, jitter, reflQuality);
+            // Stable world-aligned sampling, not frame-to-frame noise.
+            float jitter = hash12(floor(world.xz * 16.0));
+            hit = traceReflection(world + N * 0.025, R, jitter, reflQuality);
         }
 #endif
         vec3 reflection = vec3(0.0, 0.0, 0.0);
@@ -305,7 +329,7 @@ void stageMain()
 #ifndef VV_DX_NO_CLOUDS
             if (S_REFLECTED_CLOUDS > 0.5 && R.y > 0.01 && skyl > 0.3)
             {
-                vec4 cloud = vvCloudMarch(world, R, 4000.0, 4.0, 0.5);
+                vec4 cloud = vvCloudMarch(world, R, 4000.0, 4.0);
                 reflection = reflection * cloud.a + cloud.rgb * skyVisible;
             }
 #endif
@@ -325,18 +349,33 @@ void stageMain()
         vec3 lightCol = u_sunDir.y >= 0.0 ? vec3(1.0, 0.95, 0.85) : vec3(0.70, 0.78, 1.0) * 0.5;
         float glintVisible = u_time.y * smoothstep(0.4, 0.8, skyl) * smoothstep(0.0, 0.06, L.y) * (fromAbove ? 1.0 : 0.0);
         float g = (core + sparkle * 0.5) * glintVisible;
+        // Sun glitter must disappear under an opaque roof or cliff.
+        VV_BRANCH if (g > 0.003) {
+            vec3 glass;
+            float visibility = rasterVisibility(v_rel, N, L, glass);
+#ifdef PERLIN_SOFTWARE_RT
+            if (u_rayGrid.w > 0.5 && dist < 30.0) {
+                SoftwareRayHit blocker;
+                if (traceSoftwareRay(v_rel + N * 0.035, L, rayBudget(), blocker) == 1) visibility = 0.0;
+            }
+#endif
+            g *= visibility;
+        }
         vec3 glint = lightCol * (1.0 - exp(-g * 1.5)) * 1.15;
 
         vec3 body;
         float alpha;
-        vec3 lightLevel = vvSkyAmbient() * skyl * skyl + vvMainLight() * 0.25 * skyl;
+        vec3 lightLevel = vvSkyAmbient() * skyl * skyl + vvMainLight() * 0.18 * skyl;
         vec3 biomeTint = clamp(v_color0.rgb, vec3_splat(0.02), vec3_splat(1.0));
-        vec3 tintM = sqrt(biomeTint) * vec3(1.0, 0.85, 0.8);
-        tintM.g = max(tintM.g, 0.39);
-        vec3 biomeExtinction = WATER_EXTINCTION * clamp(log(biomeTint) / log(WATER_DEFAULT_TINT), vec3_splat(0.3), vec3_splat(3.0));
-        float variation = valueNoise(world.xz * 0.045 + vec2(t * 0.01, 0.0)) * 0.5 + valueNoise(world.xz * 0.19) * 0.25;
-        vec3 deep = tintM * tintM * vec3(0.20, 0.52, 0.70) * (0.88 + variation * 0.3);
-        vec3 scatterColor = vvTonemap(deep * clamp(luma(lightLevel) * 1.6, 0.03, 1.2) * 1.3) * 0.9;
+        // Absorption and scattering are separate from biome tint. The bottom
+        // remains visible in shallow water; deeper water approaches its scatter color.
+        vec3 biomeExtinction = WATER_EXTINCTION * clamp(log(biomeTint) / log(WATER_DEFAULT_TINT), vec3_splat(0.4), vec3_splat(2.5));
+        vec3 deep = mix(vec3(0.012, 0.105, 0.115), vec3(0.012, 0.075, 0.14), biomeTint.b * 0.55);
+#ifdef PERLIN_SOFTWARE_RT
+        deep *= 0.55;
+        biomeExtinction *= vec3(1.12, 0.9, 0.85);
+#endif
+        vec3 scatterColor = vvTonemap(deep * lightLevel * 1.25);
         float foam = 0.0;
         VV_BRANCH if (scene)
         {
@@ -346,12 +385,12 @@ void stageMain()
             vec2 offset = vec2(dot(bend, T), top ? dot(bend, B) : -bend.y) * 0.03 * S_REFRACTION * clamp(6.0 / max(surfaceDist, 1.0), 0.15, 1.0);
             vec2 uvR = clamp(uv + offset, vec2_splat(0.001), vec2_splat(0.999));
             float dR = sceneDepthAt(uvR);
-            vec3 behindR = sceneWorld(uvR, dR);
+            vec3 behindR = dR > 0.00001 ? sceneWorld(uvR, dR) : world;
             if (dR > 0.00001 && length(behindR - u_camera.xyz) < surfaceDist)
             {
                 uvR = uv;
                 dR = sceneDepthAt(uv);
-                behindR = sceneWorld(uv, dR);
+                behindR = dR > 0.00001 ? sceneWorld(uv, dR) : world;
             }
             float thickness = dR <= 0.00001 ? 48.0 : max(length(behindR - u_camera.xyz) - surfaceDist, 0.0);
             float vertical = dR <= 0.00001 ? 48.0 : max(world.y - behindR.y, 0.0);
@@ -359,11 +398,14 @@ void stageMain()
                 thickness = min(thickness, 6.0) * 0.4;
             if (!top)
                 thickness = min(thickness, 1.5);
-            vec3 trans = exp(-biomeExtinction * thickness * 0.75);
-            float murk = 1.0 - exp(-0.11 * thickness / max(S_WATER_CLARITY, 0.1));
-            murk = top && fromAbove ? 0.28 + 0.72 * murk : murk;
-            vec3 below = sceneColorAt(uvR) * mix(vec3(0.86, 1.0, 0.96), tintM * tintM * 1.9, 0.6);
-            body = mix(below * trans, scatterColor, murk);
+            vec3 trans = exp(-biomeExtinction * thickness);
+            vec3 below = vvPow(clamp(sceneColorAt(uvR), 0.0, 1.0), vec3_splat(2.2));
+            if (top && fromAbove && vertical < 6.0 && dR > 0.00001 && skyl > 0.5) {
+                float caustic = vvCaustics(behindR, t) * exp(-vertical * 0.55) * vvDay();
+                below *= 1.0 + caustic * 0.65;
+            }
+            vec3 scatter = vvPow(scatterColor, vec3_splat(2.2));
+            body = vvPow(clamp(below * trans + scatter * (vec3_splat(1.0) - trans), 0.0, 1.0), vec3_splat(1.0 / 2.2));
             alpha = 1.0;
             VV_BRANCH if (top && fromAbove && vertical < 0.9)
             {
@@ -387,12 +429,14 @@ void stageMain()
             fresnel = cosV < 0.66 ? 1.0 : fresnel * 0.3;
             reflection = v_haze.rgb;
         }
-        else if (fresnel <= 0.05)
+        else if (!wantReflection)
             fresnel = 0.0;
 
-        vec3 result = mix(body, reflection, fresnel) + glint;
+        vec3 transmitted = vvPow(clamp(body, 0.0, 1.0), vec3_splat(2.2));
+        vec3 reflected = vvPow(clamp(reflection, 0.0, 1.0), vec3_splat(2.2));
+        vec3 result = vvPow(clamp(mix(transmitted, reflected, fresnel) + glint * glint, 0.0, 1.0), vec3_splat(1.0 / 2.2));
         vec3 foamCol = vvTonemap((vvMainLight() * 0.55 + vvSkyAmbient()) * skyl * 1.4) * 0.9;
-        result = mix(result, foamCol, foam * 0.55);
+        result = mix(result, foamCol, foam * 0.25);
         alpha = clamp(alpha + luma(glint), 0.0, 1.0);
         result = vvFog(result, v_fog, v_haze, v_rel);
         outColor = vec4(result, alpha);

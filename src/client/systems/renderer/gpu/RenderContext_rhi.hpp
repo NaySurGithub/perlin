@@ -52,6 +52,14 @@ namespace perlin {
         std::string RendererName() const override {
             return rendererName;
         }
+        std::string ShaderStatus() const override {
+            if (javaActive || PackRunning()) return {};
+            if (!packActive && !softwareRayRequested) return {};
+            if (softwareRayRequested && !softwareRayTracing) return "RTX unavailable (fallback)";
+            if (softwareRayTracing)
+                return std::string("RTX software: ") + (rayVolumeReadyThisFrame ? "world rays ready, Q" + std::to_string(lastRayQuality) : "awaiting world rays");
+            return std::string("Vibrant Visuals: shadows ") + (shadow.active ? "active" : (shadow.enabled ? "building" : "off"));
+        }
         std::string GpuVendor() const override;
         std::string GpuDescription() const override;
         void SetVsync(bool enabled) override;
@@ -835,7 +843,7 @@ namespace perlin {
         conduit::swapchain::image frameImage{};
         conduit::format frameTargetFormat = conduit::format::unknown;
         bool packActive = false;
-        bool softwareRayTracing = false;
+        bool softwareRayTracing = false, softwareRayRequested = false, rayVolumeReadyThisFrame = false;
         uint64_t rayVolumeRevision = 0;
         rayvolume::AdaptiveQuality rayQuality;
         int lastRayQuality = -1;

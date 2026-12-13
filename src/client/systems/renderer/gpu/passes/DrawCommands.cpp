@@ -753,7 +753,11 @@ namespace perlin {
                               gpu::DynamicLightUpperBytes(params.dynLights, dynCount)};
         uni.Set("u_dynParams", dyn, 4);
         uni.Set("u_dynLights", &params.dynLights[0][0], 32);
-        uni.Set("u_packSettings", &params.packSettings[0], 32);
+        // Respect the engine's cloud toggle in the shader sky and reflections.
+        float packSettings[32];
+        std::copy_n(params.packSettings, 32, packSettings);
+        if (!params.cloud.enabled) packSettings[9] = 0.0f;
+        uni.Set("u_packSettings", packSettings, 32);
         uni.Set("u_packEffects", &params.packSettings[32], 4);
         {
             const auto smooth = [](float e0, float e1, float x) {

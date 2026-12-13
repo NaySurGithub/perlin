@@ -311,6 +311,7 @@ namespace perlin {
         }
         SetFrameUniforms(params);
         // No stale world texture may be sampled if this frame has no world snapshot.
+        rayVolumeReadyThisFrame = false;
         if (softwareRayTracing)
             uni.Vec4("u_rayGrid", 0.0f, 0.0f, 0.0f, 0.0f);
         uni.Vec4("u_cloudMap", 0.0f, 3.96f, 1.0f / 3072.0f, 1.0f / 3072.0f);

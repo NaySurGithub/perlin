@@ -1,13 +1,13 @@
 #pragma once
 
 // Original bounded, world-space voxel traversal. The 64^3 RGBA8 grid uses
-// integer pixel loads, no screen depth, hardware RT, or storage-image support.
-// Alpha: 0 = empty, 16 = verified empty brick, 127 = unknown,
+// integer pixel loads and an appended block material table, no screen depth, hardware RT, or storage-image support.
+// Alpha: 0 = empty, 16 = verified empty brick, 32 = transmissive water, 127 = unknown,
 // 160/192 = lower/upper half slab, 255 = opaque full block.
 struct SoftwareRayHit {
     vec3 localPosition;
     vec3 normal;
-    float tile;
+    float material;
     float emission;
 };
 
@@ -27,7 +27,7 @@ int traceSoftwareRay(vec3 relative, vec3 direction, float limit, out SoftwareRay
 {
     hit.localPosition = vec3_splat(0.0);
     hit.normal = vec3_splat(0.0);
-    hit.tile = 0.0;
+    hit.material = 0.0;
     hit.emission = 0.0;
     if (u_rayGrid.w < 0.5 || dot(direction, direction) < 0.5)
         return -1;
@@ -88,7 +88,7 @@ int traceSoftwareRay(vec3 relative, vec3 direction, float limit, out SoftwareRay
                         if (enter <= 0.0) return -1;
                         hit.localPosition = p + direction * enter;
                         hit.normal = face;
-                        hit.tile = floor(encoded.r * 255.0 + 0.5) + 256.0 * floor(encoded.g * 255.0 + 0.5);
+                        hit.material = floor(encoded.r * 255.0 + 0.5) + 256.0 * floor(encoded.g * 255.0 + 0.5);
                         hit.emission = floor(encoded.b * 255.0 + 0.5) / 15.0;
                         return 1;
                     }
@@ -121,9 +121,20 @@ vec3 softwareRayRadiance(SoftwareRayHit hit, vec3 L)
     vec3 p = fract(hit.localPosition - hit.normal * 0.001);
     vec2 uv = abs(hit.normal.y) > 0.5 ? p.xz :
               (abs(hit.normal.x) > 0.5 ? vec2(p.z, 1.0 - p.y) : vec2(p.x, 1.0 - p.y));
-    vec3 tex = perlinAtlasLod(vec3(uv, hit.tile), 0.0).rgb;
+    int mi = 262144 + 3 * int(hit.material);
+    vec4 m0 = texelFetch(s_colortex15, int2(mi % 512, mi / 512), 0);
+    vec4 m1 = texelFetch(s_colortex15, int2((mi + 1) % 512, (mi + 1) / 512), 0);
+    vec4 m2 = texelFetch(s_colortex15, int2((mi + 2) % 512, (mi + 2) / 512), 0);
+    bool top = hit.normal.y > 0.5;
+    bool bottom = hit.normal.y < -0.5;
+    vec2 pair = top ? m0.rg : (bottom ? m1.rg : m0.ba);
+    float tile = floor(pair.x * 255.0 + 0.5) + 256.0 * floor(pair.y * 255.0 + 0.5);
+    int flags = int(floor(m2.g * 255.0 + 0.5));
+    bool tinted = (flags & (top ? 1 : (bottom ? 4 : 2))) != 0;
+    vec3 tex = perlinAtlasLod(vec3(uv, tile), 0.0).rgb;
+    if (tinted) tex *= vec3(m1.b, m1.a, m2.r);
     vec3 albedo = vvPow(clamp(tex, 0.0, 1.0), vec3_splat(2.2));
-    vec3 light = vvSkyAmbient() * (0.25 + 0.20 * max(hit.normal.y, 0.0));
+    vec3 light = vvSkyAmbient() * (0.18 + 0.30 * max(hit.normal.y, 0.0));
     // A second world-space ray tests direct illumination of the reflected
     // surface. Unknown/beyond-range geometry gets ambient, not invented sun.
     if (dot(hit.normal, L) > 0.0 && L.y > 0.0) {
@@ -131,12 +142,12 @@ vec3 softwareRayRadiance(SoftwareRayHit hit, vec3 L)
         int visibility = traceSoftwareRay(u_rayGrid.xyz + hit.localPosition + hit.normal * 0.025,
                                           L, min(rayBudget(), 16.0), blocker);
         float sun = visibility == 0 ? 1.0 : (visibility < 0 ? 0.25 : 0.0);
-        light += vvMainLight() * (0.45 * sun * max(dot(hit.normal, L), 0.0));
+        light += vvMainLight() * (0.85 * sun * max(dot(hit.normal, L), 0.0));
     }
     return albedo * (light + vec3_splat(hit.emission * 2.5));
 }
 
-vec3 softwareDiffuseBounce(vec3 relative, vec3 normal, vec3 L)
+vec3 softwareIndirect(vec3 relative, vec3 normal, vec3 L, vec3 baseline, float skylight, float strength)
 {
     // One stratified hemisphere direction per half-block. If the existing
     // temporal upscaler is active, rotate samples over eight real frames.
@@ -153,7 +164,14 @@ vec3 softwareDiffuseBounce(vec3 relative, vec3 normal, vec3 L)
     float r = sqrt(b);
     vec3 direction = normalize(tangent * (r * cos(phi)) + bitangent * (r * sin(phi)) + normal * sqrt(1.0 - b));
     SoftwareRayHit hit;
-    if (traceSoftwareRay(relative + normal * 0.025, direction, 12.0, hit) == 1)
-        return softwareRayRadiance(hit, L) * 0.18;
-    return vec3_splat(0.0);
+    float reach = u_packEffects.w < 0.5 ? 3.0 : (u_packEffects.w < 1.5 ? 6.0 : 12.0);
+    int result = traceSoftwareRay(relative + normal * 0.035, direction, reach, hit);
+    if (result < 0) return baseline;
+    if (result == 0) return baseline * (1.0 + 0.22 * min(strength, 1.0));
+    float distance = length(hit.localPosition - local);
+    float occlusion = 1.0 - 0.65 * (1.0 - smoothstep(0.25, reach, distance)) * min(strength, 1.0);
+    vec3 indirect = baseline * occlusion;
+    if (u_packEffects.w > 0.5)
+        indirect += softwareRayRadiance(hit, L) * 0.22 * strength * max(skylight, hit.emission);
+    return indirect;
 }

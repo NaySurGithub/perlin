@@ -573,6 +573,7 @@ namespace perlin {
         uni.ForgetBinders();
         uniformCache.clear();
         emptyUniform = {};
+        softwareRayTracing = packActive && softwareRayRequested && !javaActive;
         if (softwareRayTracing &&
             (!gpu.GraphicsProgramAvailable(gpu.Program("vv_terrain_solid_software_rt")) ||
              !gpu.GraphicsProgramAvailable(gpu.Program("vv_terrain_cutout_software_rt")) ||
@@ -597,10 +598,20 @@ namespace perlin {
             programLayouts[i] = n.layout;
         }
         for (Program required : {Program::TerrainSolid, Program::Ui, Program::Sky}) {
-            if (programIds[static_cast<size_t>(required)] < 0) {
+            const int id = programIds[static_cast<size_t>(required)];
+            if (id < 0) {
                 Log("render", "the shader pack lacks a required program");
                 return false;
             }
+        }
+        if (packActive && !javaActive) {
+            for (Program required : {Program::TerrainSolid, Program::TerrainCutout, Program::TerrainTranslucent, Program::Sky}) {
+                if (!gpu.GraphicsProgramAvailable(programIds[static_cast<size_t>(required)])) {
+                    Log("shaders", "built-in shader is missing a native terrain stage");
+                    return false;
+                }
+            }
+            Log("shaders", "active native pipeline: {}", softwareRayTracing ? "RTX software" : "Vibrant Visuals");
         }
         UpdateTerrainFormat();
         return true;

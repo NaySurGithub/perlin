@@ -63,9 +63,8 @@ void stageMain()
     else
     {
         c = vvSky(dir, true) * mix(0.72, 1.0, smoothstep(-0.5, -0.04, dir.y));
-        float dither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
         float steps = 6.0 + 4.0 * floor(S_CLOUD_QUALITY + 0.5);
-        vec4 cloud = vvCloudMarch(u_camera.xyz, dir, 6000.0, steps, dither);
+        vec4 cloud = vvCloudMarch(u_camera.xyz, dir, 6000.0, steps);
         c = c * cloud.a + cloud.rgb;
     }
     float underwater = vvUnderwater();

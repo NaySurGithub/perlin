@@ -193,6 +193,7 @@ namespace perlin::debug {
         d.displayH = h;
         if (renderer) {
             d.gpuLine1 = renderer->RendererName();
+            d.shaderStatus = renderer->ShaderStatus();
             d.displayVendor = renderer->GpuVendor();
             d.gpuLine2 = renderer->GpuDescription();
         }

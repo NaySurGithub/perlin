@@ -277,3 +277,8 @@ add_executable(java_shader_capability_selftest tests/java_shader_capability_self
 target_include_directories(java_shader_capability_selftest PRIVATE src)
 target_link_libraries(java_shader_capability_selftest PRIVATE miniz)
 add_test(NAME java_shader_capability_selftest COMMAND java_shader_capability_selftest)
+
+add_executable(builtin_shader_settings_selftest tests/builtin_shader_settings_selftest.cpp
+    src/client/systems/resources/BundledShaderPack.cpp src/util/JsonValue.cpp)
+target_include_directories(builtin_shader_settings_selftest PRIVATE src)
+add_test(NAME builtin_shader_settings_selftest COMMAND builtin_shader_settings_selftest)

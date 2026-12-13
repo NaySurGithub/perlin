@@ -55,7 +55,7 @@ namespace perlin::worldview {
             if (replace || (change != lastChange && now - lastRefresh >= std::chrono::milliseconds(250))) {
                 origin = next;
                 raw.resize(kCells);
-                pixels.resize(kCells);
+                pixels.resize(kPixels);
                 const Cell unknown = Encode(CellKind::Unknown);
                 std::array<bool, 16> dirty{};
                 std::array<bool, 64> present{};
@@ -76,7 +76,6 @@ namespace perlin::worldview {
                             const auto& chunk = it->second;
                             for (int sy = 0; sy < 4; ++sy) {
                                 const int baseY = origin[1] + sy * 16;
-                                if (!chunk.HasSection(baseY)) continue;
                                 present[(sy * 4 + cz) * 4 + cx] = true;
                                 for (int dy = 0; dy < 16; ++dy)
                                     chunk.CopyRows(baseY + dy, 0, 16, 0, 16,
@@ -106,7 +105,7 @@ namespace perlin::worldview {
                                         const uint16_t id = raw[row + dx];
                                         Cell& cached = materials[id];
                                         if (cached[3] == 1)
-                                            cached = Classify(id, blocks, lights);
+                                            cached = Classify(id, blocks, lights, pixels.data() + MaterialIndex(id));
                                         pixels[row + dx] = cached;
                                     }
                                 }
@@ -126,16 +125,32 @@ namespace perlin::worldview {
         }
 
     private:
-        static rayvolume::Cell Classify(uint16_t id, const BlockLibrary& blocks, LightRegistry& lights) {
+        static rayvolume::Cell Classify(uint16_t id, const BlockLibrary& blocks, LightRegistry& lights, rayvolume::Cell* material) {
             using namespace rayvolume;
             if (!id) return Encode(CellKind::Empty);
             const auto name = BlockPalette::Instance().Name(id);
             if (name == "minecraft:air" || name == "minecraft:cave_air" || name == "minecraft:void_air")
                 return Encode(CellKind::Empty);
+            // A reflected ray can originate in a water cell. Water is
+            // transmissive for this opaque-geometry visibility approximation.
+            if (name == "minecraft:water" || name == "minecraft:flowing_water")
+                return Encode(CellKind::Transmissive);
             const auto& app = blocks.Look(id);
             const auto props = lights.Resolve(id);
             if (app.side < 0 || app.side >= 8192 || app.cutout)
                 return Encode(CellKind::Unknown);
+            const auto tile = [&](int value) -> unsigned {
+                return static_cast<unsigned>(value >= 0 && value < 8192 ? value : app.side);
+            };
+            const auto byte = [](float v) -> uint8_t {
+                return static_cast<uint8_t>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f);
+            };
+            const auto t = tile(app.top), s = tile(app.side), b = tile(app.bottom);
+            material[0] = {static_cast<uint8_t>(t), static_cast<uint8_t>(t >> 8),
+                           static_cast<uint8_t>(s), static_cast<uint8_t>(s >> 8)};
+            material[1] = {static_cast<uint8_t>(b), static_cast<uint8_t>(b >> 8), byte(app.tintR), byte(app.tintG)};
+            material[2] = {byte(app.tintB), static_cast<uint8_t>((app.tintTop ? 1 : 0) |
+                            (app.tintSide ? 2 : 0) | (app.tintBottom ? 4 : 0)), 0, 0};
             bool full = app.shape == BlockAppearance::Shape::Cube && props.opacity == 15;
             if (full)
                 if (const auto* mask = lights.Occlusion(id))
@@ -148,13 +163,13 @@ namespace perlin::worldview {
                 if (shape.boxes.size() == 1 && !shape.randomOffset && !shape.fluid) {
                     const auto& b = shape.boxes.front();
                     if (b.x0 == 0 && b.z0 == 0 && b.x1 == 1 && b.z1 == 1) {
-                        if (b.y0 == 0 && b.y1 == 0.5) return Encode(CellKind::LowerSlab, app.side, props.emission);
-                        if (b.y0 == 0.5 && b.y1 == 1) return Encode(CellKind::UpperSlab, app.side, props.emission);
+                        if (b.y0 == 0 && b.y1 == 0.5) return Encode(CellKind::LowerSlab, id, props.emission);
+                        if (b.y0 == 0.5 && b.y1 == 1) return Encode(CellKind::UpperSlab, id, props.emission);
                         full = full && b.y0 == 0 && b.y1 == 1;
                     } else full = false;
                 } else full = false;
             }
-            if (full) return Encode(CellKind::Solid, app.side, props.emission);
+            if (full) return Encode(CellKind::Solid, id, props.emission);
             return Encode(CellKind::Unknown);
         }
         struct Stamp {

@@ -94,13 +94,13 @@ namespace perlin {
         if (!WantsRayVolume() || pixels.size() != rayvolume::kBytes)
             return;
         const bool create = !rayVolumeTex.used;
-        if (create && !MakeTexture(rayVolumeTex, rayvolume::kTextureSize, rayvolume::kTextureSize, 1, 1,
+        if (create && !MakeTexture(rayVolumeTex, rayvolume::kTextureSize, rayvolume::kTextureHeight, 1, 1,
                                    conduit::format::rgba8_unorm, gpu::SamplerKind::PointClamp,
                                    "software ray volume"))
             return;
         if (create || rayVolumeRevision != revision) {
             gpu.WriteTexture(rayVolumeTex.handle, 0, 0, 0, rayvolume::kTextureSize,
-                             rayvolume::kTextureSize, pixels.data());
+                             rayvolume::kTextureHeight, pixels.data());
             rayVolumeRevision = revision;
             // Existing temporal upscaler history must not mix different voxel scenes.
             post.upHistoryValid = false;
@@ -108,6 +108,7 @@ namespace perlin {
         uni.Vec4("u_rayGrid", static_cast<float>(origin[0]) - frame.cameraPosition[0],
                  static_cast<float>(origin[1]) - frame.cameraPosition[1],
                  static_cast<float>(origin[2]) - frame.cameraPosition[2], 1.0f);
+        rayVolumeReadyThisFrame = true;
         const int quality = rayQuality.Select(frame.packSettings[35], features.LastGpuMs());
         if (quality != lastRayQuality) {
             lastRayQuality = quality;

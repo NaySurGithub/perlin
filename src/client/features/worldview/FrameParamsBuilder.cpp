@@ -345,7 +345,7 @@ namespace perlin::worldview {
         {
             const std::vector<ShaderSetting>& packSettingList = shaderPackCache.Settings(options.shaderPack);
             for (const ShaderSetting& st : packSettingList) {
-                if (st.slot < 0 || st.slot >= 36)
+                if (st.slot < 0 || st.slot >= static_cast<int>(sizeof(params.packSettings) / sizeof(params.packSettings[0])))
                     continue;
                 const auto found = options.shaderSettings.find(st.id);
                 params.packSettings[st.slot] = static_cast<float>(

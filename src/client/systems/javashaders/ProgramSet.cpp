@@ -586,6 +586,8 @@ namespace perlin::jshader {
             firstError = "the pack needs features this renderer lacks:";
             for (const std::string& f : missingFeatures)
                 firstError += " " + f;
+            if (std::find(missingFeatures.begin(), missingFeatures.end(), "TESSELLATION_SHADERS") != missingFeatures.end())
+                firstError += " (Java tessellation stage translation is not implemented)";
         }
     }
 

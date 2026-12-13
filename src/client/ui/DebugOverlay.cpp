@@ -142,6 +142,8 @@ namespace perlin::ui {
             right.push_back(d.gpuLine1);
         if (!d.gpuLine2.empty())
             right.push_back(d.gpuLine2);
+        if (!d.shaderStatus.empty())
+            right.push_back(d.shaderStatus);
         if (!d.customSky.empty())
             right.push_back("Custom sky: " + d.customSky);
         if (d.block.valid)

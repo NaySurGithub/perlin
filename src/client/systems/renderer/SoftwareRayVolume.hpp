@@ -8,12 +8,18 @@ namespace perlin::rayvolume {
     inline constexpr int kSide = 64;
     inline constexpr int kTextureSize = 512;
     inline constexpr size_t kCells = size_t{kSide} * kSide * kSide;
-    inline constexpr size_t kBytes = kCells * 4;
+    inline constexpr size_t kMaterials = 65536;
+    inline constexpr size_t kMaterialTexels = 3;
+    inline constexpr size_t kPixels = kCells + kMaterials * kMaterialTexels;
+    inline constexpr int kTextureHeight = static_cast<int>(kPixels / kTextureSize);
+    inline constexpr size_t kBytes = kPixels * 4;
+    static_assert(kPixels % kTextureSize == 0);
+    constexpr size_t MaterialIndex(uint16_t id) { return kCells + size_t{id} * kMaterialTexels; }
     static_assert(kTextureSize * kTextureSize == kCells);
 
     // EmptyBrick is emitted only after checking all 64 cells of a 4^3 region.
     // 1 remains reserved for the CPU material-cache sentinel.
-    enum class CellKind : uint8_t { Empty = 0, EmptyBrick = 16, Unknown = 127,
+    enum class CellKind : uint8_t { Empty = 0, EmptyBrick = 16, Transmissive = 32, Unknown = 127,
                                     LowerSlab = 160, UpperSlab = 192, Solid = 255 };
     inline constexpr int kBrick = 4;
     using Cell = std::array<uint8_t, 4>;

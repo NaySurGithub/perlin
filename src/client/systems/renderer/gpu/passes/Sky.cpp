@@ -392,7 +392,8 @@ namespace perlin {
     }
 
     void RenderContext_rhi::DrawClouds() {
-        if (javaActive)
+        // Built-in shader sky already integrates the block cloud volume.
+        if (javaActive || packActive)
             return;
         const CloudDraw& cloudsIn = frame.cloud;
         CloudDraw clouds = cloudsIn;

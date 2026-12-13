@@ -123,9 +123,13 @@ namespace perlin {
         }
         shaderReloadPending = false;
         const bool wantRay = want && pack.Flag("softwareRayTracing", false);
-        if (want != packActive || wantRay != softwareRayTracing) {
+        if (want != packActive || wantRay != softwareRayRequested) {
             packActive = want;
+            softwareRayRequested = wantRay;
             softwareRayTracing = wantRay;
+            shadowConfigDirty = true;
+            post.upHistoryValid = false;
+            rayVolumeReadyThisFrame = false;
             rayQuality.Reset();
             lastRayQuality = -1;
             gpu.Dev().wait_idle();

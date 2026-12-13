@@ -260,6 +260,7 @@ namespace perlin {
         virtual std::string RendererName() const {
             return {};
         }
+        virtual std::string ShaderStatus() const { return {}; }
         virtual std::string GpuVendor() const {
             return {};
         }
