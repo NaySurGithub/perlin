@@ -277,12 +277,7 @@ namespace perlin {
         const RenderLayer layer = kShadowLayers[batch.pass];
         const View target = batch.pass >= 3 ? View::ShadowGlass : View::ShadowBuild;
         const conduit::buffer_handle vb = meshes.Vertices(batch.page), ib = meshes.Indices(batch.page, layer);
-        if (!batch.multi || !PushRuns(target, templ, vb, ib, batch.runs, 0, batch.runs.size())) {
-            const Source vertices{vb, 0};
-            const Source indices{ib, 0};
-            for (const auto& r : batch.runs)
-                Push(target, templ, vertices, &indices, conduit::index_type::u32, r.first, r.count);
-        }
+        PushTerrainRuns(target, templ, vb, ib, CpuTerrainLocalIndices(), batch.runs, batch.multi);
         batch.runs.clear();
     }
 

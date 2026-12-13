@@ -310,6 +310,7 @@ namespace perlin {
                 views[static_cast<size_t>(view)].draws.push_back(dc);
             }
         }
+        const auto localIndices = runs.empty() ? conduit::buffer_handle{} : CpuTerrainLocalIndices();
         for (size_t i = 0; i < runs.size();) {
             size_t j = i + 1;
             while (multi && j < runs.size() && runs[j].page == runs[i].page)
@@ -320,15 +321,8 @@ namespace perlin {
                 i = j;
                 continue;
             }
-            if (!multi ||
-                !PushRuns(view, *selected, meshes.Vertices(page), meshes.Indices(page, layer), runs, i, j)) {
-                for (size_t k = i; k < j; k++) {
-                    const Source vertices{meshes.Vertices(runs[k].page), 0};
-                    const Source indices{meshes.Indices(runs[k].page, layer), 0};
-                    Push(view, *selected, vertices, &indices, conduit::index_type::u32, runs[k].first,
-                         runs[k].count);
-                }
-            }
+            PushTerrainRuns(view, *selected, meshes.Vertices(page), meshes.Indices(page, layer),
+                            localIndices, runs.subspan(i, j - i), multi);
             i = j;
         }
         if (prepass) {

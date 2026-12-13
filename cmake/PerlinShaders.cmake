@@ -3,6 +3,7 @@ set(PERLIN_SLANG_VERSION "2026.20" CACHE STRING "Slang release used to compile t
 set(PERLIN_DXC_RELEASE "v1.8.2502" CACHE STRING "DirectX Shader Compiler release (DXIL output)")
 set(PERLIN_DXC_STAMP "2025_02_20" CACHE STRING "Date stamp in the DXC release file names")
 set(PERLIN_SLANGC "" CACHE FILEPATH "slangc to compile shaders with; fetched for the build machine when empty")
+set(PERLIN_SHADER_JOBS "0" CACHE STRING "Maximum concurrent shader compiler processes (0 = automatic)")
 set(PERLIN_DXC_LIBS "" CACHE PATH "directory with dxcompiler and dxil for DXIL output; fetched when empty")
 
 set(PERLIN_SHADER_PACK_PREBUILT "" CACHE FILEPATH "perlin_shaders.pack built elsewhere for the same graphics backends")
@@ -108,16 +109,32 @@ if("wgsl" IN_LIST PERLIN_SHADER_TARGETS)
 endif()
 file(GLOB PERLIN_SLANG_SOURCES CONFIGURE_DEPENDS "${PERLIN_SLANG_ROOT}/*.slang" "${PERLIN_SLANG_ROOT}/programs/*.slang"
      "${PERLIN_RD_SHADER_DIR}/*.slang")
+set(_shader_jobs)
+if(NOT PERLIN_SHADER_JOBS STREQUAL "0")
+    if(NOT PERLIN_SHADER_JOBS MATCHES "^[1-9][0-9]*$")
+        message(FATAL_ERROR "PERLIN_SHADER_JOBS must be zero or a positive integer")
+    endif()
+    file(READ "${CONDUIT_PACK_SHADERS}" _shader_packer)
+    if(_shader_packer MATCHES "--jobs")
+        set(_shader_jobs --jobs "${PERLIN_SHADER_JOBS}")
+    else()
+        message(WARNING "PERLIN_SHADER_JOBS requires the updated Conduit shader packer")
+    endif()
+endif()
+set(_shader_compiler_dependency)
+if(EXISTS "${PERLIN_SLANGC}")
+    set(_shader_compiler_dependency "${PERLIN_SLANGC}")
+endif()
 set(PERLIN_SHADER_PACK "${CMAKE_CURRENT_BINARY_DIR}/shaders/perlin_shaders.pack")
 add_custom_command(
     OUTPUT "${PERLIN_SHADER_PACK}"
     COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/shaders"
     COMMAND "${Python3_EXECUTABLE}" "${CONDUIT_PACK_SHADERS}"
             --slangc "${PERLIN_SLANGC}" -I "${PERLIN_SLANG_ROOT}" -I "${PERLIN_RD_SHADER_DIR}" ${_dxc_args}
-            --slots "${PERLIN_SLANG_ROOT}/texture_slots.json" --targets "${_targets}" ${_atlas_variants}
+            --slots "${PERLIN_SLANG_ROOT}/texture_slots.json" --targets "${_targets}" ${_atlas_variants} ${_shader_jobs}
             --cache "${CMAKE_CURRENT_BINARY_DIR}/shaders/cache"
             -o "${PERLIN_SHADER_PACK}" ${_pack_args} "${PERLIN_RD_SHADER_DIR}"
-    DEPENDS ${PERLIN_SLANG_SOURCES} "${PERLIN_SLANG_ROOT}/texture_slots.json" "${CONDUIT_PACK_SHADERS}"
+    DEPENDS ${PERLIN_SLANG_SOURCES} "${PERLIN_SLANG_ROOT}/texture_slots.json" "${CONDUIT_PACK_SHADERS}" ${_shader_compiler_dependency}
     COMMENT "Compiling slang shaders (${_targets})"
     VERBATIM)
 add_custom_target(perlin_shader_pack DEPENDS "${PERLIN_SHADER_PACK}")

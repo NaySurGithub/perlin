@@ -240,6 +240,7 @@ namespace perlin {
             conduit::index_type indexType = conduit::index_type::u32;
             uint32_t first = 0;
             uint32_t count = 0;
+            int32_t baseVertex = 0;
             bool scissor = false;
             conduit::rect rect;
             conduit::buffer_handle indirect;
@@ -340,9 +341,10 @@ namespace perlin {
         void CommitSkinFrame();
         void DestroySkinning();
         bool CountedIndirect() const;
-        bool PushRuns(View view, const DrawCall& templ, conduit::buffer_handle vertexBuffer,
-                      conduit::buffer_handle indexBuffer, std::span<const gpu::ChunkMeshStore::Run> list,
-                      size_t begin, size_t end);
+        conduit::buffer_handle CpuTerrainLocalIndices();
+        void PushTerrainRuns(View view, const DrawCall& templ, conduit::buffer_handle vertexBuffer,
+                             conduit::buffer_handle indexBuffer, conduit::buffer_handle localIndices,
+                             std::span<const gpu::ChunkMeshStore::Run> runs, bool multi);
         bool UseMultiDraw() const;
         void SavePipelineCache();
         uint64_t pipelineSaveCounter = 0;

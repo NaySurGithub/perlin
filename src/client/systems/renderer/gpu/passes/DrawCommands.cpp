@@ -2,6 +2,7 @@
 #include "client/systems/renderer/gpu/DynamicLightBound.hpp"
 #include "client/systems/renderer/gpu/UiTexturePolicy.hpp"
 #include "client/systems/renderer/gpu/DirectDrawOffsets.hpp"
+#include "client/systems/renderer/gpu/TerrainIndexPattern.hpp"
 #include <thread>
 #include "client/systems/renderer/gpu/InstanceCoalescing.hpp"
 #include <chrono>
@@ -245,30 +246,60 @@ namespace perlin {
         return !off && gpu.Caps().features.multi_draw_indirect;
     }
 
-    bool RenderContext_rhi::PushRuns(View view, const DrawCall& templ, conduit::buffer_handle vertexBuffer,
-                                     conduit::buffer_handle indexBuffer,
-                                     std::span<const gpu::ChunkMeshStore::Run> list, size_t begin,
-                                     size_t end) {
-        const size_t n = end - begin;
-        if (n < 2)
-            return false;
-        const gpu::RingSlice slice = gpu.Ring(n * sizeof(conduit::draw_indexed_indirect_command), 16);
-        if (!slice.data)
-            return false;
-        auto* cmds = reinterpret_cast<conduit::draw_indexed_indirect_command*>(slice.data);
-        for (size_t i = 0; i < n; i++)
-            cmds[i] = {list[begin + i].count, 1, list[begin + i].first, 0, 0};
+    conduit::buffer_handle RenderContext_rhi::CpuTerrainLocalIndices() {
+        const auto api = gpu.Api();
+        // The stock vertex shaders use the effective vertex index; keep pack and Java paths unchanged.
+        if (javaActive || packActive || PackRunning() || PERLIN_ENV("PERLIN_NO_CPU_LOCAL_INDICES") ||
+            (api != conduit::api::d3d12 && api != conduit::api::vulkan))
+            return {};
+        return meshes.EnsureLocalPattern() ? meshes.LocalIndices() : conduit::buffer_handle{};
+    }
+
+    void RenderContext_rhi::PushTerrainRuns(View view, const DrawCall& templ,
+                                             conduit::buffer_handle vertexBuffer,
+                                             conduit::buffer_handle indexBuffer,
+                                             conduit::buffer_handle localIndices,
+                                             std::span<const gpu::ChunkMeshStore::Run> runs, bool multi) {
+        if (runs.empty() || !vertexBuffer || !indexBuffer)
+            return;
+        // Never add draws just to shrink the index type. Keep the global pattern for a batch with a large run.
+        const bool local = localIndices && std::ranges::all_of(runs, [](const auto& r) {
+            return gpu::CanUseLocalCpuRun(r.first, r.count);
+        });
         DrawCall dc = templ;
         dc.vertices = vertexBuffer;
         dc.vertexOffset = 0;
-        dc.indices = indexBuffer;
+        dc.indices = local ? localIndices : indexBuffer;
         dc.indexOffset = 0;
-        dc.indexType = conduit::index_type::u32;
-        dc.indirect = slice.buffer;
-        dc.indirectOffset = slice.offset;
-        dc.indirectDraws = static_cast<uint32_t>(n);
-        views[static_cast<size_t>(view)].draws.push_back(dc);
-        return true;
+        dc.indexType = local ? conduit::index_type::u16 : conduit::index_type::u32;
+        auto& draws = views[static_cast<size_t>(view)].draws;
+        const auto command = [&](const auto& r) {
+            return conduit::draw_indexed_indirect_command{
+                r.count, 1, local ? 0u : r.first,
+                local ? static_cast<int32_t>(gpu::LocalVertexBase(r.first)) : 0, 0};
+        };
+        const bool dx12 = gpu.Api() == conduit::api::d3d12 && !javaActive && !packActive && !PackRunning() &&
+                          !PERLIN_ENV("PERLIN_NO_SMALL_DIRECT_DRAWS");
+        if (gpu::BatchCpuTerrainRuns(runs.size(), multi, dx12, gpu.Caps().limits.max_indirect_draw_count)) {
+            const gpu::RingSlice slice = gpu.Ring(runs.size() * sizeof(conduit::draw_indexed_indirect_command), 16);
+            if (slice.data) {
+                auto* cmds = reinterpret_cast<conduit::draw_indexed_indirect_command*>(slice.data);
+                for (size_t i = 0; i < runs.size(); ++i)
+                    cmds[i] = command(runs[i]);
+                dc.indirect = slice.buffer;
+                dc.indirectOffset = slice.offset;
+                dc.indirectDraws = static_cast<uint32_t>(runs.size());
+                draws.push_back(dc);
+                return;
+            }
+        }
+        for (const auto& r : runs) {
+            const auto c = command(r);
+            dc.first = c.first_index;
+            dc.count = c.index_count;
+            dc.baseVertex = c.vertex_offset;
+            draws.push_back(dc);
+        }
     }
 
     bool RenderContext_rhi::EnsureUiCull() {
@@ -498,6 +529,8 @@ namespace perlin {
         const bool merge = !javaActive && !packActive && !PackRunning() && !counted && UseMultiDraw() &&
                            !PERLIN_ENV("PERLIN_NO_INDIRECT_MERGE") && !diagnostics::Profile().views;
         static const char* skipPipe = std::getenv("PERLIN_SKIP_PIPE");
+        static const bool gpuMarkers = gpu::ForceGpuCull(PERLIN_ENV("PERLIN_GPU_MARKERS"));
+        bool markerOpen = false;
         const auto api = gpu.Api();
         const bool normalizeOffsets = !PERLIN_ENV("PERLIN_NO_DIRECT_DRAW_OFFSETS") &&
                                       (api == conduit::api::d3d12 || api == conduit::api::vulkan);
@@ -541,6 +574,12 @@ namespace perlin {
                 static const bool pipeMarks = diagnostics::Profile().views;
                 if (pipeMarks)
                     features.Mark(list, gpu.PipelineName(dc.pipeline));
+                if (gpuMarkers) {
+                    if (markerOpen)
+                        list.end_debug_label();
+                    list.begin_debug_label(gpu.PipelineName(dc.pipeline));
+                    markerOpen = true;
+                }
                 list.set_pipeline(dc.pipeline);
                 pipeline = dc.pipeline;
                 pipelineChanged = true;
@@ -603,11 +642,13 @@ namespace perlin {
                                            sizeof(conduit::draw_indexed_indirect_command));
             else if (dc.indices)
                 list.draw_indexed(dc.count, dc.instanceCount, direct.valid ? direct.firstIndex : dc.first,
-                                  direct.valid ? direct.baseVertex : 0,
+                                  direct.valid ? direct.baseVertex : dc.baseVertex,
                                   direct.valid ? direct.firstInstance : 0);
             else
                 list.draw(dc.count, dc.instanceCount, dc.first, 0);
         }
+        if (markerOpen)
+            list.end_debug_label();
         (void)chunk;
     }
 

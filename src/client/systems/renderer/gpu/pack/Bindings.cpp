@@ -361,11 +361,15 @@ namespace perlin::gpu {
         bd.name = "pack dummy ssbo";
         dummySsbo = dev.create_buffer(bd);
         conduit::buffer_desc zd;
-        zd.size = zero;
+        // Pad the zero source so even a non-word-sized pack buffer can
+        // copy its final bytes from initialized storage.
+        if (zero > std::numeric_limits<uint64_t>::max() - 3)
+            return false;
+        zd.size = (zero + 3) & ~uint64_t{3};
         zd.usage = conduit::buffer_usage::copy_src | conduit::buffer_usage::copy_dst;
         zd.name = "pack zeroes";
         zeroBuffer = dev.create_buffer(zd);
-        zeroBytes = zero;
+        zeroBytes = zd.size;
         storageFresh = true;
         if (!dummyStorage || !dummySsbo || !zeroBuffer)
             return false;

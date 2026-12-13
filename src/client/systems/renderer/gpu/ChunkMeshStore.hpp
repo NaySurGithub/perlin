@@ -6,6 +6,7 @@
 #include "client/systems/renderer/gpu/GpuCore.hpp"
 #include "client/systems/renderer/gpu/CaveTraversal.hpp"
 #include "client/systems/renderer/gpu/TranslucentSort.hpp"
+#include "client/systems/renderer/gpu/DistantTerrainOrder.hpp"
 
 #include <functional>
 #include <span>
@@ -221,11 +222,12 @@ namespace perlin::gpu {
             int radius = 0;
             std::vector<Visible> visible;
             std::vector<const Section*> sections;
+            DistantTerrainOrder distantOrder;
             std::array<RunCache, kRenderLayerCount> runs;
         };
         void ClearSelections();
-        void BuildRuns(const SelectionCache& selection, RenderLayer layer, bool farToNear,
-                       std::vector<Run>& out, const float* faceCamera) const;
+        void BuildRuns(SelectionCache& selection, RenderLayer layer, bool farToNear, std::vector<Run>& out,
+                       const float* faceCamera) const;
         struct Page {
             Arena vb;
             Arena ext;

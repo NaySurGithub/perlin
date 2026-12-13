@@ -149,7 +149,9 @@ namespace perlin::gpu {
             }
             layoutDirty = true;
         }
-        if (!dirtyRanges.empty()) {
+        const bool recordChanges = !dirtyRanges.empty();
+        if (recordChanges) {
+            nearPlan.Invalidate();
             std::ranges::sort(dirtyRanges);
             uint32_t from = dirtyRanges[0].first, to = from + dirtyRanges[0].second;
             for (size_t i = 1; i < dirtyRanges.size(); i++) {
@@ -241,11 +243,20 @@ namespace perlin::gpu {
         // once there are enough records to create significant depth overdraw.
         nearFirst = highWater >= 512 &&
                     (api == conduit::api::d3d12 || api == conduit::api::vulkan || api == conduit::api::none);
-        // Skip near/far submissions that cannot receive a command this frame.
-        if (nearFirst)
-            nearPlan.Build(std::span<const Record>(mirror.data(), std::min<size_t>(highWater, mirror.size())),
-                           in.camera, bucketCount, static_cast<uint32_t>(kLayers.size()),
-                           static_cast<uint32_t>(LayerSlot(RenderLayer::Solid)));
+        // Rebuild bounds only when records or the bucket layout change. Keep
+        // the GPU's own section tests authoritative; reject only empty streams.
+        const auto records =
+            std::span<const Record>(mirror.data(), std::min<size_t>(highWater, mirror.size()));
+        const auto layers = static_cast<uint32_t>(kLayers.size());
+        const auto solid = static_cast<uint32_t>(LayerSlot(RenderLayer::Solid));
+        static const bool bucketFrustum = !PERLIN_ENV("PERLIN_NO_BUCKET_FRUSTUM");
+        if (recordChanges || !bucketFrustum) {
+            nearPlan.BuildUncached(records, in.camera, bucketCount, layers, solid, nearFirst);
+        } else {
+            if (!nearPlan.Matches(records.size(), bucketCount, layers, solid))
+                nearPlan.Rebuild(records, bucketCount, layers, solid);
+            nearPlan.Update(records, in.camera, nearFirst, in.frustum.planes);
+        }
         if (groupsDirty)
             RebuildGroups();
         frameSlot = gpu->FrameSlot();
@@ -461,7 +472,10 @@ namespace perlin::gpu {
         const int li = LayerSlot(layer);
         if (!prepared || !shadowPending || li < 0)
             return;
+        static const bool bucketFrustum = !PERLIN_ENV("PERLIN_NO_BUCKET_FRUSTUM");
         for (uint32_t b : activeBuckets[static_cast<size_t>(li)]) {
+            if (bucketFrustum && !nearPlan.MayDrawInPlanes(b, shadowPlanes))
+                continue;
             Draw d;
             d.page = b / static_cast<uint32_t>(kLayers.size());
             d.commandOffset = uint64_t{bucketBase[b]} * kCommandBytes;
@@ -479,7 +493,7 @@ namespace perlin::gpu {
         const bool split = nearFirst && !late && layer == RenderLayer::Solid;
         const auto append = [&](bool nearStream) {
             for (uint32_t b : activeBuckets[static_cast<size_t>(li)]) {
-                if (split && !(nearStream ? nearPlan.Near(b) : nearPlan.Far(b)))
+                if (!nearPlan.MayDraw(b) || (split && !(nearStream ? nearPlan.Near(b) : nearPlan.Far(b))))
                     continue;
                 Draw d;
                 d.page = b / static_cast<uint32_t>(kLayers.size());

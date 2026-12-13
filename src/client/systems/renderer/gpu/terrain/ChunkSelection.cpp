@@ -77,6 +77,7 @@ namespace perlin::gpu {
         }
         selection.valid = false;
         selection.reused = false;
+        selection.distantOrder.Invalidate();
         selection.meshEpoch = meshEpoch;
         selection.caveEpoch = caveEpoch;
         selection.frustum = frustum;
@@ -273,7 +274,7 @@ namespace perlin::gpu {
         return cache.runs;
     }
 
-    void ChunkMeshStore::BuildRuns(const SelectionCache& selection, RenderLayer layer, bool farToNear,
+    void ChunkMeshStore::BuildRuns(SelectionCache& selection, RenderLayer layer, bool farToNear,
                                    std::vector<Run>& out, const float* faceCamera) const {
         out.clear();
         const auto& visible = selection.visible;
@@ -290,6 +291,16 @@ namespace perlin::gpu {
             const Chunk& g = *item.chunk;
             if (!g.layerCount[slot])
                 return;
+            constexpr float margin = 0.5f;
+            const float s = static_cast<float>(g.size);
+            const float x0 = static_cast<float>(g.cx) * s, z0 = static_cast<float>(g.cz) * s;
+            uint32_t columnMask = 1u << 3;
+            if (faceCamera && split >= 0) {
+                columnMask |= (faceCamera[0] > x0 - margin ? 1u << 0 : 0u);
+                columnMask |= (faceCamera[2] > z0 - margin ? 1u << 2 : 0u);
+                columnMask |= (faceCamera[2] < z0 + s + margin ? 1u << 4 : 0u);
+                columnMask |= (faceCamera[0] < x0 + s + margin ? 1u << 6 : 0u);
+            }
             for (uint32_t i = item.secBegin; i < item.secEnd; i++) {
                 const Section& sec = *visibleSections[i];
                 if (!sec.count[slot])
@@ -302,23 +313,11 @@ namespace perlin::gpu {
                         sum += n;
                     if (sum == sec.count[slot]) {
                         // Face groups: 0 +x, 1 +y, 2 +z, 3 any, 4 -z, 5 -y, 6 -x, by the side the camera must be on.
-                        constexpr float m = 0.5f;
-                        const float s = static_cast<float>(g.size);
-                        const float x0 = static_cast<float>(g.cx) * s, z0 = static_cast<float>(g.cz) * s;
-                        const float* c = faceCamera;
-                        uint32_t mask = 1u << 3;
-                        if (c[0] > x0 - m)
-                            mask |= 1u << 0;
-                        if (c[1] > sec.minY - m)
+                        uint32_t mask = columnMask;
+                        if (faceCamera[1] > sec.minY - margin)
                             mask |= 1u << 1;
-                        if (c[2] > z0 - m)
-                            mask |= 1u << 2;
-                        if (c[2] < z0 + s + m)
-                            mask |= 1u << 4;
-                        if (c[1] < sec.maxY + m)
+                        if (faceCamera[1] < sec.maxY + margin)
                             mask |= 1u << 5;
-                        if (c[0] < x0 + s + m)
-                            mask |= 1u << 6;
                         uint32_t offset = first;
                         for (int k = 0; k < kFaceGroups; k++) {
                             const uint32_t n = faces[static_cast<size_t>(k)];
@@ -342,6 +341,22 @@ namespace perlin::gpu {
         for (; i < visible.size() && visible[i].distance <= kNearSq; i++)
             emit(visible[i]);
         const size_t nearRuns = out.size();
+        const auto distant = std::span<const Visible>(visible).subspan(i);
+        if (distant.empty())
+            return;
+        // For opaque layers, section ranges are already increasing within
+        // each allocation. Share the sorted distant-column order across layers.
+        if (distant.size() > 1) {
+            auto& order = selection.distantOrder;
+            order.Build(distant);
+            const int page = nearRuns ? static_cast<int>(out.back().page) : -1;
+            const uint64_t tail = nearRuns ? uint64_t{out.back().first} + out.back().count : 0;
+            if (order.CanStream(distant, page, tail)) {
+                for (size_t n : order.Indices())
+                    emit(distant[n]);
+                return;
+            }
+        }
         for (; i < visible.size(); i++)
             emit(visible[i]);
         if (out.size() - nearRuns < 2)

@@ -53,6 +53,7 @@ target_include_directories(terrain_work_selftest PRIVATE src)
 add_test(NAME terrain_work_selftest COMMAND terrain_work_selftest)
 
 perlin_selftest(near_stream_plan_selftest tests/near_stream_plan_selftest.cpp)
+perlin_selftest(terrain_bucket_bounds_selftest tests/terrain_bucket_bounds_selftest.cpp)
 
 perlin_selftest(streaming_pacer_selftest tests/streaming_pacer_selftest.cpp)
 
@@ -250,3 +251,11 @@ endif()
 add_executable(jshader_check tools/jshader_check.cpp)
 target_include_directories(jshader_check PRIVATE src)
 target_link_libraries(jshader_check PRIVATE perlin_gpu)
+
+add_executable(cpu_terrain_indices_selftest tests/cpu_terrain_indices_selftest.cpp)
+target_include_directories(cpu_terrain_indices_selftest PRIVATE src)
+add_test(NAME cpu_terrain_indices_selftest COMMAND cpu_terrain_indices_selftest)
+
+add_executable(distant_terrain_order_selftest tests/distant_terrain_order_selftest.cpp)
+target_include_directories(distant_terrain_order_selftest PRIVATE src)
+add_test(NAME distant_terrain_order_selftest COMMAND distant_terrain_order_selftest)
