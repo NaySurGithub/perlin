@@ -163,7 +163,7 @@ namespace perlin::entity {
             model = glm::scale(model, glm::vec3(scale / 16.0f) * v.axisScale);
             light = glm::vec3(1.0f);
         }
-        const float hurt = v.hurtTimer > 0.0f ? std::min(1.0f, v.hurtTimer / 0.5f) : 0.0f;
+        const float hurt = in.HurtTint(v.hurtTimer);
 
         // The common one-layer and already sorted models need no temporary
         // allocation or sort. Preserve the old stable blend order otherwise.

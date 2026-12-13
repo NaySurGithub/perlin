@@ -270,6 +270,7 @@ namespace perlin::worldview {
         auto& previewLevel = loop->previewLevel;
         entity::EntityRenderer::FrameIn ein;
         ein.bedrockAnimations = options.bedrockAnimations;
+        ein.damageTint = options.entityDamageTint;
         ein.time = f.gameSeconds;
         (void)startedAt;
         (void)frameStart;

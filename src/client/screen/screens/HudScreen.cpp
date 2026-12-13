@@ -681,6 +681,7 @@ namespace perlin::screen {
         doll.isSelf = true;
         entity::EntityRenderer::FrameIn din;
         din.bedrockAnimations = options.bedrockAnimations;
+        din.damageTint = options.entityDamageTint;
         din.time = std::chrono::duration<double>(f.frameStart - loop->startedAt).count();
         din.dt = f.dt;
         din.firstPerson = false;
@@ -789,6 +790,7 @@ namespace perlin::screen {
             doll.flags &= ~entity::flag::Sneaking;
             entity::EntityRenderer::FrameIn din;
             din.bedrockAnimations = options.bedrockAnimations;
+            din.damageTint = options.entityDamageTint;
             din.time = std::chrono::duration<double>(frameStart - startedAt).count();
             din.dt = dt;
             din.firstPerson = false;
@@ -831,6 +833,7 @@ namespace perlin::screen {
                 doll.moveSerial = 1;
                 entity::EntityRenderer::FrameIn din;
                 din.bedrockAnimations = options.bedrockAnimations;
+                din.damageTint = options.entityDamageTint;
                 din.time = std::chrono::duration<double>(frameStart - startedAt).count();
                 din.dt = dt;
                 din.firstPerson = false;

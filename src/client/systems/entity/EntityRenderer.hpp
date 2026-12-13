@@ -10,6 +10,7 @@
 #include "client/systems/model/EntityTracker.hpp"
 #include "client/systems/gfx/RenderContext.hpp"
 
+#include <algorithm>
 #include <array>
 #include "client/systems/entity/BlockEntityMeshes.hpp"
 #include <functional>
@@ -62,6 +63,10 @@ namespace perlin::entity {
 
         struct FrameIn {
             bool bedrockAnimations = false;
+            bool damageTint = true;
+            float HurtTint(float remaining) const {
+                return damageTint && remaining > 0.0f ? std::min(1.0f, remaining / 0.5f) : 0.0f;
+            }
             double time = 0;
             float dt = 0.016f;
 

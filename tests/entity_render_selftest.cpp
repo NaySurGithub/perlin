@@ -1,6 +1,7 @@
 #include "client/systems/attachable/Geometry.hpp"
 #include "client/systems/attachable/AnimationStyle.hpp"
 #include "client/systems/entity/EntityQuery.hpp"
+#include "client/systems/entity/EntityRenderer.hpp"
 #include "client/systems/entity/EntityScale.hpp"
 #include "client/systems/entity/JavaAnimation.hpp"
 #include "client/systems/particle/ParticleSystem.hpp"
@@ -165,6 +166,12 @@ static void TestJavaVehiclePrediction() {
 }
 
 int main() {
+    entity::EntityRenderer::FrameIn frame;
+    Check(frame.HurtTint(1.0f) == 1.0f && frame.HurtTint(0.25f) == 0.5f && frame.HurtTint(0.0f) == 0.0f,
+          "hurt tint strength and fade are preserved by default");
+    frame.damageTint = false;
+    Check(frame.HurtTint(1.0f) == 0.0f, "entity hurt tint is suppressed when disabled");
+
     TestJavaParticles();
     TestJavaImpulsePrediction();
     TestJavaVehiclePrediction();

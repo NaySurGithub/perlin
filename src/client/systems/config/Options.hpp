@@ -128,6 +128,7 @@ namespace perlin {
         bool joinOlderServers = true;
         int damageTilt = 100;
         bool damageTint = true;
+        bool entityDamageTint = true;
         bool shadows = true;
         int heldLight = 0;
         int shadowDistance = 0;

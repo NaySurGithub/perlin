@@ -174,6 +174,8 @@ namespace perlin::screen {
                              static_cast<int>(std::lround(std::clamp(f, 0.0f, 1.0f) * 100.0f));
                      });
             m.Toggle(i18n::TrOr("perlin.options.damageTint", "Damage Tint"), options.damageTint);
+            m.Toggle(i18n::TrOr("perlin.options.entityDamageTint", "Entity Hurt Tint"),
+                     options.entityDamageTint);
             m.Toggle(i18n::TrOr("perlin.options.thirdCrosshair", "Third Person Crosshair"),
                      options.thirdPersonCrosshair);
             m.Choice(i18n::TrOr("options.attackIndicator", "Attack Indicator"), options.attackIndicator,

@@ -88,6 +88,7 @@ namespace perlin {
             bool thirdPersonNametag = false;
             int damageTilt = 100;
             bool damageTint = true;
+            bool entityDamageTint = true;
             std::string texturePack;
             bool shadows = true;
             int heldLight = 0;
@@ -268,6 +269,7 @@ namespace perlin {
                       o.thirdPersonNametag,
                       o.damageTilt,
                       o.damageTint,
+                      o.entityDamageTint,
                       o.texturePack,
                       o.shadows,
                       o.heldLight,
@@ -351,6 +353,7 @@ namespace perlin {
         o.thirdPersonNametag = stored.thirdPersonNametag;
         o.damageTilt = std::clamp(stored.damageTilt, 0, 100);
         o.damageTint = stored.damageTint;
+        o.entityDamageTint = stored.entityDamageTint;
         o.texturePack = stored.texturePack;
         o.texturePacks = stored.texturePacks;
         if (o.texturePacks.empty() && !stored.texturePack.empty())
@@ -570,6 +573,7 @@ namespace perlin {
                       thirdPersonNametag,
                       damageTilt,
                       damageTint,
+                      entityDamageTint,
                       texturePack,
                       shadows,
                       heldLight,

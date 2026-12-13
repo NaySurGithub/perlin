@@ -188,6 +188,7 @@ namespace perlin::worldview {
                 fpSelf->javaEdition = handFrame.javaEdition;
                 entity::EntityRenderer::FrameIn fin;
                 fin.bedrockAnimations = options.bedrockAnimations;
+                fin.damageTint = options.entityDamageTint;
                 fin.time = f.gameSeconds;
                 fin.replay = replayCtl.Playing();
                 fin.paused = f.localPaused && !fin.replay;
