@@ -298,6 +298,11 @@ int main(int argc, char** argv) {
         for (const std::string& dim : dims) {
             ShaderPackInstance instance(pack, configValues, EngineMacros(260300, false, env));
             instance.SetDimension(dim);
+            for (const std::string& feature : instance.MissingFeatures()) {
+                ++bad;
+                ++reasons["required-feature"];
+                std::printf("FAIL  %s: missing required feature %s\n", dim.c_str(), feature.c_str());
+            }
 
             if (const char* blocks = std::getenv("JSHADER_BLOCKS")) {
                 BlockIdMatcher matcher;
@@ -366,6 +371,12 @@ int main(int argc, char** argv) {
                     continue;
                 const std::string tag = (configName.empty() ? "" : configName + ":") + dim + "/" + name;
 
+                if (src->HasTessellation()) {
+                    ++bad;
+                    ++reasons["tessellation-translation"];
+                    std::printf("FAIL  %-40s tessellation translation unavailable\n", tag.c_str());
+                    continue;
+                }
                 for (size_t c = 0; c < src->compute.size(); c++) {
                     TransformOptions copts = baseOpts;
                     const ComputeResult cr = TransformCompute(src->compute[c], copts);

@@ -1,10 +1,12 @@
 #include "client/systems/resources/BundledShaderPack.hpp"
 
+#include <utility>
+
 namespace perlin {
     namespace {
         const char* const kBundledMeta = R"({
   "name": "Vibrant Visuals",
-  "description": "Bedrock's Vibrant Visuals look: atmospheric sky, square sun with bloom, blocky volumetric clouds with glowing edges, reflective water, soft shadows and haze",
+  "description": "Bedrock's Vibrant Visuals look: pixel-aligned shadows, directional atmospheric lighting, glowing clouds, reflective water and atmospheric shafts",
   "shadows": true,
   "shadowMapSize": 2048,
   "shadowDistance": 96,
@@ -43,18 +45,21 @@ namespace perlin {
     {"id": "vvSaturation", "slot": 1, "label": "Saturation", "min": 0.0, "max": 2.0, "step": 0.05, "default": 1.0},
     {"id": "vvContrast", "slot": 2, "label": "Contrast", "min": 0.5, "max": 1.5, "step": 0.05, "default": 1.0},
     {"id": "vvTonemap", "slot": 28, "label": "Tonemapper", "min": 0, "max": 2, "step": 1, "default": 0, "labels": ["Cinematic", "Filmic", "Soft"]},
-    {"id": "vvTemperature", "slot": 29, "label": "Color Temperature", "min": -1.0, "max": 1.0, "step": 0.1, "default": 0.0}
+    {"id": "vvTemperature", "slot": 29, "label": "Color Temperature", "min": -1.0, "max": 1.0, "step": 0.1, "default": 0.0},
+    {"group": "Atmosphere & Detail", "id": "vvPixelShadows", "slot": 32, "label": "Pixel-aligned Shadows", "type": "toggle", "default": 1},
+    {"id": "vvLightShafts", "slot": 33, "label": "Atmospheric Light Shafts", "min": 0.0, "max": 2.0, "step": 0.1, "default": 0.5},
+    {"id": "vvBounceLight", "slot": 34, "label": "Indirect Light", "min": 0.0, "max": 2.0, "step": 0.1, "default": 1.0}
   ],
   "presets": [
     {"name": "Performance",
      "engine": {"shadowQuality": 1, "shadowDistance": 48, "shadowEntities": 0, "bloom": 0},
-     "settings": {"vvReflections": 1, "vvReflectedClouds": 0, "vvShadowFilter": 1, "vvShadowSoftness": 1.0, "vvCloudQuality": 0, "vvCloudShadows": 0, "vvWaving": 0, "vvWaterSparkle": 0.6}},
+     "settings": {"vvReflections": 1, "vvReflectedClouds": 0, "vvShadowFilter": 1, "vvShadowSoftness": 1.0, "vvCloudQuality": 0, "vvCloudShadows": 0, "vvWaving": 0, "vvWaterSparkle": 0.6, "vvLightShafts": 0, "vvBounceLight": 0.5}},
     {"name": "Balanced",
      "engine": {"shadowQuality": 2, "shadowDistance": 0, "shadowEntities": 1, "bloom": 0.4},
-     "settings": {"vvReflections": 2, "vvReflectedClouds": 1, "vvShadowFilter": 2, "vvShadowSoftness": 1.0, "vvCloudQuality": 1, "vvCloudShadows": 1, "vvWaving": 1, "vvWaterSparkle": 1}},
+     "settings": {"vvReflections": 2, "vvReflectedClouds": 1, "vvShadowFilter": 2, "vvShadowSoftness": 1.0, "vvCloudQuality": 1, "vvCloudShadows": 1, "vvWaving": 1, "vvWaterSparkle": 1, "vvLightShafts": 0.5, "vvBounceLight": 1}},
     {"name": "Visuals",
      "engine": {"shadowQuality": 4, "shadowDistance": 160, "shadowEntities": 1, "bloom": 0.6},
-     "settings": {"vvReflections": 3, "vvReflectedClouds": 1, "vvShadowFilter": 3, "vvShadowSoftness": 1.2, "vvCloudQuality": 2, "vvCloudShadows": 1, "vvWaving": 1, "vvWaterSparkle": 1}}
+     "settings": {"vvReflections": 3, "vvReflectedClouds": 1, "vvShadowFilter": 3, "vvShadowSoftness": 1.2, "vvCloudQuality": 2, "vvCloudShadows": 1, "vvWaving": 1, "vvWaterSparkle": 1, "vvLightShafts": 0.8, "vvBounceLight": 1}}
   ]
 })";
 
@@ -62,6 +67,38 @@ namespace perlin {
 
     const char* BundledShaderMeta() {
         return kBundledMeta;
+    }
+
+    const char* BundledPathTracingMeta() {
+        static const std::string meta = [] {
+            std::string text(kBundledMeta);
+            const auto name = text.find("Vibrant Visuals");
+            text.replace(name, std::string("Vibrant Visuals").size(), kPathTracingPackName);
+            const auto desc = text.find("Bedrock's Vibrant Visuals look:");
+            const auto end = text.find('"', desc);
+            text.replace(desc, end - desc, "Experimental software voxel rays for off-screen water reflections, hard block shadows and one-bounce diffuse lighting. No hardware RT required; bounded to loaded full blocks and supported half slabs.");
+            text.insert(text.find("\n  \"shadows\""), "\n  \"softwareRayTracing\": true,");
+            // Keep the shared sky, water and color settings, but select sharp raster fallback shadows.
+            const std::string filter = "\"id\": \"vvShadowFilter\"";
+            const auto filterAt = text.find(filter);
+            const auto defaultAt = text.find("\"default\": 2", filterAt);
+            text.replace(defaultAt, std::string("\"default\": 2").size(), "\"default\": 0");
+            const auto pixelAt = text.find("\"id\": \"vvPixelShadows\"");
+            const auto pixelDefault = text.find("\"default\": 1", pixelAt);
+            text.replace(pixelDefault, std::string("\"default\": 1").size(), "\"default\": 0");
+            text.insert(text.find("\n  ],\n  \"presets\""), R"meta(,
+    {"id": "rtRayBudget", "slot": 35, "label": "Software Ray Quality", "min": 0, "max": 3, "step": 1, "default": 3, "labels": ["Low (12 blocks)", "Medium (24 blocks)", "High (32 blocks + bounce)", "Adaptive (GPU budget)"]})meta");
+            // Keep hard fallback shadows in every preset, and make the
+            // expensive diffuse bounce opt-in through the ray quality preset.
+            for (const auto& pair : {std::pair{"1", "0"}, std::pair{"2", "1"}, std::pair{"3", "2"}}) {
+                const std::string key = std::string("\"vvShadowFilter\": ") + pair.first;
+                const auto at = text.find(key);
+                if (at != std::string::npos)
+                    text.replace(at, key.size(), std::string("\"vvShadowFilter\": 0, \"rtRayBudget\": ") + pair.second);
+            }
+            return text;
+        }();
+        return meta.c_str();
     }
 
     bool BundledShaderBytes(const std::string&, const std::string& shader, const uint8_t*& data,

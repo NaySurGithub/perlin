@@ -1,5 +1,6 @@
 #pragma once
 #include "client/systems/renderer/gpu/RecentSkinJobs.hpp"
+#include "client/systems/renderer/SoftwareRayQuality.hpp"
 #include "client/systems/renderer/gpu/SkinWorkPolicy.hpp"
 #include "client/systems/renderer/gpu/ShadowMath.hpp"
 #include "client/systems/gfx/RenderContext.hpp"
@@ -55,6 +56,11 @@ namespace perlin {
         std::string GpuDescription() const override;
         void SetVsync(bool enabled) override;
         bool ReloadShaders() override;
+        bool WantsRayVolume() const override {
+            return packActive && softwareRayTracing && frameOpen && frame.sky.enabled && !PackRunning() && !javaActive;
+        }
+        void SetRayVolume(const std::array<int, 3>& origin, uint64_t revision,
+                          std::span<const uint8_t> pixels) override;
         bool PackShadowsActive() const override {
             return packActive || javaActive || (PackRunning() && jpack->ShadowsEnabled());
         }
@@ -829,6 +835,10 @@ namespace perlin {
         conduit::swapchain::image frameImage{};
         conduit::format frameTargetFormat = conduit::format::unknown;
         bool packActive = false;
+        bool softwareRayTracing = false;
+        uint64_t rayVolumeRevision = 0;
+        rayvolume::AdaptiveQuality rayQuality;
+        int lastRayQuality = -1;
         bool shaderReloadPending = false;
         bool javaActive = false;
         std::string javaPackPath;
@@ -895,7 +905,7 @@ namespace perlin {
         conduit::texture_handle screenDepth;
         uint32_t screenDepthW = 0, screenDepthH = 0;
 
-        TexRec atlas, lightmap, sunTex, moonTex, endSkyTex, cloudMapTex, tileFlagsTex, crosshair;
+        TexRec atlas, lightmap, sunTex, moonTex, endSkyTex, cloudMapTex, tileFlagsTex, crosshair, rayVolumeTex;
         std::array<TexRec, kAtlasMaxPages - 1> atlasMore;
         int atlasPageCap = kAtlasPageLayers;
         int tileSize = 16;

@@ -364,7 +364,7 @@ namespace perlin::gpu {
         std::set<std::string> names;
         for (const jshader::ProgramInfo& p : jshader::StandardPrograms())
             names.insert(p.name);
-        for (const char* base : {"begin", "prepare", "deferred", "composite", "shadowcomp"})
+        for (const char* base : {"setup", "begin", "prepare", "deferred", "composite", "shadowcomp"})
             for (const std::string& n : instance->PassChain(base))
                 names.insert(n);
         names.insert("final");
@@ -381,6 +381,9 @@ namespace perlin::gpu {
                 continue;
             total.Merge(jshader::ScanShaderText(src->vertex.text));
             total.Merge(jshader::ScanShaderText(src->fragment.text));
+            total.Merge(jshader::ScanShaderText(src->geometry.text));
+            total.Merge(jshader::ScanShaderText(src->tessControl.text));
+            total.Merge(jshader::ScanShaderText(src->tessEvaluation.text));
             for (const jshader::ExpandedSource& kernel : src->compute)
                 total.Merge(jshader::ScanShaderText(kernel.text));
             for (int b : src->drawBuffers)

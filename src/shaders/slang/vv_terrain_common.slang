@@ -1,6 +1,9 @@
 #pragma once
 #include "vv_common.slang"
 #include "vv_block_sampling.slang"
+#ifdef PERLIN_SOFTWARE_RT
+#include "software_ray.slang"
+#endif
 
 #define VV_TERRAIN_EXPOSURE 0.45
 
@@ -136,7 +139,14 @@ vec3 shadowGlass(vec3 sc, float ndl, vec4 info, float second)
 float sunShadow(vec3 world, vec3 n, float ndl, out vec3 tint)
 {
     float texelWorld = u_shadowInfo.y * u_shadowInfo.x;
-    vec3 p = world + n * (texelWorld * 1.5 + 0.02);
+    vec3 receiver = world;
+    // Lock the receiver to the centres of world-space texels on axis-aligned
+    // surfaces. Never snap the coordinate normal to the surface.
+    VV_BRANCH if (u_packEffects.x > 0.5 && max(abs(n.x), max(abs(n.y), abs(n.z))) > 0.999) {
+        vec3 snapped = (floor(world * 16.0) + vec3_splat(0.5)) * (1.0 / 16.0);
+        receiver += (snapped - world) * (vec3_splat(1.0) - abs(n));
+    }
+    vec3 p = receiver + n * (texelWorld * 1.5 + 0.02);
     vec3 sc = mul(u_shadowMtx, vec4(p, 1.0)).xyz;
     float fade = u_shadowInfoB.w;
     tint = shadowGlass(sc, ndl, u_shadowInfo, 0.0);
@@ -175,7 +185,7 @@ vec3 vvVibrantTint(vec3 tint)
     return mix(tint, natural, sat);
 }
 
-vec3 vvLit(vec3 texRgb, vec3 tint, vec3 n, vec3 rel, vec2 light, float backlight, float emissive, vec3 sunLight, vec3 skyLight)
+vec3 vvLit(vec3 texRgb, vec3 tint, vec3 n, vec3 rel, vec2 light, float backlight, float emissive, vec3 sunLight, vec3 skyLight, float material)
 {
     float shade = vanillaShade(n);
     vec3 tintAo = vvVibrantTint(clamp(tint / max(shade, 0.01), 0.0, 1.5));
@@ -202,7 +212,20 @@ vec3 vvLit(vec3 texRgb, vec3 tint, vec3 n, vec3 rel, vec2 light, float backlight
         VV_BRANCH if ((ndl > 0.0 || backlight > 0.0) && sky > 0.0 && sunUp > 0.0)
         {
             vec3 glassTint;
-            float s = sunShadow(world, n, max(ndl, 0.0), glassTint);
+            float s;
+#ifdef PERLIN_SOFTWARE_RT
+            SoftwareRayHit blocker;
+            int ray = -1;
+            VV_BRANCH if (u_rayGrid.w > 0.5 && ndl > 0.01 && backlight < 0.5 && dot(rel, rel) < 1024.0)
+                ray = traceSoftwareRay(rel + n * 0.025, L, rayBudget(), blocker);
+            if (ray == 1) {
+                s = 0.0;
+                glassTint = vec3_splat(1.0);
+            } else
+                s = sunShadow(world, n, max(ndl, 0.0), glassTint);
+#else
+            s = sunShadow(world, n, max(ndl, 0.0), glassTint);
+#endif
             s = s < 0.0 ? 1.0 : mix(1.0, s, S_SHADOW_STRENGTH);
             s *= sky * vvCloudShadow(world);
             float scatter = 0.0;
@@ -229,6 +252,14 @@ vec3 vvLit(vec3 texRgb, vec3 tint, vec3 n, vec3 rel, vec2 light, float backlight
         vec3 ambient = skyLight * skyl * skyl * skyView * 1.2;
         ambient += sunLight * 0.06 * skyl * clamp(-n.y * 0.5 + 0.5, 0.0, 1.0) * smoothstep(0.0, 0.2, L.y);
 
+        // A cool sky-facing term and warmer bounced ground light retain the
+        // texture palette instead of grading all surfaces towards yellow.
+        ambient += skyLight * skyl * (1.0 - sky) * 0.10 * u_packEffects.z;
+#ifdef PERLIN_SOFTWARE_RT
+        VV_BRANCH if (u_rayGrid.w > 0.5 && u_packEffects.w > 1.5 && u_packEffects.z > 0.0 &&
+                      backlight < 0.5 && dot(rel, rel) < 256.0)
+            ambient += softwareDiffuseBounce(rel, n, L) * u_packEffects.z;
+#endif
         float bl = light.x;
         float held = u_heldLight.x / 15.0;
         VV_BRANCH if (held > 0.001 && bl <= held * 1.00001)
@@ -242,6 +273,29 @@ vec3 vvLit(vec3 texRgb, vec3 tint, vec3 n, vec3 rel, vec2 light, float backlight
 
         vec3 minLight = vec3(0.012, 0.015, 0.022) * (1.0 - skyl * skyl) * S_NIGHT;
         hdr = albedo * ((sunLight * sunTint * direct + ambient) * VV_TERRAIN_EXPOSURE + block + minLight) + albedo * emissive * 3.0;
+        // A small, material-selective specular lobe. Ordinary blocks and
+        // foliage take the unchanged path; no extra atlas read is needed.
+        VV_BRANCH if (material > 0.5 && S_REFLECTIONS > 0.5 && dot(rel, rel) > 0.001) {
+            if (!viewReady) viewDir = normalize(rel);
+            vec3 R = reflect(viewDir, n);
+            float grazing = 1.0 - clamp(dot(n, -viewDir), 0.0, 1.0);
+            float f2 = grazing * grazing;
+            float f5 = f2 * f2 * grazing;
+            bool metal = material < 1.5;
+            vec3 F0 = metal ? mix(vec3_splat(0.30), albedo, 0.65) : vec3_splat(0.045);
+            vec3 F = mix(F0, vec3_splat(1.0), f5);
+            vec3 reflected = skyLight * skyl * skyl * (0.35 + 0.65 * max(R.y, 0.0));
+#ifdef PERLIN_SOFTWARE_RT
+            VV_BRANCH if (u_rayGrid.w > 0.5 && dot(rel, rel) < 576.0) {
+                SoftwareRayHit surface;
+                if (traceSoftwareRay(rel + n * 0.025, R, rayBudget(), surface) == 1)
+                    reflected = softwareRayRadiance(surface, L);
+            }
+#endif
+            float specular = vvPow(max(dot(R, L), 0.0), metal ? 48.0 : 96.0) * direct;
+            hdr = hdr * (1.0 - F * (metal ? 0.55 : 0.25)) +
+                  F * (reflected + sunLight * sunTint * specular) * (metal ? 0.65 : 0.45);
+        }
     }
     return vvTonemap(hdr);
 }
@@ -251,7 +305,7 @@ vec3 vvFogColor(vec4 haze)
     return mix(u_fogColor.rgb, haze.rgb, step(0.5, u_skyParams.z) * (1.0 - vvUnderwater()));
 }
 
-vec3 vvFog(vec3 color, vec2 fogDistance, vec4 haze)
+vec3 vvFog(vec3 color, vec2 fogDistance, vec4 haze, vec3 relative)
 {
     color = mix(color, haze.rgb, haze.a);
     VV_BRANCH if (vvUnderwater() > 0.5)
@@ -262,7 +316,32 @@ vec3 vvFog(vec3 color, vec2 fogDistance, vec4 haze)
     }
     float f = fogAmount(fogDistance.x, fogDistance.y);
     f = f * f * (3.0 - 2.0 * f);
-    return mix(color, vvFogColor(haze), f);
+    color = mix(color, vvFogColor(haze), f);
+    // Two shadow-map probes approximate a low-cost atmospheric light shaft.
+    // This uses the existing cascade, not additional render targets or passes.
+    VV_BRANCH if (u_packEffects.y > 0.001 && S_FOG > 0.001 && u_shadowInfo.w > 0.5 &&
+                  u_skyParams.z > 0.5 && fogDistance.x > 8.0 && fogDistance.x < 120.0) {
+        vec3 L = lightDirection();
+        float daylight = smoothstep(0.02, 0.2, L.y);
+        if (daylight > 0.0) {
+            float lit = 0.0;
+            float weight = 0.0;
+            VV_LOOP for (int k = 0; k < 2; ++k) {
+                float t = k == 0 ? 0.30 : 0.65;
+                vec3 sc = mul(u_shadowMtx, vec4(u_camera.xyz + relative * t, 1.0)).xyz;
+                if (all(sc.xy > vec2_splat(0.0)) && all(sc.xy < vec2_splat(1.0)) && sc.z >= 0.0 && sc.z <= 1.0) {
+                    lit += sc.z - 0.0005 <= shadowDepth(sc.xy, 0.0) ? 1.0 : 0.0;
+                    weight += 1.0;
+                }
+            }
+            float facing = max(dot(normalize(relative), L), 0.0);
+            float amount = u_packEffects.y * daylight * (lit / max(weight, 1.0)) *
+                smoothstep(8.0, 48.0, fogDistance.x) * (1.0 - smoothstep(80.0, 120.0, fogDistance.x)) *
+                (0.015 + 0.09 * facing * facing * facing * facing) * (1.0 - vvRain());
+            color = mix(color, vvTonemap(vvMainLight() * 1.5), clamp(amount, 0.0, 0.25));
+        }
+    }
+    return color;
 }
 
 float isTile(float layer, float tile)

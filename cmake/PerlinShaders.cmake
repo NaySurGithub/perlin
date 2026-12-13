@@ -1,3 +1,4 @@
+option(PERLIN_BUILD_SOFTWARE_RT "Build experimental software ray shader variants" ON)
 option(PERLIN_BUILD_INDEXED_ATLAS "Build native descriptor-indexed terrain variants" ON)
 set(PERLIN_SLANG_VERSION "2026.20" CACHE STRING "Slang release used to compile the shaders")
 set(PERLIN_DXC_RELEASE "v1.8.2502" CACHE STRING "DirectX Shader Compiler release (DXIL output)")
@@ -91,6 +92,19 @@ if(PERLIN_BUILD_INDEXED_ATLAS AND (CONDUIT_VULKAN OR CONDUIT_D3D12))
                      vv_shadow vv_shadow_cutout vv_shadow_glass)
         list(APPEND _atlas_variants --variant "${_program}:_indexed_atlas:PERLIN_INDEXED_ATLAS:spirv,dxil")
     endforeach()
+endif()
+
+# Software ray variants share the normal terrain vertex stage. No compute or RT extensions are required.
+# A target-specific experimental compiler failure must not prevent the normal renderer from building.
+if(PERLIN_BUILD_SOFTWARE_RT)
+    file(READ "${CONDUIT_PACK_SHADERS}" _ray_shader_packer)
+    if(_ray_shader_packer MATCHES "--optional-variant")
+        foreach(_program vv_terrain_solid vv_terrain_cutout vv_terrain_translucent)
+            list(APPEND _atlas_variants --optional-variant "${_program}:_software_rt:PERLIN_SOFTWARE_RT:spirv,dxil,hlsl,msl,wgsl")
+        endforeach()
+    else()
+        message(WARNING "Experimental software rays require the updated Conduit shader packer; building raster shaders only")
+    endif()
 endif()
 
 set(PERLIN_SLANG_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/src/shaders/slang")

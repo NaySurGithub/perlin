@@ -573,10 +573,25 @@ namespace perlin {
         uni.ForgetBinders();
         uniformCache.clear();
         emptyUniform = {};
+        if (softwareRayTracing &&
+            (!gpu.GraphicsProgramAvailable(gpu.Program("vv_terrain_solid_software_rt")) ||
+             !gpu.GraphicsProgramAvailable(gpu.Program("vv_terrain_cutout_software_rt")) ||
+             !gpu.GraphicsProgramAvailable(gpu.Program("vv_terrain_translucent_software_rt")))) {
+            Log("shaders", "software ray variants unavailable; falling back to Vibrant Visuals");
+            softwareRayTracing = false;
+        }
         for (size_t i = 0; i < programIds.size(); i++) {
             const ProgramName& n = kPrograms[i];
 
             const char* name = javaActive && n.java ? n.java : (packActive && n.pack ? n.pack : n.builtin);
+            if (softwareRayTracing && !javaActive && packActive) {
+                if (i == static_cast<size_t>(Program::TerrainSolid))
+                    name = "vv_terrain_solid_software_rt";
+                else if (i == static_cast<size_t>(Program::TerrainCutout))
+                    name = "vv_terrain_cutout_software_rt";
+                else if (i == static_cast<size_t>(Program::TerrainTranslucent))
+                    name = "vv_terrain_translucent_software_rt";
+            }
             programIds[i] = name ? gpu.Program(name) : -1;
             builtinPrograms[i] = name && name == n.builtin;
             programLayouts[i] = n.layout;

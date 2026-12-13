@@ -187,6 +187,10 @@ namespace perlin::jshader {
                 std::string v = d.Text(n + suffix);
                 if (v.empty() && !legacy.empty())
                     v = d.Text(legacy + suffix);
+                if (v.empty())
+                    v = p.Get(n + suffix);
+                if (v.empty() && !legacy.empty())
+                    v = p.Get(legacy + suffix);
                 return v;
             };
             const auto flag = [&](const std::string& suffix, bool fallback) {
@@ -197,7 +201,7 @@ namespace perlin::jshader {
             if (i == 0)
                 b.format = BufferFormat::RGBA8;
             b.format = ParseBufferFormat(text("Format"), b.format);
-            b.clear = flag("Clear", true);
+            b.clear = p.Bool("clear." + n, flag("Clear", true));
             const std::string cc = text("ClearColor");
             if (!cc.empty()) {
                 std::string s = cc;

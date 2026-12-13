@@ -106,7 +106,10 @@ namespace perlin::gpu {
                 p.valid = false;
                 continue;
             }
-            p.samplers.push_back(ResolveSampler(s));
+            auto binding = ResolveSampler(s);
+            if (binding.kind == Kind::Dummy)
+                Log("jshader", "{}: unknown sampler '{}' (using dummy texture)", progName, s.name);
+            p.samplers.push_back(std::move(binding));
         }
         for (const std::string& img : imageNames) {
             const auto it = imageSlotOf.find(img);
@@ -269,6 +272,11 @@ namespace perlin::gpu {
                 programs[key] = std::make_unique<Program>();
                 return nullptr;
             }
+        }
+        if (source && source->HasTessellation()) {
+            Log("jshader", "program {} requires tessellation; Java stage translation is not implemented", progName);
+            programs[key] = std::make_unique<Program>();
+            return nullptr;
         }
         auto it = pending.find(key);
         if (it == pending.end()) {

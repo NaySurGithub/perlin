@@ -10,6 +10,7 @@
 #include "client/systems/gfx/SkinVertex.hpp"
 #include "client/systems/resources/TextureLoader.hpp"
 
+#include <array>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -159,7 +160,7 @@ namespace perlin {
         int dynMode = 0;
         int dynCount = 0;
         float dynLights[8][4] = {};
-        float packSettings[32] = {};
+        float packSettings[36] = {};
         float heldLight = 0.0f;
         float playerHealth = 20.0f, playerMaxHealth = 20.0f, playerFood = 20.0f, playerAir = 300.0f,
               playerMaxAir = 300.0f;
@@ -168,6 +169,7 @@ namespace perlin {
              playerOnGround = true, playerElytra = false, playerRiding = false, playerFeetInWater = false,
              playerSwimming = false, firstPerson = true;
         float playerLook[3] = {0, 0, -1};
+        float playerVelocity[3] = {};
         float waterTile = -1.0f;
         float lavaTile = -1.0f;
         float lavaFlowTile = -1.0f;
@@ -233,6 +235,10 @@ namespace perlin {
         virtual void SetJavaShaderPackDimension(const std::string&) {}
         virtual void SetBlockNameLookup(std::function<std::string(uint16_t)>) {}
         virtual void SetBlockEmissionLookup(std::function<int(uint16_t)>) {}
+        virtual bool WantsRayVolume() const {
+            return false;
+        }
+        virtual void SetRayVolume(const std::array<int, 3>&, uint64_t, std::span<const uint8_t>) {}
         virtual bool PackShadowsActive() const {
             return false;
         }

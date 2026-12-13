@@ -106,9 +106,9 @@ void stageMain()
         discard;
     vec3 tinted = tex.rgb * v_color0.rgb;
     float foliage = max(step(tinted.r * 1.1, tinted.g) * step(tinted.b, tinted.g), step(0.5, v_foliage));
-    vec4 color = vec4(vvLit(tex.rgb, v_color0.rgb, n, v_rel, v_light, foliage, 0.0, vvMainLight(), vvSkyAmbient()), alpha);
+    vec4 color = vec4(vvLit(tex.rgb, v_color0.rgb, n, v_rel, v_light, foliage, 0.0, vvMainLight(), vvSkyAmbient(), 0.0), alpha);
     color = mix(vec4(vvFogColor(v_haze), color.a), color, v_visibility);
-    color.rgb = vvFog(color.rgb, v_fog, v_haze);
+    color.rgb = vvFog(color.rgb, v_fog, v_haze, v_rel);
     gl_FragColor = color;
 }
 }

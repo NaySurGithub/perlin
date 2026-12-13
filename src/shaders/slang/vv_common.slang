@@ -168,10 +168,14 @@ vec3 vvSkyAmbient()
     return u_lightSky.xyz;
 }
 
-float vvFoliageKind(float layer)
+float vvTileInfo(float layer)
 {
     vec2 uv = vec2((mod(layer, 256.0) + 0.5) / 256.0, (floor(layer / 256.0) + 0.5) / 64.0);
     return floor(texture2DLod(s_tileFlags, uv, 0.0).r * 255.0 + 0.5);
+}
+float vvFoliageKind(float layer)
+{
+    return mod(vvTileInfo(layer), 16.0);
 }
 
 vec3 vvWave(vec3 pos, float kind, vec2 uv)

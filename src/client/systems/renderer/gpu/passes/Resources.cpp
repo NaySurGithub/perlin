@@ -122,12 +122,21 @@ namespace perlin {
             return true;
         }
         shaderReloadPending = false;
-        if (want != packActive) {
+        const bool wantRay = want && pack.Flag("softwareRayTracing", false);
+        if (want != packActive || wantRay != softwareRayTracing) {
             packActive = want;
+            softwareRayTracing = wantRay;
+            rayQuality.Reset();
+            lastRayQuality = -1;
             gpu.Dev().wait_idle();
             gpu.ClearPipelines();
+            if (!softwareRayTracing) {
+                FreeTexture(rayVolumeTex);
+                rayVolumeRevision = 0;
+            }
             if (!ResolvePrograms()) {
                 packActive = false;
+                softwareRayTracing = false;
                 ResolvePrograms();
                 return false;
             }
@@ -274,7 +283,7 @@ namespace perlin {
         cloudBuilt = false;
         for (TexRec* t :
              {&lightmap, &sunTex, &moonTex, &endSkyTex, &cloudMapTex, &tileFlagsTex, &crosshair, &javaNoise,
-              &javaNormalDef, &javaSpecDef, &javaBlack, &javaCloudWater, &javaMaterials})
+              &javaNormalDef, &javaSpecDef, &javaBlack, &javaCloudWater, &javaMaterials, &rayVolumeTex})
             FreeTexture(*t);
         FreeCustomSkyVb();
         for (TexRec& t : customSkyTex)

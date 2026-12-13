@@ -239,12 +239,12 @@ void stageMain()
     VV_BRANCH if (isWater < 0.5)
     {
 #ifndef VV_DX_NO_LIT
-        vec3 lit = vvLit(tex.rgb, v_color0.rgb, n, v_rel, v_light, 0.0, 0.0, vvMainLight(), vvSkyAmbient());
+        vec3 lit = vvLit(tex.rgb, v_color0.rgb, n, v_rel, v_light, 0.0, 0.0, vvMainLight(), vvSkyAmbient(), 0.0);
 #else
         vec3 litAlbedo = vvPow(clamp(tex.rgb * v_color0.rgb, 0.0, 1.0), vec3_splat(2.2));
         vec3 lit = vvTonemap(litAlbedo * (vvMainLight() * 0.5 * v_light.y + vvSkyAmbient() * v_light.y * v_light.y + vec3_splat(0.02)));
 #endif
-        outColor = vec4(vvFog(lit, v_fog, v_haze), color.a);
+        outColor = vec4(vvFog(lit, v_fog, v_haze, v_rel), color.a);
     }
     else
     {
@@ -279,9 +279,16 @@ void stageMain()
 
         bool wantReflection = fromAbove && fresnel > 0.05;
         vec4 hit = vec4(0.0, 0.0, 0.0, 0.0);
+#ifdef PERLIN_SOFTWARE_RT
+        VV_BRANCH if (wantReflection && top && S_REFLECTIONS > 0.5 && dist < 40.0 && u_rayGrid.w > 0.5) {
+            SoftwareRayHit voxelHit;
+            if (traceSoftwareRay(v_rel + N * 0.025, normalize(R), rayBudget(), voxelHit) == 1)
+                hit = vec4(vvTonemap(softwareRayRadiance(voxelHit, lightDirection())), 1.0);
+        }
+#endif
 #ifndef VV_DX_NO_SSR
         float reflQuality = floor(S_REFLECTIONS + 0.5);
-        VV_BRANCH if (wantReflection && top && scene && reflQuality > 0.5 && dist < 96.0)
+        VV_BRANCH if (hit.a < 0.999 && wantReflection && top && scene && reflQuality > 0.5 && dist < 96.0)
         {
             float jitter = hash12(gl_FragCoord.xy + vec2(fract(t * 7.0) * 61.0, 0.0));
             hit = traceReflection(world, R, jitter, reflQuality);
@@ -387,7 +394,7 @@ void stageMain()
         vec3 foamCol = vvTonemap((vvMainLight() * 0.55 + vvSkyAmbient()) * skyl * 1.4) * 0.9;
         result = mix(result, foamCol, foam * 0.55);
         alpha = clamp(alpha + luma(glint), 0.0, 1.0);
-        result = vvFog(result, v_fog, v_haze);
+        result = vvFog(result, v_fog, v_haze, v_rel);
         outColor = vec4(result, alpha);
     }
     gl_FragColor = outColor;

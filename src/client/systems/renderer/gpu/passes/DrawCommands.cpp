@@ -754,6 +754,7 @@ namespace perlin {
         uni.Set("u_dynParams", dyn, 4);
         uni.Set("u_dynLights", &params.dynLights[0][0], 32);
         uni.Set("u_packSettings", &params.packSettings[0], 32);
+        uni.Set("u_packEffects", &params.packSettings[32], 4);
         {
             const auto smooth = [](float e0, float e1, float x) {
                 const float t = std::clamp((x - e0) / (e1 - e0), 0.0f, 1.0f);

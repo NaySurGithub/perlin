@@ -22,7 +22,8 @@ namespace perlin::jshader {
     struct ProgramSource {
         std::string name;
         std::string sourceName;
-        ExpandedSource vertex, geometry, fragment;
+        ExpandedSource vertex, geometry, fragment, tessControl, tessEvaluation;
+        bool HasTessellation() const { return !tessControl.text.empty() || !tessEvaluation.text.empty() || !tessControl.ok || !tessEvaluation.ok; }
         std::vector<ExpandedSource> compute;
         std::vector<int> drawBuffers;
         bool hasDrawBuffersTag = false;
@@ -132,6 +133,8 @@ namespace perlin::jshader {
         std::set<std::string> activeFeatures;
         std::vector<std::string> missingFeatures;
         std::vector<ShaderOption> options;
+        std::map<std::string, std::vector<std::string>> declaredValues;
+        std::set<std::string> shaderFiles;
         std::string dimension;
         std::string dimensionToken;
         Properties dimensionProps;

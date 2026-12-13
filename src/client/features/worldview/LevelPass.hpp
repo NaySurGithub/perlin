@@ -1,5 +1,6 @@
 #pragma once
 #include "client/features/mods/ModHost.hpp"
+#include "client/features/worldview/SoftwareRayScene.hpp"
 #include "client/features/replay/Studio.hpp"
 #include "client/platform/AppPlatform.hpp"
 #include "client/screen/ScreenHost.hpp"
@@ -65,6 +66,7 @@ namespace perlin::worldview {
         std::function<bool()> deathOpen;
         std::function<void()> requestQuit;
 
+        SoftwareRayScene rayScene;
         bool swung = false, shotDone = false;
         int shotFrames = 0;
         LoadedSkin liveHandSkin;

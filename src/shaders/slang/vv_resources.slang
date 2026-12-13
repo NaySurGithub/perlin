@@ -33,6 +33,11 @@ UNIFORMS_BEGIN
     vec4 u_viewTexel;
     vec4 u_lightMain;
     vec4 u_lightSky;
+    vec4 u_packEffects; // pixel shadows, light shafts, reflected diffuse light, ray budget
+#ifdef PERLIN_SOFTWARE_RT
+    vec4 u_rayGrid;
+    vec4 u_raySeed;
+#endif
 #ifdef PERLIN_JAVA_UNIFORMS
     PERLIN_JAVA_UNIFORMS
 #endif

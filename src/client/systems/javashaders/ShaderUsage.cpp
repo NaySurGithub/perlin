@@ -64,6 +64,10 @@ namespace perlin::jshader {
                 usage.colorTex[0] = true;
             } else if (word == "gdepth") {
                 usage.colorTex[1] = true;
+            } else if (word == "gnormal") {
+                usage.colorTex[2] = true;
+            } else if (word == "composite") {
+                usage.colorTex[3] = true;
             } else if (word == "shadowcolor") {
                 usage.shadowColor[0] = true;
                 usage.shadow = true;

@@ -244,8 +244,20 @@ namespace perlin {
             if (has(name, "melon_stem") || has(name, "pumpkin_stem") || has(name, "cocoa") ||
                 has(name, "nether_wart") || has(name, "_cake"))
                 kind = 0;
-            if (!kind)
+            // Low nibble: foliage. High nibble: conservative material hint for
+            // built-in lighting. Avoid reflective ores, foliage and arbitrary
+            // custom names. This is not a texture-set MER/PBR decoder.
+            uint8_t material = 0;
+            if (!kind && (name == "iron_block" || name == "gold_block" || name == "copper_block" ||
+                          name == "netherite_block"))
+                material = 1;
+            else if (!kind && (name == "diamond_block" || name == "emerald_block" ||
+                               name == "amethyst_block" || name == "packed_ice" || name == "blue_ice" ||
+                               name == "obsidian" || name == "crying_obsidian"))
+                material = 2;
+            if (!kind && !material)
                 return;
+            kind |= static_cast<uint8_t>(material << 4);
             if (flags.size() <= static_cast<size_t>(tile))
                 flags.resize(static_cast<size_t>(tile) + 1, 0);
             flags[static_cast<size_t>(tile)] = kind;

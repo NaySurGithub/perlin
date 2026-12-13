@@ -261,3 +261,19 @@ target_include_directories(distant_terrain_order_selftest PRIVATE src)
 add_test(NAME distant_terrain_order_selftest COMMAND distant_terrain_order_selftest)
 
 add_test(NAME terrain_atlas_sampling_selftest COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/terrain_atlas_sampling_selftest.py")
+
+add_executable(software_ray_volume_selftest tests/software_ray_volume_selftest.cpp
+    src/client/systems/resources/BundledShaderPack.cpp)
+target_include_directories(software_ray_volume_selftest PRIVATE src)
+add_test(NAME software_ray_volume_selftest COMMAND software_ray_volume_selftest)
+add_test(NAME software_ray_traversal_selftest COMMAND "${Python3_EXECUTABLE}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/software_ray_traversal_selftest.py")
+
+add_executable(java_shader_capability_selftest tests/java_shader_capability_selftest.cpp
+    src/client/systems/javashaders/ProgramSet.cpp src/client/systems/javashaders/Include.cpp
+    src/client/systems/javashaders/Cond.cpp src/client/systems/javashaders/Properties.cpp
+    src/client/systems/javashaders/PipelineConfig.cpp src/client/systems/javashaders/PackSource.cpp
+    src/client/systems/javashaders/PackSourceZip.cpp)
+target_include_directories(java_shader_capability_selftest PRIVATE src)
+target_link_libraries(java_shader_capability_selftest PRIVATE miniz)
+add_test(NAME java_shader_capability_selftest COMMAND java_shader_capability_selftest)

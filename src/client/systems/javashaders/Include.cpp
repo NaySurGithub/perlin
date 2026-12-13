@@ -132,7 +132,10 @@ namespace perlin::jshader {
                 return line;
             DefineLine d;
             if (ParseDefine(line, d)) {
-                const bool hasList = d.comment.contains('[');
+                auto declared = ctx.declaredValues ? ctx.declaredValues->find(d.name) :
+                    std::map<std::string, std::vector<std::string>>::const_iterator{};
+                const bool propertyOption = ctx.declaredValues && declared != ctx.declaredValues->end();
+                const bool hasList = d.comment.contains('[') || propertyOption;
                 if (d.value.empty() && (!d.commentedOut || true)) {
                     if (d.commentedOut && d.name.empty())
                         return line;
@@ -159,12 +162,15 @@ namespace perlin::jshader {
                     opt.kind = ShaderOption::Kind::Value;
                     opt.defaultValue = d.value;
                     opt.values = ParseValueList(d.comment);
+                    if (opt.values.empty() && propertyOption)
+                        opt.values = declared->second;
                     opt.comment = str::Trim(d.comment.substr(0, d.comment.find('[')));
                     opt.file = file;
                     RecordOption(ctx, opt);
                     if (ctx.overrides) {
                         const auto it = ctx.overrides->find(d.name);
-                        if (it != ctx.overrides->end())
+                        if (it != ctx.overrides->end() &&
+                            (!propertyOption || std::ranges::find(opt.values, it->second) != opt.values.end()))
                             return d.indent + "#define " + d.name + " " + it->second + " //" + d.comment;
                     }
                 }

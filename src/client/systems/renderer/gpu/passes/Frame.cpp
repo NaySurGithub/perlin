@@ -310,6 +310,9 @@ namespace perlin {
             }
         }
         SetFrameUniforms(params);
+        // No stale world texture may be sampled if this frame has no world snapshot.
+        if (softwareRayTracing)
+            uni.Vec4("u_rayGrid", 0.0f, 0.0f, 0.0f, 0.0f);
         uni.Vec4("u_cloudMap", 0.0f, 3.96f, 1.0f / 3072.0f, 1.0f / 3072.0f);
         if (cloudTexture.width > 0 && cloudTexture.height > 0) {
             const double widthBlocks = cloudTexture.width * 12.0;
@@ -476,7 +479,8 @@ namespace perlin {
         }
         const auto occlusionSample = gpuCullFrame ? terrain.TimingSample() : gpu::OcclusionSample{};
         features.TimeEveryFrame(diagnostics::Profile().enabled || frame.frameGenRequested ||
-                                    bool(occlusionSample) || bool(terrainTimingSample) || bool(tunerSample),
+                                    bool(occlusionSample) || bool(terrainTimingSample) || bool(tunerSample) ||
+                                    (softwareRayTracing && frame.packSettings[35] >= 2.5f),
                                 diagnostics::Profile().enabled);
         features.GpuBegin(dev, *list, gpu.FrameSlot(), gpu.Frames(), occlusionSample, terrainTimingSample,
                           tunerSample);

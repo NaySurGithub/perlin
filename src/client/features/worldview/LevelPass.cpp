@@ -30,11 +30,21 @@ namespace perlin::worldview {
             frame::Profiler::Logic,
             std::chrono::duration<double, std::milli>(Clock::now() - frameStart).count());
         renderer->BeginFrame(params);
+        const auto updateRayVolume = [&](const Level& level) {
+            if (renderer->WantsRayVolume() && levelRenderer->Blocks().Complete())
+                rayScene.Update(*renderer, level, levelRenderer->Blocks(), params.cameraPosition[0],
+                                params.cameraPosition[1], params.cameraPosition[2]);
+            else
+                rayScene.Reset();
+        };
+        if (!live && !previewLevel)
+            rayScene.Reset();
         if (live) {
             {
                 frame::ProfileScope p(frame::Profiler::LevelUpdate);
                 levelRenderer->Update(&live->NetLevel(), camera.x, camera.z, frustum, f.dimension);
             }
+            updateRayVolume(live->NetLevel());
             {
                 frame::ProfileScope p(frame::Profiler::LevelRender);
                 levelRenderer->Render(frustum, camera.x, camera.z);
@@ -44,6 +54,7 @@ namespace perlin::worldview {
                 frame::ProfileScope p(frame::Profiler::LevelUpdate);
                 levelRenderer->Update(previewLevel.get(), camera.x, camera.z, frustum, f.dimension);
             }
+            updateRayVolume(*previewLevel);
             {
                 frame::ProfileScope p(frame::Profiler::LevelRender);
                 levelRenderer->Render(frustum, camera.x, camera.z);

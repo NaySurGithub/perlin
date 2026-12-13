@@ -1,3 +1,4 @@
+#include "client/systems/resources/BundledShaderPack.hpp"
 #include "client/features/packs/PackManager.hpp"
 #include "client/systems/audio/AudioEngine.hpp"
 #include "world/level/block/BlockPalette.hpp"
@@ -139,7 +140,7 @@ namespace perlin::packs {
         javaPackPending.clear();
         if (!options.shaderPack.empty()) {
             const std::string full = paths::DataDir() + "/shaderpacks/" + options.shaderPack;
-            if (jshader::LooksLikeJavaPack(full)) {
+            if (!IsBundledName(options.shaderPack) && jshader::LooksLikeJavaPack(full)) {
                 javaPackPending = full;
             } else {
                 std::string error;
@@ -184,7 +185,7 @@ namespace perlin::packs {
             startupChecked = true;
             if (!options.shaderPack.empty()) {
                 const std::string full = paths::DataDir() + "/shaderpacks/" + options.shaderPack;
-                if (jshader::LooksLikeJavaPack(full))
+                if (!IsBundledName(options.shaderPack) && jshader::LooksLikeJavaPack(full))
                     javaPackPending = full;
                 else if (!shaderPack.Active())
                     ApplyShaderPack();

@@ -334,6 +334,9 @@ namespace perlin::worldview {
         params.playerLook[0] = look.x;
         params.playerLook[1] = look.y;
         params.playerLook[2] = look.z;
+        params.playerVelocity[0] = static_cast<float>(player.State().vx);
+        params.playerVelocity[1] = static_cast<float>(player.State().vy);
+        params.playerVelocity[2] = static_cast<float>(player.State().vz);
     }
 
     void FrameParamsBuilder::FillPackAndLightParams(FrameContext& f) {
@@ -342,7 +345,7 @@ namespace perlin::worldview {
         {
             const std::vector<ShaderSetting>& packSettingList = shaderPackCache.Settings(options.shaderPack);
             for (const ShaderSetting& st : packSettingList) {
-                if (st.slot < 0 || st.slot >= 32)
+                if (st.slot < 0 || st.slot >= 36)
                     continue;
                 const auto found = options.shaderSettings.find(st.id);
                 params.packSettings[st.slot] = static_cast<float>(

@@ -144,7 +144,7 @@ namespace perlin {
         fs::path source = fs::path(packsDir) / name;
         if (!fs::exists(source, ec) && fs::exists(source.string() + ".zip", ec))
             source = source.string() + ".zip";
-        if (!fs::exists(source, ec) && IsBundledName(name)) {
+        if (IsBundledName(name)) {
             impl->bundled = true;
             for (const char* b : kBackends) {
                 const uint8_t* data = nullptr;
@@ -153,13 +153,14 @@ namespace perlin {
                     impl->backends.insert(b);
             }
             if (impl->backends.empty()) {
-                error = "the bundled Vibrant Visuals pack has no shaders for this renderer";
+                error = "the bundled shader pack has no shaders for this renderer";
                 impl->Reset();
                 return false;
             }
-            impl->meta = BundledShaderMeta();
-            impl->label = kBundledPackName;
-            Log("shaders", "opened bundled pack {}", kBundledPackName);
+            const bool pathTracing = IsPathTracingName(name);
+            impl->meta = pathTracing ? BundledPathTracingMeta() : BundledShaderMeta();
+            impl->label = pathTracing ? kPathTracingPackName : kBundledPackName;
+            Log("shaders", "opened bundled pack {}", impl->label);
             return true;
         }
         if (!fs::exists(source, ec)) {
@@ -344,7 +345,7 @@ namespace perlin {
             s.step = s.toggle ? 1.0 : std::max(1.0e-4, num("step", 0.1));
             s.def = std::clamp(num("default", s.min), s.min, s.max);
             s.slot = static_cast<int>(num("slot", static_cast<double>(nextSlot)));
-            if (s.slot < 0 || s.slot >= 32)
+            if (s.slot < 0 || s.slot >= 36)
                 s.slot = -1;
             else
                 nextSlot = s.slot + 1;

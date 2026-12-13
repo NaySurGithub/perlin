@@ -394,6 +394,8 @@ namespace perlin::screen {
         ListPacks(now, dir, false);
         if (std::ranges::find(packUi.foundCache, kBundledPackName) == packUi.foundCache.end())
             packUi.foundCache.insert(packUi.foundCache.begin(), kBundledPackName);
+        if (std::ranges::find(packUi.foundCache, kPathTracingPackName) == packUi.foundCache.end())
+            packUi.foundCache.insert(packUi.foundCache.begin() + 1, kPathTracingPackName);
         if (!packUi.shaderPendingInit) {
             packUi.shaderPendingInit = true;
             packUi.shaderPending = services.options.shaderPack;

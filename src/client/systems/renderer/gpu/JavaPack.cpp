@@ -627,35 +627,30 @@ namespace perlin::gpu {
             const size_t len = std::strlen(prefix);
             if (n.compare(0, len, prefix) != 0 || n.size() == len)
                 return false;
-            for (size_t i = len; i < n.size(); i++)
-                if (!std::isdigit(static_cast<unsigned char>(n[i])))
+            out = 0;
+            for (size_t i = len; i < n.size(); i++) {
+                if (!std::isdigit(static_cast<unsigned char>(n[i])) || out > 1000)
                     return false;
-            out = std::atoi(n.c_str() + len);
+                out = out * 10 + (n[i] - '0');
+            }
             return true;
         };
         int idx = 0;
 
-        for (const std::string& prefix : {"@" + resolvingProgram, resolvingStage, std::string("*")})
-            if (customAtlasKeys.contains(prefix + ":" + CanonicalSamplerName(n))) {
+        const std::string canonical = CanonicalSamplerName(n);
+        for (const std::string& prefix : {"@" + resolvingProgram, resolvingStage, std::string("*")}) {
+            if (prefix == resolvingStage && resolvingChain && canonical == "colortex0")
+                continue;
+            const std::string key = prefix + ":" + canonical;
+            if (customAtlasKeys.contains(key)) {
                 b.kind = Kind::Atlas;
                 return b;
             }
-        if (const std::string key = "*:" + n; customTextures.contains(key)) {
-            b.kind = Kind::Custom;
-            b.customKey = key;
-            return b;
-        }
-        if (const std::string key = "@" + resolvingProgram + ":" + CanonicalSamplerName(n);
-            customTextures.contains(key)) {
-            b.kind = Kind::Custom;
-            b.customKey = key;
-            return b;
-        }
-        if (const std::string key = resolvingStage + ":" + CanonicalSamplerName(n);
-            customTextures.contains(key) && !(resolvingChain && CanonicalSamplerName(n) == "colortex0")) {
-            b.kind = Kind::Custom;
-            b.customKey = key;
-            return b;
+            if (customTextures.contains(key)) {
+                b.kind = Kind::Custom;
+                b.customKey = key;
+                return b;
+            }
         }
         if (numeric("colortex", idx) && idx < jshader::kMaxColorTex) {
             b.kind = Kind::Color;
@@ -663,9 +658,9 @@ namespace perlin::gpu {
         } else if (n == "gcolor") {
             b.kind = resolvingFullscreen ? Kind::Color : Kind::Atlas;
             b.index = 0;
-        } else if (n == "gdepth") {
+        } else if (n == "gdepth" || n == "gnormal" || n == "composite") {
             b.kind = Kind::Color;
-            b.index = 1;
+            b.index = n == "gdepth" ? 1 : (n == "gnormal" ? 2 : 3);
         } else if (n.starts_with("gaux") && n.size() == 5 && n[4] >= '1' && n[4] <= '4') {
             b.kind = Kind::Color;
             b.index = 3 + (n[4] - '0');
@@ -712,7 +707,7 @@ namespace perlin::gpu {
         } else
             b.kind = Kind::Dummy;
 
-        if (resolvingFullscreen && (b.kind == Kind::Atlas || b.kind == Kind::Dummy)) {
+        if (resolvingFullscreen && b.kind == Kind::Atlas) {
             b.kind = Kind::Color;
             b.index = 0;
         }

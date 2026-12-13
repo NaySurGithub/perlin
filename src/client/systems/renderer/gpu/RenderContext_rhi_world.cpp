@@ -1,4 +1,5 @@
 #include "client/systems/renderer/gpu/SafeMode.hpp"
+#include "client/systems/renderer/SoftwareRayVolume.hpp"
 #include "client/systems/renderer/gpu/RenderContext_rhi.hpp"
 #include "client/systems/renderer/gpu/CullWorkPolicy.hpp"
 #include "client/systems/diagnostics/ProfileSettings.hpp"
@@ -88,7 +89,47 @@ namespace perlin {
             meshes.Remove(false, cx, cz);
     }
 
+    void RenderContext_rhi::SetRayVolume(const std::array<int, 3>& origin, uint64_t revision,
+                                         std::span<const uint8_t> pixels) {
+        if (!WantsRayVolume() || pixels.size() != rayvolume::kBytes)
+            return;
+        const bool create = !rayVolumeTex.used;
+        if (create && !MakeTexture(rayVolumeTex, rayvolume::kTextureSize, rayvolume::kTextureSize, 1, 1,
+                                   conduit::format::rgba8_unorm, gpu::SamplerKind::PointClamp,
+                                   "software ray volume"))
+            return;
+        if (create || rayVolumeRevision != revision) {
+            gpu.WriteTexture(rayVolumeTex.handle, 0, 0, 0, rayvolume::kTextureSize,
+                             rayvolume::kTextureSize, pixels.data());
+            rayVolumeRevision = revision;
+            // Existing temporal upscaler history must not mix different voxel scenes.
+            post.upHistoryValid = false;
+        }
+        uni.Vec4("u_rayGrid", static_cast<float>(origin[0]) - frame.cameraPosition[0],
+                 static_cast<float>(origin[1]) - frame.cameraPosition[1],
+                 static_cast<float>(origin[2]) - frame.cameraPosition[2], 1.0f);
+        const int quality = rayQuality.Select(frame.packSettings[35], features.LastGpuMs());
+        if (quality != lastRayQuality) {
+            lastRayQuality = quality;
+            post.upHistoryValid = false;
+        }
+        uni.Vec4("u_packEffects", frame.packSettings[32], frame.packSettings[33], frame.packSettings[34],
+                 static_cast<float>(quality));
+        // Only vary the bounce sequence when a temporal resolve is really active.
+        // With other upscalers, retain a stable world-space sample.
+        const float phase = plan.temporal && post.upHistoryValid && quality == 2
+                                ? static_cast<float>(frame.frameIndex % 8u) : 0.0f;
+        // Modulo keeps the procedural sample hash precise at large coordinates.
+        uni.Vec4("u_raySeed", static_cast<float>((origin[0] % 4096 + 4096) % 4096),
+                 static_cast<float>((origin[1] % 4096 + 4096) % 4096),
+                 static_cast<float>((origin[2] % 4096 + 4096) % 4096), phase);
+    }
+
     void RenderContext_rhi::UnloadLevelResources() {
+        FreeTexture(rayVolumeTex);
+        rayVolumeRevision = 0;
+        rayQuality.Reset();
+        lastRayQuality = -1;
         terrainCrossover.Reset();
         terrainTimingSample = {};
         ClearChunkMeshes();
@@ -206,6 +247,10 @@ namespace perlin {
             UploadTileFlags({});
         BindTexture("s_tileFlags", tileFlagsTex.handle, gpu::SamplerKind::PointClamp);
         BindShadowSampling();
+        // colortex15 is unused by the bundled terrain passes; sharing its binding
+        // avoids increasing the descriptor count on legacy/mobile/web devices.
+        if (softwareRayTracing && !javaActive && rayVolumeTex.used)
+            BindTexture("s_colortex15", rayVolumeTex.handle, gpu::SamplerKind::PointClamp);
         if (javaActive)
             BindJavaExtras();
         if (javaActive && ordered && post.sceneValid) {

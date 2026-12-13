@@ -39,6 +39,7 @@ namespace perlin::jshader {
         const OptionValues* overrides = nullptr;
         std::vector<ShaderOption>* options = nullptr;
         std::set<std::string> seenOptionKeys;
+        const std::map<std::string, std::vector<std::string>>* declaredValues = nullptr;
     };
 
     ExpandedSource ExpandIncludes(IncludeContext& ctx, const std::string& path);

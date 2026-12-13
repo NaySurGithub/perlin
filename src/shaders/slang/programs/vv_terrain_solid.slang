@@ -21,7 +21,7 @@ struct VsOut
     [[vk::location(4)]] float v_visibility : TEXCOORD4;
     [[vk::location(5)]] vec3 v_rel : TEXCOORD5;
     [[vk::location(6)]] vec2 v_light : TEXCOORD6;
-    [[vk::location(7)]] float v_foliage : TEXCOORD7;
+    [[vk::location(7)]] nointerpolation float v_foliage : TEXCOORD7;
     [[vk::location(8)]] vec4 v_haze : TEXCOORD8;
 };
 struct FsIn
@@ -34,7 +34,7 @@ struct FsIn
     [[vk::location(4)]] float v_visibility : TEXCOORD4;
     [[vk::location(5)]] vec3 v_rel : TEXCOORD5;
     [[vk::location(6)]] vec2 v_light : TEXCOORD6;
-    [[vk::location(7)]] float v_foliage : TEXCOORD7;
+    [[vk::location(7)]] nointerpolation float v_foliage : TEXCOORD7;
     [[vk::location(8)]] vec4 v_haze : TEXCOORD8;
 };
 
@@ -58,10 +58,11 @@ static vec4 v_haze;
 void stageMain()
 {
     float layer = floor(a_texcoord1.z * 255.0 + 0.5) + floor(a_texcoord1.w * 255.0 + 0.5) * 256.0;
-    float foliage = vvFoliageKind(layer);
+    float tileInfo = vvTileInfo(layer);
+    float foliage = mod(tileInfo, 16.0);
     vec3 relative;
     gl_Position = vvTerrainClip(a_position, a_texcoord0, foliage, relative);
-    v_foliage = foliage;
+    v_foliage = tileInfo;
 
     v_fog = vec2(length(relative), max(length(relative.xz), abs(relative.y)));
     vec2 light = floor(a_texcoord1.xy * 255.0 + 0.5);
@@ -102,10 +103,12 @@ void stageMain()
     vec4 tex = sampleBlock(v_texcoord0, v_layer);
     vec3 n = faceNormal(v_rel);
     float lava = max(isTile(v_layer, u_tiles.y), isTile(v_layer, u_tiles.w));
-    float leaves = step(0.5, v_foliage) * step(v_foliage, 1.5);
-    vec4 color = vec4(vvLit(tex.rgb, v_color0.rgb, n, v_rel, v_light, leaves, lava * 0.9, vvMainLight(), vvSkyAmbient()), tex.a * v_color0.a);
+    float foliage = mod(floor(v_foliage + 0.5), 16.0);
+    float material = floor(v_foliage / 16.0 + 0.01);
+    float leaves = step(0.5, foliage) * step(foliage, 1.5);
+    vec4 color = vec4(vvLit(tex.rgb, v_color0.rgb, n, v_rel, v_light, leaves, lava * 0.9, vvMainLight(), vvSkyAmbient(), material), tex.a * v_color0.a);
     color = mix(vec4(vvFogColor(v_haze), color.a), color, v_visibility);
-    color.rgb = vvFog(color.rgb, v_fog, v_haze);
+    color.rgb = vvFog(color.rgb, v_fog, v_haze, v_rel);
     gl_FragColor = color;
 }
 }

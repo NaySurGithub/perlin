@@ -419,18 +419,39 @@ namespace perlin::jshader {
 
     void ShaderPackInstance::ScanOptions() {
         options.clear();
+        declaredValues.clear();
+        std::string properties;
+        if (pack->Read("shaders.properties", properties)) {
+            for (const auto& [key, value] : ParseProperties(properties, {}, false).entries) {
+                if (!key.ends_with(".values"))
+                    continue;
+                const std::string name = key.substr(0, key.size() - 7);
+                if (name.empty() || !std::ranges::all_of(name, [](unsigned char c) {
+                        return std::isalnum(c) || c == '_';
+                    }))
+                    continue;
+                auto words = SplitWords(value);
+                if (!words.empty())
+                    declaredValues[name] = std::move(words);
+            }
+        }
         MacroMap guardedDefines;
         IncludeContext ctx;
         ctx.pack = pack.get();
         ctx.options = &options;
+        ctx.declaredValues = &declaredValues;
         std::vector<std::pair<std::string, std::string>> sources;
-        for (const std::string& file : pack->List("")) {
+        shaderFiles.clear();
+        const auto files = pack->List("");
+        shaderFiles.insert(files.begin(), files.end());
+        for (const std::string& file : files) {
             const size_t dot = file.find_last_of('.');
             if (dot == std::string::npos)
                 continue;
             const std::string ext = file.substr(dot);
             if (ext != ".fsh" && ext != ".vsh" && ext != ".gsh" && ext != ".csh" && ext != ".glsl" &&
-                ext != ".settings" && ext != ".h" && ext != ".inc" && ext != ".sh")
+                ext != ".settings" && ext != ".h" && ext != ".inc" && ext != ".sh" &&
+                ext != ".tcs" && ext != ".tes")
                 continue;
             std::string text;
             if (pack->Read(file, text)) {
@@ -457,7 +478,9 @@ namespace perlin::jshader {
                 break;
             }
             default:
-                macros[o.name] = ov != overrides.end() ? ov->second : o.defaultValue;
+                macros[o.name] = ov != overrides.end() &&
+                    (!declaredValues.contains(o.name) || std::ranges::find(o.values, ov->second) != o.values.end())
+                    ? ov->second : o.defaultValue;
                 break;
             }
         }
@@ -526,12 +549,17 @@ namespace perlin::jshader {
             return s;
         };
         std::set<std::string> optional;
-        for (const std::string& f : SplitWords(rawProps.Get("iris.features.optional")))
+        for (const std::string& f : SplitWords(props.Get("iris.features.optional")))
             optional.insert(upper(f));
-        for (const std::string& f : SplitWords(rawProps.Get("iris.features.required"))) {
+        for (const std::string& f : SplitWords(props.Get("iris.features.required"))) {
             const std::string u = upper(f);
-            if (!engineAll.contains("IRIS_FEATURE_" + u))
-                missingFeatures.push_back(u);
+            if (!engineAll.contains("IRIS_FEATURE_" + u)) {
+                if (std::ranges::find(missingFeatures, u) == missingFeatures.end())
+                    missingFeatures.push_back(u);
+            } else {
+                // Required supported features must also be advertised to GLSL.
+                optional.insert(u);
+            }
         }
         for (auto it = engineMacros.begin(); it != engineMacros.end();) {
             if (it->first.starts_with("IRIS_FEATURE_")) {
@@ -635,18 +663,22 @@ namespace perlin::jshader {
     std::string ShaderPackInstance::FindFile(const std::string& base, const char* ext) const {
         if (!dimension.empty()) {
             const std::string inDim = dimension + "/" + base + ext;
-            if (pack->Exists(inDim))
+            if (shaderFiles.contains(inDim))
                 return inDim;
         }
         const std::string root = base + ext;
-        return pack->Exists(root) ? root : std::string();
+        return shaderFiles.contains(root) ? root : std::string();
     }
 
     bool ShaderPackInstance::ProgramExists(const std::string& name) const {
         if (const auto it = existsCache.find(name); it != existsCache.end())
             return it->second;
-        const bool exists = !FindFile(name, ".fsh").empty() || !FindFile(name, ".vsh").empty() ||
-                            !FindFile(name, ".csh").empty();
+        bool exists = !FindFile(name, ".fsh").empty() || !FindFile(name, ".vsh").empty() ||
+                      !FindFile(name, ".csh").empty() || !FindFile(name, ".tcs").empty() ||
+                      !FindFile(name, ".tes").empty();
+        // Iris permits compute-only numbered/lettered passes without a base stage.
+        for (char letter = 'a'; !exists && letter <= 'z'; ++letter)
+            exists = !FindFile(name + "_" + std::string(1, letter), ".csh").empty();
         existsCache[name] = exists;
         return exists;
     }
@@ -766,6 +798,7 @@ namespace perlin::jshader {
         IncludeContext ctx;
         ctx.pack = pack.get();
         ctx.overrides = &overrides;
+        ctx.declaredValues = &declaredValues;
         std::vector<ShaderOption> scratch;
         ctx.options = &scratch;
         auto expand = [&](const char* ext, ExpandedSource& out) {
@@ -778,6 +811,8 @@ namespace perlin::jshader {
         };
         expand(".vsh", program->vertex);
         expand(".gsh", program->geometry);
+        expand(".tcs", program->tessControl);
+        expand(".tes", program->tessEvaluation);
         expand(".fsh", program->fragment);
         ParseDrawBuffers(program->fragment.text, engineMacros, *program);
         const std::string csh = FindFile(use, ".csh");
@@ -791,6 +826,8 @@ namespace perlin::jshader {
                 continue;
             program->compute.push_back(ExpandIncludes(ctx, file));
         }
+        for (const auto& compute : program->compute)
+            if (!compute.ok && firstError.empty()) firstError = compute.error;
         return program;
     }
 
@@ -811,7 +848,8 @@ namespace perlin::jshader {
             if (!ProgramExists(n))
                 continue;
             auto src = Program(n);
-            std::vector<const ExpandedSource*> parts{&src->fragment, &src->vertex};
+            std::vector<const ExpandedSource*> parts{&src->fragment, &src->vertex, &src->geometry,
+                                                     &src->tessControl, &src->tessEvaluation};
             for (const auto& c : src->compute)
                 parts.push_back(&c);
             for (const ExpandedSource* part : parts) {

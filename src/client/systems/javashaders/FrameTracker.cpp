@@ -229,8 +229,10 @@ namespace perlin::jshader {
         s.feetInWater = params.playerFeetInWater;
         s.inSwimmingAnimation = params.playerSwimming;
         s.firstPersonCamera = params.firstPerson;
-        for (int i = 0; i < 3; i++)
+        for (int i = 0; i < 3; i++) {
             s.playerLookVector[i] = params.playerLook[i];
+            s.velocity[i] = std::isfinite(params.playerVelocity[i]) ? params.playerVelocity[i] : 0.0f;
+        }
     }
 
     FrameTracker::ShadowFrame FrameTracker::UpdateShadows(const FrameParams& params,

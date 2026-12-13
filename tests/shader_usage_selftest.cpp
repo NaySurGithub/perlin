@@ -65,6 +65,10 @@ namespace {
                     r.colorTex[0] = true;
                 } else if (len == 6 && std::strncmp(w, "gdepth", 6) == 0) {
                     r.colorTex[1] = true;
+                } else if (len == 7 && std::strncmp(w, "gnormal", 7) == 0) {
+                    r.colorTex[2] = true;
+                } else if (len == 9 && std::strncmp(w, "composite", 9) == 0) {
+                    r.colorTex[3] = true;
                 } else if (len == 11 && std::strncmp(w, "shadowcolor", 11) == 0) {
                     r.shadowColor[0] = true;
                     r.shadow = true;
@@ -115,6 +119,7 @@ int main() {
         "uniform sampler2D colortex0, colortex7;",
         "uniform sampler2D colortex15; colortex16 colortex99999999999",
         "gcolor gdepth gaux1 gaux2 gaux3 gaux4 gaux5 gaux0",
+        "uniform sampler2D gnormal; uniform sampler2D composite;",
         "shadowcolor0 shadowcolor1 shadowcolor2 shadowcolor",
         "shadowtex0 shadowtex1 shadowtex0HW shadowtex1HW shadowtex2 shadowtex",
         "shadow shadows myshadow shadow_ x_shadow",
