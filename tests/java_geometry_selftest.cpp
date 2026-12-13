@@ -1,6 +1,9 @@
 #include "client/systems/javashaders/Transform.hpp"
 #if PERLIN_TESS_TEST_NATIVE
+#include "client/systems/javashaders/GlslangBridge.hpp"
 #include "client/systems/javashaders/RhiBackend.hpp"
+#include <SPIRV/GLSL.std.450.h>
+#include <SPIRV/spirv.hpp11>
 #endif
 #include <cstdio>
 #include <cstdlib>
@@ -10,6 +13,20 @@ using namespace perlin::jshader;
 namespace {
     ExpandedSource Source(const char* s) { ExpandedSource a; a.text = s; return a; }
     std::string Preprocess(const std::string& s, Stage, std::string&) { return s; }
+#if PERLIN_TESS_TEST_NATIVE
+    bool UsesNaNAwareMax(const std::vector<uint32_t>& words) {
+        for (size_t i = 5; i < words.size();) {
+            const uint32_t length = words[i] >> 16;
+            if (!length || length > words.size() - i)
+                return false;
+            if (static_cast<spv::Op>(words[i] & 0xFFFF) == spv::Op::OpExtInst && length >= 6 &&
+                words[i + 4] == GLSLstd450NMax)
+                return true;
+            i += length;
+        }
+        return false;
+    }
+#endif
 }
 int main(int argc, char** argv) {
     TransformOptions opts;
@@ -27,7 +44,8 @@ void main(){ for(int j=0;j<2;j++){for(int i=0;i<3;i++){
   color=vColor[i]; gl_Position=gl_in[i].gl_Position;
   gl_Position.x += float(j)*0.5; EmitVertex(); } EndPrimitive();}}
 )");
-    auto fs = Source("#version 330 compatibility\nin vec4 color;\nvoid main(){ gl_FragData[0]=color;}\n");
+    auto fs = Source("#version 330 compatibility\nin vec4 color;\n"
+                     "void main(){ gl_FragData[0]=max(color, vec4(0.0));}\n");
     if (argc == 4) {
         ExpandedSource* stages[] = {&vs, &gs, &fs};
         for (int i = 0; i < 3; ++i) {
@@ -54,6 +72,14 @@ void main(){ for(int j=0;j<2;j++){for(int i=0;i<3;i++){
 #if PERLIN_TESS_TEST_NATIVE
     auto native = BuildRhiProgram(p, RhiShaderKind::SpirV, {});
     if (!native.ok || native.geometry.empty()) { std::fprintf(stderr, "%s\n", native.error.c_str()); return 1; }
+    std::array<std::vector<uint32_t>, 3> linked;
+    std::vector<uint32_t> standalone;
+    std::string log;
+    if (!CompileGeometryToSpirv(p, linked, log) || !UsesNaNAwareMax(linked[2]) ||
+        !CompileToSpirv(p.fragment.glsl, Stage::Fragment, standalone, log) || !UsesNaNAwareMax(standalone)) {
+        std::fprintf(stderr, "NaN-aware max missing from fragment SPIR-V: %s\n", log.c_str());
+        return 1;
+    }
 #endif
     std::puts("geometry linkage, per-vertex arrays, emit conversion and invalid topology passed");
 }

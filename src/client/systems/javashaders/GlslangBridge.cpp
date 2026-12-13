@@ -96,6 +96,8 @@ namespace perlin::jshader {
                         std::string& log) {
         Init();
         glslang::TShader shader(Lang(stage));
+        // A NaN clamped in one pass must not poison later lighting and history passes.
+        shader.setNanMinMaxClamp(true);
         const char* src = glsl.c_str();
         shader.setStrings(&src, 1);
         shader.setEnvInput(glslang::EShSourceGlsl, Lang(stage), glslang::EShClientVulkan, 450);
@@ -141,6 +143,7 @@ namespace perlin::jshader {
             strings[i] = stages[i]->glsl.c_str();
             auto& shader = shaders[i];
             shader = std::make_unique<glslang::TShader>(lang);
+            shader->setNanMinMaxClamp(true);
             shader->setStrings(&strings[i], 1);
             shader->setEnvInput(glslang::EShSourceGlsl, lang, glslang::EShClientVulkan, 450);
             shader->setEnvClient(glslang::EShClientVulkan, glslang::EShTargetVulkan_1_1);

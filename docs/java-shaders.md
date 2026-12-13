@@ -133,6 +133,8 @@ Changes are saved to the pack's `.txt` file and applied with Apply Changes.
 ## Native shader stages
 
 Use Vulkan with native geometry shaders and mipmap blits for SEUS PTGI HRR Test 2.1.
+Perlin compiles `min`, `max`, and `clamp` to handle NaN inputs deterministically. This prevents
+bad lighting samples in SEUS from spreading through consecutive passes and frames.
 Derivative 26.3 requires compute, custom images, and native triangle tessellation.
 Perlin resolves the misspelled include in its End shader directly from the original archive.
 On Vulkan, Perlin adjusts triangle winding for the tessellation domain. Devices that cannot
