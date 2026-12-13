@@ -17,7 +17,7 @@ struct VsOut
     [[vk::location(0)]] vec4 v_color0 : TEXCOORD0;
     [[vk::location(1)]] vec2 v_texcoord0 : TEXCOORD1;
     [[vk::location(2)]] vec2 v_fog : TEXCOORD2;
-    [[vk::location(3)]] float v_layer : TEXCOORD3;
+    [[vk::location(3)]] nointerpolation float v_layer : TEXCOORD3;
     [[vk::location(4)]] float v_visibility : TEXCOORD4;
     [[vk::location(5)]] vec3 v_rel : TEXCOORD5;
     [[vk::location(6)]] vec2 v_light : TEXCOORD6;
@@ -30,7 +30,7 @@ struct FsIn
     [[vk::location(0)]] vec4 v_color0 : TEXCOORD0;
     [[vk::location(1)]] vec2 v_texcoord0 : TEXCOORD1;
     [[vk::location(2)]] vec2 v_fog : TEXCOORD2;
-    [[vk::location(3)]] float v_layer : TEXCOORD3;
+    [[vk::location(3)]] nointerpolation float v_layer : TEXCOORD3;
     [[vk::location(4)]] float v_visibility : TEXCOORD4;
     [[vk::location(5)]] vec3 v_rel : TEXCOORD5;
     [[vk::location(6)]] vec2 v_light : TEXCOORD6;

@@ -251,6 +251,7 @@ namespace perlin {
             conduit::buffer_handle instances;
             uint64_t instanceOffset = 0;
             uint32_t instanceCount = 1;
+            const char* debugLabel = nullptr;
             bool compactParticles = false;
             bool builtinInstances = false;
             bool builtinUiOffsets = false;

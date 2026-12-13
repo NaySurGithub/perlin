@@ -21,6 +21,8 @@ namespace perlin {
             td.width = td.height = std::max(1u, size);
             td.usage = usage;
             td.name = name;
+            if (conduit::has(usage, conduit::texture_usage::color_target))
+                td.optimized_clear = {1.0f, 1.0f, 1.0f, 1.0f};
             const conduit::texture_handle t = gpu.Dev().create_texture(td);
             if (t)
                 gpu.SetState(t, conduit::state::undefined);

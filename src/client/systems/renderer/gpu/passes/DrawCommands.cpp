@@ -530,7 +530,7 @@ namespace perlin {
                            !PERLIN_ENV("PERLIN_NO_INDIRECT_MERGE") && !diagnostics::Profile().views;
         static const char* skipPipe = std::getenv("PERLIN_SKIP_PIPE");
         static const bool gpuMarkers = gpu::ForceGpuCull(PERLIN_ENV("PERLIN_GPU_MARKERS"));
-        bool markerOpen = false;
+        const char* activeMarker = nullptr;
         const auto api = gpu.Api();
         const bool normalizeOffsets = !PERLIN_ENV("PERLIN_NO_DIRECT_DRAW_OFFSETS") &&
                                       (api == conduit::api::d3d12 || api == conduit::api::vulkan);
@@ -543,7 +543,7 @@ namespace perlin {
                 conduit::indexed_draw_range range{dc.indirect, dc.indirectOffset, drawCount};
                 while (i + 1 < draws.size()) {
                     const auto& n = draws[i + 1];
-                    if (n.countBuffer || n.pipeline != dc.pipeline || n.uniformChunk != dc.uniformChunk ||
+                    if ((gpuMarkers && n.debugLabel != dc.debugLabel) || n.countBuffer || n.pipeline != dc.pipeline || n.uniformChunk != dc.uniformChunk ||
                         n.uniformOffset != dc.uniformOffset || n.textures != dc.textures ||
                         n.vertices != dc.vertices || n.vertexOffset != dc.vertexOffset ||
                         n.indices != dc.indices || n.indexOffset != dc.indexOffset ||
@@ -569,17 +569,20 @@ namespace perlin {
             const uint64_t vertexOffset = direct.valid ? 0 : dc.vertexOffset;
             const uint64_t indexOffset = direct.valid ? 0 : dc.indexOffset;
             const uint64_t instanceOffset = direct.valid ? 0 : dc.instanceOffset;
+            if (gpuMarkers) {
+                const char* label = dc.debugLabel ? dc.debugLabel : gpu.PipelineName(dc.pipeline);
+                if (!activeMarker || dc.pipeline != pipeline || std::strcmp(activeMarker, label) != 0) {
+                    if (activeMarker)
+                        list.end_debug_label();
+                    list.begin_debug_label(label);
+                    activeMarker = label;
+                }
+            }
             bool pipelineChanged = false;
             if (dc.pipeline != pipeline) {
                 static const bool pipeMarks = diagnostics::Profile().views;
                 if (pipeMarks)
                     features.Mark(list, gpu.PipelineName(dc.pipeline));
-                if (gpuMarkers) {
-                    if (markerOpen)
-                        list.end_debug_label();
-                    list.begin_debug_label(gpu.PipelineName(dc.pipeline));
-                    markerOpen = true;
-                }
                 list.set_pipeline(dc.pipeline);
                 pipeline = dc.pipeline;
                 pipelineChanged = true;
@@ -647,7 +650,7 @@ namespace perlin {
             else
                 list.draw(dc.count, dc.instanceCount, dc.first, 0);
         }
-        if (markerOpen)
+        if (activeMarker)
             list.end_debug_label();
         (void)chunk;
     }
@@ -729,7 +732,7 @@ namespace perlin {
         // fallback for NPOT tiles or older render/shader combinations.
         const float texInfo[4] = {1.0f / static_cast<float>(tile), params.rgss ? 1.0f : 0.0f,
                                   std::has_single_bit(tile) ? static_cast<float>(std::bit_width(tile)) : 0.0f,
-                                  0.0f};
+                                  std::has_single_bit(tile) ? static_cast<float>(tile) : 0.0f};
         uni.Set("u_textureInfo", texInfo, 4);
         const float sunY = std::cos(params.sky.sunAngle);
         const float sun[4] = {-std::sin(params.sky.sunAngle), sunY, 0.0f,

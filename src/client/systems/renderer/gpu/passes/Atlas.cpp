@@ -253,7 +253,7 @@ namespace perlin {
         const auto tile = static_cast<unsigned>(std::max(1, tileSize));
         uni.Vec4("u_textureInfo", 1.0f / static_cast<float>(tile), frame.rgss ? 1.0f : 0.0f,
                  atlas.used && std::has_single_bit(tile) ? static_cast<float>(std::bit_width(tile)) : 0.0f,
-                 0.0f);
+                 atlas.used && std::has_single_bit(tile) ? static_cast<float>(tile) : 0.0f);
         static constexpr const char* names[kAtlasMaxPages] = {"s_atlas", "s_atlas2", "s_atlas3", "s_atlas4"};
         for (int page = 0; page < kAtlasMaxPages; page++) {
             const TexRec& rec = AtlasPage(page);

@@ -25,6 +25,7 @@ namespace perlin::gpu {
             std::array<uint32_t, kRenderLayerCount> count{};
             bool split = false;
             std::array<std::array<uint32_t, kFaceGroups>, kSplitLayers> faces{};
+            uint8_t validFaceSplits = 0xffu;
         };
         struct SortCache {
             struct Range {

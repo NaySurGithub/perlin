@@ -42,6 +42,8 @@ namespace perlin {
             td.name = name;
             if (conduit::has(usage, conduit::texture_usage::depth_target))
                 gpu::SetOptimizedDepthClear(td, reversedDepth);
+            else if (conduit::has(usage, conduit::texture_usage::color_target))
+                td.optimized_clear = {0.0f, 0.0f, 0.0f, 1.0f};
             const conduit::texture_handle t = gpu.Dev().create_texture(td);
             if (t)
                 gpu.SetState(t, conduit::state::undefined);

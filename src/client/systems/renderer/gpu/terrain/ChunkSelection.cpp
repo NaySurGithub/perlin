@@ -3,6 +3,7 @@
 #include "util/Env.hpp"
 #include "client/systems/renderer/gpu/TerrainVertexPacking.hpp"
 #include "client/systems/renderer/gpu/TerrainGather.hpp"
+#include "client/systems/renderer/gpu/TerrainFaceSplit.hpp"
 #include "client/systems/renderer/gpu/TerrainIndexPattern.hpp"
 #include "client/systems/renderer/gpu/ArenaEvacuation.hpp"
 #include "client/systems/renderer/gpu/ArenaMaintenancePolicy.hpp"
@@ -306,27 +307,22 @@ namespace perlin::gpu {
                 if (!sec.count[slot])
                     continue;
                 const uint32_t first = g.iOff[slot] + sec.start[slot];
-                if (faceCamera && split >= 0 && sec.split) {
+                if (faceCamera && HasCompleteFaceSplit(sec, layer)) {
                     const auto& faces = sec.faces[static_cast<size_t>(split)];
-                    uint32_t sum = 0;
-                    for (uint32_t n : faces)
-                        sum += n;
-                    if (sum == sec.count[slot]) {
-                        // Face groups: 0 +x, 1 +y, 2 +z, 3 any, 4 -z, 5 -y, 6 -x, by the side the camera must be on.
-                        uint32_t mask = columnMask;
-                        if (faceCamera[1] > sec.minY - margin)
-                            mask |= 1u << 1;
-                        if (faceCamera[1] < sec.maxY + margin)
-                            mask |= 1u << 5;
-                        uint32_t offset = first;
-                        for (int k = 0; k < kFaceGroups; k++) {
-                            const uint32_t n = faces[static_cast<size_t>(k)];
-                            if (n && (mask & (1u << k)))
-                                push(static_cast<uint32_t>(g.page), offset, n);
-                            offset += n;
-                        }
-                        continue;
+                    // Face groups: 0 +x, 1 +y, 2 +z, 3 any, 4 -z, 5 -y, 6 -x, by the side the camera must be on.
+                    uint32_t mask = columnMask;
+                    if (faceCamera[1] > sec.minY - margin)
+                        mask |= 1u << 1;
+                    if (faceCamera[1] < sec.maxY + margin)
+                        mask |= 1u << 5;
+                    uint32_t offset = first;
+                    for (int k = 0; k < kFaceGroups; k++) {
+                        const uint32_t n = faces[static_cast<size_t>(k)];
+                        if (n && (mask & (1u << k)))
+                            push(static_cast<uint32_t>(g.page), offset, n);
+                        offset += n;
                     }
+                    continue;
                 }
                 push(static_cast<uint32_t>(g.page), first, sec.count[slot]);
             }

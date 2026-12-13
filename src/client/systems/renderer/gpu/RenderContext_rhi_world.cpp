@@ -352,6 +352,24 @@ namespace perlin {
                 std::fprintf(stderr, "%s\n", msg.c_str());
             }
         }
+        static const bool labels = gpu::ForceGpuCull(PERLIN_ENV("PERLIN_GPU_MARKERS"));
+        if (labels) {
+            static constexpr const char* earlyLabels[] = {"terrain_solid", "terrain_cutout_double_sided",
+                                                           "terrain_translucent", "terrain_cutout_culled",
+                                                           "terrain_translucent_culled"};
+            static constexpr const char* lateLabels[] = {"terrain_solid_late", "terrain_cutout_double_sided_late",
+                                                          "terrain_translucent_late", "terrain_cutout_culled_late",
+                                                          "terrain_translucent_culled_late"};
+            auto& draws = views[static_cast<size_t>(view)].draws;
+            for (size_t i = drawsBegin; i < draws.size(); ++i) {
+                bool depthOnly = false;
+                if (prepass)
+                    for (unsigned k = 0; k < 3; ++k)
+                        depthOnly |= depthOk[k] && draws[i].pipeline == depthTemplates[k].pipeline;
+                draws[i].debugLabel = depthOnly ? "terrain_depth_prepass"
+                                              : (late ? lateLabels : earlyLabels)[static_cast<size_t>(layer)];
+            }
+        }
         ResetBindings();
     }
 

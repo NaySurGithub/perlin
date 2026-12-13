@@ -50,6 +50,31 @@ namespace perlin::gpu {
         }
     }
 
+    template <size_t Bytes>
+    inline void GatherFixedTerrainVertices(uint8_t* dst, std::span<const Vertex> vertices,
+                                           std::span<const uint32_t> indices) {
+        static_assert(Bytes <= sizeof(Vertex));
+        const auto limit = static_cast<uint32_t>(vertices.size());
+        if (!limit)
+            return;
+        for (size_t i = 0; i + 5 < indices.size(); i += 6) {
+            const uint32_t* q = indices.data() + i;
+            // The usual quad has four adjacent source vertices. Prove the
+            // range before eliminating the four individual clamps.
+            if (q[0] < limit && limit - q[0] >= 4 && q[1] == q[0] + 1 &&
+                q[2] == q[0] + 2 && q[5] == q[0] + 3) {
+                const Vertex* src = vertices.data() + q[0];
+                for (size_t k = 0; k < 4; ++k)
+                    std::memcpy(dst + k * Bytes, src + k, Bytes);
+            } else {
+                const auto sources = QuadSources(q, limit);
+                for (size_t k = 0; k < 4; ++k)
+                    std::memcpy(dst + k * Bytes, &vertices[sources[k]], Bytes);
+            }
+            dst += 4 * Bytes;
+        }
+    }
+
     inline void GatherTerrainVertices(uint8_t* dst, std::span<const Vertex> vertices,
                                       std::span<const uint32_t> indices, uint32_t stride, bool half,
                                       bool halfPosition = false) {
@@ -73,7 +98,7 @@ namespace perlin::gpu {
             if (stride == sizeof(Vertex))
                 GatherTerrainBytes(dst, src, limit, indices, sizeof(Vertex), sizeof(Vertex));
             else if (stride == offsetof(Vertex, normal))
-                GatherTerrainBytes(dst, src, limit, indices, sizeof(Vertex), offsetof(Vertex, normal));
+                GatherFixedTerrainVertices<offsetof(Vertex, normal)>(dst, vertices, indices);
             else
                 GatherTerrainBytes(dst, src, limit, indices, sizeof(Vertex), stride);
         }

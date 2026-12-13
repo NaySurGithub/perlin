@@ -259,3 +259,5 @@ add_test(NAME cpu_terrain_indices_selftest COMMAND cpu_terrain_indices_selftest)
 add_executable(distant_terrain_order_selftest tests/distant_terrain_order_selftest.cpp)
 target_include_directories(distant_terrain_order_selftest PRIVATE src)
 add_test(NAME distant_terrain_order_selftest COMMAND distant_terrain_order_selftest)
+
+add_test(NAME terrain_atlas_sampling_selftest COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/terrain_atlas_sampling_selftest.py")

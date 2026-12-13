@@ -48,6 +48,7 @@ target_link_libraries(render_memory_selftest PRIVATE Threads::Threads)
 add_test(NAME render_memory_selftest COMMAND render_memory_selftest)
 
 perlin_selftest(terrain_lossless_selftest tests/terrain_lossless_selftest.cpp)
+perlin_selftest(terrain_upload_fastpath_selftest tests/terrain_upload_fastpath_selftest.cpp)
 
 perlin_selftest(render_hotpath_selftest tests/render_hotpath_selftest.cpp)
 

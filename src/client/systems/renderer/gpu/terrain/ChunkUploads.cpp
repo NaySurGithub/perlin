@@ -3,6 +3,7 @@
 #include "util/Env.hpp"
 #include "client/systems/renderer/gpu/TerrainVertexPacking.hpp"
 #include "client/systems/renderer/gpu/TerrainGather.hpp"
+#include "client/systems/renderer/gpu/TerrainFaceSplit.hpp"
 #include "client/systems/renderer/gpu/TerrainIndexPattern.hpp"
 #include "client/systems/renderer/gpu/ArenaEvacuation.hpp"
 #include "client/systems/renderer/gpu/ArenaMaintenancePolicy.hpp"
@@ -243,6 +244,7 @@ namespace perlin::gpu {
                 }
                 section.split = ms.split;
                 section.faces = ms.faces;
+                section.validFaceSplits = PreparedFaceSplits(section);
                 g.sections.push_back(section);
             }
         }

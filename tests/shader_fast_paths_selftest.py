@@ -20,7 +20,8 @@ for i in range(50000):
     reads += 4 if equal else 12
 print(f"50000 EASU clamp cases: {50000*12} -> {reads} modeled texture reads")
 for f in ["rd_block_sampling.slang", "vv_block_sampling.slang"]:
-    shader = (root / f).read_text()
+    assert '#include "block_sampling.slang"' in (root / f).read_text()
+    shader = (root / "block_sampling.slang").read_text()
     assert "u_textureInfo.z > 0.0 && lod >= u_textureInfo.z - 1.0" in shader
     for _ in range(25000):
         size = 2 ** rng.randint(0, 10)
@@ -39,7 +40,8 @@ print("50000 terminal-mip repeat-address comparisons passed")
 checks = 0
 old_reads = new_reads = 0
 for f in ["rd_block_sampling.slang", "vv_block_sampling.slang"]:
-    shader = (root / f).read_text()
+    assert '#include "block_sampling.slang"' in (root / f).read_text()
+    shader = (root / "block_sampling.slang").read_text()
     assert "if (maxMip >= 0.0)" in shader
     taps = ((.125,.375),(-.125,-.375),(.375,-.125),(-.375,.125))
     for _ in range(50000):

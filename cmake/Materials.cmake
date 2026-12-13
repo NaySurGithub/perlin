@@ -22,7 +22,8 @@ set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/src/client/systems/gfx/Material
 
 set(PERLIN_RD_SHADER_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/renderdragon")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-    "${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_renderdragon_shaders.py")
+    "${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_renderdragon_shaders.py"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tools/renderdragon_to_slang.py")
 execute_process(
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_renderdragon_shaders.py"
             "${PERLIN_MCBE_SHADER_SOURCE_DIR}" "${PERLIN_RD_SHADER_DIR}"

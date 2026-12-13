@@ -34,24 +34,29 @@ float4 perlinAtlasLod(float3 uvl, float lod)
 
 // Choose the atlas page once for all four rotated-grid taps. The previous
 // four helper calls could each expand to a four-page texture-selection tree.
-#define PERLIN_ROTATED_TAPS(tex, samp) (\
-    tex.SampleLevel(samp, float3(uv + float2(0.125, 0.375) * pixelSize, local), lod) + \
-    tex.SampleLevel(samp, float3(uv + float2(-0.125, -0.375) * pixelSize, local), lod) + \
-    tex.SampleLevel(samp, float3(uv + float2(0.375, -0.125) * pixelSize, local), lod) + \
-    tex.SampleLevel(samp, float3(uv + float2(-0.375, 0.125) * pixelSize, local), lod)) * 0.25
-float4 perlinAtlasRgss(float2 uv, float layer, float pixelSize, float lod)
+// Select the page once; share the first two taps between the normal and
+// paired paths. Paired paths retain the original four-term addition order.
+#define PERLIN_ROTATED_TAPS(tex, samp) { \
+    float4 a = tex.SampleLevel(samp, float3(uv + float2(0.125, 0.375) * pixelSize, local), lod); \
+    float4 b = tex.SampleLevel(samp, float3(uv + float2(-0.125, -0.375) * pixelSize, local), lod); \
+    [branch] if (tapPattern == 2) return (a + b + a + b) * 0.25; \
+    [branch] if (tapPattern == 3) return (a + b + b + a) * 0.25; \
+    float4 c = tex.SampleLevel(samp, float3(uv + float2(0.375, -0.125) * pixelSize, local), lod); \
+    float4 d = tex.SampleLevel(samp, float3(uv + float2(-0.375, 0.125) * pixelSize, local), lod); \
+    return (a + b + c + d) * 0.25; }
+float4 perlinAtlasRgss(float2 uv, float layer, float pixelSize, float lod, int tapPattern)
 {
     float tile = floor(layer + 0.5);
     float page = floor(tile * (1.0 / PERLIN_ATLAS_PAGE_LAYERS));
     float local = tile - page * PERLIN_ATLAS_PAGE_LAYERS;
 #ifdef PERLIN_INDEXED_ATLAS
     uint index = perlinAtlasPageIndex(page);
-    return PERLIN_ROTATED_TAPS(perlinAtlasPages[NonUniformResourceIndex(index)], s_atlas_s);
+    PERLIN_ROTATED_TAPS(perlinAtlasPages[NonUniformResourceIndex(index)], s_atlas_s)
 #else
-    [branch] if (page < 0.5) return PERLIN_ROTATED_TAPS(s_atlas, s_atlas_s);
-    [branch] if (page < 1.5) return PERLIN_ROTATED_TAPS(s_atlas2, s_atlas2_s);
-    [branch] if (page < 2.5) return PERLIN_ROTATED_TAPS(s_atlas3, s_atlas3_s);
-    return PERLIN_ROTATED_TAPS(s_atlas4, s_atlas4_s);
+    [branch] if (page < 0.5) PERLIN_ROTATED_TAPS(s_atlas, s_atlas_s)
+    [branch] if (page < 1.5) PERLIN_ROTATED_TAPS(s_atlas2, s_atlas2_s)
+    [branch] if (page < 2.5) PERLIN_ROTATED_TAPS(s_atlas3, s_atlas3_s)
+    PERLIN_ROTATED_TAPS(s_atlas4, s_atlas4_s)
 #endif
 }
 #undef PERLIN_ROTATED_TAPS

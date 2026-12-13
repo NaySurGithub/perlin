@@ -1,3 +1,4 @@
+#include "client/systems/renderer/gpu/TerrainFaceSplit.hpp"
 #include "client/systems/renderer/gpu/terrain/Buffers.hpp"
 #include "world/level/chunk/ViewDistance.hpp"
 #include "client/systems/renderer/gpu/GpuTerrain.hpp"
@@ -486,19 +487,12 @@ namespace perlin::gpu {
                 r.first = g.iOff[slot] + sec.start[slot];
                 r.bucket = static_cast<uint32_t>(g.page) * static_cast<uint32_t>(kLayers.size()) +
                            static_cast<uint32_t>(li);
-                bool faced = false;
-                if (split >= 0 && sec.split) {
-                    uint32_t sum = 0;
-                    for (uint32_t n : sec.faces[static_cast<size_t>(split)])
-                        sum += n;
-                    if (sum == sec.count[slot]) {
-                        for (int k = 0; k < kFaceGroups; k++)
-                            r.faces[k] = sec.faces[static_cast<size_t>(split)][static_cast<size_t>(k)];
-                        faced = true;
-                    }
-                }
-                if (!faced)
+                if (HasCompleteFaceSplit(sec, layer)) {
+                    for (int k = 0; k < kFaceGroups; k++)
+                        r.faces[k] = sec.faces[static_cast<size_t>(split)][static_cast<size_t>(k)];
+                } else {
                     r.faces[kOtherGroup] = sec.count[slot];
+                }
                 r.flags = TerrainRecordFlags(lod, r.faces);
                 r.chunkX = g.cx;
                 r.chunkZ = g.cz;
