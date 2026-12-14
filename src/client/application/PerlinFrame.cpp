@@ -560,10 +560,12 @@ namespace perlin {
             camera.CycleMode();
         zoom.SetConfig(options.zoom);
         packManager.PollHotReload();
-        if (samplesWorker)
-            BedrockSamples::TickRefresh(options.bedrockSamplesDir,
-                !session && (titleScreen.active || titleScreen.IsOpen()) && !replayCtl.Playing() &&
-                !replayStudio.EditorVisible() && !replayStudio.Exporting(), *samplesWorker);
+        if (samplesWorker) {
+            const bool idleMenu = !session && titleScreen.active && !titleScreen.options &&
+                                  !replayCtl.Playing() && !replayStudio.EditorVisible() &&
+                                  !replayStudio.Exporting() && !pause.optionsUi.touchEditing;
+            BedrockSamples::TickRefresh(options.bedrockSamplesDir, idleMenu, *samplesWorker);
+        }
         if (fontsDownloaded.exchange(false))
             ui::UiAssets::Instance().LoadFont(paths::DataDir());
         if (themeFontsDownloaded.exchange(false))

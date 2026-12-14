@@ -71,7 +71,7 @@ int main() {
     BedrockSamples::PrepareStartup(dir);
     Require(workers.TrySubmit([&] { BedrockSamples::CheckForRefresh(dir); }), "check submit failed");
     Await([] { return checks.load() == 1; });
-    Require(BedrockSamples::RefreshStatus() == "Samples: checking...", "missing check status");
+    Require(BedrockSamples::GetRefreshState() == BedrockSamples::RefreshState::Checking, "missing check status");
     BedrockSamples::TickRefresh(dir, false, workers);
     Require(downloads == 0, "gameplay began a refresh");
     allowCheck = true;
@@ -79,21 +79,22 @@ int main() {
     BedrockSamples::TickRefresh(dir, false, workers);
     workers.WaitIdle();
     Require(downloads == 0, "pending refresh downloaded in gameplay");
-    Require(BedrockSamples::RefreshStatus() == "Samples: update queued", "missing queued status");
+    Require(BedrockSamples::GetRefreshState() == BedrockSamples::RefreshState::Pending, "missing queued status");
     BedrockSamples::TickRefresh(dir, true, workers);
     Await([] { return started.load(); });
-    Require(BedrockSamples::RefreshStatus() == "Samples: downloading 42%", "missing download progress");
+    Require(BedrockSamples::GetRefreshState() == BedrockSamples::RefreshState::Downloading &&
+                assets::SamplesRefresh().bytes.done == 42 && assets::SamplesRefresh().bytes.total == 100, "missing download progress");
     BedrockSamples::TickRefresh(dir, false, workers);
     workers.WaitIdle();
     Require(downloads == 1 && samples::ReadRevision(root / "repo") == oldSha, "cancel changed live cache");
-    Require(BedrockSamples::RefreshStatus() == "Samples: update queued", "cancel was not visible as queued");
+    Require(BedrockSamples::GetRefreshState() == BedrockSamples::RefreshState::Pending, "cancel was not visible as queued");
     allowDownload = true;
     BedrockSamples::TickRefresh(dir, true, workers);
     workers.WaitIdle();
     Require(downloads == 2 && samples::ReadRevision(root / ".refresh" / "repo") == newSha,
             "menu retry did not stage");
     Require(samples::ReadRevision(root / "repo") == oldSha, "menu changed live palette files");
-    Require(BedrockSamples::RefreshStatus() == "Samples: restart to apply", "missing staged status");
+    Require(BedrockSamples::GetRefreshState() == BedrockSamples::RefreshState::Staged, "missing staged status");
     BedrockSamples::PrepareStartup(dir);
     Require(samples::ReadRevision(root / "repo") == newSha && BedrockSamples::Available(dir), "restart failed");
     Require(samples::ReadRevision(root / ".previous-repo") == oldSha, "backup missing");

@@ -229,7 +229,7 @@ namespace perlin {
     }
 
     void Perlin::StartAssetDownloads() {
-        // Only a missing required cache opens the blocking download screen.
+        // Required assets and menu-only refreshes use separate jobs.
         const bool warmSamples = BedrockSamples::Available(options.bedrockSamplesDir);
         if (!warmSamples)
             assets::Samples().stage = assets::Stage::Checking;

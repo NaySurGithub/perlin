@@ -173,8 +173,6 @@ namespace perlin::ui {
                     std::clamp(text::DefaultTextWidth(m.updateText) + 12, 120, w / 2), m.updateText);
             else if (!m.updateText.empty())
                 Text(b, 2, h - 20, w / 2, m.updateText);
-            if (!m.samplesUpdateText.empty())
-                Plain(b, w / 2, h - 20, w / 2 - 2, Fit(m.samplesUpdateText, w / 2 - 2), "right");
             Text(b, 2, h - 10, w / 2, m.version);
             Plain(b, w / 2, h - 10, w / 2 - 1, m.copyright, "right");
         }
@@ -297,8 +295,6 @@ namespace perlin::ui {
             }
             if (!m.joinMessage.empty())
                 Plain(b, 0, h - 62, w, m.joinMessage, "ctr yellow");
-            else if (!m.samplesUpdateText.empty())
-                Plain(b, 0, h - 62, w, Fit(m.samplesUpdateText, w), "ctr");
             const bool has = m.selected >= 0 && m.selected < static_cast<int>(list.size()) &&
                              Joinable(list[static_cast<size_t>(m.selected)]);
             const bool hasRow = m.selected >= 0 && m.selected < static_cast<int>(list.size()) &&
@@ -404,8 +400,6 @@ namespace perlin::ui {
             }
             if (!m.replayMessage.empty())
                 Plain(b, 0, h - 62, w, m.replayMessage, "ctr yellow");
-            else if (!m.samplesUpdateText.empty())
-                Plain(b, 0, h - 62, w, Fit(m.samplesUpdateText, w), "ctr");
             const bool has = m.replaySelected >= 0 && m.replaySelected < count;
             const bool playable = has && !m.replays[static_cast<size_t>(m.replaySelected)].broken;
             static const char* const kSort[] = {"Created", "Name", "Server", "Duration", "Size"};
@@ -498,8 +492,6 @@ namespace perlin::ui {
             }
             if (!m.worldMessage.empty())
                 Plain(b, 0, listBottom - 14, w, m.worldMessage, "ctr red");
-            if (!m.samplesUpdateText.empty())
-                Plain(b, 0, h - 62, w, Fit(m.samplesUpdateText, w), "ctr");
             const bool has = m.worldSelected >= 0 && m.worldSelected < count;
             const int r1 = h - 52, r2 = h - 28;
             Btn(b, has ? kWorldPlay : "", cx - 154, r1, 150, "Play Selected World", !has);

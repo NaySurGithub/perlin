@@ -17,6 +17,8 @@ namespace perlin {
         };
 
         titleScreen.update = [this, claim](Frame& f) {
+            if (!titleScreen.active || titleScreen.options)
+                assetController.Dismiss(f.hud);
             return claim(titleController.Update(f.hud, f.fbW, f.fbH));
         };
         disconnect.update = [this, claim](Frame& f) {

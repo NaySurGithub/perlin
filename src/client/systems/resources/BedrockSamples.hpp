@@ -5,6 +5,8 @@ namespace perlin {
     class ThreadPool;
     class BedrockSamples {
     public:
+        enum class RefreshState { Idle, Checking, Pending, Downloading, Staged, Done, CheckFailed, Failed };
+
         // Called before any UI, block palette or resource readers are started.
         static void PrepareStartup(const std::string& targetDir);
         static bool Ensure(const std::string& targetDir);
@@ -13,7 +15,7 @@ namespace perlin {
         static void CheckForRefresh(const std::string& targetDir);
         static void TickRefresh(const std::string& targetDir, bool menu, ThreadPool& workers);
         static void CancelRefresh();
-        // Non-blocking snapshot for menu UI; does not access disk or the network.
-        static std::string RefreshStatus();
+        // Non-blocking snapshot for the asset screen.
+        static RefreshState GetRefreshState();
     };
 }

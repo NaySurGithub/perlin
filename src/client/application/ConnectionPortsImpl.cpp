@@ -80,6 +80,14 @@ namespace perlin {
         return {&assets::Samples(), &assets::Client()};
     }
 
+    BedrockSamples::RefreshState ConnectionPortsImpl::SamplesRefreshState() {
+        return BedrockSamples::GetRefreshState();
+    }
+
+    assets::Job& ConnectionPortsImpl::SamplesRefreshJob() {
+        return assets::SamplesRefresh();
+    }
+
     void ConnectionPortsImpl::CloseGameplayScreens() {
         closeGameplayScreens();
     }

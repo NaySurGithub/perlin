@@ -49,6 +49,8 @@ namespace perlin {
         void LeaveToServerList(ui::Hud& hud) override;
         void StartAssetDownloads() override;
         std::array<assets::Job*, 2> AssetJobs() override;
+        BedrockSamples::RefreshState SamplesRefreshState() override;
+        assets::Job& SamplesRefreshJob() override;
         void CloseGameplayScreens() override;
 
     private:

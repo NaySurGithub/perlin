@@ -17,8 +17,25 @@ namespace perlin::screen {
         : asset(d.asset), titleScreen(d.titleScreen), screens(d.screens), input(d.input), options(d.options),
           ports(d.ports) {}
 
+    void AssetDownloadController::Dismiss(ui::Hud& hud) {
+        if (!asset.IsOpen())
+            return;
+        screens.Close(asset);
+        asset.signature.clear();
+        hud.Overlay().ClearOverlay();
+        if (asset.refreshMode) {
+            // Restore the same menu page without carrying a release/drag into it.
+            titleScreen.signature.clear();
+            titleScreen.leftDown = false;
+            titleScreen.openedAt = Clock::now();
+        } else {
+            screens.Close(titleScreen);
+        }
+        asset.refreshMode = false;
+    }
+
     bool AssetDownloadController::Update(ui::Hud& hud, int fbW, int fbH) {
-        const std::array<assets::Job*, 2> jobs = ports.AssetJobs();
+        auto jobs = ports.AssetJobs();
         const bool preview = PERLIN_ENV("PERLIN_PREVIEW_DOWNLOAD") != nullptr;
         bool busy = false, failed = false;
         for (assets::Job* j : jobs) {
@@ -27,23 +44,31 @@ namespace perlin::screen {
         }
         if (failed && PERLIN_ENV("PERLIN_PREVIEW_TITLE"))
             asset.skip = true;
-        if (asset.skip || (!busy && !failed && !preview)) {
-            if (asset.IsOpen()) {
-                screens.Close(asset);
-                asset.signature.clear();
-                hud.Overlay().ClearOverlay();
-                screens.Close(titleScreen);
-            }
+        const bool required = !asset.skip && (busy || failed || preview);
+        using RefreshState = BedrockSamples::RefreshState;
+        const auto refreshState = ports.SamplesRefreshState();
+        const bool refreshFinished = refreshState == RefreshState::Staged || refreshState == RefreshState::Failed;
+        const bool refresh = !required && !asset.refreshAcknowledged && titleScreen.active &&
+                             !titleScreen.options && !ports.Session() && !ports.ReplayPlaying() &&
+                             (refreshState == RefreshState::Downloading || refreshFinished);
+        if (!required && !refresh) {
+            Dismiss(hud);
             return false;
         }
+        if (asset.IsOpen() && asset.refreshMode != refresh)
+            Dismiss(hud);
+        const int jobCount = refresh ? 1 : 2;
+        if (refresh)
+            jobs[0] = &ports.SamplesRefreshJob();
         const auto now = Clock::now();
         if (!asset.IsOpen()) {
             screens.Open(asset);
+            asset.refreshMode = refresh;
             asset.openedAt = now;
             asset.sampleAt = now;
             asset.leftDown = true;
             asset.signature.clear();
-            for (int i = 0; i < 2; i++) {
+            for (int i = 0; i < jobCount; i++) {
                 asset.lastBytes[i] = jobs[i]->bytes.done.load();
                 asset.speed[i] = 0.0;
             }
@@ -51,7 +76,7 @@ namespace perlin::screen {
         }
         const double dt = std::chrono::duration<double>(now - asset.sampleAt).count();
         if (dt >= 0.25) {
-            for (int i = 0; i < 2; i++) {
+            for (int i = 0; i < jobCount; i++) {
                 const uint64_t b = jobs[i]->bytes.done.load();
                 const double inst =
                     b >= asset.lastBytes[i] ? static_cast<double>(b - asset.lastBytes[i]) / dt : 0.0;
@@ -66,16 +91,20 @@ namespace perlin::screen {
         };
         ui::DownloadScreenText t;
         t.title = "Downloading game assets";
-        t.subtitle = "This only happens the first time Perlin starts.";
+        t.subtitle = refresh ? "Updating Minecraft resources."
+                             : "This only happens the first time Perlin starts.";
         const char* labels[2] = {"Minecraft resources", "Fonts and menu art"};
         int indeterminate = 0;
-        for (int i = 0; i < 2; i++) {
+        for (int i = 0; i < jobCount; i++) {
             assets::Job& j = *jobs[i];
             ui::DownloadRow row;
             row.label = labels[i];
             char buf[128];
             const uint64_t total = j.bytes.total.load(), done = j.bytes.done.load();
-            switch (preview ? assets::Stage::Downloading : j.stage.load()) {
+            auto stage = preview ? assets::Stage::Downloading : j.stage.load();
+            if (refresh && refreshFinished)
+                stage = refreshState == RefreshState::Staged ? assets::Stage::Done : assets::Stage::Failed;
+            switch (stage) {
             case assets::Stage::Idle:
             case assets::Stage::Checking:
                 row.status = "Connecting...";
@@ -128,7 +157,12 @@ namespace perlin::screen {
             }
             t.rows.push_back(row);
         }
-        if (failed && !busy) {
+        if (refresh && refreshFinished) {
+            t.title = refreshState == RefreshState::Staged ? "Game assets downloaded" : "Asset update failed";
+            t.subtitle = refreshState == RefreshState::Staged ? "Restart Perlin to use the updated assets."
+                                                              : "The existing assets are still available.";
+            t.skip = "Continue";
+        } else if (!refresh && failed && !busy) {
             t.subtitle = "Some downloads failed. Check your internet connection.";
             t.retry = "Retry";
             t.skip = "Continue anyway";
@@ -136,9 +170,11 @@ namespace perlin::screen {
 
         const auto [scale, guiW, guiH] = ui::OverlayViewport(hud, fbW, fbH);
         const double time = std::chrono::duration<double>(now - asset.openedAt).count();
-        std::string signature = std::to_string(guiW) + "x" + std::to_string(guiH) + "|" + t.subtitle;
+        std::string signature = std::to_string(guiW) + "x" + std::to_string(guiH) + "|" + t.title + "|" +
+                                t.subtitle + "|" + t.retry + "|" + t.skip;
         for (const ui::DownloadRow& r : t.rows)
-            signature += "|" + r.status + "|" + std::to_string(static_cast<int>(r.progress * 1000.0f));
+            signature += "|" + r.label + "|" + r.status + "|" +
+                         std::to_string(static_cast<int>(r.progress * 1000.0f));
         if (indeterminate)
             signature += "|" + std::to_string(static_cast<int>(time * 30.0));
         if (signature != asset.signature || !hud.Overlay().HasOverlay()) {
@@ -160,7 +196,10 @@ namespace perlin::screen {
                 Log("ui", "download screen: retry");
                 ports.StartAssetDownloads();
             } else if (hover == ui::kDownloadSkipId) {
-                asset.skip = true;
+                if (refresh)
+                    asset.refreshAcknowledged = true;
+                else
+                    asset.skip = true;
             }
         }
         asset.leftDown = down;

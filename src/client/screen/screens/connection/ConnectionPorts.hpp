@@ -2,6 +2,7 @@
 #include "client/systems/multiplayer/GameSession.hpp"
 #include "client/systems/renderer/LevelRenderer.hpp"
 #include "client/systems/resources/AssetJobs.hpp"
+#include "client/systems/resources/BedrockSamples.hpp"
 #include "client/ui/Hud.hpp"
 
 #include <array>
@@ -43,6 +44,8 @@ namespace perlin::screen {
         virtual void LeaveToServerList(ui::Hud& hud) = 0;
         virtual void StartAssetDownloads() = 0;
         virtual std::array<assets::Job*, 2> AssetJobs() = 0;
+        virtual BedrockSamples::RefreshState SamplesRefreshState() = 0;
+        virtual assets::Job& SamplesRefreshJob() = 0;
         virtual void CloseGameplayScreens() = 0;
     };
 }

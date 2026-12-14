@@ -41,7 +41,8 @@ namespace perlin {
                 });
                 modHost.UpdateModLayer(*hud, replaced);
             }
-            const bool titleUp = !pause.optionsUi.touchEditing && screens.TookFrame(screen::Id::Title);
+            const bool titleUp = !pause.optionsUi.touchEditing && !asset.IsOpen() &&
+                                 screens.TookFrame(screen::Id::Title);
             {
                 {
                     bool keyboard = chat.IsOpen() || (form.IsOpen() && form.WantsBookKeyboard());

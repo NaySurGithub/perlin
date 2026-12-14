@@ -1,6 +1,5 @@
 #include "client/screen/screens/title/TitleController.hpp"
 #include "network/java/JavaTarget.hpp"
-#include "client/systems/resources/BedrockSamples.hpp"
 #include "client/ui/TitleProtocolPicker.hpp"
 
 #include "client/screen/screens/ScreenSupport.hpp"
@@ -34,8 +33,10 @@ namespace perlin::screen {
                 titleScreen.leftDown = false;
             return false;
         }
-        if (ports.UpdateAssetScreen(hud, fbW, fbH))
+        if (ports.UpdateAssetScreen(hud, fbW, fbH)) {
+            listDrag.Reset();
             return true;
+        }
         if (!titleScreen.IsOpen())
             Show(now);
 
@@ -498,14 +499,13 @@ namespace perlin::screen {
         const TitlePorts::UpdateInfo u = ports.UpdateStatus();
         title.updateAction = u.action;
         title.updateText = u.text;
-        title.samplesUpdateText = BedrockSamples::RefreshStatus();
 
         std::string signature = std::to_string(guiW) + "x" + std::to_string(guiH) + "|" +
                                 std::to_string(static_cast<int>(title.page)) + "|" +
                                 std::to_string(title.selected) + "|" + std::to_string(title.scroll) + "|" +
                                 std::to_string(title.focus) + (title.nativePanorama ? "|np" : "|sp") + "|" +
                                 title.logoSrc;
-        signature += "|" + title.updateText + (title.updateAction ? "!" : "") + "|" + title.samplesUpdateText;
+        signature += "|" + title.updateText + (title.updateAction ? "!" : "");
         signature += "|" + title.accountLabel + "|" + title.accountUser + "|" + title.accountHead;
         signature += "|" + std::to_string(title.accountScroll);
         if (title.page == ui::TitlePage::Accounts)

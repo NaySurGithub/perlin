@@ -19,7 +19,7 @@ namespace perlin::assets {
         return job;
     }
 
-    // Optional refreshes must not block the asset download screen or world loading.
+    // Refreshes use a separate job so an existing cache remains usable during gameplay.
     inline Job& SamplesRefresh() {
         static Job job;
         return job;

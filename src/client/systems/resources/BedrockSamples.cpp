@@ -18,7 +18,7 @@ namespace fs = std::filesystem;
 namespace perlin {
     namespace {
         constexpr const char* kMarker = ".ready4";
-        enum class RefreshState { Idle, Checking, Pending, Downloading, Staged, Done, CheckFailed, Failed };
+        using RefreshState = BedrockSamples::RefreshState;
         std::atomic<RefreshState> refreshState{RefreshState::Idle};
         // Published before the release-store of Pending and then immutable.
         std::string refreshRevision;
@@ -179,41 +179,8 @@ namespace perlin {
 #endif
     }
 
-    std::string BedrockSamples::RefreshStatus() {
-        const auto state = refreshState.load();
-        switch (state) {
-        case RefreshState::Checking:
-            return "Samples: checking...";
-        case RefreshState::Pending:
-            return "Samples: update queued";
-        case RefreshState::Downloading: {
-            const auto& job = assets::SamplesRefresh();
-            const auto stage = job.stage.load();
-            if (stage == assets::Stage::Checking || stage == assets::Stage::Idle)
-                return "Samples: preparing...";
-            const bool extracting = stage == assets::Stage::Extracting;
-            const auto byteTotal = job.bytes.total.load();
-            const bool countFiles = extracting || !byteTotal;
-            const auto total = countFiles ? job.filesTotal.load() : byteTotal;
-            const auto done = countFiles ? job.filesDone.load() : job.bytes.done.load();
-            const std::string label = extracting ? "Samples: unpacking" : "Samples: downloading";
-            if (!total)
-                return label + "...";
-            const int percent = static_cast<int>(100.0 * static_cast<double>(std::min(done, total)) /
-                                                 static_cast<double>(total));
-            return label + " " + std::to_string(percent) + "%";
-        }
-        case RefreshState::Staged:
-            return "Samples: restart to apply";
-        case RefreshState::CheckFailed:
-            return "Samples: check failed";
-        case RefreshState::Failed:
-            return "Samples: update failed";
-        case RefreshState::Idle:
-        case RefreshState::Done:
-            return {};
-        }
-        return {};
+    BedrockSamples::RefreshState BedrockSamples::GetRefreshState() {
+        return refreshState.load();
     }
 
     void BedrockSamples::CancelRefresh() {

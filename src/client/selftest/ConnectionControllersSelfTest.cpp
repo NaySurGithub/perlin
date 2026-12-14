@@ -1,3 +1,4 @@
+#include "client/screen/screens/connection/AssetDownloadController.hpp"
 #include "client/screen/screens/connection/DisconnectController.hpp"
 #include "client/screen/screens/connection/LoadingController.hpp"
 #include "client/selftest/Check.hpp"
@@ -23,6 +24,9 @@ namespace {
         bool local = false;
         bool online = false;
         GameSession* session = nullptr;
+        bool replay = false;
+        BedrockSamples::RefreshState refreshState = BedrockSamples::RefreshState::Idle;
+        assets::Job samplesJob, clientJob, refreshJob;
 
         int Count(const std::string& s) const {
             return static_cast<int>(std::count(calls.begin(), calls.end(), s));
@@ -51,7 +55,7 @@ namespace {
             return local;
         }
         bool ReplayPlaying() override {
-            return false;
+            return replay;
         }
         bool ModHidesLoading() override {
             return modHides;
@@ -75,7 +79,13 @@ namespace {
             calls.push_back("StartAssetDownloads");
         }
         std::array<assets::Job*, 2> AssetJobs() override {
-            return {nullptr, nullptr};
+            return {&samplesJob, &clientJob};
+        }
+        BedrockSamples::RefreshState SamplesRefreshState() override {
+            return refreshState;
+        }
+        assets::Job& SamplesRefreshJob() override {
+            return refreshJob;
         }
         void CloseGameplayScreens() override {
             calls.push_back("CloseGameplayScreens");
@@ -96,7 +106,11 @@ namespace {
             screens.Emplace<screen::LoadingScreen>(screen::Id::Loading, screen::Traits{true});
         screen::DisconnectScreen& disconnect =
             screens.Emplace<screen::DisconnectScreen>(screen::Id::Disconnect, screen::Traits{true});
+        screen::AssetDownloadScreen& asset =
+            screens.Emplace<screen::AssetDownloadScreen>(screen::Id::Asset, screen::Traits{false});
         FakeConnection ports;
+        screen::AssetDownloadController assetController{
+            screen::AssetDownloadController::Deps{asset, titleScreen, screens, input, options, ports}};
         screen::LoadingController loadingController{screen::LoadingController::Deps{
             loading, titleScreen, screens, input, options, chat, panorama, ports}};
         screen::DisconnectController disconnectController{
@@ -111,6 +125,67 @@ namespace perlin::selftest {
         TempDataDir data;
 
         if (!preview) {
+            {
+                Rig r;
+                using State = BedrockSamples::RefreshState;
+                r.titleScreen.active = true;
+                r.screens.Open(r.titleScreen);
+                r.ports.samplesJob.stage = assets::Stage::Done;
+                r.ports.clientJob.stage = assets::Stage::Done;
+                for (const auto state : {State::Idle, State::Checking, State::Pending, State::Done,
+                                         State::CheckFailed}) {
+                    r.ports.refreshState = state;
+                    t.Check(!r.assetController.Update(r.hud, 800, 600),
+                            "checking, queued, current or offline checks do not cover menus");
+                }
+                r.ports.refreshState = State::Downloading;
+                r.ports.refreshJob.stage = assets::Stage::Downloading;
+                r.ports.refreshJob.bytes.total = 104857600;
+                r.ports.refreshJob.bytes.done = 52428800;
+                t.Check(r.assetController.Update(r.hud, 800, 600), "refresh claims the asset screen");
+                t.Check(r.asset.IsOpen() && r.asset.refreshMode, "refresh opens the existing download screen");
+                t.Check(r.asset.signature.contains("Downloading game assets") &&
+                            r.asset.signature.contains("50.0 / 100.0 MB") &&
+                            !r.asset.signature.contains("Fonts and menu art"),
+                        "refresh displays resource bytes, without the first-install font job");
+                r.ports.refreshJob.stage = assets::Stage::Extracting;
+                r.ports.refreshJob.filesTotal = 100;
+                r.ports.refreshJob.filesDone = 20;
+                r.assetController.Update(r.hud, 800, 600);
+                t.Check(r.asset.signature.contains("Unpacking 20 / 100 files"), "refresh displays unpacking");
+                r.ports.replay = true;
+                t.Check(!r.assetController.Update(r.hud, 800, 600) && !r.asset.IsOpen(),
+                        "replay never displays a refresh screen");
+                r.ports.replay = false;
+                r.titleScreen.options = true;
+                t.Check(!r.assetController.Update(r.hud, 800, 600), "options do not display a refresh screen");
+                r.titleScreen.options = false;
+                GameSession session;
+                r.ports.session = &session;
+                t.Check(!r.assetController.Update(r.hud, 800, 600), "active sessions do not display a refresh screen");
+                r.ports.session = nullptr;
+                r.ports.refreshState = State::Staged;
+                t.Check(r.assetController.Update(r.hud, 800, 600) &&
+                            r.asset.signature.contains("Restart Perlin to use the updated assets."),
+                        "completion explains when staged assets become active");
+                r.asset.refreshAcknowledged = true;
+                t.Check(!r.assetController.Update(r.hud, 800, 600) && r.titleScreen.IsOpen(),
+                        "continuing restores the existing title menu without reopening it");
+                t.Check(!r.assetController.Update(r.hud, 800, 600), "acknowledged update does not reopen");
+            }
+            {
+                Rig r;
+                r.titleScreen.active = true;
+                r.ports.refreshState = BedrockSamples::RefreshState::Failed;
+                t.Check(r.assetController.Update(r.hud, 800, 600) &&
+                            r.asset.signature.contains("The existing assets are still available.") &&
+                            r.asset.signature.contains("Continue"),
+                        "failed optional update offers a way back to the menu");
+                r.ports.samplesJob.stage = assets::Stage::Downloading;
+                t.Check(r.assetController.Update(r.hud, 800, 600) && !r.asset.refreshMode &&
+                            r.asset.signature.contains("Fonts and menu art"),
+                        "first-install screen takes precedence over optional updates");
+            }
             {
                 Rig r;
                 r.titleScreen.active = true;

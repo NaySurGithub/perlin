@@ -27,6 +27,7 @@ namespace perlin::screen {
         AssetDownloadController& operator=(const AssetDownloadController&) = delete;
 
         bool Update(ui::Hud& hud, int fbW, int fbH);
+        void Dismiss(ui::Hud& hud);
 
     private:
         AssetDownloadScreen& asset;
