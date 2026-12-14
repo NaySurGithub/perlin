@@ -150,7 +150,7 @@ namespace perlin {
         auto& slot = sections[section];
         if (!slot) {
             slot = std::make_shared<Section>();
-        } else if (!slot.unique()) {
+        } else if (slot.use_count() > 1) {
             auto dst = std::make_shared<Section>();
             dst->uniform = slot->uniform;
             dst->uniformBiome = slot->uniformBiome;

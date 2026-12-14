@@ -192,7 +192,7 @@ namespace perlin::worldview {
         {
             const HandRenderer::RigState rig = handRenderer.Rig(0.0f);
             if (rig.blocking)
-                self.flags |= entity::flag::Blocking;
+                self.flagsExtended |= entity::flag::Blocking.bit;
             if (rig.using_ || rig.blocking || rig.swordBlocking || handRenderer.EatTicks() > 0)
                 self.flags |= entity::flag::UsingItem;
         }
