@@ -40,6 +40,7 @@ namespace perlin {
             std::string worldName;
             std::string version;
             int protocol = 0;
+            bool localNetwork = false;
             int64_t realmId = 0;
             std::atomic<bool> realmClaimed{false};
             std::atomic<bool> realmRetired{false};

@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -15,6 +16,7 @@ namespace perlin::lan {
         std::string name;
         std::string version;
         std::string level;
+        std::string nonce;
         int protocol = 0;
         int players = 0, maxPlayers = 0;
         int gameType = 0;
@@ -29,6 +31,7 @@ namespace perlin::lan {
 
         void Scan();
         std::vector<Host> Hosts() const;
+        std::optional<Host> FindHost(uint64_t networkId) const;
         bool WaitFor(uint64_t networkId, int timeoutMs);
 
         bool Send(const std::string& toNetworkId, const std::string& text, bool waitDelivery,

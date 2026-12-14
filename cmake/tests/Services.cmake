@@ -2,6 +2,11 @@ perlin_selftest(nethernet_signal_selftest
     tests/nethernet_signal_selftest.cpp
     src/network/NetherNetSignal.cpp)
 
+perlin_selftest(lan_signaling_selftest
+    tests/lan_signaling_selftest.cpp
+    src/network/LanDiscoveryWire.cpp)
+target_link_libraries(lan_signaling_selftest PRIVATE OpenSSL::Crypto)
+
 perlin_selftest(web_signaling_route_selftest tests/web_signaling_route_selftest.cpp)
 find_program(PERLIN_TEST_NODE NAMES node nodejs)
 if(PERLIN_TEST_NODE)
