@@ -1,4 +1,5 @@
 #include "client/systems/renderer/gpu/FeedbackPoolPlan.hpp"
+#include "client/systems/renderer/gpu/PackAttachmentRouting.hpp"
 #include "client/systems/renderer/gpu/PackTargetPolicy.hpp"
 #include "client/systems/renderer/gpu/PackFrameWork.hpp"
 #include "client/systems/renderer/gpu/PackEntityPolicy.hpp"
@@ -284,6 +285,22 @@ namespace perlin::gpu {
         return f.tex;
     }
 
+    bool JavaPack::SceneAttachments(const Program& program, bool shadow,
+                                    std::vector<conduit::texture_handle>& colors, const char* name) {
+        const bool ok = ResolvePackAttachments(program.attachments, shadow ? 2u : jshader::kMaxColorTex,
+            conduit::max_color_targets, [&](int index) -> conduit::texture_handle {
+                if (shadow)
+                    return shadowColor[index];
+                const Buffer& buffer = bufs[static_cast<size_t>(index)];
+                return buffer.used ? buffer.tex[buffer.cur] : conduit::texture_handle{};
+            }, colors);
+        if (!ok) {
+            frameIncomplete = true;
+            lastError = std::string(name) + ": missing, invalid or aliased scene color attachment";
+        }
+        return ok;
+    }
+
     void JavaPack::BeginPass(conduit::command_list& list, const std::vector<conduit::texture_handle>& colors,
                              conduit::texture_handle depthTex, uint32_t w, uint32_t h, bool clearDepth,
                              const std::vector<std::array<float, 4>>* clears, const char* passName,
@@ -408,37 +425,36 @@ namespace perlin::gpu {
             return true;
         Program* p = GetProgram(programName, false, nullptr, nullptr, conduit::format::unknown,
                                 AlphaFor(programName, alphaRef));
-        if (!p)
+        if (!p) {
+            if (const auto source = instance->Program(programName); source && source->found) {
+                frameIncomplete = true;
+                if (lastError.empty()) lastError = std::string(programName) + ": terrain program unavailable";
+            }
             return false;
+        }
 
         std::vector<conduit::texture_handle> colors;
         conduit::texture_handle depthTarget;
         uint32_t w = width, h = height;
         PipeState st;
-        if (shadow) {
-            for (auto i : shadowColor)
-                if (i)
-                    colors.push_back(i);
-            depthTarget = shadowDepth;
+        if (!SceneAttachments(*p, shadow, colors, programName))
+            return false;
+        depthTarget = shadow ? shadowDepth : depth[0];
+        if (shadow)
             w = h = static_cast<uint32_t>(config.shadowMapResolution);
-        } else {
-            for (int idx : p->attachments) {
-                if (idx < 0 || idx >= jshader::kMaxColorTex)
-                    idx = 0;
-                Buffer& b = bufs[static_cast<size_t>(idx)];
-                if (!b.used)
-                    b.used = true;
-                colors.push_back(b.tex[b.cur] ? b.tex[b.cur] : bufs[0].tex[bufs[0].cur]);
-            }
-            depthTarget = depth[0];
+        if (!depthTarget) {
+            frameIncomplete = true;
+            lastError = std::string(programName) + ": missing scene depth attachment";
+            return false;
         }
-        if (colors.empty() && !shadow)
-            return true;
         std::vector<conduit::texture_handle> attached = colors;
         attached.push_back(depthTarget);
         const conduit::bind_group_handle textures = Textures(list, *p, attached);
-        if (!textures)
+        if (!textures) {
+            frameIncomplete = true;
+            if (lastError.empty()) lastError = std::string(programName) + ": terrain textures unavailable";
             return false;
+        }
         st.colorCount = static_cast<uint32_t>(colors.size());
         for (size_t i = 0; i < colors.size(); i++) {
             const conduit::texture_desc* td = gpu.Dev().get_desc(colors[i]);
@@ -468,6 +484,8 @@ namespace perlin::gpu {
                                DepthPrepass(list, *p, draw, textures, depthTarget, w, h);
         BeginPass(list, colors, depthTarget, w, h, false, nullptr, shadow ? "pack shadow" : "pack scene");
         if (!BindUniforms(list, *p, draw)) {
+            frameIncomplete = true;
+            if (lastError.empty()) lastError = std::string(programName) + ": terrain uniforms unavailable";
             list.end_rendering();
             return false;
         }
@@ -502,8 +520,9 @@ namespace perlin::gpu {
             }
             const conduit::pipeline_handle pipe = PipelineFor(*p, ls);
             if (!pipe) {
-                Log("jshader", "{}: pipeline creation failed", programName);
-                continue;
+                frameIncomplete = true;
+                if (lastError.empty()) lastError = std::string(programName) + ": terrain pipeline unavailable";
+                break;
             }
             list.set_pipeline(pipe);
             DrawRunList(list, runList, layer);
@@ -511,7 +530,7 @@ namespace perlin::gpu {
         list.end_rendering();
         if (p->imageMask || !config.bufferObjects.empty())
             StorageBarrier(list, *p);
-        return true;
+        return !frameIncomplete;
     }
 
     void JavaPack::DrawRunList(conduit::command_list& list, const std::vector<ChunkMeshStore::Run>& runList,
@@ -755,14 +774,7 @@ namespace perlin::gpu {
         if (!p || count == 0)
             return;
         std::vector<conduit::texture_handle> colors;
-        for (int idx : p->attachments) {
-            if (idx < 0 || idx >= jshader::kMaxColorTex)
-                idx = 0;
-            Buffer& b = bufs[static_cast<size_t>(idx)];
-            b.used = true;
-            colors.push_back(b.tex[b.cur] ? b.tex[b.cur] : bufs[0].tex[bufs[0].cur]);
-        }
-        if (colors.empty())
+        if (!SceneAttachments(*p, false, colors, programName) || colors.empty())
             return;
         textureOverride = texture;
         std::vector<conduit::texture_handle> attached = colors;

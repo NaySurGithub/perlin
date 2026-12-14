@@ -19,6 +19,12 @@ namespace perlin::assets {
         return job;
     }
 
+    // Optional refreshes must not block the asset download screen or world loading.
+    inline Job& SamplesRefresh() {
+        static Job job;
+        return job;
+    }
+
     inline Job& Client() {
         static Job job;
         return job;

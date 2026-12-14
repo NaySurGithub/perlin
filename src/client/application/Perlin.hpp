@@ -261,6 +261,7 @@ namespace perlin {
         audio::SoundSystem sounds{audioEngine};
         std::unique_ptr<ThreadPool> workers;
         std::unique_ptr<ThreadPool> connectionWorker;
+        std::unique_ptr<ThreadPool> samplesWorker;
         std::thread renderThread;
         std::atomic<bool> renderRunning{false};
         std::atomic<bool> renderReady{false};

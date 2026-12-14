@@ -1,3 +1,4 @@
+#include "client/systems/renderer/gpu/PackHandPolicy.hpp"
 #include "client/ui/Crosshair.hpp"
 #include "client/systems/renderer/gpu/RenderContext_rhi.hpp"
 #include "client/systems/renderer/gpu/UiTexturePolicy.hpp"
@@ -210,6 +211,7 @@ namespace perlin {
         if (!MakeTexture(rec, static_cast<uint32_t>(w), static_cast<uint32_t>(h), 1, 1,
                          conduit::format::rgba8_unorm, sampler, "ui texture"))
             return 0;
+        rec.binaryAlpha = !linear && gpu::PackBinaryAlpha(rgba, w, h, static_cast<size_t>(w) * 4);
         gpu.WriteTexture(rec.handle, 0, 0, 0, static_cast<uint32_t>(w), static_cast<uint32_t>(h), rgba);
         return StoreUiTexture(std::move(rec));
     }
@@ -222,6 +224,8 @@ namespace perlin {
             return false;
         TexRec& rec = *found;
         const size_t pitch = rowBytes > 0 ? static_cast<size_t>(rowBytes) : static_cast<size_t>(w) * 4;
+        if (rec.binaryAlpha)
+            rec.binaryAlpha = gpu::PackBinaryAlpha(rgba, w, h, pitch);
         gpu.WriteTexture(rec.handle, 0, static_cast<uint32_t>(x), static_cast<uint32_t>(y),
                          static_cast<uint32_t>(w), static_cast<uint32_t>(h), rgba,
                          static_cast<uint32_t>(pitch));
@@ -509,7 +513,13 @@ namespace perlin {
             return false;
         using K = gpu::JavaPack::ExternalDraw::Kind;
         gpu::JavaPack::ExternalDraw d;
-        const bool translucent = draw.blend == 1 || draw.premultiplied || draw.customBlend;
+        bool translucent = draw.blend == 1 || draw.premultiplied || draw.customBlend;
+        if (layer == UiLayer::Hand && !glint && translucent) {
+            const TexRec* rec = LookupUiTexture(draw.texture);
+            if (gpu::PackOpaqueHand(rec && rec->binaryAlpha, draw.blend, draw.premultiplied,
+                                    draw.customBlend, draw.depthWrite))
+                translucent = false;
+        }
         const bool lightning =
             draw.entityType && std::strcmp(draw.entityType, "minecraft:lightning_bolt") == 0;
         constexpr float kTenth = 0.1f, kNonZero = 0.0001f;

@@ -115,6 +115,10 @@ namespace perlin {
         ingestGeneration.fetch_add(1, std::memory_order_release);
         other.ingestGeneration.fetch_add(1, std::memory_order_release);
         chunks = std::move(other.chunks);
+        biomeWeather = std::move(other.biomeWeather);
+        other.biomeWeather = {};
+        ++biomeWeatherRevision;
+        ++other.biomeWeatherRevision;
         activePistons = std::move(other.activePistons);
         javaProtocol.store(other.javaProtocol.exchange(0), std::memory_order_release);
         javaStateEnabled.store(other.javaStateEnabled.load(std::memory_order_relaxed),
@@ -209,6 +213,14 @@ namespace perlin {
         std::lock_guard lock(mutex);
         const auto it = chunks.find({x >> 4, z >> 4});
         return it == chunks.end() ? Chunk::DEFAULT_BIOME : it->second.GetBiome(x & 15, y, z & 15);
+    }
+
+    uint8_t Level::GetBiomeWithWeather(int x, int y, int z, std::optional<BiomeWeather>& climate) const {
+        std::lock_guard lock(mutex);
+        const auto it = chunks.find({x >> 4, z >> 4});
+        const uint8_t id = it == chunks.end() ? Chunk::DEFAULT_BIOME : it->second.GetBiome(x & 15, y, z & 15);
+        climate = biomeWeather[id];
+        return id;
     }
 
     int Level::FindBlockBelow(int x, int z, int fromY, const std::function<bool(uint16_t)>& accept) const {

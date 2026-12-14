@@ -308,6 +308,11 @@ namespace perlin::worldview {
         params.eyeBlockLight = params.fullbright ? 15 : loop->handBlock;
         std::snprintf(params.biome, sizeof(params.biome), "%s", f.eyeBiome.c_str());
         params.thunder = f.thunder;
+        if (f.eyeClimate) {
+            params.biomePrecipitation = f.dimension == Dimension::Overworld ? f.eyePrecipitation : 0;
+            params.biomeTemperature = f.eyeClimate->temperature;
+            params.biomeDownfall = f.eyeClimate->downfall;
+        }
         if (menuOpen() && options.menuBlur > 0)
             params.menuBlur = static_cast<float>(options.menuBlur * std::max(1, hud->OverlayScale()));
         if (const char* mb = PERLIN_ENV("PERLIN_MOTION_BLUR"))

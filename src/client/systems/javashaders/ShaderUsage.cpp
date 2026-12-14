@@ -1,4 +1,5 @@
 #include "client/systems/javashaders/ShaderUsage.hpp"
+#include "client/systems/javashaders/GlslTokens.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -104,6 +105,51 @@ namespace perlin::jshader {
         shadow = shadow || other.shadow;
         depthTex1 = depthTex1 || other.depthTex1;
         depthTex2 = depthTex2 || other.depthTex2;
+    }
+
+    size_t FragmentOutputCount(const std::string& text) {
+        // This is allocation planning, not shader reflection. Overestimation is
+        // safe; the linked program determines the exact attachment order.
+        if (!text.contains("gl_Frag") && !text.contains("out"))
+            return 0;
+        const auto tokens = glsl::Lex(text);
+        size_t count = 0, implicit = 0;
+        int braces = 0, parens = 0, explicitLocation = -1;
+        for (size_t i = 0; i < tokens.size(); ++i) {
+            const auto& word = tokens[i].text;
+            if (tokens[i].kind == glsl::Tok::Directive) {
+                if (word.contains("gl_FragData")) count = std::max<size_t>(count, 2);
+                if (word.contains("gl_FragColor")) count = std::max<size_t>(count, 1);
+                continue;
+            }
+            if (word == "gl_FragColor")
+                count = std::max<size_t>(count, 1);
+            if (word == "gl_FragData") {
+                if (i + 3 < tokens.size() && tokens[i+1].text == "[" && tokens[i+3].text == "]" &&
+                    AllDigits(tokens[i+2].text))
+                    count = std::max(count, static_cast<size_t>(std::min(Number(tokens[i+2].text), kMaxColorTex - 1) + 1));
+                else
+                    count = std::max<size_t>(count, 2);
+            }
+            if (word == "{") { ++braces; explicitLocation = -1; }
+            if (word == "}") { --braces; explicitLocation = -1; }
+            if (word == "(") ++parens;
+            if (word == ")") --parens;
+            if (word == ";") explicitLocation = -1;
+            if (braces != 0) continue;
+            if (word == "location" && parens == 1 && i+2 < tokens.size() &&
+                tokens[i+1].text == "=" && AllDigits(tokens[i+2].text))
+                explicitLocation = std::min(Number(tokens[i+2].text), kMaxColorTex - 1);
+            if (word == "out" && parens == 0) {
+                if (explicitLocation >= 0)
+                    count = std::max(count, static_cast<size_t>(explicitLocation + 1));
+                else
+                    ++implicit;
+                explicitLocation = -1;
+            }
+        }
+        // Explicit outputs plus implicit ones can require additional slots.
+        return std::min<size_t>(kMaxColorTex, count + implicit);
     }
 
     ShaderUsage ScanShaderText(std::string_view text) {

@@ -1,5 +1,6 @@
 #include "client/systems/renderer/WeatherRenderer.hpp"
 #include "client/systems/renderer/WeatherVisuals.hpp"
+#include "client/systems/renderer/WeatherClimate.hpp"
 #include "client/systems/resources/TexturePack.hpp"
 #include "client/systems/resources/ServerPacks.hpp"
 #include "client/systems/resources/AssetJobs.hpp"
@@ -160,6 +161,7 @@ namespace perlin {
             clientAssetsReady = javaReady;
             rainTexture = snowTexture = 0;
             texturesTried = false;
+            columns.clear();
         }
         if (!texturesTried)
             LoadTextures(*in.renderer);
@@ -175,6 +177,14 @@ namespace perlin {
         const int cx = static_cast<int>(std::floor(in.camera.x)),
                   cz = static_cast<int>(std::floor(in.camera.z));
         const int camY = static_cast<int>(std::floor(in.camera.y));
+        const bool java = level.JavaProtocol() != 0;
+        const uint64_t revision = level.BiomeWeatherRevision();
+        const bool tintsReady = in.tints && in.tints->Ready();
+        if (revision != climateRevision || tintsReady != climateReady) {
+            columns.clear();
+            climateRevision = revision;
+            climateReady = tintsReady;
+        }
 
         int budget = 48;
         if (columns.size() > static_cast<size_t>((2 * radius + 1) * (2 * radius + 1) * 3)) {
@@ -190,6 +200,7 @@ namespace perlin {
         const auto refresh = [&](int x, int z, Column& c) {
             uint8_t biome = Chunk::DEFAULT_BIOME;
             int top = Chunk::MIN_Y;
+            std::optional<BiomeWeather> serverClimate;
             {
                 // Never wait behind chunk decoding/commits just to draw rain.
                 std::unique_lock lock(level.mutex, std::try_to_lock);
@@ -218,19 +229,11 @@ namespace perlin {
                 biome = chunk.GetBiome(
                     x & 15, std::clamp(std::max(top, camY), Chunk::MIN_Y, Chunk::MIN_Y + Chunk::HEIGHT - 1),
                     z & 15);
+                serverClimate = level.WeatherForBiomeLocked(biome);
             }
             c.top = top;
-            c.kind = 1;
-            if (in.tints && in.tints->Ready()) {
-                float temperature = 0.5f, downfall = 0.5f;
-                const std::string name = in.tints->NameForId(biome);
-                if (in.tints->Climate(name, temperature, downfall)) {
-                    if (downfall <= 0.0f)
-                        c.kind = 0;
-                    else if (temperature < 0.15f)
-                        c.kind = 2;
-                }
-            }
+            const auto climate = ResolveWeatherClimate(serverClimate, in.tints, biome, java);
+            c.kind = static_cast<int8_t>(BiomeWeatherKind(climate, std::max(top, camY), java));
             c.stamp = in.seconds;
         };
 

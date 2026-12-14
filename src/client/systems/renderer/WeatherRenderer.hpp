@@ -42,7 +42,8 @@ namespace perlin {
         uint32_t rainTexture = 0, snowTexture = 0;
         bool texturesTried = false;
         bool clientAssetsReady = false;
-        uint64_t packGeneration = 0, levelGeneration = 0;
+        uint64_t packGeneration = 0, levelGeneration = 0, climateRevision = 0;
+        bool climateReady = false;
         RenderContext* textureRenderer = nullptr;
         Level* cachedLevel = nullptr;
         std::unordered_map<uint16_t, bool> blocking;

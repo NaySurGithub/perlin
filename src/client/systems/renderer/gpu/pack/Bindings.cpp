@@ -270,6 +270,9 @@ namespace perlin::gpu {
                 if (s.kind == Kind::Color && p.source && p.source->colorMips[static_cast<size_t>(s.index)] &&
                     !GeneratePackMips(list, t)) return {};
             }
+            if (t && s.kind == Kind::Depth && config.depthMipmap && s.index == 0 &&
+                !GeneratePackMips(list, t))
+                return {};
             if (!t) {
                 t = white;
                 set.dim[static_cast<size_t>(s.slot)] = conduit::texture_dim::tex2d;

@@ -155,6 +155,8 @@ namespace perlin {
         int renderDistance = 8;
         char biome[48] = "minecraft:plains";
         float thunder = 0.0f;
+        int biomePrecipitation = -1;
+        float biomeTemperature = 0.8f, biomeDownfall = 0.4f;
         float cameraNear = 0.05f, cameraFar = 1024.0f;
         float handProjection[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
         int dynMode = 0;

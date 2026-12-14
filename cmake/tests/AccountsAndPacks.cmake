@@ -182,3 +182,10 @@ perlin_selftest(android_surface_selftest tests/android_surface_selftest.cpp)
 perlin_selftest(update_package_selftest tests/update_package_selftest.cpp
     src/client/services/update/UpdatePackage.cpp)
 target_link_libraries(update_package_selftest PRIVATE OpenSSL::Crypto)
+
+add_executable(samples_refresh_selftest tests/samples_refresh_selftest.cpp
+    src/client/systems/resources/BedrockSamples.cpp)
+target_include_directories(samples_refresh_selftest PRIVATE src)
+target_link_libraries(samples_refresh_selftest PRIVATE Threads::Threads)
+target_compile_features(samples_refresh_selftest PRIVATE cxx_std_23)
+add_test(NAME samples_refresh_selftest COMMAND samples_refresh_selftest)

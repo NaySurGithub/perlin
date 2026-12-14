@@ -436,6 +436,8 @@ namespace perlin::gpu {
         void BuildFrame(const FrameParams& params, const Output& out);
         void GatherShadowGeometry(float camX, float camZ);
         jshader::PackDrawState TerrainDraw() const;
+        bool SceneAttachments(const Program& program, bool shadow,
+                              std::vector<conduit::texture_handle>& colors, const char* name);
         void BeginPass(conduit::command_list& list, const std::vector<conduit::texture_handle>& colors,
                        conduit::texture_handle depth, uint32_t w, uint32_t h, bool clearDepth,
                        const std::vector<std::array<float, 4>>* clears, const char* name,

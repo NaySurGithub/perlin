@@ -26,7 +26,7 @@ namespace perlin::jshader::transform {
                     continue;
                 if (IsOpaqueType(t[k].text) && !t[k].text.starts_with("image"))
                     opaque = true;
-                else if (opaque && !IsQualifier(t[k].text) && !IsType(t[k].text) && t[k].text != "texture")
+                else if (opaque && !IsQualifier(t[k].text) && !IsType(t[k].text))
                     globals.insert(t[k].text);
             }
         }
@@ -36,8 +36,12 @@ namespace perlin::jshader::transform {
         struct Fn {
             std::vector<int> params;
         };
+        // A name may have several overloads, with different sampler arguments.
         std::map<std::string, Fn> fns;
-        std::set<std::string> paramNames;
+        std::set<std::string> structs;
+        for (size_t i = 0; i + 1 < t.size(); ++i)
+            if (t[i].text == "struct" && t[i + 1].kind == Tok::Ident)
+                structs.insert(t[i + 1].text);
         struct Def {
             size_t open, close, bodyEnd;
             std::vector<std::pair<size_t, size_t>> params;
@@ -54,7 +58,7 @@ namespace perlin::jshader::transform {
                     return false;
                 j--;
             }
-            return IsType(t[j].text) || t[j].text == "void";
+            return IsType(t[j].text) || structs.contains(t[j].text);
         };
         int brace = 0;
         for (size_t i = 0; i + 1 < t.size(); i++) {
@@ -103,20 +107,29 @@ namespace perlin::jshader::transform {
                 e++;
             }
             d.bodyEnd = std::min(e, t.size());
-            fns[t[i].text].params = positions;
-            for (const auto& pr : d.params)
-                paramNames.insert(t[pr.second].text);
+            auto& slots = fns[t[i].text].params;
+            for (int pos : positions)
+                if (std::ranges::find(slots, pos) == slots.end()) slots.push_back(pos);
             defs.push_back(d);
         }
         if (defs.empty())
             return;
 
+        size_t owner = 0;
         for (size_t i = 0; i + 1 < t.size(); i++) {
             if (t[i].kind != Tok::Ident || t[i + 1].text != "(")
                 continue;
             const auto it = fns.find(t[i].text);
             if (it == fns.end() || returnType(i))
                 continue;
+            while (owner < defs.size() && defs[owner].bodyEnd <= i) ++owner;
+            const Def* scope = owner < defs.size() && defs[owner].close < i && i < defs[owner].bodyEnd
+                                   ? &defs[owner] : nullptr;
+            const auto parameter = [&](const std::string& name) {
+                return scope && std::ranges::any_of(scope->params, [&](const auto& pr) {
+                    return t[pr.second].text == name;
+                });
+            };
             int depth = 0, index = 0;
             size_t argStart = i + 2;
             for (size_t k = i + 1; k < t.size(); k++) {
@@ -128,11 +141,11 @@ namespace perlin::jshader::transform {
                         k == argStart + 1) {
                         Tok& a = t[argStart];
                         if (a.kind == Tok::Ident &&
-                            (globals.contains(a.text) || paramNames.contains(a.text) ||
-                             a.text == "iris_texture" || a.text == "texture"))
-                            a.text = (a.text == "texture" ? std::string("iris_texture") : a.text) +
+                            (globals.contains(a.text) || parameter(a.text) ||
+                             a.text == "iris_texture" || (a.text == "texture" && globals.contains("texture"))))
+                            a.text = (a.text == "texture" && !parameter(a.text) ? std::string("iris_texture") : a.text) +
                                      "_iris_t, " +
-                                     (a.text == "texture" ? std::string("iris_texture") : a.text) + "_iris_s";
+                                     (a.text == "texture" && !parameter(a.text) ? std::string("iris_texture") : a.text) + "_iris_s";
                     }
                     break;
                 }
@@ -141,11 +154,11 @@ namespace perlin::jshader::transform {
                         k == argStart + 1) {
                         Tok& a = t[argStart];
                         if (a.kind == Tok::Ident &&
-                            (globals.contains(a.text) || paramNames.contains(a.text) ||
-                             a.text == "iris_texture" || a.text == "texture"))
-                            a.text = (a.text == "texture" ? std::string("iris_texture") : a.text) +
+                            (globals.contains(a.text) || parameter(a.text) ||
+                             a.text == "iris_texture" || (a.text == "texture" && globals.contains("texture"))))
+                            a.text = (a.text == "texture" && !parameter(a.text) ? std::string("iris_texture") : a.text) +
                                      "_iris_t, " +
-                                     (a.text == "texture" ? std::string("iris_texture") : a.text) + "_iris_s";
+                                     (a.text == "texture" && !parameter(a.text) ? std::string("iris_texture") : a.text) + "_iris_s";
                     }
                     index++;
                     argStart = k + 1;
@@ -174,7 +187,8 @@ namespace perlin::jshader::transform {
                         shadowedFrom = pendingShadow;
                         pendingShadow = -1;
                     }
-                    if (t[k].kind != Tok::Ident || t[k].text != name)
+                    if (t[k].kind != Tok::Ident || t[k].text != name ||
+                        (k > 0 && t[k - 1].text == "."))
                         continue;
                     if (shadowedFrom < 0 && pendingShadow < 0 && depth > 0 && k > 0 &&
                         t[k - 1].kind == Tok::Ident && IsType(t[k - 1].text) && !samplerType(t[k - 1].text)) {

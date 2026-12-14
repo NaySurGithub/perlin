@@ -125,7 +125,8 @@ add_test(NAME pack_target_policy_selftest COMMAND pack_target_policy_selftest)
 
 perlin_selftest(shader_usage_selftest
     tests/shader_usage_selftest.cpp
-    src/client/systems/javashaders/ShaderUsage.cpp)
+    src/client/systems/javashaders/ShaderUsage.cpp
+    src/client/systems/javashaders/GlslTokens.cpp)
 
 add_executable(pack_convert_selftest
     tests/pack_convert_selftest.cpp
@@ -155,3 +156,10 @@ target_include_directories(pack_mip_validity_selftest PRIVATE src)
 target_link_libraries(pack_mip_validity_selftest PRIVATE conduit::conduit)
 target_compile_features(pack_mip_validity_selftest PRIVATE cxx_std_23)
 add_test(NAME pack_mip_validity_selftest COMMAND pack_mip_validity_selftest)
+
+perlin_selftest(winter_rendering_selftest
+    tests/winter_rendering_selftest.cpp
+    src/world/level/chunk/ChunkCodec.cpp
+    src/client/systems/javashaders/Biomes.cpp
+    src/client/systems/javashaders/ShaderUsage.cpp
+    src/client/systems/javashaders/GlslTokens.cpp)

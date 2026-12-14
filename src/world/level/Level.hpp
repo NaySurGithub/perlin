@@ -8,8 +8,10 @@
 #include <mutex>
 #include <optional>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 #include "world/level/chunk/ChunkBounds.hpp"
+#include "world/level/BiomeWeather.hpp"
 #include "world/movement/java/1.20.1/Pistons.hpp"
 
 namespace perlin {
@@ -279,6 +281,21 @@ namespace perlin {
         JavaChunkLight JavaLightSnapshot(int cx, int cz) const;
         void SetJavaLighting(int cx, int cz, JavaChunkLight light, bool full);
         void SetBiomeSubChunk(int cx, int cz, int absSubY, const uint8_t* cells);
+        void SetBiomeWeather(BiomeWeatherTable table) {
+            std::lock_guard lock(mutex);
+            if (biomeWeather != table) {
+                biomeWeather = std::move(table);
+                ++biomeWeatherRevision;
+            }
+        }
+        uint8_t GetBiomeWithWeather(int x, int y, int z, std::optional<BiomeWeather>& climate) const;
+        std::optional<BiomeWeather> WeatherForBiome(uint8_t id) const {
+            std::lock_guard lock(mutex);
+            return biomeWeather[id];
+        }
+        uint64_t BiomeWeatherRevision() const { return biomeWeatherRevision.load(); }
+        // Caller holds mutex when accessing the table together with chunk data.
+        std::optional<BiomeWeather> WeatherForBiomeLocked(uint8_t id) const { return biomeWeather[id]; }
         void Clear();
 
         void EnableUndo(size_t capBytes);
@@ -308,6 +325,8 @@ namespace perlin {
         int64_t undoFloor = 0;
         std::atomic<int64_t> currentEpoch{0};
         std::atomic<uint64_t> ingestGeneration{0};
+        BiomeWeatherTable biomeWeather{};
+        std::atomic<uint64_t> biomeWeatherRevision{0};
         // Protected by mutex; only Level mutates chunk membership.
         mutable ChunkBounds loadedBounds;
 

@@ -1,0 +1,31 @@
+#pragma once
+#include <algorithm>
+#include <vector>
+#include "util/Strings.hpp"
+
+namespace perlin::packstack {
+    // Packet order is application order, lowest to highest priority. Never
+    // append downloaded but unselected packs or substitute a different version.
+    template<class Offer, class Entry, class Missing>
+    std::vector<Offer> Order(const std::vector<Offer>& offers, const std::vector<Entry>& stack,
+                             Missing missing) {
+        std::vector<Offer> ordered;
+        ordered.reserve(stack.size());
+        for (const auto& entry : stack) {
+            const auto id = str::Lower(entry.uuid);
+            const auto match = std::ranges::find_if(offers, [&](const auto& offer) {
+                return offer.uuid == id && offer.version == entry.version;
+            });
+            if (match == offers.end()) {
+                missing(entry);
+                continue;
+            }
+            // If a malformed stack repeats an entry, keep its last position.
+            std::erase_if(ordered, [&](const auto& offer) {
+                return offer.uuid == id && offer.version == entry.version;
+            });
+            ordered.push_back(*match);
+        }
+        return ordered;
+    }
+}

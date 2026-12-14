@@ -184,9 +184,10 @@ namespace perlin::jshader {
         const auto& biome = JavaBiomes()[static_cast<size_t>(id)];
         s.biome = id;
         s.biomeCategory = biome.category;
-        s.biomePrecipitation = BiomePrecipitationAt(id, params.cameraPosition[1]);
-        s.biomeTemperature = biome.temperature;
-        s.biomeRainfall = biome.downfall;
+        const bool overrideClimate = params.biomePrecipitation >= 0;
+        s.biomePrecipitation = overrideClimate ? params.biomePrecipitation : BiomePrecipitationAt(id, params.cameraPosition[1]);
+        s.biomeTemperature = overrideClimate ? params.biomeTemperature : biome.temperature;
+        s.biomeRainfall = overrideClimate ? params.biomeDownfall : biome.downfall;
         s.inSwamp = biome.category == 14;
     }
 

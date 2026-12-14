@@ -389,6 +389,35 @@ namespace perlin {
         }
     }
 
+    bool ChunkCodec::ParseBiomeStorage(const uint8_t* data, size_t size, size_t& consumed,
+                                       BiomeCells& cells, bool havePrevious) {
+        consumed = 0;
+        if (!data || size == 0)
+            return false;
+        if (data[0] == 0xff) {
+            if (!havePrevious)
+                return false;
+            consumed = 1;
+            return true;
+        }
+        // Biome palette values are numeric IDs, not persistent block-state NBT.
+        if (!(data[0] & 1))
+            return false;
+        wire::Reader reader(data, size);
+        PaletteStorage storage;
+        if (!ParseStorage(reader, storage, nullptr))
+            return false;
+        CellIndices indices;
+        if (!ExpandIndices(storage, indices))
+            return false;
+        for (size_t i = 0; i < cells.size(); ++i) {
+            const int32_t biome = storage.palette[indices[i]];
+            cells[i] = static_cast<uint8_t>(biome < 0 ? 0 : biome > 255 ? 1 : biome);
+        }
+        consumed = size - reader.Remaining();
+        return true;
+    }
+
     bool ChunkCodec::Expand(const PaletteStorage& st, CellIds& out) {
         CellIndices idx;
         if (!ExpandIndices(st, idx))

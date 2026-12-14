@@ -389,9 +389,30 @@ namespace perlin::gpu {
             total.Merge(jshader::ScanShaderText(src->tessEvaluation.text));
             for (const jshader::ExpandedSource& kernel : src->compute)
                 total.Merge(jshader::ScanShaderText(kernel.text));
-            for (int b : src->drawBuffers)
-                if (b >= 0 && b < jshader::kMaxColorTex)
-                    total.colorTex[static_cast<size_t>(b)] = true;
+            const bool shadowRaster = name == "shadow" || name.starts_with("shadow_");
+            if (shadowRaster && (!src->fragment.text.empty() || !src->vertex.text.empty())) {
+                total.shadow = true;
+                if (src->hasDrawBuffersTag) {
+                    for (int b : src->drawBuffers)
+                        if (b >= 0 && b < static_cast<int>(total.shadowColor.size()))
+                            total.shadowColor[static_cast<size_t>(b)] = true;
+                } else {
+                    const auto count = src->fragment.text.empty() ? size_t{1} :
+                        jshader::FragmentOutputCount(src->fragment.text);
+                    for (size_t b = 0; b < total.shadowColor.size() && b < count; ++b)
+                        total.shadowColor[b] = true;
+                }
+            } else if (name != "final") {
+                if (src->hasDrawBuffersTag) {
+                    for (int b : src->drawBuffers)
+                        if (b >= 0 && b < jshader::kMaxColorTex)
+                            total.colorTex[static_cast<size_t>(b)] = true;
+                } else if (!src->fragment.text.empty()) {
+                    const auto count = jshader::FragmentOutputCount(src->fragment.text);
+                    for (size_t b = 0; b < total.colorTex.size() && b < count; ++b)
+                        total.colorTex[b] = true;
+                }
+            }
         }
         return total;
     }
@@ -554,7 +575,13 @@ namespace perlin::gpu {
         for (size_t i = 0; i < 3; ++i) {
             if (i && !depthTexUsed[i])
                 continue;
-            depth[i] = MakeTexture(w, h, conduit::format::d32_float, kDepth, "pack depth");
+            const uint32_t mips = PackMipCount(w, h, i == 0 && config.depthMipmap,
+                                              gpu.Caps().format_support(conduit::format::d32_float));
+            if (!mips) {
+                lastError = "requested depthtex0 mipmaps unsupported by this renderer";
+                return false;
+            }
+            depth[i] = MakeTexture(w, h, conduit::format::d32_float, kDepth, "pack depth", mips);
             if (!depth[i])
                 return false;
         }
@@ -575,8 +602,11 @@ namespace perlin::gpu {
                     shadowColor[i] =
                         MakeTexture(res, res, ToFormat(config.shadowColorFormat[i]),
                                     kColor | conduit::texture_usage::copy_dst, "pack shadow color");
-            if (!shadowDepth || (gpu.Api() == conduit::api::webgpu && !shadowDepthNoTranslucents))
+            if (!shadowDepth || !shadowDepthNoTranslucents ||
+                (shadowColorUsed[0] && !shadowColor[0]) || (shadowColorUsed[1] && !shadowColor[1])) {
+                lastError = "could not allocate shader pack shadow attachments";
                 return false;
+            }
         }
         for (Image& img : images)
             if (img.colorBuffer >= 0) {

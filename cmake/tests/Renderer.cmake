@@ -291,3 +291,5 @@ add_test(NAME builtin_shader_settings_selftest COMMAND builtin_shader_settings_s
 
 add_test(NAME cloud_transport_selftest COMMAND "${Python3_EXECUTABLE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/cloud_transport_selftest.py")
+
+perlin_selftest(pack_hand_selftest tests/pack_hand_selftest.cpp)

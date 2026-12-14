@@ -287,78 +287,15 @@ namespace perlin {
         const DimensionInfo& dim = ChunkCodec::Dimension(game.worldState.dimensionId);
         size_t off = 0;
         int parsed = 0;
-        for (int i = 0; i < dim.slots; i++) {
-            if (off >= payload.size())
+        ChunkCodec::BiomeCells cells{};
+        for (int i = 0; i < dim.slots && off < payload.size(); ++i) {
+            size_t consumed = 0;
+            if (!ChunkCodec::ParseBiomeStorage(payload.data() + off, payload.size() - off,
+                                                consumed, cells, parsed != 0))
                 break;
-            if (payload[off] == 0xFF) {
-                off += 1;
-                continue;
-            }
-            uint8_t hdr = payload[off++];
-            if (!(hdr & 1)) {
-                break;
-            }
-            unsigned bpb = hdr >> 1;
-            if (bpb != 0 && bpb != 1 && bpb != 2 && bpb != 3 && bpb != 4 && bpb != 5 && bpb != 6 &&
-                bpb != 8 && bpb != 16) {
-                break;
-            }
-            size_t nwords = 0;
-            if (bpb != 0) {
-                unsigned perWord = 32 / bpb;
-                nwords = (4096 + perWord - 1) / perWord;
-                if (off + nwords * 4 > payload.size())
-                    break;
-            }
-            PaletteStorage storage;
-            storage.bitsPerBlock = static_cast<int>(bpb);
-            storage.words.resize(nwords);
-            for (size_t word = 0; word < nwords; ++word) {
-                const uint8_t* bytes = payload.data() + off + word * 4;
-                storage.words[word] =
-                    static_cast<uint32_t>(bytes[0]) | (static_cast<uint32_t>(bytes[1]) << 8) |
-                    (static_cast<uint32_t>(bytes[2]) << 16) | (static_cast<uint32_t>(bytes[3]) << 24);
-            }
-            off += nwords * 4;
-            auto& pal = storage.palette;
-            if (bpb == 0) {
-                wire::Reader pr(payload.data() + off, payload.size() - off);
-                int32_t v = 0;
-                if (!pr.ReadZigzag32(v))
-                    break;
-                off = static_cast<size_t>(pr.Cursor() - payload.data());
-                pal.push_back(v);
-            } else {
-                wire::Reader pr(payload.data() + off, payload.size() - off);
-                int32_t cnt = 0;
-                if (!pr.ReadZigzag32(cnt) || cnt <= 0 || cnt > 4096)
-                    break;
-                pal.resize(static_cast<size_t>(cnt));
-                bool ok = true;
-                for (int32_t k = 0; k < cnt; k++) {
-                    if (!pr.ReadZigzag32(pal[static_cast<size_t>(k)])) {
-                        ok = false;
-                        break;
-                    }
-                }
-                if (!ok)
-                    break;
-                off = static_cast<size_t>(pr.Cursor() - payload.data());
-            }
-            ChunkCodec::CellIndices idx;
-            if (!ChunkCodec::ExpandIndices(storage, idx))
-                continue;
-            std::array<uint8_t, ChunkCodec::kCells> cells;
-            for (int c = 0; c < ChunkCodec::kCells; c++) {
-                int32_t b = pal[idx[static_cast<size_t>(c)]];
-                if (b < 0)
-                    b = 0;
-                if (b > 255)
-                    b = 1;
-                cells[static_cast<size_t>(c)] = static_cast<uint8_t>(b);
-            }
+            off += consumed;
             game.netLevel.SetBiomeSubChunk(cx, cz, dim.MinSubChunk() + i, cells.data());
-            parsed++;
+            ++parsed;
         }
         static int logged = 0;
         if (logged < 3) {

@@ -290,26 +290,15 @@ namespace perlin::gpu {
             std::vector<conduit::texture_handle> colors;
             conduit::texture_handle depthTarget;
             uint32_t w = width, h = height;
-            if (shadowPass) {
-                for (auto t : shadowColor)
-                    if (t)
-                        colors.push_back(t);
-                depthTarget = shadowDepth;
+            if (!SceneAttachments(*base, shadowPass, colors, programName))
+                return;
+            depthTarget = shadowPass ? shadowDepth : depth[0];
+            if (shadowPass)
                 w = h = static_cast<uint32_t>(config.shadowMapResolution);
-            } else {
-                for (int idx : base->attachments) {
-                    if (idx < 0 || idx >= jshader::kMaxColorTex)
-                        idx = 0;
-                    Buffer& b = bufs[static_cast<size_t>(idx)];
-                    b.used = true;
-                    colors.push_back(b.tex[b.cur] ? b.tex[b.cur] : bufs[0].tex[bufs[0].cur]);
-                }
-                depthTarget = depth[0];
-            }
-            if (!depthTarget || (colors.empty() && !shadowPass)) {
-                if (shadowPass && loggedMissing.insert("shadow-target").second)
-                    Log("jshader", "entity shadows: the shadow map has no depth target");
-                continue;
+            if (!depthTarget) {
+                frameIncomplete = true;
+                lastError = std::string(programName) + ": missing scene depth attachment";
+                return;
             }
             std::vector<conduit::texture_handle> attached = colors;
             attached.push_back(depthTarget);

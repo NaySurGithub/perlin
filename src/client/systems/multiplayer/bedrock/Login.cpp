@@ -392,6 +392,7 @@ namespace perlin {
             net.reset();
         }
         packs.Reset();
+        game.netLevel.SetBiomeWeather({});
         if (transfer && game.identity && game.identity->Valid()) {
         } else {
 

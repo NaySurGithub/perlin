@@ -430,6 +430,7 @@ namespace perlin {
             conduit::format format = conduit::format::rgba8_unorm;
             gpu::SamplerKind sampler = gpu::SamplerKind::LinearClamp;
             bool used = false;
+            bool binaryAlpha = false; // Known opaque or cutout RGBA8 texels.
             std::vector<uint8_t> backup;
 
             TexRec() = default;
@@ -450,6 +451,7 @@ namespace perlin {
                     format = other.format;
                     sampler = other.sampler;
                     used = std::exchange(other.used, false);
+                    binaryAlpha = std::exchange(other.binaryAlpha, false);
                     backup = std::move(other.backup);
                 }
                 return *this;
@@ -472,6 +474,7 @@ namespace perlin {
                 format = conduit::format::rgba8_unorm;
                 sampler = gpu::SamplerKind::LinearClamp;
                 used = false;
+                binaryAlpha = false;
                 backup.clear();
             }
             TexRec Describe() const {

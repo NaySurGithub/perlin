@@ -6,6 +6,23 @@ namespace perlin {
     using namespace handlers;
 
     void bedrock::Handlers::BindWorldState(GameSession& game) {
+        game.On<BiomeDefinitionListPacket>([&game](const BiomeDefinitionListPacket& p) {
+            BiomeWeatherTable table{};
+            size_t count = 0;
+            for (const auto& biome : p.biomeDefinitions) {
+                if (biome.biomeId >= table.size())
+                    continue;
+                BiomeWeather climate{biome.temperature, biome.downfall, biome.rain};
+                if (!ValidBiomeWeather(climate))
+                    continue;
+                table[biome.biomeId] = climate;
+                ++count;
+            }
+            if (count) {
+                game.netLevel.SetBiomeWeather(std::move(table));
+                Log("bedrock", "received climate for {} biome IDs", count);
+            }
+        });
         game.On<NetworkChunkPublisherUpdatePacket>([&game](const NetworkChunkPublisherUpdatePacket& p) {
             auto& loading = game.loadProgress;
 

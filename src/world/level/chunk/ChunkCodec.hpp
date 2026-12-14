@@ -61,6 +61,11 @@ namespace perlin {
                                 std::vector<std::pair<int, SubChunkData>>& out, size_t& consumed,
                                 const char** err = nullptr);
 
+        using BiomeCells = std::array<uint8_t, kCells>;
+        // Decode a single biome storage, including the 0xff previous-storage marker.
+        static bool ParseBiomeStorage(const uint8_t* data, size_t size, size_t& consumed,
+                                      BiomeCells& cells, bool havePrevious);
+
         using CellIndices = std::array<uint16_t, kCells>;
 
         static bool ExpandIndices(const PaletteStorage& st, CellIndices& out);

@@ -186,6 +186,7 @@ namespace perlin {
         // clang-format on
 #endif
         LoadConfiguration();
+        BedrockSamples::PrepareStartup(options.bedrockSamplesDir);
         StartMods();
         LoadAccounts();
 
@@ -228,10 +229,20 @@ namespace perlin {
     }
 
     void Perlin::StartAssetDownloads() {
-        if (!BedrockSamples::Available(options.bedrockSamplesDir))
+        // Only a missing required cache opens the blocking download screen.
+        const bool warmSamples = BedrockSamples::Available(options.bedrockSamplesDir);
+        if (!warmSamples)
             assets::Samples().stage = assets::Stage::Checking;
+        else
+            assets::Samples().stage = assets::Stage::Done;
         if (!MojangFonts::Available(paths::DataDir()))
             assets::Client().stage = assets::Stage::Checking;
+#ifndef __EMSCRIPTEN__
+        // Optional network and disk work has its own low-priority lane. It
+        // cannot occupy the game, entity, or chunk workers during a session.
+        if (warmSamples && !args.headless && !args.offline)
+            samplesWorker = std::make_unique<ThreadPool>(1, true, "perlin-samples");
+#endif
         workers->Submit(
             [this] {
                 if (!BedrockSamples::Ensure(options.bedrockSamplesDir))
@@ -248,6 +259,8 @@ namespace perlin {
                 }
             },
             true);
+        if (samplesWorker)
+            samplesWorker->TrySubmit([dir = options.bedrockSamplesDir] { BedrockSamples::CheckForRefresh(dir); });
         workers->Submit([this] {
             if (MojangFonts::Ensure(paths::DataDir()))
                 fontsDownloaded = true;
@@ -486,6 +499,7 @@ namespace perlin {
     }
 
     void Perlin::Connect() {
+        BedrockSamples::CancelRefresh();
         ResetLoadingForConnect();
         SetStatusHint({});
         sessionReady = false;
@@ -556,17 +570,21 @@ namespace perlin {
     }
 
     void Perlin::OnBackground() {
+        BedrockSamples::CancelRefresh();
         options.Save();
     }
 
     void Perlin::Shutdown() {
         controlBridge.Stop();
         StopRenderThread();
+        BedrockSamples::CancelRefresh();
         if (session)
             session->CancelConnect();
         for (auto& old : retiredSessions)
             old->CancelConnect();
         StopServices();
+        if (samplesWorker)
+            samplesWorker->Stop();
         if (connectionWorker)
             connectionWorker->Stop();
         if (workers)

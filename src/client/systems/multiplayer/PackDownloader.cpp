@@ -2,6 +2,7 @@
 #include "client/systems/resources/ServerPacks.hpp"
 #include "network/Http.hpp"
 #include "util/Strings.hpp"
+#include "client/systems/multiplayer/PackStackOrder.hpp"
 
 #include <openssl/evp.h>
 
@@ -84,6 +85,8 @@ namespace perlin {
         offeredSizes.clear();
         active.clear();
         offeredPacks.clear();
+        orderedPacks.clear();
+        stackReceived = false;
         retryCount = 0;
         requestedAt = {};
         downloaded = cached = 0;
@@ -140,6 +143,8 @@ namespace perlin {
     std::vector<std::string> PackDownloader::Plan(const std::vector<proto::TexturePackInfosEntry>& offered) {
         std::vector<std::string> request;
         offeredPacks.clear();
+        orderedPacks.clear();
+        stackReceived = false;
         totalPacks = offered.size();
         donePacks = 0;
         receivedBytes = 0;
@@ -147,7 +152,7 @@ namespace perlin {
         for (const auto& pack : offered) {
             const std::string uuid = UuidString(pack.uuid);
             const std::string fileName = SafeName(uuid + "_" + pack.version) + ".zip";
-            offeredPacks.push_back({fileName, uuid, pack.contentKey});
+            offeredPacks.push_back({fileName, uuid, pack.contentKey, pack.version});
             if (Have(fileName, pack.size)) {
                 cached++;
                 donePacks++;
@@ -183,7 +188,7 @@ namespace perlin {
 
     std::vector<PackDownloader::PackFile> PackDownloader::Files() const {
         std::vector<PackFile> out;
-        for (const Offered& o : offeredPacks) {
+        for (const Offered& o : EffectivePacks()) {
             const auto path = std::filesystem::path(directory) / o.fileName;
             std::error_code ec;
             if (std::filesystem::exists(path, ec))
@@ -192,10 +197,21 @@ namespace perlin {
         return out;
     }
 
+    void PackDownloader::SetStack(const std::vector<proto::ResourcePackIdVersionsEntry>& stack) {
+        orderedPacks = packstack::Order(offeredPacks, stack, [](const auto& missing) {
+            // Built-in packs may occur in the stack without a downloadable offer.
+            Log("packs", "stack entry {} {} has no matching downloadable offer", missing.uuid, missing.version);
+        });
+        stackReceived = true;
+        Log("packs", "authoritative stack: {} of {} offered packs", orderedPacks.size(), offeredPacks.size());
+        for (const auto& pack : orderedPacks)
+            Log("packs", "stack (low to high priority): {} {}", pack.uuid, pack.version);
+    }
+
     void PackDownloader::MountAll() {
         const ServerPacks::Batch batch;
         std::vector<ServerPacks::PackRef> refs;
-        for (const Offered& o : offeredPacks) {
+        for (const Offered& o : EffectivePacks()) {
             const auto path = std::filesystem::path(directory) / o.fileName;
             std::error_code ec;
             if (std::filesystem::exists(path, ec))

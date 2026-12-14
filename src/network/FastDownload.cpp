@@ -74,11 +74,7 @@ namespace perlin::download {
             return std::strtoull(value.c_str() + slash + 1, nullptr, 10);
         }
 
-        bool WriteAll(const fs::path& path, const std::string& body) {
-            std::ofstream out(path, std::ios::binary | std::ios::trunc);
-            out.write(body.data(), static_cast<std::streamsize>(body.size()));
-            return out.good();
-        }
+
     }
 
     std::string Resolve(const std::string& url, int timeoutSecs) {
@@ -134,8 +130,39 @@ namespace perlin::download {
             if (!Split(current, dest))
                 return false;
             auto cli = MakeClient(dest.origin, options.timeoutSecs);
-            httplib::Result res = cli->Get(dest.path, httplib::Headers{{"Range", "bytes=0-0"}});
+            if (prog.cancel) return false;
+            std::ofstream whole;
+            int probeStatus = 0;
+            uint64_t expectedBytes = 0;
+            bool haveLength = false;
+            httplib::Result res = cli->Get(
+                dest.path, httplib::Headers{{"Range", "bytes=0-0"}, {"Accept-Encoding", "identity"}},
+                [&](const httplib::Response& r) {
+                    probeStatus = r.status;
+                    if (prog.cancel) return false;
+                    if (r.status != 200) return true;
+                    whole.open(part, std::ios::binary | std::ios::trunc);
+                    haveLength = r.has_header("Content-Length");
+                    if (haveLength)
+                        expectedBytes = std::strtoull(r.get_header_value("Content-Length").c_str(), nullptr, 10);
+                    prog.total = expectedBytes;
+                    prog.done = 0;
+                    return whole.good();
+                },
+                [&](const char* data, size_t length) {
+                    if (prog.cancel) return false;
+                    if (probeStatus != 200) return true;
+                    whole.write(data, static_cast<std::streamsize>(length));
+                    prog.done += length;
+                    return whole.good();
+                });
+            if (whole.is_open()) whole.close();
+            if (prog.cancel) {
+                fs::remove(part, ec);
+                return false;
+            }
             if (!res) {
+                if (probeStatus == 200) fs::remove(part, ec);
                 if (++failures >= 3) {
                     Log("download", "could not reach {}: {}", dest.origin, perlin::http::Describe(res));
                     return false;
@@ -154,12 +181,11 @@ namespace perlin::download {
                 break;
             }
             if (res->status == 200) {
-                prog.total = res->body.size();
-                prog.done = res->body.size();
-                if (!WriteAll(part, res->body)) {
+                if (!whole.good() || (haveLength && prog.done.load() != expectedBytes)) {
                     fs::remove(part, ec);
                     return false;
                 }
+                prog.total = prog.done.load();
                 fs::rename(part, target, ec);
                 return !ec;
             }

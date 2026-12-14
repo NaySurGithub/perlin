@@ -4,6 +4,7 @@
 #include "util/Log.hpp"
 #include "util/Env.hpp"
 #include "client/systems/preview/PreviewWorld.hpp"
+#include "client/systems/renderer/WeatherClimate.hpp"
 
 namespace perlin::worldview {
     namespace {
@@ -249,7 +250,12 @@ namespace perlin::worldview {
                 const float top = col.Query(bx, by + 1, bz).fluid == 2 ? 1.0f : cell.fluidLevel;
                 eyeInLava = e.y < static_cast<float>(by) + top;
             }
-            eyeBiome = levelRenderer->Tints().NameForId(live->NetLevel().GetBiome(bx, by, bz));
+            std::optional<BiomeWeather> serverClimate;
+            const uint8_t biomeId = live->NetLevel().GetBiomeWithWeather(bx, by, bz, serverClimate);
+            eyeBiome = levelRenderer->Tints().NameForId(biomeId);
+            const bool java = live->IsJava();
+            f.eyeClimate = ResolveWeatherClimateByName(serverClimate, &levelRenderer->Tints(), eyeBiome, java);
+            f.eyePrecipitation = BiomeWeatherKind(*f.eyeClimate, by, java);
             {
                 const int fy = static_cast<int>(std::floor(camera.y - 1.62f));
                 const int fx = static_cast<int>(std::floor(e.x)), fz = static_cast<int>(std::floor(e.z));

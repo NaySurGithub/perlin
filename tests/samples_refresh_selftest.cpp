@@ -1,0 +1,97 @@
+#include "client/systems/resources/BedrockSamples.hpp"
+#include "client/systems/resources/SampleDownload.hpp"
+#include "client/systems/resources/SampleRevision.hpp"
+#include "client/systems/resources/AssetJobs.hpp"
+#include "util/ThreadPool.hpp"
+#include <atomic>
+#include <chrono>
+#include <cstdlib>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <thread>
+
+namespace fs = std::filesystem;
+using namespace perlin;
+namespace {
+    const std::string oldSha(40, 'a'), newSha(40, 'b');
+    std::atomic<int> checks{0}, downloads{0};
+    std::atomic<bool> allowCheck{false}, started{false}, allowDownload{false};
+    void Require(bool ok, const char* message) {
+        if (!ok) { std::fprintf(stderr, "%s\n", message); std::abort(); }
+    }
+    void WriteSnapshot(const fs::path& repo, const std::string& sha) {
+        for (const char* file : {"resource_pack/blocks.json", "resource_pack/textures/terrain_texture.json",
+                                 "metadata/vanilladata_modules/mojang-blocks.json", "resource_pack/ui/hud_screen.json",
+                                 "resource_pack/textures/ui/hotbar_0.png", "behavior_pack/blocks/example.json"}) {
+            const auto path = repo / file;
+            fs::create_directories(path.parent_path());
+            std::ofstream(path) << sha;
+        }
+        Require(samples::WriteRevision(repo, sha), "stamp failed");
+    }
+    template<class Predicate> void Await(Predicate ready) {
+        for (int i = 0; i < 5000 && !ready(); ++i)
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        Require(ready(), "timed out");
+    }
+}
+namespace perlin {
+    std::string LatestSamplesRevision() {
+        ++checks;
+        Await([] { return allowCheck.load(); });
+        return newSha;
+    }
+    bool DownloadPinnedSamples(const std::string& target, const std::string& sha, assets::Job& job, bool optional) {
+        Require(optional, "unexpected blocking installation");
+        ++downloads;
+        started = true;
+        Await([&] { return allowDownload.load() || job.bytes.cancel.load(); });
+        if (job.bytes.cancel) return false;
+        WriteSnapshot(fs::path(target) / "repo", sha);
+        return true;
+    }
+    bool DownloadSamples(const std::string&) { std::abort(); }
+}
+int main() {
+    const auto root = fs::temp_directory_path() / ("perlin-samples-test-" + std::to_string(
+        std::chrono::steady_clock::now().time_since_epoch().count()));
+    const auto dir = root.string();
+    WriteSnapshot(root / "repo", oldSha);
+    // A legacy ready cache without a revision is still usable.
+    fs::remove(root / "repo" / ".upstream-revision");
+    std::ofstream(root / ".ready4").close();
+    Require(BedrockSamples::Available(dir) && BedrockSamples::Ensure(dir), "legacy cache unavailable");
+    Require(checks == 0 && downloads == 0, "warm startup performed network work");
+    Require(samples::WriteRevision(root / "repo", oldSha), "old stamp failed");
+    ThreadPool workers(2);
+    BedrockSamples::PrepareStartup(dir);
+    Require(workers.TrySubmit([&] { BedrockSamples::CheckForRefresh(dir); }), "check submit failed");
+    Await([] { return checks.load() == 1; });
+    BedrockSamples::TickRefresh(dir, false, workers);
+    Require(downloads == 0, "gameplay began a refresh");
+    allowCheck = true;
+    workers.WaitIdle();
+    BedrockSamples::TickRefresh(dir, false, workers);
+    workers.WaitIdle();
+    Require(downloads == 0, "pending refresh downloaded in gameplay");
+    BedrockSamples::TickRefresh(dir, true, workers);
+    Await([] { return started.load(); });
+    BedrockSamples::TickRefresh(dir, false, workers);
+    workers.WaitIdle();
+    Require(downloads == 1 && samples::ReadRevision(root / "repo") == oldSha, "cancel changed live cache");
+    allowDownload = true;
+    BedrockSamples::TickRefresh(dir, true, workers);
+    workers.WaitIdle();
+    Require(downloads == 2 && samples::ReadRevision(root / ".refresh" / "repo") == newSha,
+            "menu retry did not stage");
+    Require(samples::ReadRevision(root / "repo") == oldSha, "menu changed live palette files");
+    BedrockSamples::PrepareStartup(dir);
+    Require(samples::ReadRevision(root / "repo") == newSha && BedrockSamples::Available(dir), "restart failed");
+    Require(samples::ReadRevision(root / ".previous-repo") == oldSha, "backup missing");
+    Require(!samples::NeedsRefresh(true, newSha, "") && !samples::NeedsRefresh(true, newSha, newSha),
+            "offline or unchanged revision requires download");
+    workers.Stop();
+    fs::remove_all(root);
+    std::puts("warm startup, legacy stamp, nonblocking check, menu gating, cancellation, staging and activation passed");
+}

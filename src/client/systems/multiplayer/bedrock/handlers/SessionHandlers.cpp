@@ -89,8 +89,10 @@ namespace perlin {
     }
 
     void bedrock::Session::MountPacks() {
-        packs.MountAll();
-        i18n::Lang::Get().Invalidate();
+        if (packs.HasStack()) {
+            packs.MountAll();
+            i18n::Lang::Get().Invalidate();
+        }
         if (!RespondToPacks(game, PackStatus::HaveAllPacks, "downloadingfinished")) {
             game.lastError = "failed to send HaveAllPacks";
             game.SetDisconnectInfo(-1, game.lastError, true);
@@ -114,8 +116,11 @@ namespace perlin {
             if (!game.Send(ResourcePackChunkRequestPacket{.packId = id, .chunkIndex = index}))
                 Log("packs", "could not send request for chunk {} of {}", index, id);
         }
-        if (finished && packs.AllReceived())
+        if (finished && packs.AllReceived()) {
             MountPacks();
+            if (packs.HasStack() && game.state != GameSession::State::Failed)
+                CompletePackNegotiation();
+        }
     }
 
     void bedrock::Session::AdvertiseCache() {
@@ -244,13 +249,28 @@ namespace perlin {
             HandlePackDownload(packs.OnChunk(chunk));
         });
 
-        game.On<ResourcePackStackPacket>([this](const ResourcePackStackPacket&) {
-            Log("bedrock", "ResourcePackStack");
+        game.On<ResourcePackStackPacket>([this](const ResourcePackStackPacket& packet) {
+            Log("bedrock", "ResourcePackStack ({} entries)", packet.resourcePacks.size());
+            packs.SetStack(packet.resourcePacks);
+            // Apply only the authoritative stack before acknowledging it.
+            // Previously the download order could override seasonal assets.
+            if (!packs.AllReceived()) {
+                Log("packs", "received stack before all pack downloads completed");
+                return;
+            }
+            packs.MountAll();
+            i18n::Lang::Get().Invalidate();
             CompletePackNegotiation();
         });
 
         game.On<ResourcePacksReadyForValidationPacket>([this](const ResourcePacksReadyForValidationPacket&) {
             Log("bedrock", "ResourcePacksReadyForValidation");
+            if (!packs.AllReceived())
+                return;
+            if (!packs.HasStack()) {
+                packs.MountAll();
+                i18n::Lang::Get().Invalidate();
+            }
             CompletePackNegotiation();
         });
 

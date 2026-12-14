@@ -2,6 +2,7 @@
 #include "client/systems/renderer/chunk/ChunkMesher.hpp"
 #include "client/application/PerlinFrame.hpp"
 #include "client/ui/TenFont.hpp"
+#include "client/systems/resources/BedrockSamples.hpp"
 #include "client/systems/diagnostics/ProfileSettings.hpp"
 #include "util/Log.hpp"
 #include "util/FileIo.hpp"
@@ -559,6 +560,10 @@ namespace perlin {
             camera.CycleMode();
         zoom.SetConfig(options.zoom);
         packManager.PollHotReload();
+        if (samplesWorker)
+            BedrockSamples::TickRefresh(options.bedrockSamplesDir,
+                !session && (titleScreen.active || titleScreen.IsOpen()) && !replayCtl.Playing() &&
+                !replayStudio.EditorVisible() && !replayStudio.Exporting(), *samplesWorker);
         if (fontsDownloaded.exchange(false))
             ui::UiAssets::Instance().LoadFont(paths::DataDir());
         if (themeFontsDownloaded.exchange(false))

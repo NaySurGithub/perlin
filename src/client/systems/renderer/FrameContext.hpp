@@ -6,6 +6,7 @@
 #include "client/systems/multiplayer/GameSession.hpp"
 #include "client/systems/renderer/DynamicLights.hpp"
 #include "client/systems/renderer/Environment.hpp"
+#include "world/level/BiomeWeather.hpp"
 
 #include <glm/glm.hpp>
 
@@ -40,6 +41,8 @@ namespace perlin {
         double worldTicks = frame::kNoonTick;
         bool underwater = false, eyeInLava = false;
         std::string eyeBiome = "minecraft:plains";
+        std::optional<BiomeWeather> eyeClimate;
+        int eyePrecipitation = -1;
         float partial = 0.0f, rain = 0.0f, thunder = 0.0f;
         Dimension dimension = Dimension::Overworld;
         Environment env;

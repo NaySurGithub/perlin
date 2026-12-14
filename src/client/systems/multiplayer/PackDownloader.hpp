@@ -33,7 +33,9 @@ namespace perlin {
         Result OnDataInfo(const proto::ResourcePackDataInfoPacket& info);
         Result OnChunk(const proto::ResourcePackChunkDataPacket& chunk);
 
+        void SetStack(const std::vector<proto::ResourcePackIdVersionsEntry>& stack);
         void MountAll();
+        bool HasStack() const { return stackReceived; }
         struct PackFile {
             std::string path, fileName, uuid, key;
         };
@@ -75,9 +77,13 @@ namespace perlin {
             std::map<uint32_t, std::vector<uint8_t>> held;
         };
         struct Offered {
-            std::string fileName, uuid, key;
+            std::string fileName, uuid, key, version;
         };
-        std::vector<Offered> offeredPacks;
+        std::vector<Offered> offeredPacks, orderedPacks;
+        bool stackReceived = false;
+        const std::vector<Offered>& EffectivePacks() const {
+            return stackReceived ? orderedPacks : offeredPacks;
+        }
         std::string currentKey;
         std::vector<std::string> queuedKeys;
         std::chrono::steady_clock::time_point requestedAt;

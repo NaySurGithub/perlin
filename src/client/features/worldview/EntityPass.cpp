@@ -791,7 +791,7 @@ namespace perlin::worldview {
             frame::ProfileScope weatherScope(frame::Profiler::Weather);
             weather.Draw(wx);
         }
-        if (wx.enabled && rain > 0.1f) {
+        if (wx.enabled && rain > 0.1f && f.params.biomePrecipitation != 0 && f.params.biomePrecipitation != 2) {
             if (wx.seconds >= nextRainSound) {
                 nextRainSound = wx.seconds + 3.2;
                 sounds.PlayNamed("ambient.weather.rain", wx.camera, std::min(1.0f, rain) * 0.4f, 1.0f, false);

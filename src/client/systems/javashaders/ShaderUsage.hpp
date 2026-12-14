@@ -2,6 +2,8 @@
 #include "client/systems/javashaders/PipelineConfig.hpp"
 
 #include <array>
+#include <cstddef>
+#include <string>
 #include <string_view>
 
 namespace perlin::jshader {
@@ -18,5 +20,6 @@ namespace perlin::jshader {
     };
 
     ShaderUsage ScanShaderText(std::string_view text);
+    size_t FragmentOutputCount(const std::string& text);
 
 }

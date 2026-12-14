@@ -37,3 +37,22 @@ else()
 endif()
 set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/src/client/platform/sdl/AppPlatform_SDL.cpp" APPEND PROPERTY COMPILE_DEFINITIONS
     "PERLIN_BUILD_CHANNEL=\"${_perlin_channel}\"" "PERLIN_TITLE_COMMIT=\"${_perlin_commit}\"")
+
+# Optional upstream snapshot hint. No network access is required for local builds.
+# The running client still verifies HEAD asynchronously; this is just an instant
+# comparison on startup and never a reason to invalidate an offline cache.
+set(PERLIN_SAMPLES_REVISION "" CACHE STRING "Bedrock Samples commit known at build time")
+set(_perlin_samples_revision "${PERLIN_SAMPLES_REVISION}")
+if(_perlin_samples_revision STREQUAL "" AND GIT_FOUND AND "$ENV{GITHUB_ACTIONS}" STREQUAL "true")
+    execute_process(COMMAND "${GIT_EXECUTABLE}" ls-remote https://github.com/Mojang/bedrock-samples.git refs/heads/main
+        TIMEOUT 5 RESULT_VARIABLE _samples_result OUTPUT_VARIABLE _samples_ref ERROR_QUIET)
+    if(_samples_result STREQUAL "0")
+        string(REGEX MATCH "^[0-9a-f]+" _perlin_samples_revision "${_samples_ref}")
+    endif()
+endif()
+string(LENGTH "${_perlin_samples_revision}" _samples_revision_length)
+if(NOT _samples_revision_length EQUAL 40 OR NOT _perlin_samples_revision MATCHES "^[0-9a-f]+$")
+    set(_perlin_samples_revision "")
+endif()
+set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/src/client/systems/resources/BedrockSamples.cpp" APPEND PROPERTY COMPILE_DEFINITIONS
+    "PERLIN_SAMPLES_REVISION=\"${_perlin_samples_revision}\"")
