@@ -236,6 +236,8 @@ namespace perlin::jshader {
                 }
             }
             const std::string cap = "shadowColor" + std::to_string(i);
+            cfg.shadowColorMipmap[i] = d.Bool(n + "Mipmap", p.Bool(n + "Mipmap", false)) ||
+                                        d.Bool(cap + "Mipmap", p.Bool(cap + "Mipmap", false));
             cfg.shadowColorLinear[i] = !(d.Bool(n + "Nearest", false) || d.Bool(cap + "Nearest", false) ||
                                          d.Bool(cap + "MinMagNearest", false));
             const std::string t = "shadowtex" + std::to_string(i);
@@ -292,6 +294,11 @@ namespace perlin::jshader {
         cfg.shadowPlayer = p.Bool("shadowPlayer", false);
         cfg.shadowBlockEntities = p.Bool("shadowBlockEntities", true);
         cfg.clouds = str::Lower(p.Get("clouds", "default"));
+        cfg.separateEntityDraws = p.Bool("separateEntityDraws", false);
+        if (p.Has("particles.ordering"))
+            cfg.particleOrder = ParseParticleOrder(str::Lower(p.Get("particles.ordering")));
+        else if (p.Has("particles.before.deferred"))
+            cfg.particleOrder = p.Bool("particles.before.deferred", false) ? ParticleOrder::Before : ParticleOrder::After;
         if (p.Has("texture.noise"))
             cfg.noiseTexture = p.Get("texture.noise");
 
@@ -308,7 +315,8 @@ namespace perlin::jshader {
                 if (dot == std::string::npos)
                     ParseBlend(val, cfg.programs[rest].blend);
                 else {
-                    const int idx = ColorBufferIndex(rest.substr(dot + 1));
+                    const int idx = PassBufferIndex(rest.substr(0, dot), rest.substr(dot + 1),
+                                                    ColorBufferIndex(rest.substr(dot + 1)));
                     if (idx >= 0)
                         ParseBlend(val, cfg.programs[rest.substr(0, dot)].blendPerBuffer[idx]);
                 }
@@ -343,7 +351,8 @@ namespace perlin::jshader {
                 const std::string rest = key.substr(5);
                 const size_t dot = rest.find('.');
                 if (dot != std::string::npos) {
-                    const int idx = ColorBufferIndex(rest.substr(dot + 1));
+                    const int idx = PassBufferIndex(rest.substr(0, dot), rest.substr(dot + 1),
+                                                    ColorBufferIndex(rest.substr(dot + 1)));
                     if (idx >= 0)
                         cfg.programs[rest.substr(0, dot)].flip[idx] = IsTrue(val);
                 }

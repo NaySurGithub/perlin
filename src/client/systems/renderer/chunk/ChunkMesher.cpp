@@ -59,18 +59,26 @@ namespace perlin {
 
         static thread_local BlockCache cache;
         int yLo = 0, yHi = 0;
+        BlockCache::Snapshot snapshot;
         {
             std::lock_guard<std::mutex> lk(level.mutex);
             auto it = level.chunks.find(pos);
             if (it == level.chunks.end())
                 return;
-            if (!it->second.YRange(yLo, yHi))
-                return;
-            int fLo = std::max(yLo - 1, static_cast<int>(Chunk::MIN_Y));
-            int fHi = std::min(yHi + 1, static_cast<int>(Chunk::MIN_Y) + Chunk::HEIGHT - 1);
             cache.legacyJava = bool(it->second.javaStates);
-            cache.FillRaw(level, pos, fLo, fHi, blendGrass);
+            for (int dz = 0; dz < 3; ++dz)
+                for (int dx = 0; dx < 3; ++dx) {
+                    const auto neighbor = level.chunks.find({pos.x + dx - 1, pos.z + dz - 1});
+                    if (neighbor != level.chunks.end()) snapshot[dz * 3 + dx].emplace(neighbor->second.Clone());
+                }
         }
+        if (!snapshot[4]->YRange(yLo, yHi))
+            return;
+        const int fLo = std::max(yLo - 1, static_cast<int>(Chunk::MIN_Y));
+        const int fHi = std::min(yHi + 1, static_cast<int>(Chunk::MIN_Y) + Chunk::HEIGHT - 1);
+        cache.FillRaw(snapshot, fLo, fHi, blendGrass);
+        // Release snapshots promptly to avoid unnecessary copy-on-write on the network thread.
+        for (auto& chunk : snapshot) chunk.reset();
         const std::shared_ptr<const BlockRemapTable> remap = CurrentRemap();
         tFullbright = lights.PluginFullbright() || (remap && remap->fullbright);
         if (remap && !remap->map.empty()) {

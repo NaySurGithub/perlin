@@ -528,7 +528,7 @@ namespace perlin::interaction {
 
         if (inputManager.Pressed(Action::Drop)) {
             queue(javaCtl.dropPresses);
-            javaCtl.dropAll = inputManager.IsDown(Action::Sprint);
+            javaCtl.dropAll = inputManager.PressedWithControl(Action::Drop);
         }
         live.SetUseOffhand(hasOffhand && usingItem && useItemOffhand);
     }

@@ -247,6 +247,7 @@ namespace perlin {
     void RenderContext_rhi::DestroyStaticResources() {
         terrain.Shutdown();
         fixedCull.Shutdown();
+        packFixedCullAttempted = false;
         auto& dev = gpu.Dev();
         terrainCrossover.Reset();
         features.Release(dev);

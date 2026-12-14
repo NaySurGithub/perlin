@@ -12,7 +12,7 @@ namespace perlin {
         return options.GetKey(action) == binding;
     }
 
-    void InputManager::Dispatch(const Binding& binding) {
+    void InputManager::Dispatch(const Binding& binding, bool ctrl) {
         if (rebinding) {
             if (binding.device == Binding::Device::Keyboard && binding.code == Key::Escape) {
                 rebinding.reset();
@@ -24,12 +24,16 @@ namespace perlin {
             return;
         }
         for (size_t i = 0; i < kActionCount; i++)
-            if (Matches(static_cast<Action>(i), binding))
+            if (Matches(static_cast<Action>(i), binding)) {
                 pressed.set(i);
+                if (ctrl)
+                    ctrlPressed.set(i);
+            }
     }
 
     void InputManager::Poll(const MouseButtonFilter& mouseFilter) {
         pressed.reset();
+        ctrlPressed.reset();
         InputEvent ev;
         typed.clear();
         guiButtons.clear();
@@ -120,11 +124,11 @@ namespace perlin {
                     typed.push_back({true, ev.key, false});
                 else if (ev.type == InputEvent::KeyDown || ev.type == InputEvent::KeyRepeat)
                     typed.push_back(
-                        {false, ev.key, input.IsKeyDown(Key::Control), input.IsKeyDown(Key::Shift)});
+                        {false, ev.key, ev.ctrl, ev.shift});
                 if (ev.type == InputEvent::MouseDown && ev.key >= Mouse::Middle) {
                     if (ev.key != Mouse::Middle)
                         typed.push_back(
-                            {false, 0, input.IsKeyDown(Key::Control), input.IsKeyDown(Key::Shift), ev.key});
+                            {false, 0, ev.ctrl, ev.shift, ev.key});
                     if (options.GetKey(Action::MenuBack) == Binding::MouseButton(ev.key))
                         typed.push_back({false, Key::Escape, false, false, ev.key});
                 } else if (ev.type == InputEvent::KeyDown && ev.key != Key::Escape &&
@@ -136,9 +140,9 @@ namespace perlin {
             if (ev.type == InputEvent::KeyDown) {
                 if (ev.key != Key::F3 && input.IsKeyDown(Key::F3))
                     continue;
-                Dispatch(Binding::KeyboardKey(ev.key));
+                Dispatch(Binding::KeyboardKey(ev.key), ev.ctrl);
             } else if (ev.type == InputEvent::MouseDown)
-                Dispatch(Binding::MouseButton(ev.key));
+                Dispatch(Binding::MouseButton(ev.key), ev.ctrl);
             else if (ev.type == InputEvent::PadDown)
                 Dispatch(Binding::PadButton(ev.key));
         }

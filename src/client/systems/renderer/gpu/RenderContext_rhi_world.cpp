@@ -1,3 +1,4 @@
+#include "client/systems/renderer/gpu/PackVisibilityPolicy.hpp"
 #include "client/systems/renderer/gpu/SafeMode.hpp"
 #include "client/systems/renderer/SoftwareRayVolume.hpp"
 #include "client/systems/renderer/gpu/RenderContext_rhi.hpp"
@@ -593,18 +594,33 @@ namespace perlin {
             terrain.SkipSelection();
         else if (!wantGpu && terrain.Ready())
             terrain.ResetOcclusionTiming();
-        meshes.Select(frustum, camX, frame.cameraPosition[1], camZ, chunkCullRadius, caveCulling,
-                      frame.timeSeconds, wantGpu || wantFixed);
+        const Frustum terrainFrustum = pack ? gpu::PackTerrainFrustum(frustum, jpack->FrustumCulling()) : frustum;
         if (pack) {
-
-            jpack->SetViewFrustum(frustum);
-            jpack->GatherGeometry(camX, frame.cameraPosition[1], camZ);
+            // Fixed-slot commands index the same expanded vertices as the pack's CPU path.
+            // No depth/face/cave rejection or unordered translucent draws are used here.
+            if (!cpuTerrain && jpack->GpuTerrainEligible() && UseMultiDraw() && !PERLIN_ENV("PERLIN_NO_GPU_CULL") &&
+                gpu::SafeModeLevel().load() == 0 && meshes.Chunks() >= 64 &&
+                gpu.Caps().adapter.type != conduit::adapter_type::cpu) {
+                if (!fixedCull.Ready() && !packFixedCullAttempted) {
+                    packFixedCullAttempted = true;
+                    if (!fixedCull.Init(gpu)) fixedCull.Shutdown();
+                }
+                if (fixedCull.PipelineReady())
+                    fixedCullFrame = fixedCull.Prepare(meshes, terrainFrustum, camX, camZ, chunkCullRadius, false);
+            }
+            // The compute pass handles opaque visibility. Only sort transparent geometry on the CPU.
+            meshes.Select(terrainFrustum, camX, frame.cameraPosition[1], camZ, chunkCullRadius,
+                          false, frame.timeSeconds, fixedCullFrame);
+            jpack->SetViewFrustum(terrainFrustum, chunkCullRadius);
+            jpack->GatherGeometry(fixedCullFrame ? &fixedCull : nullptr);
             jpackGathered = true;
             if (jpack->VanillaClouds())
                 DrawClouds();
             DrawScreenTint();
             return;
         }
+        meshes.Select(terrainFrustum, camX, frame.cameraPosition[1], camZ, chunkCullRadius,
+                      caveCulling, frame.timeSeconds, wantGpu || wantFixed);
         gpuCullFrame = fixedCullFrame = false;
         if (wantGpu) {
             gpu::GpuTerrain::FrameInput in;

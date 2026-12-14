@@ -9,9 +9,11 @@
 #include "network/java/JavaEntityMetadata.hpp"
 #include "network/java/1.12.2/Java1122SessionWire.hpp"
 #include "client/systems/multiplayer/java/shared/JavaSkins.hpp"
+#include "util/ThreadPool.hpp"
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <memory>
@@ -30,6 +32,18 @@ namespace perlin {
     java::WorldActions::WorldActions(GameSession& owner) : game(owner) {}
 
     using java_session_detail::SaneColumn;
+
+    namespace {
+        void ParallelJavaSections(size_t count, const std::function<void(size_t)>& body) {
+            // Small packets are cheaper on the packet coordinator. The budget reserves cores for mesh workers.
+            if (count < 4 || DefaultRenderWorkers().decode == 0) {
+                for (size_t i = 0; i < count; ++i) body(i);
+                return;
+            }
+            static ThreadPool pool(DefaultRenderWorkers().decode, false, "java-decode", true, 16);
+            pool.ParallelFor(count, body);
+        }
+    }
 
     uint16_t java::WorldActions::ResolveBlock(uint16_t value) {
         auto& play = game.javaPlay;
@@ -180,51 +194,86 @@ namespace perlin {
         if (!SaneColumn(x, z) || (!modern && in.Remaining() < java::ColumnBytes(mask, sky, full)))
             return false;
         level.EnsureChunk(x, z, true);
+        const auto target = level.CaptureChunkWriteTarget(x, z);
         JavaChunkLight lighting;
         lighting.sky = sky;
         JavaChunkStates states;
         std::vector<std::array<int, 3>> contextual;
-        const auto section = [&](int y, const auto& cells) {
-            if (std::ranges::any_of(cells, [](auto state) {
-                    return state != 0;
-                }))
-                states.sections[y] = std::make_shared<const JavaChunkStates::Section>(cells);
-            std::array<uint16_t, 4096> mapped{};
-            java::ReorderSection(cells, mapped, [&](uint16_t state) {
-                return ResolveBlock(state);
-            });
-            game.netLevel.SetSubChunk(x, z, y, mapped.data());
-            for (int i = 0; i < 4096; ++i)
-                if (java::ContextualBlock(cells[i]))
-                    contextual.push_back({x * 16 + (i & 15), y * 16 + (i >> 8), z * 16 + ((i >> 4) & 15)});
-        };
-        const auto biomes = [&](auto b) {
-            auto biome = java::ExpandBiomes(b);
-            for (int y = 0; y < 16; y++)
-                game.netLevel.SetBiomeSubChunk(x, z, y, biome.data());
-        };
-        const auto lights = [&](int y, const auto& light) {
-            lighting.sections[y] = std::make_shared<const std::array<uint8_t, 4096>>(light);
-        };
-        bool ok = true;
+        std::vector<Level::JavaColumnSection> prepared;
+        prepared.reserve(full ? 16 : std::popcount(mask));
+        std::shared_ptr<const std::array<uint8_t, 4096>> biomeColumn;
+        std::vector<java::DecodedLegacySection> decoded;
         if (modern) {
-            for (const auto& entry : modern->sections) {
-                section(entry.y, entry.states);
-                lights(entry.y, entry.lighting);
+            decoded.resize(modern->sections.size());
+            for (size_t i = 0; i < decoded.size(); ++i) {
+                decoded[i].y = modern->sections[i].y;
+                decoded[i].cells = modern->sections[i].states;
+                decoded[i].lighting = modern->sections[i].lighting;
             }
-            if (full)
-                biomes(std::span<const uint8_t>(modern->biomes));
+            if (full) biomeColumn = std::make_shared<const std::array<uint8_t, 4096>>(
+                java::ExpandBiomes(std::span<const uint8_t>(modern->biomes)));
         } else {
-            ok = java::DecodeColumn(in, mask, sky, full, section, biomes, lights);
+            const auto bytes = in.Raw(java::ColumnBytes(mask, sky, full));
+            if (!in.ok) return false;
+            decoded.resize(std::popcount(mask));
+            size_t ordinal = 0;
+            for (int y = 0; y < 16; ++y)
+                if (mask & (1u << y)) decoded[ordinal++].y = y;
+            ParallelJavaSections(decoded.size(), [&](size_t i) {
+                java::DecodeLegacySection(bytes, decoded.size(), i, sky, decoded[i]);
+            });
+            if (full) biomeColumn = std::make_shared<const std::array<uint8_t, 4096>>(
+                java::ExpandBiomes(bytes.last(256)));
         }
-        if (ok) {
-            if (full && mask != 0xffff) {
-                std::array<uint16_t, 4096> air{};
-                for (int y = 0; y < 16; y++)
-                    if (!(mask & (1u << y)))
-                        level.SetSubChunk(x, z, y, air.data());
+        // Resolve IDs on the coordinator: palette insertion and its caches are mutable.
+        // Workers subsequently read only this immutable table and their own section.
+        std::array<uint16_t, 4096> mappedIds{};
+        std::array<bool, 4096> resolved{};
+        resolved[0] = true;
+        uint16_t fallback = 0;
+        bool fallbackResolved = false;
+        for (const auto& entry : decoded)
+            for (const auto raw : entry.cells) {
+                if (raw >= resolved.size()) {
+                    if (!fallbackResolved) { fallback = ResolveBlock(16); fallbackResolved = true; }
+                } else if (!resolved[raw]) {
+                    mappedIds[raw] = ResolveBlock(raw);
+                    resolved[raw] = true;
+                }
             }
-            level.SetJavaStates(x, z, std::move(states), mask, full);
+        prepared.resize(decoded.size());
+        std::vector<std::vector<std::array<int, 3>>> contextualBySection(decoded.size());
+        ParallelJavaSections(decoded.size(), [&](size_t sectionIndex) {
+            const auto& data = decoded[sectionIndex];
+            const int y = data.y;
+            auto& entry = prepared[sectionIndex];
+            entry.y = y;
+            lighting.sections[y] = std::make_shared<const std::array<uint8_t, 4096>>(data.lighting);
+            if (std::ranges::none_of(data.cells, [](auto raw) { return raw != 0; })) return;
+            states.sections[y] = std::make_shared<const JavaChunkStates::Section>(data.cells);
+            std::array<uint16_t, 4096> mapped;
+            auto& coords = contextualBySection[sectionIndex];
+            for (int i = 0; i < 4096; ++i) {
+                const auto raw = data.cells[i];
+                mapped[i] = raw < mappedIds.size() ? mappedIds[raw] : fallback;
+                if (java::ContextualBlock(raw))
+                    coords.push_back({x * 16 + (i & 15), y * 16 + (i >> 8), z * 16 + ((i >> 4) & 15)});
+            }
+            entry.blocks = Chunk::PrepareJavaSection(mapped.data());
+        });
+        for (auto& coords : contextualBySection)
+            contextual.insert(contextual.end(), coords.begin(), coords.end());
+        const bool ok = true;
+        if (ok) {
+            if (full) {
+                for (int y = 0; y < 16; ++y)
+                    if (!(mask & (1u << y)))
+                        prepared.push_back({y, {}, {}});
+                for (auto& entry : prepared)
+                    entry.biomes = biomeColumn;
+            }
+            if (!level.SetJavaColumn(x, z, prepared, std::move(states), std::move(lighting), mask, full, target))
+                return false;
             JavaBlockSnapshotReader reader(game.netLevel);
             for (const auto& c : contextual)
                 RefreshAppearance(c[0], c[1], c[2], reader);
@@ -245,7 +294,6 @@ namespace perlin {
                             }
                     }
             RefreshColumnBorder(x, z);
-            level.SetJavaLighting(x, z, std::move(lighting), full);
             level.MarkComplete(x, z);
             ++game.loadProgress.chunksReceived;
         }

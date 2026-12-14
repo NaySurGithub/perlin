@@ -14,6 +14,7 @@ namespace perlin {
         float x, y;
         bool physicalMouse = false;
         bool shift = false;
+        bool ctrl = false;
     };
 
     inline void AtomicAdd(std::atomic<float>& target, float value) {

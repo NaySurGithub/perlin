@@ -29,6 +29,7 @@ namespace perlin::entity {
         bool allFinished = false, anyFinished = false;
         float usedTicks = 0, maxUseTicks = 1;
         bool using_ = false, useOffhand = false, blocking = false;
+        bool offhandParity = false;
         float offArmHeight = 1;
         float deathTicks = 0;
         std::function<bool(const std::string&, int, double&)> bonePivot;

@@ -7,7 +7,7 @@
 #include "client/systems/hand/HandRenderer.hpp"
 #include "client/systems/resources/PlayerHeadTextures.hpp"
 #include "client/systems/model/ClassicVisuals.hpp"
-#include "util/Env.hpp"
+#include "client/systems/player/OffhandParity.hpp"
 
 #include "client/systems/sprites/ItemDisplay.hpp"
 #include "client/systems/sprites/SpecialItemModels.hpp"
@@ -174,6 +174,7 @@ namespace perlin {
                                  usedItemSlot == (in.useOff ? 45 : in.slot);
             useOffhandAnim = in.useOff;
             modernJavaHands = in.java1122;
+            bedrockOffhandParity = in.offhandParity;
             usedItemName = user.name;
             usedItemSlot = in.useOff ? 45 : in.slot;
             const bool drawable =
@@ -183,12 +184,8 @@ namespace perlin {
             swordBlocking = in.useHeld && !in.useOff && in.javaEdition && !in.java1122 &&
                             in.main.name.ends_with("_sword");
             usedTicks = useHeld ? (sameUse ? usedTicks + 1 : 1) : 0;
-            blocking = OffhandExperiment()
-                           ? shield && (in.sneaking || (in.useHeld && is(user, "minecraft:shield")))
-                           : shield && (in.sneaking ||
-                                        (in.useHeld && (is(in.main, "minecraft:shield") || !drawable)));
-            if (in.java1122)
-                blocking = in.useHeld && is(user, "minecraft:shield");
+            blocking = offhand::ShieldBlocking(in.offhandParity || in.java1122, in.sneaking,
+                                               shield, in.useHeld && is(user, "minecraft:shield"));
             scoping = in.useHeld && is(user, "minecraft:spyglass");
             oScopeScale = scopeScale;
             scopeScale = scoping ? scopeScale + (1.125f - scopeScale) * 0.5f : 0.5f;

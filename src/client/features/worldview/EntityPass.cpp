@@ -191,6 +191,8 @@ namespace perlin::worldview {
         self.offHandHeadTexture = hudState.offhand.headTexture;
         {
             const HandRenderer::RigState rig = handRenderer.Rig(0.0f);
+            if (rig.blocking)
+                self.flags |= entity::flag::Blocking;
             if (rig.using_ || rig.blocking || rig.swordBlocking || handRenderer.EatTicks() > 0)
                 self.flags |= entity::flag::UsingItem;
         }
@@ -279,6 +281,7 @@ namespace perlin::worldview {
         ein.replay = replayCtl.Playing();
         ein.paused = f.localPaused && !ein.replay;
         ein.javaProtocol = f.live && f.live->IsJava() ? f.live->ServerProtocol() : 0;
+        ein.bedrockOffhandParity = f.live && f.live->BedrockOffhandParity();
         if (ein.replay) {
             ein.time = replayCtl.TimeMs() / 1000.0;
             ein.dt = replayStudio.ActorFrameDelta();

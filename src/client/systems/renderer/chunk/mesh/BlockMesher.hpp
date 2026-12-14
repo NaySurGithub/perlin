@@ -139,7 +139,8 @@ namespace perlin::mesh_detail {
             return static_cast<unsigned>(x + 1) < 18u && static_cast<unsigned>(z + 1) < 18u &&
                    static_cast<unsigned>(y - yBase) < static_cast<unsigned>(yRows);
         }
-        void FillRaw(Level& level, const ChunkPos& pos, int yLo, int yHi, bool blendGrass);
+        using Snapshot = std::array<std::optional<Chunk>, 9>;
+        void FillRaw(const Snapshot& snapshot, int yLo, int yHi, bool blendGrass);
         void Classify(BlockLibrary* library);
         static bool ComputeSolid(BlockLibrary* library, uint16_t id);
         PERLIN_HOT uint16_t Get(int x, int y, int z) const {

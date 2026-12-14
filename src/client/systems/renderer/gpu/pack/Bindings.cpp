@@ -208,6 +208,12 @@ namespace perlin::gpu {
         const auto isAttached = [&](conduit::texture_handle t) {
             return std::ranges::find(attached, t) != attached.end();
         };
+        const auto stored = [&](conduit::texture_handle t) {
+            for (int slot : p.imageSlots)
+                if (images[static_cast<size_t>(slot)].tex == t)
+                    return true;
+            return false;
+        };
         for (const SamplerBind& s : p.samplers) {
             conduit::texture_handle t = white;
             int smp = ChooseSampler(s, p.source.get());
@@ -265,7 +271,12 @@ namespace perlin::gpu {
             case Kind::Dummy:
                 break;
             }
-            if (t && isAttached(t)) {
+            if (t && (isAttached(t) || stored(t))) {
+                const auto* desc = gpu.Dev().get_desc(t);
+                if (!desc || desc->dim != conduit::texture_dim::tex2d || desc->depth_or_layers != 1) {
+                    lastError = "unsupported non-2D shader texture feedback: " + s.name;
+                    return {};
+                }
 
                 if (trace)
                     std::fprintf(stderr, "[jshader] %s samples %s while drawing to it\n",
@@ -275,6 +286,8 @@ namespace perlin::gpu {
                 if (s.kind == Kind::Color && p.source && p.source->colorMips[static_cast<size_t>(s.index)] &&
                     !GeneratePackMips(list, t)) return {};
             }
+            if (t && s.kind == Kind::ShadowColor && config.shadowColorMipmap[s.index] &&
+                !GeneratePackMips(list, t)) return {};
             if (t && s.kind == Kind::Depth && config.depthMipmap && s.index == 0 &&
                 !GeneratePackMips(list, t))
                 return {};
@@ -286,12 +299,6 @@ namespace perlin::gpu {
             set.sampler[static_cast<size_t>(s.slot)] = static_cast<uint8_t>(smp);
         }
 
-        const auto stored = [&](conduit::texture_handle t) {
-            for (int slot : p.imageSlots)
-                if (images[static_cast<size_t>(slot)].tex == t)
-                    return true;
-            return false;
-        };
         static thread_local std::vector<Gpu::TextureTransition> transitions;
         transitions.clear();
         bool sawWhite = false;
@@ -317,7 +324,8 @@ namespace perlin::gpu {
         conduit::device& dev = gpu.Dev();
         constexpr conduit::texture_usage kImage = conduit::texture_usage::sampled |
                                                   conduit::texture_usage::storage |
-                                                  conduit::texture_usage::copy_dst;
+                                                  conduit::texture_usage::copy_dst |
+                                                  conduit::texture_usage::copy_src;
         uint64_t zero = 256;
         for (Image& img : images) {
             if (img.colorBuffer >= 0)
@@ -544,10 +552,11 @@ namespace perlin::gpu {
                                                 : api == conduit::api::metal  ? jshader::RhiShaderKind::Msl
                                                                               : jshader::RhiShaderKind::Hlsl;
             const jshader::DxbcCompiler dxbc = jshader::SystemDxbcCompiler();
+            const jshader::DxbcCompiler dxil = api == conduit::api::d3d12 ? jshader::SystemDxbcCompiler(true) : jshader::DxbcCompiler{};
             auto computeText = source->compute[index];
             if (shadowResPatch > 0)
                 PatchShadowResolution(computeText.text, shadowResPatch);
-            auto fut = pool.Submit([text = std::move(computeText), opts, kind, dxbc]() {
+            auto fut = pool.Submit([text = std::move(computeText), opts, kind, dxbc, dxil]() {
                 auto c = std::make_shared<Converted>();
                 c->isCompute = true;
                 c->computeTransform = jshader::TransformCompute(text, opts);
@@ -555,7 +564,16 @@ namespace perlin::gpu {
                     c->error = c->computeTransform.stage.error;
                     return c;
                 }
-                c->computeProgram = jshader::BuildRhiCompute(c->computeTransform, kind, dxbc);
+                if (kind == jshader::RhiShaderKind::Dxbc && dxil) {
+                    c->computeProgram = jshader::BuildRhiCompute(c->computeTransform, kind, dxil);
+                    if (!c->computeProgram.ok) {
+                        const std::string modernError = c->computeProgram.error;
+                        c->computeProgram = jshader::BuildRhiCompute(c->computeTransform, kind, dxbc);
+                        if (!c->computeProgram.ok) c->computeProgram.error = "DXC: " + modernError + "\nFXC: " + c->computeProgram.error;
+                    }
+                } else {
+                    c->computeProgram = jshader::BuildRhiCompute(c->computeTransform, kind, dxbc);
+                }
                 c->ok = c->computeProgram.ok;
                 if (!c->ok)
                     c->error = c->computeProgram.error;
@@ -653,6 +671,7 @@ namespace perlin::gpu {
                 return false;
             }
             if (!PreparePassMips(list, source.get())) return false;
+            ++passSerial; // Each dispatch must snapshot current storage, not the previous pass.
             const conduit::bind_group_handle textures = Textures(list, *p, {});
             if (!textures) { lastError = progName + ": compute texture bindings failed"; return false; }
             list.set_pipeline(p->computePipeline);

@@ -34,6 +34,10 @@ namespace perlin::gpu {
         void Record(conduit::command_list& list);
         bool TryRecordAsync();
         void CommitFrame();
+        bool PipelineReady() const {
+            return ready && gpu->Dev().get_pipeline_status(pipeline) == conduit::pipeline_status::ready;
+        }
+        bool ReadyForDraw() const { return commandsInitialized && !dispatchPending && (cacheValid || graphicsRecorded); }
         const std::vector<Bucket>& Buckets(RenderLayer layer) const;
         conduit::buffer_handle Commands() const {
             return commands;

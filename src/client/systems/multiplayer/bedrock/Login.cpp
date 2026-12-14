@@ -97,7 +97,7 @@ namespace perlin {
         BuildOfflineLogin(int protocol, const std::string& playerName, const std::string& gameVersion,
                           const std::string& serverAddress, ClientIdentity& identity, int maxViewDistance,
                           const LoadedSkin& loadedSkin, const xbox::Credentials* online,
-                          const std::string& nonce, std::string& error) {
+                          const std::string& nonce, const std::string& playerUuid, std::string& error) {
             if (!identity.Valid() || identity.MultiplayerToken().empty()) {
                 error = "no client identity";
                 return std::nullopt;
@@ -118,7 +118,7 @@ namespace perlin {
             };
 
             const std::string identityJson =
-                BuildIdentityJson(identity, online ? &online->chainJson : nullptr, error, playerName);
+                BuildIdentityJson(identity, online ? &online->chainJson : nullptr, error, playerName, playerUuid);
             if (identityJson.empty())
                 return std::nullopt;
 
@@ -351,6 +351,12 @@ namespace perlin {
         }
         if (!transfer)
             game.Disconnect();
+        {
+            std::lock_guard lock(game.serverUi.tabMutex);
+            game.serverUi.tabPlayers.clear();
+            game.serverUi.permByUid.clear();
+        }
+        lastSentSkinName.clear();
         game.connectionState.shieldItemId = -1;
         // Item registries merge within a connection; start each one empty.
         ServerBlocks::Instance().ClearItems();
@@ -622,7 +628,7 @@ namespace perlin {
             BuildOfflineLogin(connection.serverProtocol, game.playerName, connection.gameVersion,
                               connection.serverAddress, *game.identity, game.loadProgress.maxViewDistance,
                               game.skin, useOnlineIdentity ? &connection.onlineCreds : nullptr,
-                              connection.friendLease ? connection.friendLease->nonce : std::string(), error);
+                              connection.friendLease ? connection.friendLease->nonce : std::string(), connection.playerUuid, error);
         if (!login) {
             game.lastError = "login build failed: " + error;
             return false;

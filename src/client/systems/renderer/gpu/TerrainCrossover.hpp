@@ -64,7 +64,7 @@ namespace perlin::gpu {
             // Expiry is measured in selection calls, including moving scenes.
             // No allocation or on-disk driver-specific tuning data is needed.
             for (const auto& entry : learned) {
-                if (entry.valid && clock - entry.when < 900 && entry.profile == profile) {
+                if (entry.valid && clock - entry.when < entry.ttl && entry.profile == profile) {
                     if (valid)
                         InvalidateTrial();
                     choice = entry.cpu;
@@ -135,8 +135,9 @@ namespace perlin::gpu {
             if (alternateWins)
                 choice = !baseline;
             decided = true;
-            // Near ties and noisy trials remain local; do not propagate them.
-            if (alternateWins || baselineWins) {
+            // Cache near ties briefly as the heuristic, rather than replaying a
+            // costly trial each time the exact camera or mesh epoch changes.
+            {
                 auto* slot = &learned.front();
                 const auto profile = TerrainTimingProfile::From(key);
                 for (auto& entry : learned) {
@@ -147,7 +148,7 @@ namespace perlin::gpu {
                     if (!entry.valid || (slot->valid && entry.when < slot->when))
                         slot = &entry;
                 }
-                *slot = {profile, clock, choice, true};
+                *slot = {profile, clock, (alternateWins || baselineWins) ? 900u : 300u, choice, true};
             }
             return true;
         }
@@ -165,6 +166,7 @@ namespace perlin::gpu {
         struct Learned {
             TerrainTimingProfile profile{};
             uint64_t when = 0;
+            uint32_t ttl = 0;
             bool cpu = false, valid = false;
         };
         std::array<Learned, 16> learned{};

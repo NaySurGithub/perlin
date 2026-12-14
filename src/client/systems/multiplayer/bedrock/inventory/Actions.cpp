@@ -1,4 +1,4 @@
-#include "util/Env.hpp"
+#include "client/systems/player/OffhandParity.hpp"
 #include "client/systems/multiplayer/GameSession.hpp"
 #include "client/systems/multiplayer/ItemNbtInfo.hpp"
 #include "world/movement/PerlinStatusEffect.hpp"
@@ -37,17 +37,8 @@ namespace perlin {
             return -1;
         }
 
-        bool OffhandAllowed(const std::string& full) {
-            if (OffhandExperiment())
-                return true;
-            const std::string n = full.starts_with("minecraft:") ? full.substr(10) : full;
-            static const char* const kAllowed[] = {"shield",         "totem_of_undying", "arrow",
-                                                   "spectral_arrow", "tipped_arrow",     "firework_rocket",
-                                                   "filled_map",     "empty_map",        "map"};
-            for (const char* a : kAllowed)
-                if (n == a)
-                    return true;
-            return false;
+        bool OffhandAllowed(const std::string& full, bool parity) {
+            return offhand::Allowed(full, parity);
         }
 
         const std::vector<uint8_t>* NbtOf(const ItemV4& item) {

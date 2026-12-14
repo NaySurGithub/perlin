@@ -21,7 +21,7 @@ namespace perlin {
     }
 
     std::string BuildIdentityJson(ClientIdentity& identity, const std::string* onlineChainJson,
-                                  std::string& error, const std::string& displayName) {
+                                  std::string& error, const std::string& displayName, const std::string& playerUuid) {
         const std::string& mpToken = identity.MultiplayerToken();
         const std::string cpk = identity.PublicKeyB64();
         if (!identity.Valid() || mpToken.empty() || cpk.empty()) {
@@ -38,7 +38,7 @@ namespace perlin {
                 link.nbf = now - 6 * 3600;
                 link.identityPublicKey = cpk;
                 link.extraData.displayName = displayName;
-                link.extraData.identity = RandomUuid();
+                link.extraData.identity = playerUuid.empty() ? RandomUuid() : playerUuid;
                 const std::string jwt = SignJwt(identity, claims::Header{.x5u = cpk}, link);
                 if (jwt.empty()) {
                     error = "could not sign the offline identity";

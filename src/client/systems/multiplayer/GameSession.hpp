@@ -295,6 +295,7 @@ namespace perlin {
         bool ChestOpen() const;
 
         std::atomic<bool> previewOffhand{false};
+        bool BedrockOffhandParity() const { return !IsJava() && previewOffhand.load(); }
         void SetUseOffhand(bool v);
         bool UsingOffhand() const;
         void SetAttackOffhand(bool v);

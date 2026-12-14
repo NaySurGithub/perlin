@@ -883,6 +883,7 @@ namespace perlin {
         bool jpackReady = false;
         unsigned jpackRetryFrames = 0;
         bool jpackGathered = false;
+        bool packFixedCullAttempted = false;
         float jpackScale = 1.0f;
         int jpackUpscaler = 0;
         int jpackShadowQuality = 2;

@@ -258,6 +258,20 @@ target_include_directories(java_tessellation_selftest PRIVATE src)
 target_link_libraries(java_tessellation_selftest PRIVATE perlin_gpu)
 add_test(NAME java_tessellation_selftest COMMAND java_tessellation_selftest)
 
+add_executable(java_geometry_selftest tests/java_geometry_selftest.cpp)
+target_compile_definitions(java_geometry_selftest PRIVATE PERLIN_TESS_TEST_NATIVE=1)
+target_include_directories(java_geometry_selftest PRIVATE src)
+target_link_libraries(java_geometry_selftest PRIVATE perlin_gpu perlin_glslang)
+add_test(NAME java_geometry_selftest COMMAND java_geometry_selftest)
+if(PERLIN_RUNTIME_DXC_FILES)
+    foreach(_test java_tessellation_selftest java_geometry_selftest)
+        target_compile_definitions(${_test} PRIVATE PERLIN_TEST_RUNTIME_DXC=1)
+        add_custom_command(TARGET ${_test} POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different ${PERLIN_RUNTIME_DXC_FILES} "$<TARGET_FILE_DIR:${_test}>"
+            VERBATIM)
+    endforeach()
+endif()
+
 add_executable(cpu_terrain_indices_selftest tests/cpu_terrain_indices_selftest.cpp)
 target_include_directories(cpu_terrain_indices_selftest PRIVATE src)
 add_test(NAME cpu_terrain_indices_selftest COMMAND cpu_terrain_indices_selftest)
@@ -294,3 +308,7 @@ add_test(NAME cloud_transport_selftest COMMAND "${Python3_EXECUTABLE}"
 
 perlin_selftest(pack_hand_selftest tests/pack_hand_selftest.cpp)
 perlin_selftest(pack_shadow_policy_selftest tests/pack_shadow_policy_selftest.cpp)
+
+perlin_selftest(occlusion_stability_selftest tests/occlusion_stability_selftest.cpp)
+
+perlin_selftest(iris_pass_policy_selftest tests/iris_pass_policy_selftest.cpp)

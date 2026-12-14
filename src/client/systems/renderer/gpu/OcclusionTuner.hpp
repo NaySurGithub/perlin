@@ -9,9 +9,10 @@ namespace perlin::gpu {
         std::array<float, 16> clip{};
         std::array<float, 3> camera{};
         uint64_t meshEpoch = 0, caveEpoch = 0;
+        uint64_t work = 0;
         uint32_t width = 0, height = 0;
         int radius = 0;
-        bool faces = false, cave = false;
+        bool faces = false, cave = false, adaptive = false;
         bool operator==(const OcclusionScene&) const = default;
     };
     struct OcclusionSample {
@@ -32,26 +33,44 @@ namespace perlin::gpu {
     class OcclusionTuner {
     public:
         void Reset() {
+            CancelTrial();
+            learned = {};
+            clock = retryAt = 0;
+        }
+        void CancelTrial() {
+            if (valid && !decided && step)
+                retryAt = clock + 120;
             ++generation;
             if (!generation)
                 ++generation;
             valid = false;
             age = 0;
             step = 0;
-            received = 0;
+            received = issued = 0;
             decided = false;
             times.fill(0);
             sample = {};
         }
         bool Select(const OcclusionScene& next, bool eligible, bool baseline) {
+            ++clock;
             sample = {};
             if (!eligible) {
                 if (valid)
-                    Reset();
+                    CancelTrial();
                 return baseline;
             }
+            // Completed timings survive camera movement and mesh updates. Exact
+            // scene equality is required only while taking new measurements.
+            for (const auto& entry : learned) {
+                if (entry.valid && clock - entry.when < entry.ttl && entry.baseline == baseline &&
+                    SimilarWork(entry.scene, next)) {
+                    if (valid)
+                        CancelTrial();
+                    return entry.choice;
+                }
+            }
             if (!valid || next != scene || heuristic != baseline || age >= 600) {
-                Reset();
+                CancelTrial();
                 scene = next;
                 valid = true;
                 heuristic = baseline;
@@ -60,13 +79,19 @@ namespace perlin::gpu {
             ++age;
             if (decided)
                 return choice;
+            if (clock < retryAt) {
+                age = std::min(age, 12u);
+                return baseline;
+            }
             if (age <= 12)
                 return baseline;
             if (step < 16) {
                 const uint32_t n = step++;
                 // ABBA (two warmup, two measured frames per block).
-                if (n % 4 >= 2)
+                if (n % 4 >= 2) {
                     sample = {generation, (n / 4) * 2 + n % 4 - 2};
+                    issued |= 1u << sample.index;
+                }
                 return (n / 4 == 0 || n / 4 == 3) ? baseline : !baseline;
             }
             // Keep baseline while readbacks are pending; abandon missing samples.
@@ -79,12 +104,13 @@ namespace perlin::gpu {
         }
         // True while a comparison is switching occlusion on and off.
         bool Busy() const {
-            return valid && !decided && age > 12;
+            return valid && !decided && age > 12 && clock >= retryAt;
         }
         void Observe(OcclusionTiming timing) {
             const auto id = timing.sample;
             if (!valid || decided || id.generation != generation || id.index >= times.size() ||
-                !std::isfinite(timing.ms) || timing.ms <= 0 || (received & (1u << id.index)))
+                !std::isfinite(timing.ms) || timing.ms <= 0 || !(issued & (1u << id.index)) ||
+                (received & (1u << id.index)))
                 return;
             times[id.index] = timing.ms;
             received |= 1u << id.index;
@@ -96,16 +122,43 @@ namespace perlin::gpu {
             const double a1 = (times[6] + times[7]) / 2;
             const double a = (a0 + a1) / 2, b = (b0 + b1) / 2;
             // Do not switch for noise or a single anomalous measurement.
-            if (b0 < a0 && b1 < a1 && a - b >= std::max(0.15, a * 0.1))
+            const bool alternateWins = b0 < a0 && b1 < a1 && a - b >= std::max(0.15, a * 0.1);
+            const bool baselineWins = a0 < b0 && a1 < b1 && b - a >= std::max(0.15, b * 0.1);
+            if (alternateWins)
                 choice = !heuristic;
             decided = true;
+            auto* slot = &learned.front();
+            for (auto& entry : learned) {
+                if (entry.valid && entry.baseline == heuristic && SimilarWork(entry.scene, scene)) {
+                    slot = &entry;
+                    break;
+                }
+                if (!entry.valid || (slot->valid && entry.when < slot->when))
+                    slot = &entry;
+            }
+            // Even near ties merit a short cooldown: trying again immediately
+            // is more expensive than retaining the heuristic.
+            *slot = {scene, clock, (alternateWins || baselineWins) ? 3600u : 600u, heuristic, choice, true};
         }
 
     private:
+        static bool SimilarWork(const OcclusionScene& a, const OcclusionScene& b) {
+            const auto lo = std::min(a.work, b.work), hi = std::max(a.work, b.work);
+            return a.width == b.width && a.height == b.height && a.radius == b.radius &&
+                   a.faces == b.faces && a.cave == b.cave && a.adaptive == b.adaptive && hi - lo <= lo / 3;
+        }
+        struct Learned {
+            OcclusionScene scene{};
+            uint64_t when = 0;
+            uint32_t ttl = 0;
+            bool baseline = false, choice = false, valid = false;
+        };
+        std::array<Learned, 8> learned{};
+        uint64_t clock = 0, retryAt = 0;
         OcclusionScene scene{};
         std::array<double, 8> times{};
         uint64_t generation = 0;
-        uint32_t age = 0, step = 0, received = 0;
+        uint32_t age = 0, step = 0, received = 0, issued = 0;
         bool valid = false, decided = false, heuristic = false, choice = false;
         OcclusionSample sample{};
     };

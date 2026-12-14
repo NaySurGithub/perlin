@@ -158,6 +158,11 @@ void main() { color = texture(albedo, texcoord) * vec4(normalMatrix[0], float(su
         const auto dxbc = BuildRhiProgram(native, RhiShaderKind::Dxbc, SystemDxbcCompiler());
         Check(dxbc.ok, dxbc.error.c_str());
         Check(!dxbc.tessControl.empty() && !dxbc.tessEvaluation.empty(), "native DXBC hull/domain bytecode");
+#ifdef PERLIN_TEST_RUNTIME_DXC
+        const auto dxil = BuildRhiProgram(native, RhiShaderKind::Dxbc, SystemDxbcCompiler(true));
+        Check(dxil.ok, dxil.error.c_str());
+        Check(!dxil.tessControl.empty() && !dxil.tessEvaluation.empty(), "native DXIL hull/domain bytecode");
+#endif
 #endif
     }
 #endif

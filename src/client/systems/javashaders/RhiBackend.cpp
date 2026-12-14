@@ -26,6 +26,10 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <d3dcompiler.h>
+#ifdef PERLIN_RUNTIME_DXC
+#include <dxcapi.h>
+#include <wrl/client.h>
+#endif
 #endif
 
 namespace perlin::jshader {
@@ -592,10 +596,62 @@ namespace perlin::jshader {
         ps.replace(pb + 1, pe - pb - 1, rebuilt);
     }
 
-    DxbcCompiler SystemDxbcCompiler() {
+#ifdef PERLIN_RUNTIME_DXC
+    namespace {
+        bool CompileModernDxil(const std::string& hlsl, const char* legacyProfile,
+                               std::vector<uint8_t>& bytes, std::string& error) {
+            using Microsoft::WRL::ComPtr;
+            static const auto create = []() -> DxcCreateInstanceProc {
+                std::wstring path(32768, L'\0');
+                const DWORD length = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
+                if (!length || length >= path.size())
+                    return nullptr;
+                path.resize(length);
+                const auto dll = std::filesystem::path(path).parent_path() / L"dxcompiler.dll";
+                // Keep the DLL loaded for the lifetime of all compiler objects.
+                const HMODULE module = LoadLibraryExW(dll.c_str(), nullptr,
+                    LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
+                return module ? reinterpret_cast<DxcCreateInstanceProc>(GetProcAddress(module, "DxcCreateInstance")) : nullptr;
+            }();
+            if (!create)
+                return false;
+            ComPtr<IDxcCompiler3> compiler;
+            if (FAILED(create(CLSID_DxcCompiler, IID_PPV_ARGS(compiler.GetAddressOf()))))
+                return false;
+            const wchar_t profile[] = {static_cast<wchar_t>(legacyProfile[0]),
+                static_cast<wchar_t>(legacyProfile[1]), L'_', L'6', L'_', L'0', L'\0'};
+            LPCWSTR args[] = {L"-E", L"main", L"-T", profile, L"-HV", L"2018", L"-O3"};
+            const DxcBuffer input{hlsl.data(), hlsl.size(), DXC_CP_UTF8};
+            ComPtr<IDxcResult> result;
+            if (FAILED(compiler->Compile(&input, args, static_cast<UINT32>(std::size(args)), nullptr,
+                                         IID_PPV_ARGS(result.GetAddressOf()))) || !result)
+                return false;
+            HRESULT status = E_FAIL;
+            if (FAILED(result->GetStatus(&status)) || FAILED(status)) {
+                ComPtr<IDxcBlobUtf8> errors;
+                if (SUCCEEDED(result->GetOutput(DXC_OUT_ERRORS, IID_PPV_ARGS(errors.GetAddressOf()), nullptr)) && errors)
+                    error.assign(errors->GetStringPointer(), errors->GetStringLength());
+                return false;
+            }
+            ComPtr<IDxcBlob> object;
+            if (FAILED(result->GetOutput(DXC_OUT_OBJECT, IID_PPV_ARGS(object.GetAddressOf()), nullptr)) || !object)
+                return false;
+            const auto* data = static_cast<const uint8_t*>(object->GetBufferPointer());
+            if (!data || object->GetBufferSize() <= 32)
+                return false;
+            bytes.assign(data, data + object->GetBufferSize());
+            return true;
+        }
+    }
+#endif
+
+    DxbcCompiler SystemDxbcCompiler(bool modern) {
 #ifdef _WIN32
+#ifndef PERLIN_RUNTIME_DXC
+        if (modern) return {};
+#endif
         return
-            [](const std::string& hlsl, Stage stage, std::vector<uint8_t>& dxbc, std::string& error) -> bool {
+            [modern](const std::string& hlsl, Stage stage, std::vector<uint8_t>& dxbc, std::string& error) -> bool {
                 const bool fragment = stage == Stage::Fragment;
                 const char* profile = stage == Stage::TessControl ? "hs_5_1"
                                     : stage == Stage::TessEvaluation ? "ds_5_1"
@@ -609,11 +665,6 @@ namespace perlin::jshader {
                 static pD3DCompile compile =
                     module ? reinterpret_cast<pD3DCompile>(GetProcAddress(module, "D3DCompile")) : nullptr;
 #endif
-                if (!compile) {
-                    error = "d3dcompiler_47.dll is not available";
-                    return false;
-                }
-
                 std::filesystem::path cacheFile;
                 {
                     uint64_t h = 1469598103934665603ull;
@@ -630,7 +681,8 @@ namespace perlin::jshader {
                                   hlsl.size());
                     std::error_code ec;
                     const std::filesystem::path dir =
-                        std::filesystem::temp_directory_path(ec) / "perlin_dxbc_cache2";
+                        std::filesystem::temp_directory_path(ec) /
+                        (modern ? "perlin_d3d_shader_cache3_dxc" : "perlin_d3d_shader_cache3_fxc");
                     if (!ec)
                         std::filesystem::create_directories(dir, ec);
                     if (!ec) {
@@ -653,6 +705,21 @@ namespace perlin::jshader {
                     out.write(reinterpret_cast<const char*>(dxbc.data()),
                               static_cast<std::streamsize>(dxbc.size()));
                 };
+#ifdef PERLIN_RUNTIME_DXC
+                if (modern) {
+                    std::string modernError;
+                    if (CompileModernDxil(hlsl, profile, dxbc, modernError)) {
+                        store();
+                        return true;
+                    }
+                    error = modernError.empty() ? "DXC compiler unavailable" : modernError.substr(0, 1200);
+                    return false;
+                }
+#endif
+                if (!compile) {
+                    error = "d3dcompiler_47.dll is not available";
+                    return false;
+                }
                 const auto run = [&](const std::string& text, UINT flags, std::string& err) -> bool {
                     ID3DBlob* code = nullptr;
                     ID3DBlob* messages = nullptr;

@@ -73,15 +73,24 @@ namespace perlin {
     }
 
     bool GameSession::SendSkinUpdate() {
-        if (!skin.hasSkin() && !skin.hasCape())
+        if (IsJava() || state != State::InGame || (!skin.hasSkin() && !skin.hasCape()))
             return false;
         proto::PlayerSkinPacket p;
-        std::string hex;
-        for (char c : connectionState.playerUuid)
-            if (c != '-')
-                hex += c;
-        for (size_t i = 0; i < 16 && i * 2 + 1 < hex.size(); i++)
-            p.uuid.bytes[i] = static_cast<uint8_t>(std::stoi(hex.substr(i * 2, 2), nullptr, 16));
+        const int64_t ownUid = motionState.SelfUid();
+        std::optional<net::Uuid> uuid;
+        {
+            std::lock_guard lock(serverUi.tabMutex);
+            for (const auto& player : serverUi.tabPlayers)
+                if (ownUid != 0 && player.uid == ownUid) {
+                    uuid = net::ParseWireUuidKey(player.uuid);
+                    break;
+                }
+        }
+        if (!uuid) {
+            Log("bedrock", "skin update not sent: local player UUID not present in the server player list");
+            return false;
+        }
+        p.uuid = *uuid;
         const std::string skinId = brand::MarkSkinId(skin.skinId);
         p.skin.skinId = skinId;
         p.skin.fullSkinId = skinId;
@@ -109,9 +118,11 @@ namespace perlin {
         p.skin.primaryUser = true;
         p.skin.trusted = "true";
         p.oldSkinName = bedrockSession.lastSentSkinName;
-        bedrockSession.lastSentSkinName = skinId;
         p.skinName = skinId;
-        return Send(p);
+        if (!Send(p))
+            return false;
+        bedrockSession.lastSentSkinName = skinId;
+        return true;
     }
 
     std::vector<GameSession::ScriptMessage> GameSession::TakeScriptMessages() {

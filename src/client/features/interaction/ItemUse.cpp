@@ -244,7 +244,7 @@ namespace perlin::interaction {
                 const bool wet =
                     held.name == "minecraft:trident" && (player.State().inWater || RainingOnPlayer(*live));
                 const bool heldUse = !ammoBlocked && live->CanStartUsingHeldItem(wet) &&
-                                     ((OffhandExperiment() && held.name == "minecraft:shield") ||
+                                     ((live->BedrockOffhandParity() && held.name == "minecraft:shield") ||
                                       held.name == "minecraft:crossbow" || HeldUseDuration(held, *live) > 0);
                 const bool onCooldown = live->HeldItemUseOnCooldown();
                 const bool sent = live->Actions().SendUseItemInAir(eyeF, heldUse);
@@ -281,8 +281,8 @@ namespace perlin::interaction {
         if (live && inputManager.Pressed(Action::SwapOffhand))
             live->Inventory().SwapOffhand();
 
-        if (live && inputManager.Pressed(Action::Drop) && !held.Empty())
-            DropSelected(*live, inputManager.IsDown(Action::Sprint));
+        if (live && inputManager.Pressed(Action::Drop))
+            DropSelected(*live, inputManager.PressedWithControl(Action::Drop));
     }
 
     void Player::UpdateGameInput(FrameContext& f, const View& frameView) {
@@ -333,7 +333,16 @@ namespace perlin::interaction {
             return;
         }
         UpdateBlockBreaking(f, held, creative);
-        offhandUse = offhand::UseOffhand(held, hudState.offhand);
+        std::string targetName;
+        if (live && live->BedrockOffhandParity() && !usingItem && aimHit.kind == AimHit::Kind::Block) {
+            bool loaded = false;
+            const auto id = live->NetLevel().GetBlock(aimHit.bx, aimHit.by, aimHit.bz, loaded);
+            if (loaded)
+                targetName = blockPalette.Name(id);
+        }
+        offhandUse = usingItem ? useItemOffhand
+                              : offhand::UseOffhand(held, hudState.offhand,
+                                                    live && live->BedrockOffhandParity(), targetName);
         if (live)
             live->SetUseOffhand(offhandUse);
         UpdateBlockUse(f, offhandUse ? hudState.offhand : held, creative);
@@ -347,7 +356,16 @@ namespace perlin::interaction {
         auto& earlyItemUse = f.earlyItemUse;
         auto& blockedFoodUse = f.blockedFoodUse;
         const auto& mainHeld = hudState.hotbar[std::clamp(hudState.selectedSlot, 0, 8)];
-        offhandUse = offhand::UseOffhand(mainHeld, hudState.offhand);
+        std::string targetName;
+        if (live.BedrockOffhandParity() && !usingItem && aimHit.kind == AimHit::Kind::Block) {
+            bool loaded = false;
+            const auto id = live.NetLevel().GetBlock(aimHit.bx, aimHit.by, aimHit.bz, loaded);
+            if (loaded)
+                targetName = blockPalette.Name(id);
+        }
+        offhandUse = usingItem ? useItemOffhand
+                              : offhand::UseOffhand(mainHeld, hudState.offhand,
+                                                    live.BedrockOffhandParity(), targetName);
         live.SetUseOffhand(offhandUse);
         const auto& held = offhandUse ? hudState.offhand : mainHeld;
         ReconcileHeldItemUse(held);
@@ -382,7 +400,10 @@ namespace perlin::interaction {
                              name == "minecraft:bow" && aimHit.kind == AimHit::Kind::None &&
                              !useRestartBlocked && detail::HasAmmo(hudState, &live, name) &&
                              live.CanStartUsingHeldItem(false) && !live.HeldItemUseOnCooldown();
-        if (use && !usingItem && (eating || bowDraw) && !aimInteracts && inputManager.Pressed(Action::Use) &&
+        const bool shieldUse = live.BedrockOffhandParity() && name == "minecraft:shield" &&
+                               live.CanStartUsingHeldItem(false) && !live.HeldItemUseOnCooldown();
+        if (use && !usingItem && (eating || bowDraw || shieldUse) && !aimInteracts &&
+            inputManager.Pressed(Action::Use) &&
             !dispatchModInteract(abi::InteractKind::UseItem, 0, 0, 0, 0, 0)) {
             const float eye[3] = {static_cast<float>(camera.x), static_cast<float>(camera.y),
                                   static_cast<float>(camera.z)};
@@ -440,7 +461,7 @@ namespace perlin::interaction {
             return;
         }
         const bool shieldSlow =
-            (live.IsJava1122() || (OffhandExperiment() && live.previewOffhand)) && name == "minecraft:shield";
+            (live.IsJava1122() || live.BedrockOffhandParity()) && name == "minecraft:shield";
         CustomItemDef custom;
         const bool customUse = serverBlocks.Item(name, custom) && custom.useTicks > 0;
         player.SetFovItemUse(active && name == "minecraft:bow", active && name == "minecraft:spyglass");
@@ -469,6 +490,8 @@ namespace perlin::interaction {
                        ? 32
                        : 0;
         }
+        if (held.name == "minecraft:shield" && live.BedrockOffhandParity())
+            return -1; // Retain use until the button is released.
         if (held.name == "minecraft:crossbow")
             return blockuse::VanillaUseTicks(held.name, false, live.HeldItemEnchantLevel(35));
         CustomItemDef custom;
@@ -514,8 +537,8 @@ namespace perlin::interaction {
         // explicitly excludes aux/durability. Count changes refresh the copied
         // stack; only an empty stack cancels it.
         if ((usingItem || useConsumed || repeatAirUse) &&
-            (held.Empty() || held.name != useItemName || hudState.selectedSlot != useItemSlot ||
-             offhandUse != useItemOffhand))
+            (held.Empty() || held.name != useItemName ||
+             (!useItemOffhand && hudState.selectedSlot != useItemSlot) || offhandUse != useItemOffhand))
             StopHeldItemUse();
     }
 

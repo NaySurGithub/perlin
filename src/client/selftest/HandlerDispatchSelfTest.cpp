@@ -707,6 +707,37 @@ namespace perlin::selftest {
                   "offhand swap uses an inventory transaction even when preview offhand is enabled");
         }
         {
+            using C = proto::ContainerSlotType;
+            InventoryRig rig;
+            proto::StartGamePacket start;
+            start.runtimeEntityId = 7;
+            start.entityId = 71;
+            start.serverAuthoritativeInventory = true;
+            start.experiments.push_back({"offhand_parity", true});
+            Inject(rig.session, start);
+            Check(rig.session.BedrockOffhandParity(), "StartGame negotiates offhand parity without a brand check");
+            rig.Store(119, C::Offhand, 0, 7, 91);
+            rig.session.Inventory().DropSlot(inventory::kOffhand, false);
+            Check(rig.session.GetInventory().offhand.count == 6 && rig.requests.size() == 1 &&
+                      rig.requests[0].actions.size() == 1 && rig.requests[0].actions[0].count == 1 &&
+                      rig.requests[0].actions[0].source.slotType.containerId == C::Offhand,
+                  "Q drops one item from the offhand using its actual container and stack ID");
+            if (!rig.requests.empty()) {
+                proto::ItemStackResponsePacket reject;
+                proto::ItemStackResponsesEntry response;
+                response.status = proto::ItemStackResponsesEntryStatus::Error;
+                response.requestId = rig.requests[0].requestId;
+                reject.responses.push_back(response);
+                Inject(rig.session, reject);
+                Check(rig.session.GetInventory().offhand.count == 7,
+                      "a rejected offhand drop restores the stack");
+                rig.session.Inventory().DropSlot(inventory::kOffhand, true);
+                Check(rig.requests.size() == 2 && !rig.requests.back().actions.empty() &&
+                          rig.requests.back().actions[0].count == 7 &&
+                          rig.session.GetInventory().offhand.Empty(), "Ctrl+Q drops the full offhand stack");
+            }
+        }
+        {
             GameSession session;
             session.BeginReplayMode("cooldown", 7, kBedrockProtocol);
             std::vector<proto::TransactionUseItem> attempts;

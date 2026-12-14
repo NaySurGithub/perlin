@@ -379,7 +379,8 @@ namespace perlin::gpu {
         std::vector<std::string> features;
         if (api == conduit::api::vulkan || api == conduit::api::d3d12 || api == conduit::api::metal)
             features = {"CUSTOM_IMAGES", "COMPUTE_SHADERS", "SSBO"};
-        if ((api == conduit::api::vulkan || api == conduit::api::gles || api == conduit::api::d3d12) &&
+        if ((api == conduit::api::vulkan || api == conduit::api::gles || api == conduit::api::d3d12 ||
+             api == conduit::api::d3d11) &&
             gpu.Caps().features.tessellation_shaders &&
             gpu.Caps().limits.max_patch_control_points >= 3 &&
             !std::getenv("JSHADER_FORCE_HLSL") && !std::getenv("JSHADER_VIA_HLSL"))
@@ -500,7 +501,7 @@ namespace perlin::gpu {
                                           const std::string& format) {
         if (imageSlotOf.contains(name))
             return true;
-        if (images.size() >= 31)
+        if (images.size() >= kImageSlots)
             return false;
         Image img;
         img.info.name = name;
@@ -525,7 +526,7 @@ namespace perlin::gpu {
         td.width = td.height = 1;
         td.depth_or_layers = 1;
         td.usage = conduit::texture_usage::sampled | conduit::texture_usage::storage |
-                   conduit::texture_usage::copy_dst;
+                   conduit::texture_usage::copy_dst | conduit::texture_usage::copy_src;
         td.name = name.c_str();
         img.tex = gpu.Dev().create_texture(td);
         if (!img.tex)
@@ -602,6 +603,10 @@ namespace perlin::gpu {
         noSkyLight = cfg.dimension != "world0";
         name = instance->Name().empty() ? cfg.path : instance->Name();
         config = jshader::ParsePipelineConfig(*instance);
+        bool deferred = false;
+        for (const auto& pass : instance->PassChain("deferred"))
+            deferred |= instance->ProgramEnabled(pass);
+        config.particleOrder = jshader::EffectiveParticleOrder(config.particleOrder, deferred);
         stageTextureOverridesRetired.clear();
         const std::array<int, 1> defaultTargets{0};
         const std::map<int, bool> defaultFlips;
@@ -612,7 +617,7 @@ namespace perlin::gpu {
                     continue;
                 stageTextureOverridesRetired.emplace(pass, retired);
                 const auto source = instance->Program(pass);
-                if (!source || source->fragment.text.empty())
+                if (!source || source->fragment.text.empty() || jshader::ShadowComposite(pass))
                     continue;
                 const auto* pc = config.Find(pass);
                 const auto& flips = pc ? pc->flip : defaultFlips;
@@ -624,9 +629,27 @@ namespace perlin::gpu {
             if (std::string_view(stage) == "composite")
                 stageTextureOverridesRetired.emplace("final", retired);
         }
+        shadowCompositeTargets = false;
+        for (const auto& n : instance->PassChain("shadowcomp")) {
+            if (!instance->ProgramEnabled(n)) continue;
+            const auto program = instance->Program(n);
+            shadowCompositeTargets |= program && !program->fragment.text.empty();
+        }
+        if (const auto* pre = config.Find("shadowcomp_pre"))
+            shadowCompositeTargets |= !pre->flip.empty();
+        gpuTerrainEligible = config.frustumCulling && config.images.empty() && config.bufferObjects.empty() &&
+                             instance->GetDirectives().Number("countInstances", 1) == 1;
+        for (const char* n : {"gbuffers_terrain_solid", "gbuffers_terrain_cutout"}) {
+            const auto program = instance->Program(n);
+            if (!program || !program->found || program->HasTessellation() || !program->geometry.text.empty() ||
+                !program->compute.empty() || !jshader::DrawPartitionIndependent(program->vertex.text) ||
+                !jshader::DrawPartitionIndependent(program->fragment.text)) gpuTerrainEligible = false;
+        }
         ResetShadowState(cfg);
         timer.Lap("parsed config");
 
+        if (config.images.size() > kImageSlots)
+            return Fail(error, "shader pack exceeds the supported custom image slot count");
         RegisterConfiguredImages();
         setupDone = false;
         for (const std::string& problem : custom.Load(config.customUniformProps))

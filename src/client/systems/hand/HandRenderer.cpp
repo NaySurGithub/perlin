@@ -639,7 +639,7 @@ namespace perlin {
             return false;
         // With a shield in both hands the main hand's is the one in use.
         const bool mainHand = rightArm == !s.leftHanded;
-        if (modernJavaHands)
+        if (modernJavaHands || bedrockOffhandParity)
             return mainHand != useOffhandAnim;
         return mainHand || mainShown.name != "minecraft:shield";
     }
@@ -872,7 +872,7 @@ namespace perlin {
             else
                 item(mainShown, mainRight, swing, mainEquip);
         }
-        if ((modernJavaHands || s.showOffhand || OffhandExperiment()) && !offShown.Empty())
+        if ((modernJavaHands || s.showOffhand || bedrockOffhandParity) && !offShown.Empty())
             item(offShown, !mainRight, showSwing ? offSwing.Progress(in.partial) : 0.0f, offEquip);
     }
 }

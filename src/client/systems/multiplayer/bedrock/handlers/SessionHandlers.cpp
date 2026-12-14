@@ -1,5 +1,6 @@
 #include "client/systems/multiplayer/BlobCache.hpp"
 #include "util/Log.hpp"
+#include "client/systems/player/OffhandParity.hpp"
 #include "client/systems/multiplayer/bedrock/handlers/HandlerSupport.hpp"
 
 namespace perlin {
@@ -79,6 +80,7 @@ namespace perlin {
     }
 
     void bedrock::Session::ResetNegotiation() {
+        game.previewOffhand = false;
         cacheStatusSent = false;
         packsCompletedSent = false;
         terrainProgressAt = {};
@@ -419,7 +421,15 @@ namespace perlin {
                 std::lock_guard lock(brandMutex);
                 serverBrand = BrandFrom(p.engine, p.gameVersion);
             }
-            game.previewOffhand = p.engine.find("Perlin Server") != std::string::npos;
+            bool offhandParity = false;
+            for (const auto& experiment : p.experiments) {
+                if (experiment.enabled) {
+                    Log("bedrock", "enabled experiment: {}", experiment.name);
+                    offhandParity |= offhand::IsParityExperiment(experiment.name);
+                }
+            }
+            game.previewOffhand = offhandParity;
+            Log("bedrock", "offhand parity={}", offhandParity);
             Log("bedrock", "client_side_generation={} (requested chunk radius {}, max view distance {})",
                 (world.clientGen ? "true" : "false"), loading.chunkRadius, loading.maxViewDistance);
             loading.gotSpawn = true;

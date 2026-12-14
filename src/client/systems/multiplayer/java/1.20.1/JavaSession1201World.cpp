@@ -529,7 +529,7 @@ namespace perlin {
         return true;
     }
 
-    void java::PlayPackets::ApplyBiomes(int x, int z, int y, const std::array<uint16_t, 64>& samples) {
+    std::array<uint8_t, 4096> java::PlayPackets::ExpandBiomes1201(const std::array<uint16_t, 64>& samples) const {
         std::array<uint8_t, 4096> biomes;
         for (size_t j = 0; j < biomes.size(); ++j) {
             const auto bx = (j >> 8) / 4;
@@ -540,6 +540,11 @@ namespace perlin {
                 id < game.javaPlay.biomeIds.size() ? game.javaPlay.biomeIds[id] : Chunk::DEFAULT_BIOME;
         }
 
+        return biomes;
+    }
+
+    void java::PlayPackets::ApplyBiomes(int x, int z, int y, const std::array<uint16_t, 64>& samples) {
+        const auto biomes = ExpandBiomes1201(samples);
         game.netLevel.SetBiomeSubChunk(x, z, y, biomes.data());
     }
 
@@ -804,12 +809,15 @@ namespace perlin {
         if (!update.Read(in, game.javaPlay.dimension.sections))
             return false;
 
+        std::vector<Level::JavaColumnSection> prepared;
+        JavaChunkStates states;
+        states.bottom = Chunk::MIN_Y / 16;
+        Level::ChunkWriteTarget target{};
         if (full) {
             game.javaPlay.predictions.Forget(x, z);
             game.netLevel.EnsureChunk(x, z, true);
-            JavaChunkStates states;
-            states.bottom = Chunk::MIN_Y / 16;
-
+            target = game.netLevel.CaptureChunkWriteTarget(x, z);
+            prepared.reserve(sections.size());
             for (int i = 0; i < game.javaPlay.dimension.sections; i++) {
                 int y = game.javaPlay.dimension.bottom + i;
                 auto& cells = sections[i].cells;
@@ -818,21 +826,14 @@ namespace perlin {
                 for (int j = 0; j < 4096; j++) {
                     auto [local, legacy] = game.javaWorld.ResolveBlock1201(cells[j]);
                     (*raw)[j] = legacy;
-                    mapped[java::PerlinCell(j & 15, j >> 8, (j >> 4) & 15)] = local;
+                    mapped[j] = local;
                 }
 
                 states.sections[y - states.bottom] = std::move(raw);
                 states.wireSections[y - states.bottom] = std::make_shared<JavaChunkStates::Section>(cells);
-                ApplyBiomes(x, z, y, sections[i].biomes);
-                game.netLevel.SetSubChunk(x, z, y, mapped.data());
+                auto biomes = std::make_shared<const std::array<uint8_t, 4096>>(ExpandBiomes1201(sections[i].biomes));
+                prepared.push_back({y, Chunk::PrepareJavaSection(mapped.data()), std::move(biomes)});
             }
-            game.netLevel.SetJavaStates(x, z, std::move(states), 0, true);
-            game.blockEntities.RemoveChunk(x, z);
-            for (const auto& update : updates)
-                game.blockEntities.Set(x * 16 + update.x, update.y, z * 16 + update.z, update.data);
-
-            game.netLevel.MarkComplete(x, z);
-            ++game.loadProgress.chunksReceived;
         }
         auto light = full ? JavaChunkLight{} : game.netLevel.JavaLightSnapshot(x, z);
         light.bottom = Chunk::MIN_Y / 16;
@@ -875,7 +876,18 @@ namespace perlin {
             current = std::move(cells);
         }
 
-        game.netLevel.SetJavaLighting(x, z, std::move(light), true);
+        if (full) {
+            if (!game.netLevel.SetJavaColumn(x, z, prepared, std::move(states), std::move(light), 0, true, target))
+                return false;
+            game.blockEntities.RemoveChunk(x, z);
+            for (const auto& entityUpdate : updates)
+                game.blockEntities.Set(x * 16 + entityUpdate.x, entityUpdate.y, z * 16 + entityUpdate.z,
+                                       entityUpdate.data);
+            game.netLevel.MarkComplete(x, z);
+            ++game.loadProgress.chunksReceived;
+        } else {
+            game.netLevel.SetJavaLighting(x, z, std::move(light), true);
+        }
         return true;
     }
 }

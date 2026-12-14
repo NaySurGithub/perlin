@@ -172,6 +172,7 @@ add_test(NAME framegen_reprojection_selftest COMMAND "${Python3_EXECUTABLE}"
 
 perlin_selftest(pack_frame_work_selftest tests/pack_frame_work_selftest.cpp)
 perlin_selftest(pack_stability_selftest tests/pack_stability_selftest.cpp)
+perlin_selftest(pack_visibility_selftest tests/pack_visibility_selftest.cpp)
 perlin_selftest(pack_terrain_color_selftest tests/pack_terrain_color_selftest.cpp)
 
 perlin_selftest(legacy_world_selftest tests/legacy_world_selftest.cpp)
@@ -190,3 +191,6 @@ target_include_directories(samples_refresh_selftest PRIVATE src)
 target_link_libraries(samples_refresh_selftest PRIVATE Threads::Threads)
 target_compile_features(samples_refresh_selftest PRIVATE cxx_std_23)
 add_test(NAME samples_refresh_selftest COMMAND samples_refresh_selftest)
+
+perlin_selftest(bedrock_identity_uuid_selftest tests/bedrock_identity_uuid_selftest.cpp)
+target_link_libraries(bedrock_identity_uuid_selftest PRIVATE Threads::Threads)

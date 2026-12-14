@@ -1,5 +1,7 @@
 #pragma once
 #include "client/systems/renderer/gpu/PackMipPolicy.hpp"
+#include "client/systems/renderer/gpu/GpuChunkCull.hpp"
+#include "client/systems/renderer/gpu/PackVisibilityPolicy.hpp"
 #include "client/systems/renderer/gpu/PackFrameWork.hpp"
 #include <chrono>
 #include "client/systems/javashaders/BlockStates.hpp"
@@ -99,9 +101,12 @@ namespace perlin::gpu {
 
         bool TerrainUsable();
 
-        void GatherGeometry(float camX, float camY, float camZ);
-        void SetViewFrustum(const Frustum& f) {
+        void GatherGeometry(const GpuChunkCull* cull = nullptr);
+        bool GpuTerrainEligible() const { return gpuTerrainEligible; }
+        bool FrustumCulling() const { return config.frustumCulling; }
+        void SetViewFrustum(const Frustum& f, int radius) {
             viewFrustum = f;
+            terrainCullRadius = radius;
             haveViewFrustum = true;
         }
 
@@ -632,6 +637,9 @@ namespace perlin::gpu {
         mutable std::mutex progressMutex;
         WarmProgress warmProgress;
         conduit::texture_handle shadowColor[2];
+        conduit::texture_handle shadowColorAlt[2];
+        bool shadowColorFlipped[2] = {};
+        bool shadowCompositeTargets = false;
         bool shadowColorUsed[2] = {false, false};
         bool shadowUsed = false;
         conduit::texture_handle white, flatNormal, blackTex, noise;
@@ -657,8 +665,14 @@ namespace perlin::gpu {
         float handProjection[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
         FrameParams frame{};
         conduit::texture_handle lightmapTex;
+        bool gpuTerrainEligible = false;
+        const GpuChunkCull* terrainCull = nullptr;
+        int terrainCullRadius = 0;
+        bool HasGpuRuns(RenderLayer layer) const;
+        void DrawGpuRuns(conduit::command_list& list, RenderLayer layer);
         std::array<std::vector<ChunkMeshStore::Run>, kRenderLayerCount> layerRuns;
         std::array<std::vector<ChunkMeshStore::Run>, kRenderLayerCount> shadowRuns;
+        PackShadowRunCache shadowRunCache;
         struct CachedIndirectRuns {
             uint64_t frame = ~0ull;
             uint32_t instances = 0;

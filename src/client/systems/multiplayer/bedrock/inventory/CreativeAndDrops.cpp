@@ -148,7 +148,7 @@ namespace perlin {
         Enqueue([this, whole](ItemStackRequest& r) {
             auto& C = InfoLocked(inventory::kCursor);
             auto& raw = RawLocked(inventory::kCursor);
-            if (C.Empty())
+            if (C.Empty() || raw.networkId == 0 || raw.count != C.count || LockedInSlot(raw))
                 return false;
             ItemStackRequestActionsEntry a;
             a.typeId = ItemStackRequestActionsEntryTypeId::Drop;
@@ -171,18 +171,38 @@ namespace perlin {
         });
     }
 
+    namespace {
+        bool DroppableSlot(const GameSession::InventoryView& view, int slot, bool legacy) {
+            if (slot < 0 || slot >= inventory::kTotal || slot == inventory::kOutput ||
+                slot == inventory::kCursor)
+                return false;
+            if (slot >= inventory::kChest0) {
+                const int index = slot - inventory::kChest0;
+                return (view.chestOpen || view.furnaceKind >= 0) && index < view.chestSlots &&
+                       (legacy || index < inventory::kStackRequestSlots);
+            }
+            if (slot >= inventory::kHorse0)
+                return view.horseOpen && slot - inventory::kHorse0 < 2 + view.horseChestSlots;
+            return true;
+        }
+    }
+
     bool bedrock::InventoryState::SendDropRequest(int slot, int count) {
-        if (slot < 0 || slot >= 36)
-            return false;
+        uint64_t generation;
         {
             std::lock_guard lock(game.statusMutex);
-            if (InfoLocked(slot).Empty() || LockedInSlot(RawLocked(slot)))
+            if (!DroppableSlot(game.inventory, slot, legacyInventory) ||
+                InfoLocked(slot).Empty() || LockedInSlot(RawLocked(slot)))
                 return false;
+            generation = containerGeneration;
         }
-        Enqueue([this, slot, count](ItemStackRequest& r) {
+        Enqueue([this, slot, count, generation](ItemStackRequest& r) {
+            if ((slot >= inventory::kCraft0 && generation != containerGeneration) ||
+                !DroppableSlot(game.inventory, slot, legacyInventory))
+                return false;
             auto& shown = InfoLocked(slot);
             auto& raw = RawLocked(slot);
-            if (shown.Empty() || raw.count != shown.count || LockedInSlot(raw))
+            if (shown.Empty() || raw.networkId == 0 || raw.count != shown.count || LockedInSlot(raw))
                 return false;
             ItemStackRequestActionsEntry action;
             action.typeId = ItemStackRequestActionsEntryTypeId::Drop;
@@ -202,6 +222,8 @@ namespace perlin {
                 shown = {};
                 raw = {};
             }
+            if (game.IsCraftAddr(slot))
+                RecomputeOutputLocked();
             return true;
         });
         return true;
@@ -226,8 +248,6 @@ namespace perlin {
     }
 
     void bedrock::InventoryState::DropSlot(int addr, bool whole) {
-        if (addr < 0 || addr >= 36)
-            return;
         SendDropRequest(addr, whole ? 0 : 1);
     }
 

@@ -68,7 +68,7 @@ namespace perlin {
                 if (addr >= inventory::kArmor0 && addr < inventory::kOffhand &&
                     ArmorSlotOf(cursor.name) != addr - inventory::kArmor0)
                     return false;
-                if (addr == inventory::kOffhand && !OffhandAllowed(cursor.name))
+                if (addr == inventory::kOffhand && !OffhandAllowed(cursor.name, game.BedrockOffhandParity()))
                     return false;
                 if (addr == inventory::kHorse0 && !cursor.name.contains("saddle"))
                     return false;
@@ -277,7 +277,7 @@ namespace perlin {
                 if (addr >= inventory::kArmor0 && addr < inventory::kOffhand)
                     return ArmorSlotOf(item.name) == addr - inventory::kArmor0;
                 if (addr == inventory::kOffhand)
-                    return OffhandAllowed(item.name);
+                    return OffhandAllowed(item.name, game.BedrockOffhandParity());
                 if (addr == inventory::kHorse0)
                     return item.name.contains("saddle");
                 if (addr == inventory::kHorse0 + 1)
@@ -312,12 +312,19 @@ namespace perlin {
             const auto& offhandItem = InfoLocked(inventory::kOffhand);
             if (slotItem.Empty() && offhandItem.Empty())
                 return false;
-            if (!slotItem.Empty() && !OffhandAllowed(slotItem.name))
+            if (!slotItem.Empty() && !OffhandAllowed(slotItem.name, game.BedrockOffhandParity()))
                 return false;
             if (!offhandItem.Empty() && addr >= inventory::kArmor0 && addr < inventory::kOffhand &&
                 ArmorSlotOf(offhandItem.name) != addr - inventory::kArmor0)
                 return false;
-            mover.Swap(addr, inventory::kOffhand);
+            if (!offhandItem.Empty() &&
+                ((addr == inventory::kHorse0 && !offhandItem.name.contains("saddle")) ||
+                 (addr == inventory::kHorse0 + 1 && !offhandItem.name.contains("horse_armor") &&
+                  !offhandItem.name.contains("carpet")) ||
+                 (game.inventory.furnaceKind >= 0 && addr == inventory::kChest0 + 2)))
+                return false;
+            if (!mover.Swap(addr, inventory::kOffhand))
+                return false;
             if (game.IsCraftAddr(addr))
                 RecomputeOutputLocked();
             return true;
@@ -352,7 +359,7 @@ namespace perlin {
                 if (a >= inventory::kArmor0 && a < inventory::kOffhand &&
                     ArmorSlotOf(cursor.name) != a - inventory::kArmor0)
                     continue;
-                if (a == inventory::kOffhand && !OffhandAllowed(cursor.name))
+                if (a == inventory::kOffhand && !OffhandAllowed(cursor.name, game.BedrockOffhandParity()))
                     continue;
                 const session::ItemStackInfo& slotItem = InfoLocked(a);
                 if (!slotItem.Empty() && !SameStack(RawLocked(a), cursorRaw))

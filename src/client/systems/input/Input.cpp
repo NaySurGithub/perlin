@@ -3,16 +3,19 @@
 namespace perlin {
     void Input::OnKeyDown(int key) {
         keys[key & 0xFF] = true;
-        events.enqueue({InputEvent::KeyDown, key, 0, 0});
+        events.enqueue({InputEvent::KeyDown, key, 0, 0, false, IsKeyDown(Key::Shift),
+                        IsKeyDown(Key::Control)});
     }
 
     void Input::OnKeyUp(int key) {
         keys[key & 0xFF] = false;
-        events.enqueue({InputEvent::KeyUp, key, 0, 0});
+        events.enqueue({InputEvent::KeyUp, key, 0, 0, false, IsKeyDown(Key::Shift),
+                        IsKeyDown(Key::Control)});
     }
 
     void Input::OnKeyRepeat(int key) {
-        events.enqueue({InputEvent::KeyRepeat, key, 0, 0});
+        events.enqueue({InputEvent::KeyRepeat, key, 0, 0, false, IsKeyDown(Key::Shift),
+                        IsKeyDown(Key::Control)});
     }
 
     void Input::OnChar(int codepoint) {
@@ -32,7 +35,8 @@ namespace perlin {
         // notification must not restart item use or placement on another frame.
         if (buttons[button & 7].exchange(true, std::memory_order_relaxed))
             return;
-        events.enqueue({InputEvent::MouseDown, button, mouseX, mouseY, physical, IsKeyDown(Key::Shift)});
+        events.enqueue({InputEvent::MouseDown, button, mouseX, mouseY, physical,
+                        IsKeyDown(Key::Shift), IsKeyDown(Key::Control)});
     }
 
     void Input::OnMouseUp(int button, bool physical) {
@@ -40,7 +44,8 @@ namespace perlin {
             return;
         if (!buttons[button].exchange(false, std::memory_order_relaxed))
             return;
-        events.enqueue({InputEvent::MouseUp, button, mouseX, mouseY, physical, IsKeyDown(Key::Shift)});
+        events.enqueue({InputEvent::MouseUp, button, mouseX, mouseY, physical,
+                        IsKeyDown(Key::Shift), IsKeyDown(Key::Control)});
     }
 
     void Input::OnPadDown(int code) {

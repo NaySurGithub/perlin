@@ -63,9 +63,16 @@ namespace perlin::mesh_detail {
                         break;
                     }
             }
-            if (pal.HasState(id, "minecraft:vertical_half") && !pal.Name(id).contains("double")) {
+            if ((pal.HasState(id, "minecraft:vertical_half") || pal.HasState(id, "vertical_half")) &&
+                !pal.Name(id).contains("double")) {
                 g.slab = true;
-                g.slabTop = pal.StateString(id, "minecraft:vertical_half", "bottom") == "top";
+                g.slabTop = pal.StateString(id, "minecraft:vertical_half",
+                                           pal.StateString(id, "vertical_half", "bottom")) == "top";
+            }
+            if (!g.slab && pal.HasState(id, "top_slot_bit") && pal.Name(id).ends_with("_slab") &&
+                !pal.Name(id).contains("double")) {
+                g.slab = true;
+                g.slabTop = pal.StateInt(id, "top_slot_bit", 0) != 0;
             }
             if (pal.HasState(id, "upper_block_bit")) {
                 g.dblPlant = true;
@@ -399,7 +406,7 @@ namespace perlin::mesh_detail {
         return m.ao[id] == 1 ? 0.2f : 1.0f;
     }
 
-    void BlockCache::FillRaw(Level& level, const ChunkPos& pos, int yLo, int yHi, bool blendGrass) {
+    void BlockCache::FillRaw(const Snapshot& snapshot, int yLo, int yHi, bool blendGrass) {
         yBase = yLo;
         yRows = yHi - yLo + 1;
         const size_t n = static_cast<size_t>(18) * static_cast<size_t>(yRows) * 18;
@@ -412,8 +419,8 @@ namespace perlin::mesh_detail {
         const Chunk* around[3][3];
         for (int dz = 0; dz < 3; dz++)
             for (int dx = 0; dx < 3; dx++) {
-                const auto it = level.chunks.find({pos.x + dx - 1, pos.z + dz - 1});
-                around[dz][dx] = it == level.chunks.end() ? nullptr : &it->second;
+                const auto& chunk = snapshot[dz * 3 + dx];
+                around[dz][dx] = chunk ? &*chunk : nullptr;
             }
 
         for (int y = yLo; y <= yHi; y++)

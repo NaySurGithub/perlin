@@ -105,8 +105,8 @@ namespace perlin::worldview {
                 }
                 handIn.survival = hudState.Survival();
                 handIn.sneaking = player.Sneaking();
-                handIn.useOff =
-                    handIn.java1122 ? live->UsingOffhand() : offhand::UseOffhand(handIn.main, handIn.off);
+                handIn.offhandParity = live && live->BedrockOffhandParity();
+                handIn.useOff = live && live->UsingOffhand();
                 const ui::HudItem& userItem = handIn.useOff ? handIn.off : handIn.main;
                 const bool ranged = userItem.name == "minecraft:bow" ||
                                     userItem.name == "minecraft:crossbow" ||
@@ -117,7 +117,7 @@ namespace perlin::worldview {
                     live && !handIn.javaEdition && ranged && heldItemActive && !previewUse
                         ? rawUse && heldItemActive()
                         : (rawUse || previewUse) && detail::HasAmmo(hudState, live, userItem.name);
-                if (handIn.java1122 && !previewUse)
+                if ((handIn.java1122 || (handIn.offhandParity && userItem.name == "minecraft:shield")) && !previewUse)
                     handIn.useHeld = heldItemActive && heldItemActive();
                 {
                     const std::string& mn = userItem.name;

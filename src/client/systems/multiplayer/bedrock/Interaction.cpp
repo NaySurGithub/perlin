@@ -10,6 +10,7 @@
 #include <iostream>
 #include <mutex>
 #include <vector>
+#include <string_view>
 #include "world/level/block/BlockPalette.hpp"
 #include "client/systems/blocks/BlockUse.hpp"
 #include "util/Log.hpp"
@@ -51,7 +52,9 @@ namespace perlin {
         packet.runtimeEntityId = motion.runtimeId;
         packet.hasSwingSource = true;
         packet.swingSource = source;
-        packet.hand = game.useOffhand || game.attackOffhand ? 1 : 0;
+        const std::string_view kind(source);
+        packet.hand = (kind == "attack" || kind == "mine") ? (game.attackOffhand ? 1 : 0)
+                      : kind == "dropitem" ? 0 : (game.useOffhand ? 1 : 0);
         return game.Send(packet);
     }
 
@@ -102,7 +105,7 @@ namespace perlin {
                                : TransactionUseItemTriggerType::PlayerInput;
         u.blockPosition = {bx, by, bz};
         u.face = static_cast<uint8_t>(face);
-        u.hotbarSlot = selected;
+        u.hotbarSlot = offhand ? 0 : selected;
         u.hand = offhand ? TransactionUseItemHand::OffHand : TransactionUseItemHand::MainHand;
         u.playerPos = motion.haveLastAuthPos
                           ? Vec3F{motion.lastAuthPos[0], motion.lastAuthPos[1] + kPlayerEyeHeight,
@@ -400,6 +403,8 @@ namespace perlin {
             a.hotbarSlot = std::clamp(game.inventory.selected, 0, 8);
             a.heldItem = game.attackOffhand ? game.inventoryState.RawLocked(inventory::kOffhand)
                                             : game.inventoryState.inventoryRaw[a.hotbarSlot];
+            if (game.attackOffhand)
+                a.hotbarSlot = 0;
         }
         a.hand = game.attackOffhand ? 1 : 0;
         a.entityRuntimeId = targetRuntimeId;
@@ -420,6 +425,8 @@ namespace perlin {
             a.hotbarSlot = std::clamp(game.inventory.selected, 0, 8);
             a.heldItem = game.useOffhand ? game.inventoryState.RawLocked(inventory::kOffhand)
                                          : game.inventoryState.inventoryRaw[a.hotbarSlot];
+            if (game.useOffhand)
+                a.hotbarSlot = 0;
         }
         a.hand = game.useOffhand ? 1 : 0;
         a.entityRuntimeId = targetRuntimeId;

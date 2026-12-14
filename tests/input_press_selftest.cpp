@@ -33,6 +33,33 @@ int main() {
     {
         Input input;
         Options options;
+        options.SetKey(Action::Sprint, Binding::KeyboardKey('R'));
+        InputManager manager(input, options);
+        const int drop = options.GetKey(Action::Drop).code;
+        input.OnKeyDown(Key::Control);
+        input.OnKeyDown(drop);
+        input.OnKeyUp(drop);
+        input.OnKeyUp(Key::Control);
+        manager.Poll();
+        CHECK(manager.PressedWithControl(Action::Drop));
+        input.OnKeyDown('R');
+        input.OnKeyDown(drop);
+        manager.Poll();
+        CHECK(manager.Pressed(Action::Drop) && !manager.PressedWithControl(Action::Drop));
+        input.ReleaseAll();
+        input.SetTextMode(true);
+        input.OnKeyDown(Key::Control);
+        input.OnKeyDown(drop);
+        input.OnKeyUp(drop);
+        input.OnKeyUp(Key::Control);
+        manager.Poll();
+        const auto typed = manager.TakeTyped();
+        CHECK(typed.size() >= 2 && typed[1].ctrl);
+    }
+
+    {
+        Input input;
+        Options options;
         InputManager manager(input, options);
         input.SetTextMode(true);
         input.OnMouseMove(12, 34);

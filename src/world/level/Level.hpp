@@ -7,6 +7,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -114,6 +115,8 @@ namespace perlin {
             }
         };
         static PreparedSection PrepareSection(const uint16_t* cells, const uint16_t* liquidCells = nullptr);
+        // Java packets and Cells16 both store cells in Y/Z/X order.
+        static PreparedSection PrepareJavaSection(const uint16_t* cells);
 
         bool HasSection(int y) const {
             return y >= MIN_Y && y < MIN_Y + HEIGHT && sections[(y - MIN_Y) >> 4] != nullptr;
@@ -201,7 +204,8 @@ namespace perlin {
         }
         Section& Ensure(int section);
 
-        std::array<std::unique_ptr<Section>, SECTION_COUNT> sections;
+        // Snapshots share immutable sections. All writes go through Ensure, which detaches first.
+        std::array<std::shared_ptr<Section>, SECTION_COUNT> sections;
     };
 
     struct DirtyChunk {
@@ -256,6 +260,16 @@ namespace perlin {
             return javaStateEnabled.load(std::memory_order_acquire);
         }
         void SetJavaStates(int cx, int cz, JavaChunkStates states, uint16_t mask, bool full);
+        struct JavaColumnSection {
+            int y = 0;
+            Chunk::PreparedSection blocks;
+            // Biome input uses the same X/Z/Y order as SetBiomeSubChunk.
+            std::shared_ptr<const std::array<uint8_t, 4096>> biomes;
+        };
+        // Publish geometry, raw states, biomes and light together. Callers prepare
+        // the column outside the lock and complete contextual appearances afterwards.
+        bool SetJavaColumn(int cx, int cz, std::span<JavaColumnSection> sections, JavaChunkStates states,
+                           JavaChunkLight light, uint32_t mask, bool full, ChunkWriteTarget target);
         bool EnsureChunk(int cx, int cz, bool streaming = false, bool lodOnly = false);
         bool PromoteLodOnly(int cx, int cz);
         bool RemoveLodOnly(int cx, int cz);

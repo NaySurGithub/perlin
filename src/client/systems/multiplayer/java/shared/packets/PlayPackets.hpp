@@ -32,6 +32,7 @@ namespace perlin::java {
         bool ReadWorld1201(java::Reader& in, bool respawn);
         bool ReadColumn1201(java::Reader& in, bool full);
         bool ReadBiomes1201(java::Reader& in);
+        std::array<uint8_t, 4096> ExpandBiomes1201(const std::array<uint16_t, 64>& samples) const;
         void ApplyBiomes(int x, int z, int y, const std::array<uint16_t, 64>& samples);
         bool Send1201(uint32_t id, const java::Writer& packet);
         bool Decode1122(uint32_t id, java::Reader& packet);

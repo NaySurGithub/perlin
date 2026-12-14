@@ -415,7 +415,7 @@ namespace perlin::interaction {
         const bool attackPressed = inputManager.Pressed(Action::Attack);
         if (attackPressed) {
             const bool offAttack =
-                offhand::AttackOffhand(held, hudState.offhand) && aimHit.kind != AimHit::Kind::Block;
+                offhand::AttackOffhand(held, hudState.offhand, live && live->BedrockOffhandParity()) && aimHit.kind != AimHit::Kind::Block;
             if (offAttack)
                 handRenderer.SwingOffhand();
             else

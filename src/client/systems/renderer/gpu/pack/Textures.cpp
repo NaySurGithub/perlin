@@ -389,7 +389,8 @@ namespace perlin::gpu {
             total.Merge(jshader::ScanShaderText(src->tessEvaluation.text));
             for (const jshader::ExpandedSource& kernel : src->compute)
                 total.Merge(jshader::ScanShaderText(kernel.text));
-            const bool shadowRaster = name == "shadow" || name.starts_with("shadow_");
+            const bool shadowRaster = name == "shadow" || name.starts_with("shadow_") ||
+                                      jshader::ShadowComposite(name);
             if (shadowRaster && (!src->fragment.text.empty() || !src->vertex.text.empty())) {
                 total.shadow = true;
                 if (src->hasDrawBuffersTag) {
@@ -426,7 +427,11 @@ namespace perlin::gpu {
         }
         for (size_t i = 0; i < usage.shadowColor.size(); i++)
             shadowColorUsed[i] = shadowColorUsed[i] || usage.shadowColor[i];
-        shadowUsed = shadowUsed || usage.shadow;
+        for (const auto& [name, pc] : config.programs)
+            if (jshader::ShadowComposite(name))
+                for (const auto& [index, flip] : pc.flip)
+                    if (flip && index >= 0 && index < 2) shadowColorUsed[index] = true;
+        shadowUsed = shadowUsed || usage.shadow || shadowColorUsed[0] || shadowColorUsed[1];
         depthTexUsed[1] = usage.depthTex1;
         depthTexUsed[2] = usage.depthTex2;
     }
@@ -532,7 +537,7 @@ namespace perlin::gpu {
                 return false;
         }
         for (int i = 0; i < 2; ++i)
-            if (shadowColorUsed[i] && !renderable(config.shadowColorFormat[i], config.shadowColorLinear[i]))
+            if (shadowColorUsed[i] && !renderable(config.shadowColorFormat[i], config.shadowColorLinear[i], config.shadowColorMipmap[i]))
                 return false;
         constexpr conduit::texture_usage kColor =
             conduit::texture_usage::color_target | conduit::texture_usage::sampled |
@@ -597,11 +602,23 @@ namespace perlin::gpu {
             shadowDepth = MakeTexture(res, res, conduit::format::d32_float, kDepth, "pack shadow depth", m0);
             shadowDepthNoTranslucents = MakeTexture(res, res, conduit::format::d32_float, kDepth,
                                                     "pack shadow depth (no translucents)", m1);
-            for (int i = 0; i < 2; i++)
-                if (shadowColorUsed[i])
-                    shadowColor[i] =
-                        MakeTexture(res, res, ToFormat(config.shadowColorFormat[i]),
-                                    kColor | conduit::texture_usage::copy_dst, "pack shadow color");
+            for (int i = 0; i < 2; i++) {
+                if (!shadowColorUsed[i]) continue;
+                const auto format = ToFormat(config.shadowColorFormat[i]);
+                const uint32_t mips = PackMipCount(res, res, config.shadowColorMipmap[i], gpu.Caps().format_support(format));
+                if (!mips) {
+                    lastError = "requested shadow color mipmaps unsupported by this renderer";
+                    return false;
+                }
+                shadowColor[i] = MakeTexture(res, res, format, kColor, "pack shadow color", mips);
+                if (shadowCompositeTargets) {
+                    shadowColorAlt[i] = MakeTexture(res, res, format, kColor, "pack shadow color alternate", mips);
+                    if (!shadowColorAlt[i]) {
+                        lastError = "could not allocate shadow composite alternate target";
+                        return false;
+                    }
+                }
+            }
             if (!shadowDepth || !shadowDepthNoTranslucents ||
                 (shadowColorUsed[0] && !shadowColor[0]) || (shadowColorUsed[1] && !shadowColor[1])) {
                 lastError = "could not allocate shader pack shadow attachments";
@@ -673,6 +690,8 @@ namespace perlin::gpu {
         shadowCacheDepth = shadowCacheColor[0] = shadowCacheColor[1] = {};
         feedback.clear();
         shadowColor[0] = shadowColor[1] = {};
+        shadowColorAlt[0] = shadowColorAlt[1] = {};
+        shadowColorFlipped[0] = shadowColorFlipped[1] = false;
     }
 
 }

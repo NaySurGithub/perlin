@@ -105,6 +105,7 @@ include(cmake/PerlinEmbed.cmake)
 include(cmake/PerlinApplication.cmake)
 include(cmake/PerlinUpdater.cmake)
 include(cmake/PerlinLink.cmake)
+include(cmake/PerlinRuntimeDxc.cmake)
 include(cmake/PerlinSourceGroups.cmake)
 include(cmake/PerlinOptimization.cmake)
 

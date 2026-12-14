@@ -271,7 +271,8 @@ namespace perlin::screen {
         s.selectedSlot = std::clamp(inv.selected, 0, 8);
         for (int i = 0; i < 9; i++)
             s.hotbar[i] = ToHudItem(inv.hotbar[i]);
-        s.offhand = options.hand.showOffhand || OffhandExperiment() ? ToHudItem(inv.offhand) : ui::HudItem{};
+        s.offhand = (options.hand.showOffhand || live.BedrockOffhandParity() || live.IsJavaModernCombat())
+                        ? ToHudItem(inv.offhand) : ui::HudItem{};
         s.offhandRight = options.hand.leftHanded;
         int armor = 0;
         for (int i = 0; i < 4; i++) {

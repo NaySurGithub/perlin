@@ -65,6 +65,9 @@ namespace perlin {
         bool Pressed(Action action) const {
             return pressed.test(static_cast<size_t>(action)) && !(modFreeze && Freezable(action));
         }
+        bool PressedWithControl(Action action) const {
+            return Pressed(action) && ctrlPressed.test(static_cast<size_t>(action));
+        }
         float Axis(Action positive, Action negative) const;
         float AxisBeforeServerLocks(Action positive, Action negative) const;
         MoveAxes AnalogMovement() const {
@@ -148,7 +151,7 @@ namespace perlin {
         }
 
     private:
-        void Dispatch(const Binding& pressedBinding);
+        void Dispatch(const Binding& pressedBinding, bool ctrl = false);
         bool Matches(Action action, const Binding& binding) const;
         bool ActionAllowed(Action action, bool applyServerLocks) const;
         bool IsDownImpl(Action action, bool applyServerLocks, bool includeAnalog = true) const;
@@ -158,7 +161,7 @@ namespace perlin {
 
         Input& input;
         Options& options;
-        std::bitset<kActionCount> pressed;
+        std::bitset<kActionCount> pressed, ctrlPressed;
         // Mouse buttons whose press this manager has polled. The platform thread raises a button
         // before its press event is queued, so a click landing after Poll would otherwise read as
         // held for the rest of the frame and become a press on the next one.

@@ -1,4 +1,5 @@
 #include "client/systems/renderer/gpu/FeedbackPoolPlan.hpp"
+#include "client/systems/renderer/gpu/PackAttachmentRouting.hpp"
 #include "client/systems/renderer/gpu/PackTargetPolicy.hpp"
 #include "client/systems/renderer/gpu/PackFrameWork.hpp"
 #include "client/systems/renderer/gpu/PackEntityPolicy.hpp"
@@ -85,6 +86,7 @@ namespace perlin::gpu {
         }
         const jshader::ProgramConfig* pc = config.Find(passName);
         const float scale = pc && pc->hasScale ? pc->scale : 1.0f;
+        const bool shadowPass = jshader::ShadowComposite(passName);
         uint32_t rw = width, rh = height;
         std::vector<conduit::texture_handle> targets;
         PipeState st;
@@ -95,6 +97,20 @@ namespace perlin::gpu {
             targets.push_back(out.color);
             st.colors[0] = out.colorFormat;
             st.colorCount = 1;
+        } else if (shadowPass) {
+            rw = rh = static_cast<uint32_t>(config.shadowMapResolution);
+            if (!ResolvePackAttachments(p->attachments, 2, conduit::max_color_targets,
+                    [&](int i) { return shadowColorAlt[i]; }, targets)) {
+                lastError = passName + ": missing or invalid shadow composite attachment";
+                return false;
+            }
+            if (targets.empty())
+                return true;
+            for (const auto target : targets) {
+                const auto* td = gpu.Dev().get_desc(target);
+                if (!td) return false;
+                st.colors[st.colorCount++] = td->format;
+            }
         } else {
             if (p->attachments.size() > conduit::max_color_targets) {
                 lastError = passName + ": too many color attachments";
@@ -181,21 +197,39 @@ namespace perlin::gpu {
                          targets.size());
         if (!toBackbuffer) {
             const std::map<int, bool> noOverrides;
-            const auto flips = PackFlipMask<jshader::kMaxColorTex>(p->attachments, pc ? pc->flip : noOverrides);
-            for (size_t i = 0; i < flips.size(); ++i)
-                if (flips[i] && bufs[i].used && !bufs[i].asImage)
-                    bufs[i].cur = 1 - bufs[i].cur;
+            const auto& overrides = pc ? pc->flip : noOverrides;
+            if (shadowPass) {
+                const auto flips = PackFlipMask<2>(p->attachments, overrides);
+                for (size_t i = 0; i < flips.size(); ++i)
+                    if (flips[i] && shadowColorAlt[i]) {
+                        std::swap(shadowColor[i], shadowColorAlt[i]);
+                        shadowColorFlipped[i] = !shadowColorFlipped[i];
+                    }
+            } else {
+                const auto flips = PackFlipMask<jshader::kMaxColorTex>(p->attachments, overrides);
+                for (size_t i = 0; i < flips.size(); ++i)
+                    if (flips[i] && bufs[i].used && !bufs[i].asImage)
+                        bufs[i].cur = 1 - bufs[i].cur;
+            }
         }
         return true;
     }
 
     bool JavaPack::RunChain(conduit::command_list& list, const char* base) {
+        const bool shadowChain = jshader::ShadowComposite(base);
         // Virtual pre-passes perform explicit flips without executing a shader.
         if (const auto* pre = config.Find(std::string(base) + "_pre"))
-            for (const auto& [index, flip] : pre->flip)
-                if (flip && index >= 0 && index < jshader::kMaxColorTex && bufs[index].used && !bufs[index].asImage)
+            for (const auto& [index, flip] : pre->flip) {
+                if (!flip || index < 0) continue;
+                if (shadowChain) {
+                    if (index < 2 && shadowColorAlt[index]) {
+                        std::swap(shadowColor[index], shadowColorAlt[index]);
+                        shadowColorFlipped[index] = !shadowColorFlipped[index];
+                    }
+                } else if (index < jshader::kMaxColorTex && bufs[index].used && !bufs[index].asImage) {
                     bufs[index].cur = 1 - bufs[index].cur;
-        const bool shadowChain = std::strcmp(base, "shadowcomp") == 0;
+                }
+            }
         const uint32_t res = static_cast<uint32_t>(config.shadowMapResolution);
         for (const std::string& n : instance->PassChain(base)) {
             if (!instance->ProgramEnabled(n))
@@ -382,10 +416,12 @@ namespace perlin::gpu {
         if (frameIncomplete) return false;
         GpuMark(list, "entities+hand");
         using K = ExternalDraw::Kind;
-        DrawExternal(list,
-                     {K::Entity, K::Eyes, K::Glowing, K::Lightning, K::Glint, K::Block, K::Cracks, K::Line,
-                      K::Particle},
-                     false);
+        const auto particleOrder = config.particleOrder;
+        DrawExternal(list, {K::Entity, K::Eyes, K::Glowing, K::Lightning, K::Glint, K::Block, K::Cracks, K::Line}, false);
+        if (!config.separateEntityDraws)
+            DrawExternal(list, {K::EntityTranslucent, K::BlockTranslucent}, false);
+        if (jshader::ParticleBefore(particleOrder, false)) DrawExternal(list, {K::Particle}, false);
+        if (jshader::ParticleBefore(particleOrder, true)) DrawExternal(list, {K::ParticleTranslucent}, false);
         if (depthTexUsed[2])
             CopyDepth(list, depth[0], depth[2]);
         DrawExternal(list, {K::Hand, K::HandGlint}, false);
@@ -399,9 +435,11 @@ namespace perlin::gpu {
         if (frameIncomplete || !RunChain(list, "deferred")) return false;
         GpuMark(list, "translucent");
         DrawTranslucent(list);
-        DrawExternal(
-            list, {K::EntityTranslucent, K::BlockTranslucent, K::ParticleTranslucent, K::Clouds, K::Weather},
-            false);
+        if (config.separateEntityDraws)
+            DrawExternal(list, {K::EntityTranslucent, K::BlockTranslucent}, false);
+        if (!jshader::ParticleBefore(particleOrder, false)) DrawExternal(list, {K::Particle}, false);
+        if (!jshader::ParticleBefore(particleOrder, true)) DrawExternal(list, {K::ParticleTranslucent}, false);
+        DrawExternal(list, {K::Clouds, K::Weather}, false);
         DrawExternal(list, {K::HandTranslucent}, false);
         return !frameIncomplete && RunChain(list, "composite");
     }
@@ -454,9 +492,23 @@ namespace perlin::gpu {
         pipelinePending = false;
         if (!instance || !out.color || out.width == 0 || out.height == 0)
             return false;
+        // A pending/failed compute pipeline cannot silently discard opaque terrain.
+        if (terrainCull && !terrainCull->ReadyForDraw()) {
+            meshes.Select(viewFrustum, params.cameraPosition[0], params.cameraPosition[1], params.cameraPosition[2],
+                          terrainCullRadius, false, params.timeSeconds);
+            GatherGeometry();
+        }
         const CpuTimer cpuTimer(timing.cpuMs, timing.on);
         if (!PrepareFrame(params, out))
             return false;
+        // Restore physical main/alternate identities before beginning a new frame.
+        // On success persistent shadow data was copied back; on abort it is cleared.
+        for (int i = 0; i < 2; ++i)
+            if (shadowColorFlipped[i]) {
+                std::swap(shadowColor[i], shadowColorAlt[i]);
+                shadowColorFlipped[i] = false;
+            }
+        if (resetPackHistory || params.teleported) shadowCleared = false;
         GpuTimesBegin(list);
         GpuMark(list, "uniforms");
         resetPackHistory = resetPackHistory || params.teleported;
@@ -517,6 +569,9 @@ namespace perlin::gpu {
             region.height = b.h;
             list.copy_texture(b.tex[0], b.tex[1], std::span(&region, 1));
         }
+        for (int i = 0; i < 2; ++i)
+            if (shadowColorFlipped[i] && !config.shadowColorClear[i])
+                CopyDepth(list, shadowColor[i], shadowColorAlt[i]);
         GpuMark(list, "depth to engine");
         engineDepthReady = DepthToEngine(list, out);
         ++completedFrames;

@@ -5,6 +5,8 @@
 #include <openssl/evp.h>
 #include <openssl/obj_mac.h>
 #include <openssl/x509.h>
+#include <openssl/rand.h>
+#include "network/Uuid.hpp"
 
 #include "network/bedrock/LoginClaims.hpp"
 #include "util/Json.hpp"
@@ -62,16 +64,13 @@ namespace perlin {
     }
 
     std::string RandomUuid() {
-        std::random_device rd;
-        std::mt19937_64 rng((static_cast<uint64_t>(rd()) << 32) | rd());
-        uint64_t hi = rng(), lo = rng();
-        char buf[37];
-        snprintf(buf, sizeof(buf), "%08x-%04x-%04x-%04x-%012llx", static_cast<unsigned>(hi >> 32),
-                 static_cast<unsigned>((hi >> 16) & 0xFFFF),
-                 static_cast<unsigned>((((hi >> 8) & 0xF0) | 0x40)),
-                 static_cast<unsigned>((((lo >> 48) & 0x3FFF) | 0x8000)),
-                 (unsigned long long)(lo & 0xFFFFFFFFFFFFULL));
-        return buf;
+        std::array<uint8_t, 16> bytes{};
+        if (RAND_bytes(bytes.data(), static_cast<int>(bytes.size())) != 1) {
+            std::random_device rd;
+            for (auto& byte : bytes)
+                byte = static_cast<uint8_t>(rd());
+        }
+        return net::FormatUuidV4(bytes);
     }
 
     ClientIdentity::ClientIdentity() {

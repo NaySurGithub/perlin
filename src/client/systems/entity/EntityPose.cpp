@@ -210,6 +210,7 @@ namespace perlin::entity {
         host.cameraYaw = in.cameraYaw;
         host.cameraPitch = in.cameraPitch;
         host.firstPerson = v.fp;
+        host.offhandParity = in.bedrockOffhandParity;
         {
             host.useOffhand = e.isSelf && in.ownUseOffhand && !e.offHand.empty();
             const std::string& usedItem = host.useOffhand ? e.offHand : e.mainHand;
@@ -239,6 +240,9 @@ namespace perlin::entity {
                     }
                     host.blocking = in.javaProtocol >= 340 && host.using_ &&
                                     (activeOff ? e.offHand : e.mainHand) == "minecraft:shield";
+                } else if (host.offhandParity) {
+                    host.blocking = e.Has(flag::Blocking) ||
+                                    (e.isSelf && host.using_ && usedItem == "minecraft:shield");
                 } else {
                     host.blocking =
                         e.Has(flag::Blocking) ||
@@ -469,9 +473,10 @@ namespace perlin::entity {
                 if (item.empty())
                     return ArmPose::Empty;
                 const bool shield = item == "minecraft:shield";
-                if (shield && (host.blocking || e.Has(flag::Sneaking)))
+                if (shield && (host.blocking || (!host.offhandParity && e.Has(flag::Sneaking))) &&
+                    (!host.offhandParity || !e.isSelf || offhand == host.useOffhand))
                     return ArmPose::Block;
-                if (offhand || !host.using_)
+                if (!host.using_ || (host.offhandParity && e.isSelf ? offhand != host.useOffhand : offhand))
                     return ArmPose::Item;
                 if (item == "minecraft:bow")
                     return ArmPose::Bow;

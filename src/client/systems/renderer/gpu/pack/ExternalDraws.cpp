@@ -193,7 +193,7 @@ namespace perlin::gpu {
                     programName = "gbuffers_entities";
                     break;
                 case K::EntityTranslucent:
-                    programName = "gbuffers_entities_translucent";
+                    programName = config.separateEntityDraws ? "gbuffers_entities_translucent" : "gbuffers_entities";
                     break;
                 case K::Eyes:
                     programName = "gbuffers_spidereyes";
@@ -208,7 +208,8 @@ namespace perlin::gpu {
                     programName = "gbuffers_particles";
                     break;
                 case K::ParticleTranslucent:
-                    programName = "gbuffers_particles_translucent";
+                    programName = config.particleOrder == jshader::ParticleOrder::Mixed
+                                      ? "gbuffers_particles_translucent" : "gbuffers_particles";
                     break;
                 case K::Weather:
                     programName = "gbuffers_weather";
@@ -220,7 +221,7 @@ namespace perlin::gpu {
                     programName = "gbuffers_block";
                     break;
                 case K::BlockTranslucent:
-                    programName = "gbuffers_block_translucent";
+                    programName = config.separateEntityDraws ? "gbuffers_block_translucent" : "gbuffers_block";
                     break;
                 case K::Glint:
                 case K::HandGlint:

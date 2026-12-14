@@ -99,7 +99,7 @@ namespace perlin::gpu {
     }
 
     void GpuTerrain::SkipSelection() {
-        occlusionTuner.Reset();
+        occlusionTuner.CancelTrial();
         occlusionProbe.Reset();
         // The next GPU frame rebuilds from the authoritative mesh store;
         // do not accumulate an unbounded edit history while CPU selection runs.
@@ -225,6 +225,8 @@ namespace perlin::gpu {
             scene.width = in.depthWidth;
             scene.height = in.depthHeight;
             scene.radius = in.cullRadius;
+            scene.work = in.adaptiveOcclusion ? candidateIndices : liveRecords;
+            scene.adaptive = in.adaptiveOcclusion;
             scene.faces = in.faceCull;
             scene.cave = in.caveCulling;
         }

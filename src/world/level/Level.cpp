@@ -683,6 +683,56 @@ namespace perlin {
         return true;
     }
 
+    bool Level::SetJavaColumn(int cx, int cz, std::span<JavaColumnSection> sections,
+                              JavaChunkStates states, JavaChunkLight light, uint32_t mask, bool full,
+                              ChunkWriteTarget target) {
+        uint32_t seen = 0;
+        for (const auto& section : sections) {
+            if (section.y < Chunk::MIN_Y / 16 || section.y >= (Chunk::MIN_Y + Chunk::HEIGHT) / 16)
+                return false;
+            const uint32_t bit = 1u << (section.y - Chunk::MIN_Y / 16);
+            if (seen & bit)
+                return false;
+            seen |= bit;
+        }
+        std::lock_guard lock(mutex);
+        if (target.generation != IngestGeneration())
+            return false;
+        const auto found = chunks.find({cx, cz});
+        if (found == chunks.end() || found->second.incarnation != target.incarnation)
+            return false;
+        Chunk& chunk = found->second;
+        if (!full && chunk.javaStates && states.bottom == chunk.javaStates->bottom) {
+            for (size_t i = 0; i < states.sections.size(); ++i) {
+                if (mask & (1u << i))
+                    continue;
+                states.sections[i] = chunk.javaStates->sections[i];
+                states.wireSections[i] = chunk.javaStates->wireSections[i];
+            }
+            states.pistons = chunk.javaStates->pistons;
+        }
+        if (!full && chunk.javaLight && light.bottom == chunk.javaLight->bottom)
+            for (size_t i = 0; i < light.sections.size(); ++i)
+                if (!light.sections[i])
+                    light.sections[i] = chunk.javaLight->sections[i];
+        LogBefore(found->first);
+        for (auto& section : sections) {
+            const int index = section.y - Chunk::MIN_Y / 16;
+            if (!chunk.SectionEquals(index, section.blocks))
+                chunk.SetSection(index, std::move(section.blocks));
+            if (section.biomes && !chunk.BiomeSectionEquals(index, section.biomes->data()))
+                chunk.SetBiomeSection(index, section.biomes->data());
+        }
+        chunk.javaStates = std::make_shared<const JavaChunkStates>(std::move(states));
+        chunk.javaLight = std::make_shared<const JavaChunkLight>(std::move(light));
+        javaStateEnabled.store(true, std::memory_order_release);
+        ++chunk.version;
+        ++chunk.borderVersion;
+        ++changeCounter;
+        TouchNeighbors(cx, cz);
+        return true;
+    }
+
     JavaChunkLight Level::JavaLightSnapshot(int cx, int cz) const {
         std::lock_guard lock(mutex);
         auto it = chunks.find({cx, cz});

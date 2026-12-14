@@ -99,15 +99,19 @@ namespace perlin::gpu {
         for (const jshader::RhiSampler& s : samplerList)
             resolvingWaterShadow = resolvingWaterShadow || s.name == "watershadow";
         for (const jshader::RhiSampler& s : samplerList) {
-            if (s.slot >= static_cast<int>(kTextureSlots)) {
+            if (s.slot < 0 || s.slot >= static_cast<int>(kTextureSlots)) {
                 Log("jshader", "{}: sampler '{}' needs slot {} (only {} exist)", progName.c_str(),
                     s.name.c_str(), s.slot, kTextureSlots);
                 p.valid = false;
                 continue;
             }
             auto binding = ResolveSampler(s);
-            if (s.type.contains("3D") && (binding.kind != Kind::Custom ||
-                !customDims.contains(binding.customKey) || customDims.at(binding.customKey) != conduit::texture_dim::tex3d)) {
+            const bool custom3D = binding.kind == Kind::Custom && customDims.contains(binding.customKey) &&
+                                  customDims.at(binding.customKey) == conduit::texture_dim::tex3d;
+            const bool image3D = binding.kind == Kind::Image && binding.index >= 0 &&
+                                 static_cast<size_t>(binding.index) < images.size() &&
+                                 images[static_cast<size_t>(binding.index)].dim == conduit::texture_dim::tex3d;
+            if (s.type.contains("3D") && !custom3D && !image3D) {
                 lastError = progName + ": missing 3D texture for " + s.name;
                 p.valid = false;
                 continue;
@@ -118,8 +122,8 @@ namespace perlin::gpu {
         }
         for (const std::string& img : imageNames) {
             const auto it = imageSlotOf.find(img);
-            if (it == imageSlotOf.end()) {
-                Log("jshader", "{}: image '{}' has no texture", progName.c_str(), img.c_str());
+            if (it == imageSlotOf.end() || it->second < 0 || it->second >= static_cast<int>(kImageSlots)) {
+                Log("jshader", "{}: image '{}' has no valid binding slot", progName.c_str(), img.c_str());
                 p.valid = false;
                 continue;
             }
@@ -167,13 +171,14 @@ namespace perlin::gpu {
         if (format == conduit::shader_format::msl)
             sd.entry = "main0";
         std::vector<uint8_t> vsCode = rp.vertex, fsCode = rp.fragment, gsCode = rp.geometry;
+        std::vector<uint8_t> tcCode = rp.tessControl, teCode = rp.tessEvaluation;
 
         static const char* viaHlsl = std::getenv("JSHADER_VIA_HLSL");
         const bool d3d11Samplers =
             gpu.Api() == conduit::api::d3d11 || (viaHlsl && std::string(viaHlsl) == "11");
         if (format == conduit::shader_format::hlsl && d3d11Samplers) {
             const std::vector<SamplerBind> binds = ResolveAll(progName, rp.samplers);
-            for (std::vector<uint8_t>* code : {&vsCode, &fsCode, &gsCode}) {
+            for (std::vector<uint8_t>* code : {&vsCode, &fsCode, &gsCode, &tcCode, &teCode}) {
                 const std::string merged = MergeHlslSamplers(std::string(code->begin(), code->end()), binds, p->source.get());
                 code->assign(merged.begin(), merged.end());
             }
@@ -187,10 +192,10 @@ namespace perlin::gpu {
         p->patchControlPoints = c.transform.patchControlPoints;
         if (p->patchControlPoints) {
             sd.stage = conduit::shader_stage::tessellation_control;
-            sd.code = rp.tessControl;
+            sd.code = tcCode;
             p->tc = gpu.Dev().create_shader(sd);
             sd.stage = conduit::shader_stage::tessellation_evaluation;
-            sd.code = rp.tessEvaluation;
+            sd.code = teCode;
             p->te = gpu.Dev().create_shader(sd);
         }
         if (c.transform.geometryEnabled) {
@@ -295,25 +300,25 @@ namespace perlin::gpu {
         }
         const bool geometry = source && (!source->geometry.text.empty() || !source->geometry.ok);
         if (geometry && ((gpu.Api() != conduit::api::vulkan && gpu.Api() != conduit::api::d3d12 &&
-                          gpu.Api() != conduit::api::d3d11) ||
+                          gpu.Api() != conduit::api::d3d11 && gpu.Api() != conduit::api::gles) ||
                          !gpu.Caps().features.geometry_shaders ||
                          IsFullscreenPass(progName) || std::getenv("JSHADER_FORCE_HLSL") ||
                          std::getenv("JSHADER_VIA_HLSL"))) {
             tessellationFailed = true; // required graphics stage unavailable
-            lastError = progName + ": requires native geometry shaders (Vulkan, D3D12 or D3D11)";
+            lastError = progName + ": requires native geometry shaders (Vulkan, D3D12, D3D11 or OpenGL ES 3.2)";
             Log("jshader", "{}", lastError);
             programs[key] = std::make_unique<Program>();
             return nullptr;
         }
         const bool tessellated = source && source->HasTessellation();
         if (tessellated && ((gpu.Api() != conduit::api::vulkan && gpu.Api() != conduit::api::gles &&
-                             gpu.Api() != conduit::api::d3d12) ||
+                             gpu.Api() != conduit::api::d3d12 && gpu.Api() != conduit::api::d3d11) ||
                             !gpu.Caps().features.tessellation_shaders ||
                             gpu.Caps().limits.max_patch_control_points < 3 || std::getenv("JSHADER_FORCE_HLSL") ||
                             std::getenv("JSHADER_VIA_HLSL") ||
                             IsFullscreenPass(progName) || !source->geometry.text.empty() || !source->geometry.ok)) {
             tessellationFailed = true;
-            lastError = progName + ": requires native triangle tessellation (Vulkan, Direct3D 12 or OpenGL ES 3.2, no geometry stage)";
+            lastError = progName + ": requires native triangle tessellation (Vulkan, Direct3D 12/11 or OpenGL ES 3.2, no geometry stage)";
             Log("jshader", "{}", lastError);
             programs[key] = std::make_unique<Program>();
             return nullptr;
@@ -385,6 +390,7 @@ namespace perlin::gpu {
                     ? jshader::RhiShaderKind::Hlsl
                     : kind;
             const jshader::DxbcCompiler dxbc = jshader::SystemDxbcCompiler();
+            const jshader::DxbcCompiler dxil = api == conduit::api::d3d12 ? jshader::SystemDxbcCompiler(true) : jshader::DxbcCompiler{};
             const std::filesystem::path cacheFile =
                 program_cache::PathFor(vertex, fragment, opts, static_cast<int>(kindUsed),
                                        tessellated ? &control : nullptr, tessellated ? &evaluation : nullptr,
@@ -422,7 +428,7 @@ namespace perlin::gpu {
             auto fut = pool.Submit([vertex = std::move(vertex), fragment = std::move(fragment),
                                     control = std::move(control), evaluation = std::move(evaluation), tessellated,
                                     geometrySource = std::move(geometrySource), geometry, opts,
-                                    kind = kindUsed, dxbc, cacheFile, via, viaKeys]() {
+                                    kind = kindUsed, dxbc, dxil, cacheFile, via, viaKeys]() {
                 auto c = std::make_shared<Converted>();
                 const bool canCache = vertex.ok && fragment.ok && (!geometry || geometrySource.ok) &&
                                       (!tessellated || (control.ok && evaluation.ok));
@@ -458,7 +464,17 @@ namespace perlin::gpu {
                     c->error = c->transform.Error();
                     return c;
                 }
-                c->program = jshader::BuildRhiProgram(c->transform, kind, dxbc);
+                // Compile the whole pipeline with a single compiler, including its tessellation stages.
+                if (kind == jshader::RhiShaderKind::Dxbc && dxil) {
+                    c->program = jshader::BuildRhiProgram(c->transform, kind, dxil);
+                    if (!c->program.ok) {
+                        const std::string modernError = c->program.error;
+                        c->program = jshader::BuildRhiProgram(c->transform, kind, dxbc);
+                        if (!c->program.ok) c->program.error = "DXC: " + modernError + "\nFXC: " + c->program.error;
+                    }
+                } else {
+                    c->program = jshader::BuildRhiProgram(c->transform, kind, dxbc);
+                }
                 c->ok = c->program.ok;
                 if (via && c->ok) {
                     for (auto [code, stage] : {std::pair{&c->program.vertex, jshader::Stage::Vertex},

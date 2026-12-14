@@ -107,3 +107,5 @@ add_test(NAME javapack_selftest COMMAND javapack_selftest)
 
 perlin_selftest(java_grass_pack_selftest
     tests/java_grass_pack_selftest.cpp src/client/systems/resources/JavaPack.cpp)
+
+perlin_selftest(liquid_face_clip_selftest tests/liquid_face_clip_selftest.cpp)

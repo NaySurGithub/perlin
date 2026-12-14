@@ -223,3 +223,9 @@ perlin_selftest(player_head_profile_selftest tests/player_head_profile_selftest.
     src/util/JsonValue.cpp src/client/systems/model/BlockEntities.cpp
     src/client/systems/resources/PlayerHeadTextures.cpp)
 target_link_libraries(player_head_profile_selftest PRIVATE Threads::Threads)
+
+perlin_selftest(java_column_batch_selftest tests/java_column_batch_selftest.cpp ${PERLIN_LEVEL_SOURCES})
+target_link_libraries(java_column_batch_selftest PRIVATE Threads::Threads)
+
+perlin_selftest(java_parallel_snapshot_selftest tests/java_parallel_snapshot_selftest.cpp ${PERLIN_LEVEL_SOURCES})
+target_link_libraries(java_parallel_snapshot_selftest PRIVATE Threads::Threads)

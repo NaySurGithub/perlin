@@ -88,6 +88,13 @@ void main(){ for(int j=0;j<2;j++){for(int i=0;i<3;i++){
         std::fprintf(stderr, "DXBC geometry: %s\n", dxbc.error.c_str());
         return 1;
     }
+#ifdef PERLIN_TEST_RUNTIME_DXC
+    const auto dxil = BuildRhiProgram(p, RhiShaderKind::Dxbc, SystemDxbcCompiler(true));
+    if (!dxil.ok || dxil.geometry.empty()) {
+        std::fprintf(stderr, "DXIL geometry: %s\n", dxil.error.c_str());
+        return 1;
+    }
+#endif
 #endif
     std::array<std::vector<uint32_t>, 3> linked;
     std::vector<uint32_t> standalone;

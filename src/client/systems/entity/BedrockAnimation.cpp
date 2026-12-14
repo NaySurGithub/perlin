@@ -102,7 +102,8 @@ namespace perlin::entity::bedrock {
                 arm.x -= 5.7f;
                 leg.x -= 28;
             }
-            if (item == "minecraft:shield" && (c.blocking || crouch))
+            if (item == "minecraft:shield" && (c.blocking || (!c.offhandParity && crouch)) &&
+                (!c.offhandParity || !e.isSelf || main != c.useOffhand))
                 arm += glm::vec3(-20, side * (main ? -30 : -20), -side * (main ? 25 : 20));
         }
         if (crouch) {

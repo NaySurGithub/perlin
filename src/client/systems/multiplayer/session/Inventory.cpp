@@ -198,6 +198,7 @@ namespace perlin {
     }
 
     void GameSession::ResetSessionItemsLocked() {
+        previewOffhand = false;
         inventoryState.ResetRevisions();
         inventoryState.itemCooldowns.Clear();
         inventoryState.ResetContainerStateLocked();

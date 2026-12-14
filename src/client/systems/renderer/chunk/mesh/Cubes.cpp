@@ -1,5 +1,6 @@
 #include "client/systems/renderer/chunk/mesh/BlockMesher.hpp"
 #include "client/systems/renderer/chunk/mesh/OverlayFace.hpp"
+#include "client/systems/renderer/chunk/mesh/LiquidFaceClip.hpp"
 
 namespace perlin::mesh_detail {
     static uint16_t EffLiquid(const BlockCache& cache, BlockLibrary* library, int x, int y, int z) {
@@ -298,9 +299,19 @@ namespace perlin::mesh_detail {
             EmitFace(MakeFace(0, 0, -1, sideTile(3), styleSide, kShadeZ, cNz, nz));
         }
 
+        static liquidclip::Mask PartialMask(uint16_t id) {
+            if (!id)
+                return 0;
+            const auto& shape = GeomFor(id);
+            if (shape.stair)
+                return liquidclip::Stair(shape.stairDir, shape.stairTop, shape.stairCorner);
+            return shape.slab ? liquidclip::Slab(shape.slabTop) : 0;
+        }
+
         bool FaceHidden(const Face& f) const {
             const uint16_t neighbour = cache().Get(x + f.nx, y + f.ny, z + f.nz);
-            if (neighbour != 0 && cache().Occ(x + f.nx, y + f.ny, z + f.nz))
+            if (neighbour != 0 && cache().Occ(x + f.nx, y + f.ny, z + f.nz) &&
+                !(water && PartialMask(neighbour)))
                 return true;
             if (neighbour != 0 && gCullInnerLeaves.load(std::memory_order_relaxed) && IsLeafBlock(blk.id) &&
                 IsLeafBlock(neighbour))
@@ -374,6 +385,65 @@ namespace perlin::mesh_detail {
                 fv = k;
             else if (!(mask & 8) && fv > 0.999f)
                 fv = 1.0f - k;
+        }
+
+        bool EmitClippedLiquid(const Face& f, const float uv[4][2], const float col[4][3],
+                               const float lt[4][2], const float ao[4], bool flip) {
+            using namespace liquidclip;
+            // Leave ordinary open water on the original single-quad fast path.
+            const auto ownId = cache().Get(x, y, z);
+            const auto own = ownId == blk.id ? 0 : PartialMask(ownId);
+            const auto adjacent = PartialMask(cache().Get(x + f.nx, y + f.ny, z + f.nz));
+            if (!(own | adjacent))
+                return false;
+            const float origin[3] = {blk.bx, blk.by, blk.bz};
+            std::array<liquidclip::Vertex, 4> source;
+            for (int i = 0; i < 4; ++i) {
+                for (int k = 0; k < 3; ++k)
+                    source[i].position[k] = f.verts[i][k] - origin[k];
+                source[i].uv = {uv[i][0], uv[i][1]};
+            }
+            const auto triangle = [&](const liquidclip::Vertex& a, const liquidclip::Vertex& b,
+                                      const liquidclip::Vertex& c) {
+                if (!HasArea(a, b, c))
+                    return;
+                // Tessellator's quad ABI accepts a triangle with a repeated final vertex.
+                // Keep the same opposite-winding water backface as the original path.
+                for (bool back : {false, true}) {
+                    const liquidclip::Vertex* verts[] = {&a, back ? &c : &b, back ? &b : &c, back ? &b : &c};
+                    float pos[4][3], coords[4][2];
+                    for (int i = 0; i < 4; ++i) {
+                        for (int j = 0; j < 3; ++j)
+                            pos[i][j] = origin[j] + verts[i]->position[j];
+                        for (int j = 0; j < 2; ++j)
+                            coords[i][j] = verts[i]->uv[j];
+                    }
+                    tess().AddQuad(pos, col, coords, false, lt, ao, f.shade, alpha);
+                }
+            };
+            // Clip the two original triangles independently to preserve the
+            // diagonal and slope chosen for flowing water.
+            const int start = flip ? 1 : 0;
+            for (int a = 0; a < 2; ++a)
+                for (int b = 0; b < 2; ++b) {
+                    const Bounds bounds = FaceBounds(own, adjacent, f.nx, f.ny, f.nz, a, b);
+                    if (!bounds.visible)
+                        continue;
+                    for (int t = 0; t < 2; ++t) {
+                        Polygon polygon;
+                        polygon.count = 3;
+                        polygon.v[0] = source[start];
+                        polygon.v[1] = source[(start + 1 + t) & 3];
+                        polygon.v[2] = source[(start + 2 + t) & 3];
+                        for (int axis = 0; axis < 3 && polygon.count >= 3; ++axis) {
+                            polygon = Clip(polygon, axis, bounds.lo[axis], true);
+                            polygon = Clip(polygon, axis, bounds.hi[axis], false);
+                        }
+                        for (int i = 1; i + 1 < polygon.count; ++i)
+                            triangle(polygon.v[0], polygon.v[i], polygon.v[i + 1]);
+                    }
+                }
+            return true;
         }
 
         void EmitFace(const Face& f) {
@@ -466,6 +536,8 @@ namespace perlin::mesh_detail {
                                       : holes     ? RenderLayer::CutoutCull
                                                   : RenderLayer::Solid;
             tess().SetLayer(layer);
+            if (water && EmitClippedLiquid(f, uv, col, lt, ao, flip))
+                return;
             tess().AddQuad(f.verts, col, uv, flip, lt, ao, f.shade, alpha);
             if (water) {
                 static constexpr int kBack[4] = {0, 3, 2, 1};

@@ -193,6 +193,7 @@ namespace perlin::worldview {
                 fin.replay = replayCtl.Playing();
                 fin.paused = f.localPaused && !fin.replay;
                 fin.javaProtocol = f.live && f.live->IsJava() ? f.live->ServerProtocol() : 0;
+                fin.bedrockOffhandParity = f.live && f.live->BedrockOffhandParity();
                 if (fin.replay)
                     fin.time = replayCtl.TimeMs() / 1000.0;
                 fin.dt = fin.replay ? replayStudio.ActorFrameDelta() : fin.paused ? 0.0f : dt;

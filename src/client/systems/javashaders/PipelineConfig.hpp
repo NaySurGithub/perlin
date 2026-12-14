@@ -1,5 +1,6 @@
 #pragma once
 #include "client/systems/javashaders/ProgramSet.hpp"
+#include "client/systems/javashaders/PassPolicy.hpp"
 
 #include <array>
 #include <cstdint>
@@ -109,6 +110,7 @@ namespace perlin::jshader {
         bool shadowFilterLinear[2] = {true, true};
         bool shadowMipmap[2] = {false, false};
         bool shadowColorLinear[2] = {true, true};
+        bool shadowColorMipmap[2] = {false, false};
         BufferFormat shadowColorFormat[2] = {BufferFormat::RGBA8, BufferFormat::RGBA8};
         bool shadowColorClear[2] = {true, true};
         float shadowColorClearColor[2][4] = {{1, 1, 1, 1}, {1, 1, 1, 1}};
@@ -130,7 +132,8 @@ namespace perlin::jshader {
         std::string shadowCulling = "true";
         std::string clouds = "default";
         std::string cloudShadow;
-        std::string particlesBeforeDeferred;
+        ParticleOrder particleOrder = ParticleOrder::Automatic;
+        bool separateEntityDraws = false;
         std::map<std::string, ProgramConfig> programs;
         std::vector<CustomTexture> textures;
         std::vector<CustomImage> images;

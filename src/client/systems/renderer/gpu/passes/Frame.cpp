@@ -517,7 +517,7 @@ namespace perlin {
         // describe the graphics timeline, including its waits, not the sum of
         // time spent on independent compute/copy queues.
         const bool asyncCull =
-            !diagnostics::Profile().views &&
+            !diagnostics::Profile().views && !PackRunning() &&
             (gpuCullFrame ? terrain.TryRecordEarlyAsync() : fixedCullFrame && fixedCull.TryRecordAsync());
         const bool editorFit = PrepareEditorPreview(image.texture);
         conduit::fence_op copyReady{};

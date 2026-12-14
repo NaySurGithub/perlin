@@ -77,7 +77,7 @@ namespace perlin::gpu {
         bool Prepare(const FrameInput& in);
         void SkipSelection();
         void ResetOcclusionTiming() {
-            occlusionTuner.Reset();
+            occlusionTuner.CancelTrial();
         }
         OcclusionSample TimingSample() const {
             return occlusionTuner.Sample();

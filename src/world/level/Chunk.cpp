@@ -148,8 +148,17 @@ namespace perlin {
 
     Chunk::Section& Chunk::Ensure(int section) {
         auto& slot = sections[section];
-        if (!slot)
-            slot = std::make_unique<Section>();
+        if (!slot) {
+            slot = std::make_shared<Section>();
+        } else if (!slot.unique()) {
+            auto dst = std::make_shared<Section>();
+            dst->uniform = slot->uniform;
+            dst->uniformBiome = slot->uniformBiome;
+            dst->blocks = slot->blocks.Clone();
+            dst->liquid = slot->liquid.Clone();
+            if (slot->biomes) dst->biomes = std::make_unique<std::array<uint8_t, 4096>>(*slot->biomes);
+            slot = std::move(dst);
+        }
         return *slot;
     }
 
@@ -165,19 +174,7 @@ namespace perlin {
         c.firstSeen = firstSeen;
         c.queued = false;
         c.lodOnly = lodOnly;
-        for (int i = 0; i < SECTION_COUNT; i++) {
-            const auto& src = sections[static_cast<size_t>(i)];
-            if (!src)
-                continue;
-            auto dst = std::make_unique<Section>();
-            dst->uniform = src->uniform;
-            dst->uniformBiome = src->uniformBiome;
-            dst->blocks = src->blocks.Clone();
-            dst->liquid = src->liquid.Clone();
-            if (src->biomes)
-                dst->biomes = std::make_unique<std::array<uint8_t, 4096>>(*src->biomes);
-            c.sections[static_cast<size_t>(i)] = std::move(dst);
-        }
+        c.sections = sections;
         return c;
     }
 
@@ -414,6 +411,15 @@ namespace perlin {
                 for (int y = 0; y < 16; y++)
                     local[(y * 16 + z) * 16 + x] = liquidCells[x * 256 + z * 16 + y];
         prepared.liquid.Load(local);
+        return prepared;
+    }
+
+    Chunk::PreparedSection Chunk::PrepareJavaSection(const uint16_t* cells) {
+        PreparedSection prepared;
+        if (std::memcmp(cells, cells + 1, 4095 * sizeof(*cells)) == 0)
+            prepared.uniform = cells[0];
+        else
+            prepared.blocks.Load(cells);
         return prepared;
     }
 

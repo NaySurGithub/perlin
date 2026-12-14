@@ -197,11 +197,27 @@ static void TestIdentity() {
     CHECK(id.Valid());
     std::string err;
     CHECK(BuildIdentityJson(id, nullptr, err).empty());
-    id.BuildMultiplayerToken("Tester", RandomUuid());
+    const auto uuid = RandomUuid();
+    CHECK(uuid.size() == 36 && uuid[14] == '4');
+    CHECK(uuid[19] == '8' || uuid[19] == '9' || uuid[19] == 'a' || uuid[19] == 'b');
+    id.BuildMultiplayerToken("Tester", uuid);
 
     const auto offline = json::Document::Parse(BuildIdentityJson(id, nullptr, err));
     CHECK(offline && offline->root()["AuthenticationType"].integer(-1) == 2);
     CHECK(offline && offline->root()["Token"].str() == id.MultiplayerToken());
+    const auto named = json::Document::Parse(BuildIdentityJson(id, nullptr, err, "Tester", uuid));
+    CHECK(named);
+    if (named) {
+        const auto chain = json::Document::Parse(named->root()["Certificate"].str());
+        CHECK(chain && chain->root()["chain"].size() == 1);
+        if (chain) {
+            const auto jwt = chain->root()["chain"][0].str();
+            const auto a = jwt.find('.');
+            const auto b = jwt.find('.', a + 1);
+            const auto payload = json::Document::Parse(B64UrlDecode(jwt.substr(a + 1, b - a - 1)));
+            CHECK(payload && payload->root()["extraData"]["identity"].str() == uuid);
+        }
+    }
 
     const std::string mojangA = "MHYwEAYHKoZIzj0CAQYFK4EEACIDYgAEAAAA";
     const std::string chainJson =

@@ -47,7 +47,7 @@ namespace perlin::jshader {
 
     RhiCompute BuildRhiCompute(const ComputeResult& program, RhiShaderKind kind, const DxbcCompiler& dxbc);
 
-    DxbcCompiler SystemDxbcCompiler();
+    DxbcCompiler SystemDxbcCompiler(bool modern = false);
 
     std::string
     MergeHlslSamplers(const std::string& hlsl,

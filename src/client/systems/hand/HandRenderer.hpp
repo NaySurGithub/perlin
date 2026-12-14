@@ -48,6 +48,7 @@ namespace perlin {
             bool useOff = false;
             bool javaEdition = false;
             bool java1122 = false;
+            bool offhandParity = false;
             int slot = 0;
             int swingTicks = 6;
             // getCooledAttackStrength(1.0F) on 1.9+ Java: the main hand sinks after a hit
@@ -207,6 +208,7 @@ namespace perlin {
         hand::Swing offSwing;
         bool useOffhandAnim = false;
         bool modernJavaHands = false;
+        bool bedrockOffhandParity = false;
         bool showSwing = true;
         int attackStrengthTicker = 100;
         float forcedSwing = -1.0f;
