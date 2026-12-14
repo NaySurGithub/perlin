@@ -21,9 +21,9 @@ namespace perlin::java::v1122 {
         void Tick(const Slot& held) {
             if (ticks < 1000000)
                 ++ticks;
-            const bool same = Empty(held) && Empty(lastItem) ||
-                              !Empty(held) && !Empty(lastItem) && held.id == lastItem.id &&
-                                  (Damageable(held.id) || held.damage == lastItem.damage);
+            const bool same = (Empty(held) && Empty(lastItem)) ||
+                              (!Empty(held) && !Empty(lastItem) && held.id == lastItem.id &&
+                               (Damageable(held.id) || held.damage == lastItem.damage));
             if (!same)
                 Reset();
             lastItem = held;
