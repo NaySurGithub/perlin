@@ -537,6 +537,18 @@ namespace perlin::selftest {
             check.Check(rig.session.NetLevel().GetBiome(83, -57, 9) == biomeCells[3 * 256 + 9 * 16 + 7],
                         "packed biome layers use the validated decoder with the same network axis order");
 
+            // A normal LevelChunk must retain the biome data following blocks.
+            std::vector<uint8_t> inlineSnow = Subchunk(-4, 110);
+            ChunkCodec::CellIds snowy;
+            snowy.fill(12);
+            ChunkCodec::WriteStorage(inlineSnow, snowy);
+            inlineSnow.insert(inlineSnow.end(), 23, 0xff);
+            inlineSnow.push_back(0); // border-block count
+            rig.Send(Column(7, 0, inlineSnow, 1));
+            check.Check(rig.session.NetLevel().GetBiome(112, -64, 0) == 12 &&
+                            rig.session.NetLevel().GetBiome(112, 64, 0) == 12,
+                        "inline biome palettes and repeated sections preserve snowy climates");
+
             rig.Send(Column(6, 0));
             rig.PendingSlot(6, -1, 0, hash + 6);
             rig.Send(BlockUpdate(96, 0, 0, 121));

@@ -712,6 +712,7 @@ namespace perlin {
             jpack.reset();
         }
         jpackReady = false;
+        jpackRetryFrames = 0;
 
         const std::vector<gpu::PipelineKey> warmKeys = gpu.PipelineKeys();
         gpu::ChunkMeshStore::Backup chunkBackup = meshes.Save();

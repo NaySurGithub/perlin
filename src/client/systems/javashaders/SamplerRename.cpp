@@ -26,7 +26,7 @@ namespace perlin::jshader {
         };
 
         struct Scope {
-            size_t begin, end;
+            size_t declaration, begin, end;
             std::string name;
         };
 
@@ -80,18 +80,6 @@ namespace perlin::jshader {
                     t[i].text = Renamed(t[i].text);
         }
 
-        size_t BlockEnd(const std::vector<Tok>& t, size_t open) {
-            int depth = 0;
-            size_t k = open;
-            for (; k < t.size(); k++) {
-                if (t[k].text == "{")
-                    depth++;
-                else if (t[k].text == "}" && --depth == 0)
-                    break;
-            }
-            return std::min(k + 1, t.size());
-        }
-
         size_t DeclarationStart(const std::vector<Tok>& t, size_t at, size_t headerStart) {
             size_t b = at;
             int d = 0;
@@ -126,85 +114,96 @@ namespace perlin::jshader {
             return !(b + 1 < t.size() && t[b + 1].text == "(");
         }
 
+        // The declaration is renamed, but its initializer still sees the old
+        // scope (e.g. vec4 tex = texture(tex, uv)). Nested blocks must not
+        // rename sampler references before or after the local's lifetime.
+        size_t DeclaratorEnd(const std::vector<Tok>& t, size_t at, size_t limit) {
+            int depth = 0;
+            for (size_t k = at + 1; k < limit; ++k) {
+                const auto& x = t[k].text;
+                if (x == "(" || x == "[" || x == "{")
+                    ++depth;
+                else if (x == ")" || x == "]" || x == "}") {
+                    if (depth == 0)
+                        return k;
+                    --depth;
+                } else if (depth == 0 && (x == "," || x == ";")) {
+                    return k;
+                }
+            }
+            return limit;
+        }
+
         std::vector<Scope> FindShadowingScopes(const std::vector<Tok>& t, const SamplerUniforms& samplers,
                                                const TypeNames& types) {
             std::vector<Scope> scopes;
+            std::vector<size_t> ends(t.size(), t.size()), opens;
+            for (size_t i = 0; i < t.size(); ++i) {
+                const auto& x = t[i].text;
+                if (x == "{" || x == "(") {
+                    opens.push_back(i);
+                } else if ((x == "}" || x == ")") && !opens.empty()) {
+                    ends[opens.back()] = i + 1;
+                    opens.pop_back();
+                }
+            }
             size_t headerStart = 0;
-            int paren = 0;
-            size_t i = 0;
-            while (i < t.size()) {
-                const std::string& x = t[i].text;
-                if (t[i].kind == Tok::Directive) {
-                    if (paren == 0)
+            std::vector<size_t> blocks, parens;
+            for (size_t i = 0; i < t.size(); ++i) {
+                const auto& x = t[i].text;
+                if (x == "{") {
+                    blocks.push_back(i);
+                } else if (x == "}") {
+                    if (!blocks.empty())
+                        blocks.pop_back();
+                    if (blocks.empty())
                         headerStart = i + 1;
-                    i++;
-                    continue;
-                }
-                if (x == "(")
-                    paren++;
-                else if (x == ")")
-                    paren--;
-                if (x == "{" && paren == 0) {
-                    const size_t end = BlockEnd(t, i);
-                    for (size_t j = headerStart; j < end; j++) {
-                        if (!samplers.IsSampler(t[j]) || samplers.Declares(j) ||
-                            t[j].text.starts_with(kLocalPrefix))
-                            continue;
-                        if (DeclaresLocal(t, types, j, headerStart))
-                            scopes.push_back({headerStart, end, t[j].text});
-                    }
-                    headerStart = end;
-                    i = end;
-                    continue;
-                }
-                if (x == ";" && paren == 0)
+                } else if (x == "(") {
+                    parens.push_back(i);
+                } else if (x == ")") {
+                    if (!parens.empty())
+                        parens.pop_back();
+                } else if (x == ";" && blocks.empty() && parens.empty()) {
                     headerStart = i + 1;
-                i++;
+                }
+                if (!samplers.IsSampler(t[i]) || samplers.Declares(i) ||
+                    !DeclaresLocal(t, types, i, headerStart))
+                    continue;
+                if (blocks.empty()) {
+                    if (parens.empty())
+                        continue; // a duplicate global declaration is invalid GLSL
+                    // Function parameter (including prototypes).
+                    const size_t body = ends[parens.front()];
+                    const size_t end = body < t.size() && t[body].text == "{" ? ends[body] : body;
+                    scopes.push_back({i, body, end, x});
+                    continue;
+                }
+                size_t end = ends[blocks.back()];
+                // A declaration in a for initializer is scoped to that loop.
+                for (auto it = parens.rbegin(); it != parens.rend(); ++it) {
+                    if (*it == 0 || t[*it - 1].text != "for")
+                        continue;
+                    const size_t body = ends[*it];
+                    if (body < t.size()) {
+                        if (t[body].text == "{")
+                            end = std::min(end, ends[body]);
+                        else
+                            end = std::min(end, DeclaratorEnd(t, body, end) + 1);
+                    }
+                    break;
+                }
+                scopes.push_back({i, DeclaratorEnd(t, i, end), end, x});
             }
             return scopes;
         }
 
         void RenameInScopes(std::vector<Tok>& t, const SamplerUniforms& samplers,
                             const std::vector<Scope>& scopes) {
-            for (const Scope& sc : scopes)
-                for (size_t j = sc.begin; j < sc.end; j++)
+            for (const Scope& sc : scopes) {
+                t[sc.declaration].text = Renamed(sc.name);
+                for (size_t j = sc.begin; j < sc.end; ++j)
                     if (t[j].kind == Tok::Ident && t[j].text == sc.name && !samplers.Declares(j))
                         t[j].text = Renamed(sc.name);
-        }
-
-        bool AtTopLevel(const std::vector<Tok>& t, size_t j) {
-            int depth = 0;
-            for (size_t k = 0; k < j; k++) {
-                if (t[k].text == "{")
-                    depth++;
-                else if (t[k].text == "}")
-                    depth--;
-            }
-            return depth == 0;
-        }
-
-        bool InsideParameterList(const std::vector<Tok>& t, size_t j) {
-            int open = 0;
-            for (size_t k = j; k-- > 0 && t[k].text != ";" && t[k].text != "}" && t[k].text != "{";) {
-                if (t[k].text == ")")
-                    open--;
-                else if (t[k].text == "(")
-                    open++;
-            }
-            return open > 0;
-        }
-
-        void RenameGlobalShadows(std::vector<Tok>& t, const SamplerUniforms& samplers,
-                                 const TypeNames& types) {
-            for (size_t j = 1; j < t.size(); j++) {
-                if (!samplers.IsSampler(t[j]) || samplers.Declares(j) || !types.IsTypeAt(j - 1))
-                    continue;
-                if (!AtTopLevel(t, j) || InsideParameterList(t, j))
-                    continue;
-                const std::string n = t[j].text;
-                for (size_t k = 0; k < t.size(); k++)
-                    if (t[k].kind == Tok::Ident && t[k].text == n && !samplers.Declares(k))
-                        t[k].text = Renamed(n);
             }
         }
     }
@@ -216,6 +215,5 @@ namespace perlin::jshader {
         const TypeNames types(t);
         RenameMemberAccesses(t, samplers);
         RenameInScopes(t, samplers, FindShadowingScopes(t, samplers, types));
-        RenameGlobalShadows(t, samplers, types);
     }
 }

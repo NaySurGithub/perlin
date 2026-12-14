@@ -423,7 +423,7 @@ namespace perlin::gpu {
                 }
                 r.pipe = PipelineFor(p, st);
                 if (!r.textures || !r.pipe) {
-                    if (loggedMissing
+                    if ((!r.textures || !pipelinePending) && loggedMissing
                             .insert(std::string("draw-state:") + programName + (shadowPass ? ":s" : ":m"))
                             .second)
                         Log("jshader", "{}: {} unavailable, draws skipped", programName,

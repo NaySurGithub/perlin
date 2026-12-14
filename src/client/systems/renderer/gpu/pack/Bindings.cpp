@@ -552,8 +552,11 @@ namespace perlin::gpu {
             });
             it = pending.emplace(key, fut).first;
         }
-        if (it->second.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+        if (it->second.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+            pipelinePending = true;
+            frameIncomplete = true;
             return nullptr;
+        }
         const std::shared_ptr<Converted> c = it->second.get();
         pending.erase(it);
         if (!c->ok) {
@@ -632,7 +635,9 @@ namespace perlin::gpu {
             }
             const auto status = gpu.Dev().get_pipeline_status(p->computePipeline);
             if (status != conduit::pipeline_status::ready) {
-                if (status != conduit::pipeline_status::pending)
+                if (status == conduit::pipeline_status::pending)
+                    pipelinePending = true;
+                else
                     lastError = progName + ": native compute pipeline failed";
                 return false;
             }

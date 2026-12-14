@@ -24,6 +24,7 @@
 namespace perlin {
     class GameSession;
     struct SubChunkData;
+    struct DimensionInfo;
     struct MovementProtocolTestAccess;
     struct ChunkPipelineTestAccess;
 }
@@ -197,7 +198,8 @@ namespace perlin::bedrock {
         std::shared_ptr<DeferredChunkChanges> ActiveChunkChanges(int x, int y, int z);
         void ApplyPendingChunkChanges(const ChunkLoadContext& context, PreparedSubChunk& prepared) const;
         bool HasNewerChunkBlockEntity(const ChunkLoadContext& context, int x, int y, int z) const;
-        void ApplyBiomeColumn(int cx, int cz, const std::vector<uint8_t>& payload);
+        size_t ApplyBiomeColumn(int cx, int cz, const uint8_t* data, size_t size,
+                                const DimensionInfo& dim);
         void Run();
         void Start();
         void Stop();

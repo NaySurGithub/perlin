@@ -224,14 +224,17 @@ namespace perlin {
                     loading.statSubChunksApplied++;
                 }
             }
-            if (left > 0)
-                ParseBlockEntities(p, left, true, &context);
+            // Inline and cache-reassembled columns carry the same biome
+            // storages immediately after their block subchunks.
+            const size_t biomeBytes = ApplyBiomeColumn(pkt.x, pkt.z, p, left, dim);
+            if (left > biomeBytes)
+                ParseBlockEntities(p + biomeBytes, left - biomeBytes, true, &context);
             level.MarkComplete(pkt.x, pkt.z);
         } else {
             std::lock_guard commitLock(commitMutex);
             if (!ChunkContextCurrent(context, false))
                 return;
-            ApplyBiomeColumn(pkt.x, pkt.z, pkt.payload);
+            ApplyBiomeColumn(pkt.x, pkt.z, pkt.payload.data(), pkt.payload.size(), dim);
             const int slots = RequestSlots(pkt, dim.slots);
             {
                 std::lock_guard lock(loading.reqMutex);
@@ -283,15 +286,14 @@ namespace perlin {
         }
     }
 
-    void bedrock::ChunkPipeline::ApplyBiomeColumn(int cx, int cz, const std::vector<uint8_t>& payload) {
-        const DimensionInfo& dim = ChunkCodec::Dimension(game.worldState.dimensionId);
+    size_t bedrock::ChunkPipeline::ApplyBiomeColumn(int cx, int cz, const uint8_t* data,
+                                                    size_t size, const DimensionInfo& dim) {
         size_t off = 0;
         int parsed = 0;
         ChunkCodec::BiomeCells cells{};
-        for (int i = 0; i < dim.slots && off < payload.size(); ++i) {
+        for (int i = 0; i < dim.slots && off < size; ++i) {
             size_t consumed = 0;
-            if (!ChunkCodec::ParseBiomeStorage(payload.data() + off, payload.size() - off,
-                                                consumed, cells, parsed != 0))
+            if (!ChunkCodec::ParseBiomeStorage(data + off, size - off, consumed, cells, parsed != 0))
                 break;
             off += consumed;
             game.netLevel.SetBiomeSubChunk(cx, cz, dim.MinSubChunk() + i, cells.data());
@@ -300,8 +302,9 @@ namespace perlin {
         static int logged = 0;
         if (logged < 3) {
             logged++;
-            Log("chunk", "biome column ({},{}) subchunks={} payload={}B", cx, cz, parsed, payload.size());
+            Log("chunk", "biome column ({},{}) subchunks={} payload={}B", cx, cz, parsed, size);
         }
+        return off;
     }
 
     void bedrock::ChunkPipeline::HandleSubChunk(const SubchunkPacket& pkt) {

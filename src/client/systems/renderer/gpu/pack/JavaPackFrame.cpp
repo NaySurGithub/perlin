@@ -449,6 +449,7 @@ namespace perlin::gpu {
         mipValidity.clear();
         lastError.clear();
         frameIncomplete = false;
+        pipelinePending = false;
         if (!instance || !out.color || out.width == 0 || out.height == 0)
             return false;
         const CpuTimer cpuTimer(timing.cpuMs, timing.on);

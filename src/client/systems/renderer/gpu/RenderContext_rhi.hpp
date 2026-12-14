@@ -880,6 +880,7 @@ namespace perlin {
         std::string jpackPath, jpackError, jpackDimension = "world0";
         std::map<std::string, std::string> jpackOptions;
         bool jpackReady = false;
+        unsigned jpackRetryFrames = 0;
         bool jpackGathered = false;
         float jpackScale = 1.0f;
         int jpackUpscaler = 0;

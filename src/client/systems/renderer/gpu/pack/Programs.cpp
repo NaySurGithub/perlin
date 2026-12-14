@@ -517,8 +517,11 @@ namespace perlin::gpu {
             });
             it = pending.emplace(key, fut).first;
         }
-        if (it->second.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+        if (it->second.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+            pipelinePending = true;
+            frameIncomplete = true;
             return nullptr;
+        }
         std::shared_ptr<Converted> c = it->second.get();
         pending.erase(it);
         if (!c->ok) {
@@ -740,7 +743,11 @@ namespace perlin::gpu {
                 lastError = (p.source ? p.source->name : std::string("internal pass")) + ": native graphics pipeline creation failed";
                 return conduit::pipeline_handle{};
             }
-            if (status == conduit::pipeline_status::pending) { frameIncomplete = true; return conduit::pipeline_handle{}; }
+            if (status == conduit::pipeline_status::pending) {
+                pipelinePending = true;
+                frameIncomplete = true;
+                return conduit::pipeline_handle{};
+            }
             return h;
         };
         conduit::pipeline_handle recent;

@@ -84,6 +84,7 @@ namespace perlin::gpu {
         }
 
         bool TessellationFailed() const { return tessellationFailed; }
+        bool PipelinePending() const { return pipelinePending; }
 
         void SetDimension(const std::string& folder);
         void SetAtlas(const uint8_t* rgba, int tilePx, int tiles);
@@ -569,6 +570,7 @@ namespace perlin::gpu {
         std::unordered_map<uint32_t, conduit::bind_group_handle> imageGroups;
         bool setupDone = false;
         bool frameIncomplete = false;
+        bool pipelinePending = false;
         bool resetPackHistory = false;
         std::vector<ExternalDraw> queued;
         std::array<std::vector<size_t>, static_cast<size_t>(ExternalDraw::Kind::Glowing) + 1> externalByKind;

@@ -428,7 +428,8 @@ namespace perlin::gpu {
         if (!p) {
             if (const auto source = instance->Program(programName); source && source->found) {
                 frameIncomplete = true;
-                if (lastError.empty()) lastError = std::string(programName) + ": terrain program unavailable";
+                if (!pipelinePending && lastError.empty())
+                    lastError = std::string(programName) + ": terrain program unavailable";
             }
             return false;
         }
@@ -521,7 +522,8 @@ namespace perlin::gpu {
             const conduit::pipeline_handle pipe = PipelineFor(*p, ls);
             if (!pipe) {
                 frameIncomplete = true;
-                if (lastError.empty()) lastError = std::string(programName) + ": terrain pipeline unavailable";
+                if (!pipelinePending && lastError.empty())
+                    lastError = std::string(programName) + ": terrain pipeline unavailable";
                 break;
             }
             list.set_pipeline(pipe);

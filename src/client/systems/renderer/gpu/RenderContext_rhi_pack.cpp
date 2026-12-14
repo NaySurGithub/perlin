@@ -53,6 +53,7 @@ namespace perlin {
             });
         Tessellator::SetCaptureQuadInfo(true);
         jpackReady = false;
+        jpackRetryFrames = 0;
         UpdateTerrainFormat();
         return true;
     }
@@ -112,6 +113,7 @@ namespace perlin {
             jpack.reset();
         }
         jpackReady = false;
+        jpackRetryFrames = 0;
         jpackGathered = false;
         jpackPath.clear();
         Tessellator::SetCaptureQuadInfo(false);

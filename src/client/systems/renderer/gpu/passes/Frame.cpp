@@ -127,7 +127,9 @@ namespace perlin {
             jpackReady = false;
             Log("javapack", "shader pack disabled: {} (using normal renderer)", jpackError);
         }
-        if (jpack && !jpackReady && jpackError.empty()) {
+        if (jpackRetryFrames > 0) {
+            --jpackRetryFrames;
+        } else if (jpack && !jpackReady && jpackError.empty()) {
             static uint32_t waitFrames = 0;
             const int left = jpack->WarmUp();
             if (left == 0 && !jpack->TerrainUsable()) {
@@ -656,6 +658,11 @@ namespace perlin {
                 jpackError = jpack->Error();
                 jpackReady = false;
                 Log("javapack", "shader pass aborted: {} (using normal renderer next frame)", jpackError);
+            } else if (!recorded && jpack->PipelinePending()) {
+                // Pipeline compilation is asynchronous. Keep the pack selected,
+                // render normally while it finishes, then try again.
+                jpackReady = false;
+                jpackRetryFrames = 2;
             }
             if (recorded && plan.packUpscale && post.packLow) {
                 if (plan.temporal) {

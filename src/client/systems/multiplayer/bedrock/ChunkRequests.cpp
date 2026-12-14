@@ -230,7 +230,8 @@ namespace perlin {
                 std::lock_guard<std::mutex> lk(loading.reqMutex);
                 loading.seenColumns.insert({pos.x, pos.z});
             }
-            ApplyBiomeColumn(pos.x, pos.z, info.biomes);
+            ApplyBiomeColumn(pos.x, pos.z, info.biomes.data(), info.biomes.size(),
+                             ChunkCodec::Dimension(info.dim));
             QueueSubChunkRequests(info.dim, pos.x, pos.z, info.firstSubY, info.slots, false);
         }
     }

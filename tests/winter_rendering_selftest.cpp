@@ -22,7 +22,7 @@ int main() {
     struct Entry { std::string uuid, version; };
     const std::vector<Offer> offers{{"winter", "1.0.0", "blue"}, {"hub", "1.0.0", "yellow"},
                                     {"winter", "2.0.0", "other"}, {"unused", "1.0.0", "unused"}};
-    const std::vector<Entry> stack{{"HUB", "1.0.0"}, {"winter", "1.0.0"}};
+    const std::vector<Entry> stack{{"winter", "1.0.0"}, {"HUB", "1.0.0"}};
     int missing = 0;
     auto miss = [&](const Entry&) { ++missing; };
     auto ordered = packstack::Order(offers, stack, miss);
@@ -33,7 +33,7 @@ int main() {
     ordered = packstack::Order(offers, std::vector<Entry>{}, miss);
     check(ordered.empty(), "empty stack excludes unselected downloads");
     ordered = packstack::Order(offers, std::vector<Entry>{{"winter", "1.0.0"}, {"hub", "1.0.0"}, {"winter", "1.0.0"}}, miss);
-    check(ordered.size() == 2 && ordered.back().label == "blue", "last duplicate occurrence wins");
+    check(ordered.size() == 2 && ordered.back().label == "blue", "first duplicate occurrence wins");
 
     ChunkCodec::BiomeCells cells{};
     size_t used = 0;
