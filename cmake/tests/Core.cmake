@@ -63,7 +63,7 @@ add_test(NAME win32_identifiers_selftest COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/win32_identifiers_selftest.py)
 
 add_executable(chat_mention_selftest tests/chat_mention_selftest.cpp
-    src/client/ui/ChatLog.cpp src/client/ui/TextEdit.cpp src/client/ui/UiExpr.cpp
+    src/client/ui/ChatLog.cpp src/client/ui/TextEdit.cpp
     src/client/systems/text/McFont.cpp src/client/systems/text/FontProviderTables.cpp
     src/client/systems/text/FormatCodes.cpp
     src/util/JsonValue.cpp

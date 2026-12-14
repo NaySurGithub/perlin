@@ -17,12 +17,7 @@ set(PERLIN_ENTITY_RENDERER_SOURCES
     src/client/systems/entity/BlockEntityDraw.cpp)
 
 set(PERLIN_UI_LAYOUT_SOURCES
-    src/client/ui/UiLayout.cpp
-    src/client/ui/layout/Dimensions.cpp
-    src/client/ui/layout/Placement.cpp
-    src/client/ui/layout/Measurement.cpp
-    src/client/ui/layout/Bindings.cpp
-    src/client/ui/layout/Animations.cpp)
+    src/client/ui/UiLayout.cpp)
 
 set(PERLIN_CHUNK_MESHER_SOURCES
     src/client/systems/renderer/chunk/ChunkMesher.cpp
@@ -62,5 +57,4 @@ set(PERLIN_MOLANG_SOURCES
     src/client/systems/attachable/MolangQueries.cpp)
 
 set(PERLIN_JSON_UI_SOURCES
-    src/client/ui/JsonUi.cpp
     src/client/ui/UiLibrary.cpp)

@@ -415,7 +415,7 @@ int main() {
          R"({"binding_name":"#live","binding_name_override":"#active","binding_condition":"always_when_visible"})",
          R"({"binding_name":"#live","binding_name_override":"#enter","binding_condition":"visible"})",
          R"({"binding_name":"#live","binding_name_override":"#change","binding_condition":"visibility_changed"})",
-         R"({"binding_name":"#live","binding_name_override":"#never","binding_condition":"none"})"}) {
+         R"({"binding_name":"#live","binding_name_override":"#continuous","binding_condition":"none"})"}) {
         CHECK(json::Value::Parse(spec, binding, error));
         cond->bindings.push_back(binding);
     }
@@ -426,18 +426,20 @@ int main() {
     };
     result = EvaluateTree(*conditions, data, svc, 320, 180);
     CHECK(!result->kids[0]->enabled && read("#once") == 10 && read("#active") == 10 && read("#enter") == 10 &&
-          !result->kids[0]->bag.Find("#never"));
+          read("#continuous") == 10);
     data.live = 20;
     result = EvaluateTree(*conditions, data, svc, 320, 180);
-    CHECK(read("#once") == 10 && read("#active") == 20 && read("#enter") == 10 && read("#change") == 10);
+    CHECK(read("#once") == 10 && read("#active") == 20 && read("#enter") == 20 && read("#change") == 10 &&
+          read("#continuous") == 20);
     data.shown = false;
     data.live = 30;
     result = EvaluateTree(*conditions, data, svc, 320, 180);
-    CHECK(!result->kids[0]->visible && read("#active") == 20 && read("#change") == 30);
+    CHECK(!result->kids[0]->visible && read("#active") == 20 && read("#enter") == 20 &&
+          read("#change") == 30 && read("#continuous") == 30);
     data.shown = true;
     data.live = 40;
     result = EvaluateTree(*conditions, data, svc, 320, 180);
-    CHECK(read("#enter") == 40 && read("#once") == 10 && read("#change") == 40);
+    CHECK(read("#enter") == 40 && read("#once") == 10 && read("#change") == 40 && read("#continuous") == 40);
     // Entry event and explicit play/reset are independent of frame rate.
     auto gated = Make(
         "gated", "screen",

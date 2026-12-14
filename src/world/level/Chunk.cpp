@@ -150,13 +150,14 @@ namespace perlin {
         auto& slot = sections[section];
         if (!slot) {
             slot = std::make_shared<Section>();
-        } else if (slot.use_count() > 1) {
+        } else if (slot.use_count() != 1) {
             auto dst = std::make_shared<Section>();
             dst->uniform = slot->uniform;
             dst->uniformBiome = slot->uniformBiome;
             dst->blocks = slot->blocks.Clone();
             dst->liquid = slot->liquid.Clone();
-            if (slot->biomes) dst->biomes = std::make_unique<std::array<uint8_t, 4096>>(*slot->biomes);
+            if (slot->biomes)
+                dst->biomes = std::make_unique<std::array<uint8_t, 4096>>(*slot->biomes);
             slot = std::move(dst);
         }
         return *slot;

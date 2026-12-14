@@ -85,14 +85,14 @@ target_compile_features(glyph_page_shadow_selftest PRIVATE cxx_std_23)
 add_test(NAME glyph_page_shadow_selftest COMMAND glyph_page_shadow_selftest)
 
 add_executable(ui_library_selftest tests/ui_library_selftest.cpp src/util/JsonValue.cpp
-    src/client/ui/UiExpr.cpp ${PERLIN_JSON_UI_SOURCES})
+    ${PERLIN_JSON_UI_SOURCES})
 target_include_directories(ui_library_selftest PRIVATE src)
 target_compile_features(ui_library_selftest PRIVATE cxx_std_23)
 target_link_libraries(ui_library_selftest PRIVATE Threads::Threads)
 add_test(NAME ui_library_selftest COMMAND ui_library_selftest)
 
 perlin_selftest(ui_layout_selftest tests/ui_layout_selftest.cpp ${PERLIN_UI_LAYOUT_SOURCES}
-    src/client/ui/UiExpr.cpp ${PERLIN_JSON_UI_SOURCES} src/util/JsonValue.cpp)
+    ${PERLIN_JSON_UI_SOURCES} src/util/JsonValue.cpp)
 
 perlin_selftest(screen_animation_selftest
     tests/screen_animation_selftest.cpp
@@ -113,7 +113,7 @@ perlin_selftest(ddui_state_selftest
 add_executable(ui_conformance
     tests/ui_conformance.cpp
     src/util/JsonValue.cpp
-    src/client/ui/UiExpr.cpp
+
     ${PERLIN_JSON_UI_SOURCES}
     ${PERLIN_UI_LAYOUT_SOURCES}
     src/client/systems/text/McFont.cpp

@@ -53,7 +53,7 @@ perlin_selftest(panorama_blur_selftest tests/panorama_blur_selftest.cpp src/clie
 add_executable(format_codes_selftest
     tests/format_codes_selftest.cpp
     src/util/JsonValue.cpp
-    src/client/ui/UiExpr.cpp
+
     ${PERLIN_JSON_UI_SOURCES}
     ${PERLIN_UI_LAYOUT_SOURCES}
     src/client/systems/text/McFont.cpp
@@ -76,7 +76,7 @@ add_test(NAME format_codes_selftest COMMAND format_codes_selftest)
 add_executable(form_entrance_selftest
     tests/form_entrance_selftest.cpp
     src/util/JsonValue.cpp
-    src/client/ui/UiExpr.cpp
+
     ${PERLIN_JSON_UI_SOURCES}
     ${PERLIN_UI_LAYOUT_SOURCES}
     src/client/systems/text/McFont.cpp
@@ -107,7 +107,7 @@ add_test(NAME block_box_definition_selftest COMMAND block_box_definition_selftes
 add_executable(hud_dump
     tests/hud_dump.cpp
     src/util/JsonValue.cpp
-    src/client/ui/UiExpr.cpp
+
     ${PERLIN_JSON_UI_SOURCES}
     ${PERLIN_UI_LAYOUT_SOURCES}
     src/client/systems/text/McFont.cpp
@@ -138,7 +138,7 @@ perlin_selftest(hud_text_background_selftest tests/hud_text_background_selftest.
 add_executable(screen_dump
     tests/screen_dump.cpp
     src/util/JsonValue.cpp
-    src/client/ui/UiExpr.cpp
+
     ${PERLIN_JSON_UI_SOURCES}
     ${PERLIN_UI_LAYOUT_SOURCES}
     src/client/systems/text/McFont.cpp

@@ -1,0 +1,26 @@
+if(TARGET jsonui::jsonui)
+    return()
+endif()
+
+set(PERLIN_JSONUI_DIR "" CACHE PATH "Optional local jsonui checkout")
+set(PERLIN_JSONUI_REF "" CACHE STRING "Optional upstream jsonui revision (prefer a commit SHA)")
+set(JSONUI_BUILD_TESTS OFF)
+set(JSONUI_BUILD_TOOLS OFF)
+set(JSONUI_BUILD_WEB_PREVIEW OFF)
+
+if(PERLIN_JSONUI_DIR)
+    set(_perlin_jsonui_source "${PERLIN_JSONUI_DIR}")
+elseif(PERLIN_JSONUI_REF)
+    include(FetchContent)
+    FetchContent_Declare(perlin_jsonui
+        GIT_REPOSITORY https://github.com/theperlinproject/jsonui.git
+        GIT_TAG "${PERLIN_JSONUI_REF}")
+    FetchContent_MakeAvailable(perlin_jsonui)
+    return()
+else()
+    set(_perlin_jsonui_source "${CMAKE_CURRENT_LIST_DIR}/../third_party/jsonui")
+endif()
+if(NOT EXISTS "${_perlin_jsonui_source}/CMakeLists.txt")
+    message(FATAL_ERROR "jsonui source not found: ${_perlin_jsonui_source}")
+endif()
+add_subdirectory("${_perlin_jsonui_source}" "${CMAKE_CURRENT_BINARY_DIR}/jsonui" EXCLUDE_FROM_ALL)

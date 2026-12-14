@@ -1,6 +1,6 @@
 #pragma once
-#include <string>
+#include <jsonui/detail/UiReference.hpp>
 
 namespace perlin::ui::reference {
-    std::string SplitName(const std::string& key, std::string* ref = nullptr);
+    using jsonui::engine::reference::SplitName;
 }

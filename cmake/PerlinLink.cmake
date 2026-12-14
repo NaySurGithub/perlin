@@ -37,6 +37,7 @@ target_link_libraries(Perlin PRIVATE
     ${PERLIN_WASM_ENGINE}
     perlin_protocol
     glaze::glaze
+    jsonui::jsonui
     miniz
     OpenSSL::Crypto
     Threads::Threads
