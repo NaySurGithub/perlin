@@ -21,6 +21,7 @@ namespace perlin::ui {
         std::vector<std::pair<int, int>> enchants;
         std::vector<std::string> lore;
         std::vector<std::string> canDestroy;
+        std::string headTexture;
         bool Empty() const {
             return name.empty() || count <= 0;
         }
@@ -32,13 +33,16 @@ namespace perlin::ui {
                 k += "@" + std::to_string(static_cast<uint32_t>(color) & 0xFFFFFFu);
             if (const int dial = DialFrame(name); dial >= 0)
                 k += "!d" + std::to_string(dial);
+            if (!headTexture.empty())
+                k += "!head=" + headTexture;
             return k;
         }
         bool operator==(const HudItem& o) const {
             return name == o.name && count == o.count && aux == o.aux && blockRuntimeId == o.blockRuntimeId &&
                    maxDamage == o.maxDamage && enchanted == o.enchanted && customName == o.customName &&
                    hasColor == o.hasColor && color == o.color && nbtTags == o.nbtTags &&
-                   enchants == o.enchants && lore == o.lore && canDestroy == o.canDestroy;
+                   enchants == o.enchants && lore == o.lore && canDestroy == o.canDestroy &&
+                   headTexture == o.headTexture;
         }
     };
 

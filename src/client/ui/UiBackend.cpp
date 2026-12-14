@@ -4,6 +4,7 @@
 #include "client/systems/gfx/RenderContext.hpp"
 #include "client/systems/resources/AssetJobs.hpp"
 #include "client/systems/resources/TextureLoader.hpp"
+#include "client/systems/resources/PlayerHeadTextures.hpp"
 #include "client/systems/resources/TexturePack.hpp"
 #include "client/systems/sprites/Glint.hpp"
 #include "client/systems/sprites/PerlinBadge.hpp"
@@ -23,6 +24,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace perlin::ui {
     namespace {
@@ -70,6 +72,8 @@ namespace perlin::ui {
         uint32_t glintTexture = 0;
         std::string fontKey;
         uint32_t fontRevision = 0;
+        uint64_t headRevision = 0;
+        std::unordered_set<std::string> pendingHeadIcons;
         std::vector<uint8_t> fontScratch;
 
         int Device() const override {
@@ -86,6 +90,9 @@ namespace perlin::ui {
                     SyncFontRevision(it->second.handle);
                 return it->second;
             }
+            const std::string head = key.starts_with("mcicon:") ? playerheads::FromItemKey(key) : std::string{};
+            if (!head.empty() && !playerheads::Available(head))
+                pendingHeadIcons.insert(key);
             draw::TexInfo info = Load(key);
             if (key.starts_with("mcfont:")) {
                 fontKey = key;
@@ -464,11 +471,48 @@ namespace perlin::ui {
             }
         }
 
+        void RefreshPlayerHeads() {
+            const auto revision = playerheads::Revision();
+            if (headRevision == revision)
+                return;
+            headRevision = revision;
+            // Only refresh icons that were loaded before their profile arrived.
+            // Preserve document handles where possible; rebuild if the original
+            // fallback did not have a usable texture or the upload failed.
+            for (auto it = pendingHeadIcons.begin(); it != pendingHeadIcons.end();) {
+                const auto head = playerheads::FromItemKey(*it);
+                if (!playerheads::Available(head)) {
+                    ++it;
+                    continue;
+                }
+                const auto found = textures.find(*it);
+                if (found == textures.end()) {
+                    it = pendingHeadIcons.erase(it);
+                    continue;
+                }
+                auto& info = found->second;
+                Texture t;
+                if (info.handle && UiAssets::Instance().ItemIcon(it->substr(7), t) &&
+                    t.width == info.w && t.height == info.h) {
+                    Premultiply(t);
+                    if (renderer->UiUpdateTexture(info.handle, 0, 0, t.width, t.height, t.pixels.data(), t.width * 4)) {
+                        it = pendingHeadIcons.erase(it);
+                        continue;
+                    }
+                }
+                // A changed size or missing GPU texture requires rebuilding
+                // document meshes, which store the original texture handle.
+                Reload();
+                return;
+            }
+        }
+
         void DropTextures() {
             for (auto& [key, info] : textures)
                 if (info.handle)
                     renderer->UiDestroyTexture(info.handle);
             textures.clear();
+            pendingHeadIcons.clear();
             if (glintTexture) {
                 renderer->UiDestroyTexture(glintTexture);
                 glintTexture = 0;
@@ -700,6 +744,7 @@ namespace perlin::ui {
                 lastSignature = signature;
             }
         }
+        impl->RefreshPlayerHeads();
         impl->UpdateAll();
         for (const int s : kUiDrawSlots)
             if (impl->slots[s].current)

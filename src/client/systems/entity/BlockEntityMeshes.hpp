@@ -33,6 +33,7 @@ namespace perlin::entity {
         std::string front, back;
         uint32_t frontColor = 0xFF000000u, backColor = 0xFF000000u;
         bool frontGlow = false, backGlow = false;
+        std::string headTexture;
     };
 
     struct MeshBatch {

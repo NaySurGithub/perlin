@@ -534,6 +534,7 @@ namespace perlin::entity {
     void EntityRenderer::DrawDroppedItem(const Entity& e, const View& v, const FrameIn& in) {
         ui::HudItem item;
         item.name = e.itemName;
+        item.headTexture = e.itemHeadTexture;
         item.count = e.itemCount;
         item.aux = e.itemAux;
         item.blockRuntimeId = e.itemBlock;

@@ -218,3 +218,8 @@ foreach(java_test IN ITEMS java1122_session_selftest java189_movement_selftest
         java1201_selftest java_version_session_selftest java189_connection_selftest java1122_connection_selftest)
     target_sources(${java_test} PRIVATE $<TARGET_OBJECTS:java1201_test_traits>)
 endforeach()
+
+perlin_selftest(player_head_profile_selftest tests/player_head_profile_selftest.cpp
+    src/util/JsonValue.cpp src/client/systems/model/BlockEntities.cpp
+    src/client/systems/resources/PlayerHeadTextures.cpp)
+target_link_libraries(player_head_profile_selftest PRIVATE Threads::Threads)

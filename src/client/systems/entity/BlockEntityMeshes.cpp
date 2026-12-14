@@ -395,7 +395,9 @@ namespace perlin::entity {
                                  static_cast<float>((rgb >> 8) & 0xFF), static_cast<float>(rgb & 0xFF)) /
                        255.0f;
             };
-            OverlayMeshBatch& batch = skulls[def.texture];
+            const std::string texture = d.skull == 3 && !d.headTexture.empty()
+                                            ? "profile-head:" + d.headTexture : def.texture;
+            OverlayMeshBatch& batch = skulls[texture];
             for (const SkullBox& b : def.boxes)
                 emitBox(batch, b, 0.0f,
                         banner && b.part == def.flagPart ? dyeTint(d.color) : glm::vec3(1.0f));

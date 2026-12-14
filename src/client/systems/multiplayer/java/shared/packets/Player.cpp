@@ -188,12 +188,12 @@ namespace perlin {
                 return false;
             auto name = game.IsJava1122() ? java::v1122::ItemName(item.id, item.damage)
                                           : java::ItemName(item.id, item.damage);
+            const auto details = java::DescribeSlot(item);
             if (slot == 0)
-                entities.SetHeld(eid, name, item.damage);
+                entities.SetHeld(eid, name, item.damage, details.headTexture);
             else if (game.IsJava1122() && slot == 1) {
-                entities.SetOffHand(eid, name, item.damage);
+                entities.SetOffHand(eid, name, item.damage, details.headTexture);
             } else if (slot >= (game.IsJava1122() ? 2 : 1) && slot <= (game.IsJava1122() ? 5 : 4)) {
-                auto details = java::DescribeSlot(item);
                 entities.SetArmor(eid, (game.IsJava1122() ? 5 : 4) - slot, name, details.color,
                                   !details.enchants.empty());
             }

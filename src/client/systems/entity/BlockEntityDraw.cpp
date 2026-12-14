@@ -1,4 +1,5 @@
 #include "client/systems/entity/EntityView.hpp"
+#include "client/systems/resources/PlayerHeadTextures.hpp"
 #include "client/systems/entity/BedrockAnimation.hpp"
 #include "client/systems/model/ProjectileMotion.hpp"
 #include "client/systems/entity/GeometryPolicy.hpp"
@@ -60,7 +61,10 @@ namespace perlin::entity {
         if (it == textures.end()) {
             Texture t;
             uint32_t id = 0;
-            bool loaded = uiAssets.Image(path, t);
+            const bool profile = path.starts_with("profile-head:");
+            if (profile && !playerheads::Get(path.substr(13), t))
+                return TextureByPath("textures/entity/steve");
+            bool loaded = profile || uiAssets.Image(path, t);
             if (!loaded && path.starts_with("bed_") && !path.contains('/'))
                 loaded = LoadTexture(paths::DataDir() + "/assets/" + path, t);
             if (loaded && t.width > 0)

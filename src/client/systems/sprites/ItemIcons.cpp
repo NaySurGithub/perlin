@@ -1,6 +1,7 @@
 #include "client/systems/sprites/UiImagePath.hpp"
 #include "client/systems/model/DialFrames.hpp"
 #include "client/systems/sprites/UiAssets.hpp"
+#include "client/systems/resources/PlayerHeadTextures.hpp"
 #include "client/systems/sprites/ItemDisplay.hpp"
 #include "client/systems/sprites/SpecialItemModels.hpp"
 #include "client/systems/attachable/Geometry.hpp"
@@ -697,7 +698,7 @@ namespace perlin::ui {
         }
     }
 
-    bool UiAssets::BakeSpecialIcon(const std::string& name, Texture& out) {
+    bool UiAssets::BakeSpecialIcon(const std::string& name, Texture& out, const std::string& headTexture) {
         const itemdisplay::Entry& display = itemdisplay::LookupJava(name, itemdisplay::Context::Gui);
         if (!display.found || display.kind != itemdisplay::Entry::Kind::Special)
             return false;
@@ -707,7 +708,9 @@ namespace perlin::ui {
         std::vector<Texture> textures(parts.size());
         std::vector<IconQuad> quads;
         for (size_t i = 0; i < parts.size(); i++) {
-            if (!ModelTexture(parts[i].texture, textures[i]))
+            const bool customHead = name == "player_head" && !headTexture.empty() &&
+                                    playerheads::Get(headTexture, textures[i]);
+            if (!customHead && !ModelTexture(parts[i].texture, textures[i]))
                 continue;
             for (const attachable::Quad& q : parts[i].quads) {
                 IconQuad iq;
@@ -728,7 +731,8 @@ namespace perlin::ui {
     }
 
     bool UiAssets::ItemIcon(const std::string& key, Texture& out) {
-        const ItemSprite* s = Item(key);
+        const auto headTexture = playerheads::FromItemKey(key);
+        const ItemSprite* s = Item(key.substr(0, key.find("!head=")));
         // The Java item model decides how the icon is drawn, whatever block state ("#runtime id") the
         // stack carries: a special renderer (shield, chest, bed, ...), the item's own inventory mesh
         // (a fence icon has rails, stairs face the Java way, a shelf shows its front), or a flat sprite
@@ -740,7 +744,7 @@ namespace perlin::ui {
             const std::string base = IconBaseName(key);
             const itemdisplay::Entry& display = itemdisplay::LookupJava(base, itemdisplay::Context::Gui);
             if (display.found && display.kind == itemdisplay::Entry::Kind::Special &&
-                BakeSpecialIcon(base, out) && (base != "shield" || special::VisibleIcon(out.pixels)))
+                BakeSpecialIcon(base, out, headTexture) && (base != "shield" || special::VisibleIcon(out.pixels)))
                 return true;
 
             if (base == "shield" && (!s || s->generic || !special::VisibleIcon(s->rgba))) {

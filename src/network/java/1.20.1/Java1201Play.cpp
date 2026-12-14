@@ -112,6 +112,7 @@ namespace perlin::java::v763 {
         item.tags = static_cast<int>(root.object.size());
 
         auto& details = item.display;
+        details.headTexture = HeadProfileTexture(root);
         if (const auto* display = root.Find("display")) {
             details.color = Integer(*display, "color", -1);
             if (const auto* name = display->Find("Name"); name && name->IsString())

@@ -139,6 +139,7 @@ namespace perlin::entity {
             e.flags = flags;
         e.mainHand = mainHand;
         e.mainHandAux = 0;
+        e.mainHandHeadTexture.clear();
         e.isSelf = rid == selfRuntime && rid != 0;
         ReviveLocked(e);
         ++e.moveSerial;
@@ -204,7 +205,7 @@ namespace perlin::entity {
     }
 
     void EntityTracker::AddItem(uint64_t rid, int64_t uid, glm::dvec3 pos, const std::string& name, int count,
-                                int aux, uint32_t blockRuntimeId, bool enchanted) {
+                                int aux, uint32_t blockRuntimeId, bool enchanted, const std::string& headTexture) {
         std::lock_guard lock(mutex);
         Entity& e = PrepareSpawnLocked(rid, uid, "minecraft:item");
         e.runtimeId = rid;
@@ -213,6 +214,7 @@ namespace perlin::entity {
         e.isItem = true;
         e.pos = e.prevPos = pos;
         e.itemName = name;
+        e.itemHeadTexture = headTexture;
         e.itemCount = count;
         e.itemAux = aux;
         e.itemBlock = blockRuntimeId;
@@ -464,19 +466,23 @@ namespace perlin::entity {
             MarkDyingLocked(*entity);
     }
 
-    void EntityTracker::SetHeld(uint64_t rid, const std::string& item, int aux) {
+    void EntityTracker::SetHeld(uint64_t rid, const std::string& item, int aux,
+                                const std::string& headTexture) {
         std::lock_guard lock(mutex);
         if (auto* entity = FindLocked(rid)) {
             entity->mainHand = item;
             entity->mainHandAux = aux;
+            entity->mainHandHeadTexture = headTexture;
         }
     }
 
-    void EntityTracker::SetOffHand(uint64_t rid, const std::string& item, int aux) {
+    void EntityTracker::SetOffHand(uint64_t rid, const std::string& item, int aux,
+                                const std::string& headTexture) {
         std::lock_guard lock(mutex);
         if (auto* entity = FindLocked(rid)) {
             entity->offHand = item;
             entity->offHandAux = aux;
+            entity->offHandHeadTexture = headTexture;
         }
     }
 

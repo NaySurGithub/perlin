@@ -95,7 +95,7 @@ namespace perlin::ui {
                            bool inventory = false);
         // A Java special item model (shield, chest, banner, head, conduit, shulker box, ...) drawn with
         // its "gui" display transform, as a kOverflowIconPx image with the slot in the middle.
-        bool BakeSpecialIcon(const std::string& name, Texture& out);
+        bool BakeSpecialIcon(const std::string& name, Texture& out, const std::string& headTexture = {});
 
         std::string root;
         const BlockLibrary* blocks = nullptr;

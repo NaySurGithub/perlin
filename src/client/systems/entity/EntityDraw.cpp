@@ -497,11 +497,13 @@ namespace perlin::entity {
         }
         if (itemRenderer && !e.spectator && !fpModel && (!dollModel || dollClip)) {
             const bool leftMain = e.isSelf && in.ownLeftHanded;
-            const auto held = [&](const std::string& name, int aux, const glm::mat4& arm, bool left) {
+            const auto held = [&](const std::string& name, int aux, const std::string& headTexture,
+                                  const glm::mat4& arm, bool left) {
                 if (name.empty())
                     return;
                 ui::HudItem item;
                 item.name = name;
+                item.headTexture = headTexture;
                 item.aux = aux;
                 item.count = 1;
                 item.maxDamage = ui::MaxDurability(name);
@@ -525,10 +527,12 @@ namespace perlin::entity {
             itemRenderer->SetPackLight(levels.x, levels.y);
             itemRenderer->SetPackEntity(e.type.c_str());
             if (v.hasArmR && !v.attachedItem[0])
-                held(leftMain ? e.offHand : e.mainHand, leftMain ? e.offHandAux : e.mainHandAux, v.armR,
+                held(leftMain ? e.offHand : e.mainHand, leftMain ? e.offHandAux : e.mainHandAux,
+                     leftMain ? e.offHandHeadTexture : e.mainHandHeadTexture, v.armR,
                      false);
             if (v.hasArmL && !v.attachedItem[1])
-                held(leftMain ? e.mainHand : e.offHand, leftMain ? e.mainHandAux : e.offHandAux, v.armL,
+                held(leftMain ? e.mainHand : e.offHand, leftMain ? e.mainHandAux : e.offHandAux,
+                     leftMain ? e.mainHandHeadTexture : e.offHandHeadTexture, v.armL,
                      true);
             itemRenderer->SetPackLight(-1, -1);
             itemRenderer->SetPackEntity(nullptr);

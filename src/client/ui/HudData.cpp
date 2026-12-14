@@ -436,6 +436,7 @@ namespace perlin::ui {
             mix(it.blockRuntimeId);
             mix(it.enchanted);
             mixs(it.customName);
+            mixs(it.headTexture);
         }
         mixs(s.itemName);
         mix(s.burning);

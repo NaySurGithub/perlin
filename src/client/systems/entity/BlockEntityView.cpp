@@ -299,13 +299,18 @@ namespace perlin::entity {
                 BlockEntityDraw d;
                 d.kind = BlockEntityDraw::Kind::Skull;
                 d.skull = skull;
+                const bool hasData = store.Get(s.x, s.y, s.z, be);
+                if (hasData && be.skullType >= 0 && be.skullType <= 6)
+                    d.skull = be.skullType;
+                if (hasData && d.skull == 3)
+                    d.headTexture = be.headTexture;
                 d.origin = {static_cast<double>(s.x), static_cast<double>(s.y), static_cast<double>(s.z)};
                 const int facing = palette.StateInt(s.id, "facing_direction", 1);
                 if (facing >= 2 && facing <= 5) {
                     d.onWall = true;
                     d.yaw = FacingYaw(facing);
                 } else {
-                    d.yaw = store.Get(s.x, s.y, s.z, be) ? be.rotation : 0.0f;
+                    d.yaw = hasData ? be.rotation : 0.0f;
                 }
                 out.push_back(std::move(d));
                 continue;

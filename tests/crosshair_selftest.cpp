@@ -10,17 +10,17 @@ int main() {
     const auto scaled = CrosshairRect(160.0f, 120.0f, 3);
     const auto odd = CrosshairRect(160.5f, 120.5f, 2);
     const auto shifted = CrosshairRect(158.75f, 124.25f, 1);
-    if (standard.x != 152 || standard.y != 112 || standard.size != 16 || scaled.x != 456 || scaled.y != 336 ||
-        scaled.size != 48 || odd.x != 304 || odd.y != 224 || odd.size != 32 || shifted.x != 150 ||
-        shifted.y != 116 || shifted.size != 16) {
-        std::fputs("Unexpected Bedrock crosshair bounds\n", stderr);
+    if (standard.x != 152 || standard.y != 112 || standard.size != 15 || scaled.x != 456 || scaled.y != 336 ||
+        scaled.size != 45 || odd.x != 306 || odd.y != 226 || odd.size != 30 || shifted.x != 151 ||
+        shifted.y != 116 || shifted.size != 15) {
+        std::fputs("Unexpected Java crosshair bounds\n", stderr);
         return 1;
     }
     using namespace perlin::ui;
-    const auto hidden = BuildCursorLayers(304, 224, 32, 32, -1);
-    const auto empty = BuildCursorLayers(304, 224, 32, 32, 0);
-    const auto partial = BuildCursorLayers(304, 224, 32, 32, AttackIndicator(0.6f, false, false));
-    const auto ready = BuildCursorLayers(304, 224, 32, 32, AttackIndicator(1.f, true, true));
+    const auto hidden = BuildCursorLayers(306, 226, 30, 30, -1, 304, 258);
+    const auto empty = BuildCursorLayers(306, 226, 30, 30, 0, 304, 258);
+    const auto partial = BuildCursorLayers(306, 226, 30, 30, AttackIndicator(0.6f, false, false), 304, 258);
+    const auto ready = BuildCursorLayers(306, 226, 30, 30, AttackIndicator(1.f, true, true), 304, 258);
     if (hidden.count != 1 || empty.count != 2 || partial.count != 3 || partial.quads[1].y != 258 ||
         partial.quads[2].w != 20 || partial.quads[2].u != 0.625f || partial.quads[2].h != 8 ||
         ready.count != 2 || ready.quads[1].h != 32 || AttackIndicator(1.f, true, false) != -1 ||
@@ -38,5 +38,16 @@ int main() {
         std::fputs("Unexpected Java cursor sprite pixels\n", stderr);
         return 1;
     }
+    for (int y = 0; y < 16; ++y) {
+        for (int x = 0; x < 16; ++x) {
+            const bool on = (x == 7 && y >= 3 && y <= 11) || (y == 7 && x >= 3 && x <= 11);
+            if (atlas.pixels[(y * 16 + x) * 4 + 3] != (on ? 255 : 0))
+                return 1;
+        }
+    }
+    const auto indicator = AttackIndicatorRect(160.5f, 120.5f, 2);
+    if (indicator.x != 304 || indicator.y != 258 || indicator.size != 32 ||
+        hidden.quads[0].u != 15.f / 16 || hidden.quads[0].bottom != 15.f / 40)
+        return 1;
     return 0;
 }

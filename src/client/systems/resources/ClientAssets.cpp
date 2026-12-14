@@ -343,6 +343,7 @@ namespace perlin::clientassets {
         // Attack indicator (icons.png 36,94 / 52,94 / 68,94 in 1.9-1.20.1; the same
         // pixels became separate sprites later). Without these the cooldown was drawn
         // from a placeholder mask instead of the real texture.
+        emit("crosshair.png", gui("sprites/hud/crosshair.png"));
         emit("attack_track.png", gui("sprites/hud/crosshair_attack_indicator_background.png"));
         emit("attack_fill.png", gui("sprites/hud/crosshair_attack_indicator_progress.png"));
         emit("attack_ready.png", gui("sprites/hud/crosshair_attack_indicator_full.png"));

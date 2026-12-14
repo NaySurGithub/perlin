@@ -230,7 +230,7 @@ namespace perlin::entity {
         bool haveServerPos = false;
         glm::dvec3 lastServerPos{0.0};
         std::chrono::steady_clock::time_point lastServerAt;
-        std::string itemName;
+        std::string itemName, itemHeadTexture;
         int itemCount = 0, itemAux = 0;
         uint32_t itemBlock = 0;
         bool itemEnchanted = false;
@@ -241,6 +241,7 @@ namespace perlin::entity {
         std::optional<JavaPassengerSeat> javaSeat;
         std::array<float, 2> javaRowing{};
         std::string mainHand, offHand;
+        std::string mainHandHeadTexture, offHandHeadTexture;
         int mainHandAux = 0, offHandAux = 0;
         std::string armor[4];
         bool armorEnchanted[4] = {};
@@ -310,7 +311,7 @@ namespace perlin::entity {
                        float yaw, float headYaw, uint64_t flags, float scale, int variant, int markVariant,
                        int color, bool javaEdition = false);
         void AddItem(uint64_t rid, int64_t uid, glm::dvec3 pos, const std::string& name, int count, int aux,
-                     uint32_t blockRuntimeId, bool enchanted);
+                     uint32_t blockRuntimeId, bool enchanted, const std::string& headTexture = {});
         void Remove(int64_t uid);
         void RemoveRuntime(uint64_t rid);
         bool UpsertLocalActor(uint64_t rid, const LocalActor& actor);
@@ -361,8 +362,10 @@ namespace perlin::entity {
         void SetAttribute(uint64_t rid, const std::string& name, float min, float value, float max);
         void SetOwner(uint64_t rid, int64_t ownerUid);
         void SetTarget(uint64_t rid, int64_t targetUid);
-        void SetHeld(uint64_t rid, const std::string& item, int aux = 0);
-        void SetOffHand(uint64_t rid, const std::string& item, int aux = 0);
+        void SetHeld(uint64_t rid, const std::string& item, int aux = 0,
+                     const std::string& headTexture = {});
+        void SetOffHand(uint64_t rid, const std::string& item, int aux = 0,
+                     const std::string& headTexture = {});
         void SetArmor(uint64_t rid, int slot, const std::string& item, int64_t color = -1,
                       bool enchanted = false);
         void SetVehicle(int64_t riderUid, int64_t vehicleUid,

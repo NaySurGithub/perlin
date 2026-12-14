@@ -16,16 +16,17 @@ namespace perlin::ui {
                    source.pixels.size() >= size_t(source.width) * source.height * 4;
         }
 
-        void PlaceSprite(Texture& atlas, int row, int height, const Texture& source,
+        void PlaceSprite(Texture& atlas, int row, int width, int height, const Texture& source,
                          const std::string_view* mask) {
-            const int scale = atlas.width / kCrosshairSize;
+            const int scale = atlas.width / kAttackSize;
+            const int cols = width * scale;
             const int rows = height * scale;
             const bool supplied = Usable(source);
             for (int y = 0; y < rows; ++y) {
-                for (int x = 0; x < atlas.width; ++x) {
+                for (int x = 0; x < cols; ++x) {
                     const size_t dst = (size_t(row * scale + y) * atlas.width + x) * 4;
                     if (supplied) {
-                        const int sx = int((x + 0.5) * source.width / atlas.width);
+                        const int sx = int((x + 0.5) * source.width / cols);
                         const int sy = int((y + 0.5) * source.height / rows);
                         const size_t src = (size_t(sy) * source.width + sx) * 4;
                         std::copy_n(source.pixels.data() + src, 4, atlas.pixels.data() + dst);
@@ -39,6 +40,13 @@ namespace perlin::ui {
 
     Texture CursorAtlas(const Texture& cursor, const Texture& track, const Texture& fill,
                         const Texture& ready) {
+        // Java's crosshair is a 9-pixel plus on a transparent 15x15 sprite.
+        static constexpr std::string_view vanilla[] = {
+            "...............", "...............", "...............", ".......#.......",
+            ".......#.......", ".......#.......", ".......#.......", "...#########...",
+            ".......#.......", ".......#.......", ".......#.......", ".......#.......",
+            "...............", "...............", "...............",
+        };
         static constexpr std::string_view outline[] = {
             "...#............",
             ".##############.",
@@ -59,16 +67,16 @@ namespace perlin::ui {
         };
 
         const int width = std::max({cursor.width, track.width, fill.width, ready.width});
-        const int scale = std::clamp((width + 15) / 16, 1, 64);
+        const int scale = std::clamp(std::max((cursor.width + 14) / 15, (width + 15) / 16), 1, 64);
         Texture atlas;
-        atlas.width = kCrosshairSize * scale;
+        atlas.width = kAttackSize * scale;
         atlas.height = kAtlasHeight * scale;
         atlas.pixels.resize(size_t(atlas.width) * atlas.height * 4);
 
-        PlaceSprite(atlas, 0, 16, cursor, nullptr);
-        PlaceSprite(atlas, 16, 4, track, outline);
-        PlaceSprite(atlas, 20, 4, fill, progress);
-        PlaceSprite(atlas, 24, 16, ready, marker);
+        PlaceSprite(atlas, 0, 15, 15, cursor, vanilla);
+        PlaceSprite(atlas, 16, 16, 4, track, outline);
+        PlaceSprite(atlas, 20, 16, 4, fill, progress);
+        PlaceSprite(atlas, 24, 16, 16, ready, marker);
         return atlas;
     }
 
@@ -79,21 +87,24 @@ namespace perlin::ui {
         return slowAttack && livingTarget ? kAttackReady : -1;
     }
 
-    CursorLayers BuildCursorLayers(float x, float y, float w, float h, int attack) {
+    CursorLayers BuildCursorLayers(float x, float y, float w, float h, int attack, float attackX,
+                                   float attackY) {
         CursorLayers result;
-        result.quads[result.count++] = {x, y, w, h, 1.f, 16.f / kAtlasHeight, 0.f};
+        result.quads[result.count++] = {x, y, w, h, 15.f / kAttackSize, 0.f, 15.f / kAtlasHeight};
         if (attack < 0)
             return result;
 
-        const float top = y + h * (17.f / 16.f);
+        const float attackW = w * kAttackSize / kCrosshairSize;
+        const float attackH = h * kAttackSize / kCrosshairSize;
         if (attack == kAttackReady) {
-            result.quads[result.count++] = {x, top, w, h, 1.f, 24.f / kAtlasHeight, 1.f};
+            result.quads[result.count++] = {attackX, attackY, attackW, attackH, 1.f, 24.f / kAtlasHeight, 1.f};
         } else {
-            result.quads[result.count++] = {x, top, w, h / 4, 1.f, 16.f / kAtlasHeight, 20.f / kAtlasHeight};
+            result.quads[result.count++] = {attackX, attackY, attackW, attackH / 4, 1.f,
+                                            16.f / kAtlasHeight, 20.f / kAtlasHeight};
             if (attack > 0) {
-                const float fraction = std::min(attack, 16) / 16.f;
-                result.quads[result.count++] = {
-                    x, top, w * fraction, h / 4, fraction, 20.f / kAtlasHeight, 24.f / kAtlasHeight};
+                const float fraction = std::min(attack, kAttackSize) / static_cast<float>(kAttackSize);
+                result.quads[result.count++] = {attackX, attackY, attackW * fraction, attackH / 4, fraction,
+                                                20.f / kAtlasHeight, 24.f / kAtlasHeight};
             }
         }
         return result;

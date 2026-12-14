@@ -14,6 +14,7 @@ namespace perlin {
         item.blockRuntimeId = info.blockRuntimeId;
         item.enchanted = info.enchanted;
         item.customName = info.customName;
+        item.headTexture = info.headTexture;
         item.hasColor = info.hasColor;
         item.color = info.color;
         item.nbtTags = info.nbtTags;

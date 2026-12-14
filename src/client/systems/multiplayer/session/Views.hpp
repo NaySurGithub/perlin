@@ -242,6 +242,7 @@ namespace perlin::session {
 
         std::vector<std::string> canDestroy;
         int networkId = 0;
+        std::string headTexture;
         bool Empty() const {
             return name.empty() || count <= 0;
         }

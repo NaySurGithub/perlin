@@ -459,7 +459,7 @@ namespace perlin::screen {
                 signature += ok ? "1" : "0";
         }
         const auto sig = [&](const ui::HudItem& it) {
-            signature += it.name + ":" + std::to_string(it.count) + ":" + std::to_string(it.aux) +
+            signature += it.Key() + ":" + std::to_string(it.count) + ":" + std::to_string(it.aux) +
                          (it.enchanted ? "g" : "") + std::to_string(it.enchants.size()) +
                          (it.hasColor ? std::to_string(it.color) : "") + "d" +
                          std::to_string(ui::DialFrame(it.name)) + ";";

@@ -177,6 +177,7 @@ namespace perlin::worldview {
         self.hurtSerial = live ? live->Player().HurtCount() : 0;
         self.mainHand = hudState.hotbar[std::clamp(hudState.selectedSlot, 0, 8)].name;
         self.mainHandAux = hudState.hotbar[std::clamp(hudState.selectedSlot, 0, 8)].aux;
+        self.mainHandHeadTexture = hudState.hotbar[std::clamp(hudState.selectedSlot, 0, 8)].headTexture;
         for (int i = 0; i < 4; i++) {
             self.armor[i] = hudState.armorItems[i].name;
             self.armorEnchanted[i] = hudState.armorItems[i].enchanted;
@@ -187,6 +188,7 @@ namespace perlin::worldview {
         }
         self.offHand = hudState.offhand.name;
         self.offHandAux = hudState.offhand.aux;
+        self.offHandHeadTexture = hudState.offhand.headTexture;
         {
             const HandRenderer::RigState rig = handRenderer.Rig(0.0f);
             if (rig.using_ || rig.blocking || rig.swordBlocking || handRenderer.EatTicks() > 0)

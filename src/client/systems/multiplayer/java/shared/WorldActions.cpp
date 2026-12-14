@@ -574,7 +574,8 @@ namespace perlin {
                 if (m.item.id <= (modern ? 255 : 197))
                     block = static_cast<uint32_t>(game.blockPalette.RuntimeId(
                         ResolveBlock(static_cast<uint16_t>((m.item.id << 4) | (m.item.damage & 15)))));
-                entities.AddItem(eid, eid, e.pos, name, m.item.count, m.item.damage, block, false);
+                entities.AddItem(eid, eid, e.pos, name, m.item.count, m.item.damage, block, false,
+                                 game.javaInventory.DescribeItem(m.item).headTexture);
             }
             const bool frame =
                 e.type == "minecraft:item_frame" || (play.modern && e.type == "minecraft:glow_item_frame");
@@ -582,7 +583,7 @@ namespace perlin {
                 const auto name = play.modern ? game.javaInventory.DescribeItem(m.item).name
                                   : modern    ? java::v1122::ItemName(m.item.id, m.item.damage)
                                               : java::ItemName(m.item.id, m.item.damage);
-                entities.SetHeld(eid, name, m.item.damage);
+                entities.SetHeld(eid, name, m.item.damage, game.javaInventory.DescribeItem(m.item).headTexture);
             }
             if (frame && m.type == 0 && m.index == 9) {
                 entities.SetProperty(eid, "item_frame_rotation", static_cast<float>(m.integer & 7));

@@ -1,4 +1,5 @@
 #include "client/systems/model/BlockEntities.hpp"
+#include "network/java/JavaTextures.hpp"
 
 #include <algorithm>
 
@@ -21,6 +22,11 @@ namespace perlin {
         if (!nbt.IsObject())
             return;
         BlockEntity be;
+        be.headTexture = java::HeadProfileTexture(nbt);
+        if (const auto* type = nbt.Find("SkullType"))
+            be.skullType = static_cast<int>(type->NumberOr(-1));
+        if (const auto* rotation = nbt.Find("Rot"))
+            be.rotation = static_cast<float>(static_cast<int>(rotation->NumberOr(0)) & 15) * 22.5f;
         if (const json::Value* id = nbt.Find("id"))
             be.id = id->StringOr("");
         if (const json::Value* c = nbt.Find("color"))

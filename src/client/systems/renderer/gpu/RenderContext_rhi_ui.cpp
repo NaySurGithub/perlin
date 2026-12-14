@@ -949,11 +949,11 @@ namespace perlin {
         ResetBindings();
     }
 
-    void RenderContext_rhi::DrawHudCursor(float x, float y, float w, float h, int attack) {
+    void RenderContext_rhi::DrawHudCursor(float x, float y, float w, float h, int attack, float attackX, float attackY) {
         if (!initialized || !frameOpen || !crosshair.used || width <= 0 || height <= 0)
             return;
 
-        const auto layers = ui::BuildCursorLayers(x, y, w, h, attack);
+        const auto layers = ui::BuildCursorLayers(x, y, w, h, attack, attackX, attackY);
         for (int i = 0; i < layers.count; ++i) {
             const auto& q = layers.quads[i];
             DrawCursorLayer(q.x, q.y, q.w, q.h, q.u, q.top, q.bottom);

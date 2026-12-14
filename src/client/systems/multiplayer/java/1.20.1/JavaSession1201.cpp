@@ -967,9 +967,9 @@ namespace perlin {
 
                 auto view = game.javaInventory.DescribeItem(item);
                 if (slot == 0)
-                    game.entities.SetHeld(eid, view.name, view.damage);
+                    game.entities.SetHeld(eid, view.name, view.damage, view.headTexture);
                 else if (slot == 1)
-                    game.entities.SetOffHand(eid, view.name, view.damage);
+                    game.entities.SetOffHand(eid, view.name, view.damage, view.headTexture);
                 else if (slot >= 2 && slot <= 5)
                     game.entities.SetArmor(eid, 5 - slot, view.name, view.color, view.enchanted);
             } while (more);

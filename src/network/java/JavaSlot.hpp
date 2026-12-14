@@ -1,6 +1,8 @@
 #pragma once
 #include "network/java/JavaProtocol.hpp"
 #include "network/java/JavaLegacyBlocks.hpp"
+#include "network/java/JavaNbt.hpp"
+#include "network/java/JavaTextures.hpp"
 namespace perlin::java {
     inline bool SkipNbtPayload(Reader& in, uint8_t type, int depth, size_t& budget) {
         if (depth > 32 || budget == 0 || !in.ok)
@@ -99,15 +101,18 @@ namespace perlin::java {
         std::vector<std::string> lore, canDestroy;
         std::vector<std::pair<int, int>> enchants;
         int32_t color = -1;
+        std::string headTexture;
     };
-    inline std::string NbtString(Reader& in) {
-        auto bytes = in.Raw(in.U16());
-        return std::string(bytes.begin(), bytes.end());
-    }
     inline SlotDetails DescribeSlot(const Slot& slot) {
         SlotDetails result;
         if (slot.encoded.size() <= 5)
             return result;
+        if (slot.id == 397 && slot.damage == 3) {
+            Reader profileReader{std::span<const uint8_t>(slot.encoded).subspan(5)};
+            json::Value root;
+            if (ReadJavaNbt(profileReader, root))
+                result.headTexture = HeadProfileTexture(root);
+        }
         Reader in{std::span<const uint8_t>(slot.encoded).subspan(5)};
         if (in.U8() != 10)
             return result;

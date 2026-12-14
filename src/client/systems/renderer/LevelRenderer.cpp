@@ -130,40 +130,24 @@ namespace perlin {
             return LoadTexture(root + file, out);
         };
         if (!crosshairLoaded) {
-
-            Texture cross;
-            bool found = load("textures/ui/cross_hair.png", cross) && cross.width > 0;
-            if (!found) {
-                Texture icons;
-                const int atlasWidth = 256;
-                if (LoadTexture(root + "textures/gui/icons.png", icons) &&
-                    icons.width >= ui::kCrosshairSize) {
-                    const int size = std::max(1, icons.width * ui::kCrosshairSize / atlasWidth);
-                    if (size <= icons.height) {
-                        cross.width = cross.height = size;
-                        cross.pixels.resize(static_cast<size_t>(size) * size * 4);
-                        for (int y = 0; y < size; y++)
-                            std::copy_n(icons.pixels.data() + static_cast<size_t>(y) * icons.width * 4,
-                                        static_cast<size_t>(size) * 4,
-                                        cross.pixels.data() + static_cast<size_t>(y) * size * 4);
-                        found = true;
-                    }
-                }
-            }
-            if (found) {
-                Texture track, fill, ready;
-                // A Java resource pack supplies these from icons.png; otherwise use the
-                // sprites extracted from Mojang's client jar.
-                const std::string javaAssets = clientassets::Directory(paths::DataDir()) + "/";
-                if (!pack.Load("textures/ui/attack_track.png", track) || track.width <= 0)
-                    LoadTexture(javaAssets + "attack_track.png", track);
-                if (!pack.Load("textures/ui/attack_fill.png", fill) || fill.width <= 0)
-                    LoadTexture(javaAssets + "attack_fill.png", fill);
-                if (!pack.Load("textures/ui/attack_ready.png", ready) || ready.width <= 0)
-                    LoadTexture(javaAssets + "attack_ready.png", ready);
-                context.UploadCrosshair(ui::CursorAtlas(cross, track, fill, ready));
-                crosshairLoaded = true;
-            }
+            const auto loadOverride = [&](const char* file, Texture& out) {
+                for (const std::string& dir : ServerPacks::Instance().Directories())
+                    if (LoadTexture(dir + "/" + file, out) && out.width > 0)
+                        return true;
+                return pack.Load(file, out) && out.width > 0;
+            };
+            Texture cross, track, fill, ready;
+            const std::string javaAssets = clientassets::Directory(paths::DataDir()) + "/";
+            if (!loadOverride("textures/ui/cross_hair.png", cross))
+                LoadTexture(javaAssets + "crosshair.png", cross);
+            if (!loadOverride("textures/ui/attack_track.png", track))
+                LoadTexture(javaAssets + "attack_track.png", track);
+            if (!loadOverride("textures/ui/attack_fill.png", fill))
+                LoadTexture(javaAssets + "attack_fill.png", fill);
+            if (!loadOverride("textures/ui/attack_ready.png", ready))
+                LoadTexture(javaAssets + "attack_ready.png", ready);
+            context.UploadCrosshair(ui::CursorAtlas(cross, track, fill, ready));
+            crosshairLoaded = true;
         }
         if (!load("textures/environment/sun.png", sun) ||
             !load("textures/environment/moon_phases.png", moon) ||

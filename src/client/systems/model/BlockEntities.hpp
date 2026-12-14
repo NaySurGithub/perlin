@@ -27,6 +27,8 @@ namespace perlin {
         bool paired = false;
         int pairX = 0, pairZ = 0;
         std::string nbt;
+        std::string headTexture;
+        int skullType = -1;
     };
 
     class BlockEntityStore {

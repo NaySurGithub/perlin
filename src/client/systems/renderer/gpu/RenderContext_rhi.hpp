@@ -159,7 +159,7 @@ namespace perlin {
         bool QueryNativeHandles(NativeHandleInfo& out) const override;
 
         void UploadCrosshair(const Texture& image) override;
-        void DrawHudCursor(float x, float y, float w, float h, int attack) override;
+        void DrawHudCursor(float x, float y, float w, float h, int attack, float attackX, float attackY) override;
         void UploadSkyTextures(const Texture& sun, const Texture& moon, const Texture& clouds) override;
         void UploadEndSkyTexture(const Texture& endSky) override;
         void UploadCustomSkyTextures(const std::vector<Texture>& textures) override;

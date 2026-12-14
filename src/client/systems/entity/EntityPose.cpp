@@ -872,8 +872,9 @@ namespace perlin::entity {
             addLayer("controller.render.player.cape", true);
         if (itemRenderer && e.isPlayer && !e.spectator && !v.fp) {
             const bool swapHands = e.isSelf && in.ownLeftHanded;
-            const auto bind = [&](const std::string& name, const glm::mat4& boneWorld, bool left) {
-                if (name.empty())
+            const auto bind = [&](const std::string& name, const std::string& headTexture,
+                                  const glm::mat4& boneWorld, bool left) {
+                if (name.empty() || !headTexture.empty())
                     return;
                 if (classicRig && name.starts_with("minecraft:"))
                     return;
@@ -916,9 +917,11 @@ namespace perlin::entity {
             };
             v.attachedItem[0] = v.attachedItem[1] = false;
             if (v.hasItemR)
-                bind(swapHands ? e.offHand : e.mainHand, v.itemR, false);
+                bind(swapHands ? e.offHand : e.mainHand,
+                     swapHands ? e.offHandHeadTexture : e.mainHandHeadTexture, v.itemR, false);
             if (v.hasItemL)
-                bind(swapHands ? e.mainHand : e.offHand, v.itemL, true);
+                bind(swapHands ? e.mainHand : e.offHand,
+                     swapHands ? e.mainHandHeadTexture : e.offHandHeadTexture, v.itemL, true);
             for (int hand = 0; hand < 2; ++hand)
                 if (!v.attachedItem[hand])
                     v.heldAnimation[hand].reset();

@@ -5,6 +5,7 @@
 #include "client/systems/attachable/AnimationStyle.hpp"
 #include "client/systems/sprites/ItemData.hpp"
 #include "client/systems/hand/HandRenderer.hpp"
+#include "client/systems/resources/PlayerHeadTextures.hpp"
 #include "client/systems/model/ClassicVisuals.hpp"
 #include "util/Env.hpp"
 
@@ -370,7 +371,9 @@ namespace perlin {
         Model model;
         for (ui::special::Part& part : parts) {
             Texture tex;
-            if (!assets.ModelTexture(part.texture, tex) || tex.pixels.empty())
+            const bool customHead = item.name == "minecraft:player_head" && !item.headTexture.empty() &&
+                                    playerheads::Get(item.headTexture, tex);
+            if ((!customHead && !assets.ModelTexture(part.texture, tex)) || tex.pixels.empty())
                 continue;
             Model piece;
             piece.texture = renderer->UiCreateTexture(tex.width, tex.height, tex.pixels.data(), false);
@@ -412,6 +415,8 @@ namespace perlin {
         // Java picks a different model per display context for some items (the trident and spyglass are
         // flat on the ground, the raised shield is shield_blocking), so the context is part of the key.
         std::string key = item.Key();
+        if (!item.headTexture.empty() && playerheads::Available(item.headTexture))
+            key += "|profile-ready";
         // Java 1.8.9 draws a bed item as its flat sprite (items/bed.png), not a 3D bed.
         const bool flatBed = javaItems && item.name.ends_with("bed");
         if (flatBed)

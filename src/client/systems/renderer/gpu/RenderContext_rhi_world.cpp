@@ -66,13 +66,8 @@ namespace perlin {
                                           image.pixels.begin() +
                                               static_cast<size_t>(image.width) * image.height * 4);
             for (size_t i = 0; i + 3 < px.size(); i += 4) {
-                if (px[i + 3] < 26) {
-                    px[i] = px[i + 1] = px[i + 2] = 0;
-                    px[i + 3] = 0;
-                } else if (px[i + 3] < 255) {
-                    for (int c = 0; c < 3; c++)
-                        px[i + c] = static_cast<unsigned char>(px[i + c] * px[i + 3] / 255);
-                }
+                for (int c = 0; c < 3; ++c)
+                    px[i + c] = static_cast<unsigned char>((px[i + c] * px[i + 3] + 127) / 255);
             }
             gpu.WriteTexture(crosshair.handle, 0, 0, 0, crosshair.w, crosshair.h, px.data());
             crosshairPx = image.width;

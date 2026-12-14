@@ -246,7 +246,7 @@ namespace perlin::screen {
                                 std::to_string(javaTab) + "|" +
                                 std::to_string(static_cast<int>(javaScroll * 1000)) + "|" + creative.search;
         const auto sig = [&](const ui::HudItem& it) {
-            signature += it.name + ":" + std::to_string(it.count) + ":" + std::to_string(it.aux) +
+            signature += it.Key() + ":" + std::to_string(it.count) + ":" + std::to_string(it.aux) +
                          (it.enchanted ? "g;" : ";");
         };
         for (const auto& it : v.slots)

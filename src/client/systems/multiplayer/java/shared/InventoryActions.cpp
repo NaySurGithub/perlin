@@ -348,6 +348,8 @@ namespace perlin {
         }
 
         view.customName = std::move(details.name);
+        if (view.name == "minecraft:player_head")
+            view.headTexture = std::move(details.headTexture);
         view.lore = std::move(details.lore);
         view.enchants = std::move(details.enchants);
         view.canDestroy = std::move(details.canDestroy);
