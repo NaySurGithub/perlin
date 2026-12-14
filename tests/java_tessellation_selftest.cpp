@@ -144,6 +144,21 @@ void main() { color = texture(albedo, texcoord) * vec4(normalMatrix[0], float(su
         Check(compiled.ok, compiled.error.c_str());
         Check(!compiled.vertex.empty() && !compiled.tessControl.empty() &&
               !compiled.tessEvaluation.empty() && !compiled.fragment.empty(), "all SPIR-V stages compiled");
+        const auto hlsl = BuildRhiProgram(native, RhiShaderKind::Hlsl, {});
+        Check(hlsl.ok, hlsl.error.c_str());
+        if (hlsl.ok) {
+            const std::string hull(hlsl.tessControl.begin(), hlsl.tessControl.end());
+            const std::string domain(hlsl.tessEvaluation.begin(), hlsl.tessEvaluation.end());
+            Check(hull.contains("[domain(\"tri\")]") && hull.contains("[outputcontrolpoints(3)]") &&
+                  hull.contains("[patchconstantfunc("), "native HLSL hull entry point");
+            Check(domain.contains("[domain(\"tri\")]") && domain.contains("OutputPatch<"),
+                  "native HLSL domain entry point");
+        }
+#ifdef _WIN32
+        const auto dxbc = BuildRhiProgram(native, RhiShaderKind::Dxbc, SystemDxbcCompiler());
+        Check(dxbc.ok, dxbc.error.c_str());
+        Check(!dxbc.tessControl.empty() && !dxbc.tessEvaluation.empty(), "native DXBC hull/domain bytecode");
+#endif
     }
 #endif
     Check(!TransformProgram(vs, fs, opts, &tc, nullptr).ok(), "missing evaluation stage rejected");

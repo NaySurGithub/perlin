@@ -591,6 +591,7 @@ namespace perlin {
             conduit::texture_handle packLow, packDepth, javaFinal;
             uint32_t javaFinalW = 0, javaFinalH = 0;
             uint32_t packLowW = 0, packLowH = 0;
+            bool packLowValid = false, packWaiting = false;
         } post;
         bool PlanPackUpscale(const FrameParams& params);
         void RecordPackUpscale();

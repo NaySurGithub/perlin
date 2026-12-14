@@ -93,6 +93,7 @@ namespace perlin {
         float glintStrength = 1.0f;
         bool shadowOnly = false;
         bool player = false;
+        bool packOpaqueHand = false;
         const char* entityType = nullptr;
         const char* itemName = nullptr;
         const char* blockEntity = nullptr;

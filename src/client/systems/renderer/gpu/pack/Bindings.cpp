@@ -63,7 +63,7 @@ namespace perlin::gpu {
     }
 
     bool JavaPack::BindUniforms(conduit::command_list& list, Program& p,
-                                const jshader::PackDrawState& drawIn) {
+                                const jshader::PackDrawState& drawIn, bool bind) {
         if (p.frameStamp != frameStamp) {
             p.frameStamp = frameStamp;
             p.haveDraw = false;
@@ -83,8 +83,9 @@ namespace perlin::gpu {
             }
         }
         if (p.uniformReady && p.uniformFrame == gpu.FrameNumber()) {
-            list.set_bind_group(0, gpu.UniformGroup(p.uniformChunk),
-                                std::span<const uint32_t>(&p.uniformOffset, 1));
+            if (bind)
+                list.set_bind_group(0, gpu.UniformGroup(p.uniformChunk),
+                                    std::span<const uint32_t>(&p.uniformOffset, 1));
             return true;
         }
         // Repeated material/entity states can recur in A/B/A order. Reuse exact
@@ -96,15 +97,18 @@ namespace perlin::gpu {
             p.uniformChunk = cached.chunk;
             p.uniformOffset = cached.offset;
             p.uniformReady = true;
-            list.set_bind_group(0, gpu.UniformGroup(cached.chunk),
-                                std::span<const uint32_t>(&p.uniformOffset, 1));
+            if (bind)
+                list.set_bind_group(0, gpu.UniformGroup(cached.chunk),
+                                    std::span<const uint32_t>(&p.uniformOffset, 1));
             return true;
         }
         const uint64_t bytes = static_cast<uint64_t>(std::max(1, p.regs)) * 16;
         const RingSlice slice =
             gpu.Ring(bytes, std::max<uint32_t>(256, gpu.Caps().limits.uniform_buffer_alignment));
-        if (!slice.data)
+        if (!slice.data) {
+            frameIncomplete = true;
             return false;
+        }
         std::memcpy(slice.data, p.drawRegs.data(), static_cast<size_t>(bytes));
         const uint32_t offset = static_cast<uint32_t>(slice.offset);
         p.uniformFrame = gpu.FrameNumber();
@@ -113,7 +117,8 @@ namespace perlin::gpu {
         p.uniformReady = true;
         if (p.anyPerDraw)
             p.uniformReuse.put(gpuFrame, p.drawRegs, {slice.chunk, offset});
-        list.set_bind_group(0, gpu.UniformGroup(slice.chunk), std::span<const uint32_t>(&offset, 1));
+        if (bind)
+            list.set_bind_group(0, gpu.UniformGroup(slice.chunk), std::span<const uint32_t>(&offset, 1));
         return true;
     }
 
@@ -388,6 +393,7 @@ namespace perlin::gpu {
         zeroBuffer = dev.create_buffer(zd);
         zeroBytes = zd.size;
         storageFresh = true;
+        storageInitialized = false;
         if (!dummyStorage || !dummySsbo || !zeroBuffer)
             return false;
         std::vector<conduit::bind_group_entry> entries;
@@ -409,24 +415,29 @@ namespace perlin::gpu {
         if (!zeroBuffer)
             return;
         if (storageFresh) {
-            list.barrier(
-                conduit::buffer_barrier{zeroBuffer, conduit::state::undefined, conduit::state::copy_dst});
-            list.fill_buffer(zeroBuffer, 0, zeroBytes, 0);
-            list.barrier(
-                conduit::buffer_barrier{zeroBuffer, conduit::state::copy_dst, conduit::state::copy_src});
+            if (!storageInitialized) {
+                list.barrier(
+                    conduit::buffer_barrier{zeroBuffer, conduit::state::undefined, conduit::state::copy_dst});
+                list.fill_buffer(zeroBuffer, 0, zeroBytes, 0);
+                list.barrier(
+                    conduit::buffer_barrier{zeroBuffer, conduit::state::copy_dst, conduit::state::copy_src});
+            }
             for (conduit::buffer_handle b : ssbo) {
                 if (!b)
                     continue;
                 const conduit::buffer_desc* d = gpu.Dev().get_desc(b);
-                list.barrier(conduit::buffer_barrier{b, conduit::state::undefined, conduit::state::copy_dst});
+                list.barrier(conduit::buffer_barrier{b, storageInitialized ? conduit::state::shader_write :
+                                                                        conduit::state::undefined,
+                                                    conduit::state::copy_dst});
                 if (d)
                     list.copy_buffer(b, 0, zeroBuffer, 0, std::min(d->size, zeroBytes));
                 list.barrier(
                     conduit::buffer_barrier{b, conduit::state::copy_dst, conduit::state::shader_write});
             }
-            list.barrier(
-                conduit::buffer_barrier{dummySsbo, conduit::state::undefined, conduit::state::shader_write});
+            if (!storageInitialized)
+                list.barrier(conduit::buffer_barrier{dummySsbo, conduit::state::undefined, conduit::state::shader_write});
             gpu.Transition(list, dummyStorage, conduit::state::shader_write);
+            storageInitialized = true;
         }
         for (Image& img : images) {
             if (img.colorBuffer >= 0 || !img.tex || !(all || storageFresh || img.info.clear))

@@ -129,6 +129,7 @@ namespace perlin::ui {
         std::string copyright;
 
         std::string updateText;
+        std::string samplesUpdateText;
         bool updateAction = false;
         bool nativePanorama = false;
         std::string logoSrc;

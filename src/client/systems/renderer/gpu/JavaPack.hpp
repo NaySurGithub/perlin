@@ -95,6 +95,7 @@ namespace perlin::gpu {
         }
 
         int WarmUp();
+        bool WaitingForPipelines() const;
 
         bool TerrainUsable();
 
@@ -414,7 +415,8 @@ namespace perlin::gpu {
                                       const jshader::ProgramSource* source) const;
         conduit::pipeline_handle PipelineFor(Program& p, const PipeState& state);
         void FillUniforms(Program& p, const jshader::PackDrawState& draw, bool perDrawOnly);
-        bool BindUniforms(conduit::command_list& list, Program& p, const jshader::PackDrawState& draw);
+        bool BindUniforms(conduit::command_list& list, Program& p, const jshader::PackDrawState& draw,
+                          bool bind = true);
         conduit::bind_group_handle Textures(conduit::command_list& list, Program& p,
                                             const std::vector<conduit::texture_handle>& attached);
         conduit::bind_group_handle GroupFor(const PackSet& set);
@@ -516,6 +518,7 @@ namespace perlin::gpu {
         int shadowInterval = 1;
         int shadowSkipState = -1;
         bool shadowReuse = false;
+        bool shadowProgrammable = false;
         bool shadowCacheOn = true, shadowPartial = false, shadowCacheValid = false;
         uint64_t shadowCacheGeneration = 0;
         int shadowCacheAge = 0;
@@ -565,7 +568,7 @@ namespace perlin::gpu {
         std::array<conduit::buffer_handle, 16> ssbo{};
         conduit::buffer_handle dummySsbo, zeroBuffer;
         uint64_t zeroBytes = 0;
-        bool storageFresh = true;
+        bool storageFresh = true, storageInitialized = false;
         conduit::bind_group_handle bufferGroup;
         std::unordered_map<uint32_t, conduit::bind_group_handle> imageGroups;
         bool setupDone = false;
@@ -644,6 +647,7 @@ namespace perlin::gpu {
         std::vector<conduit::texture_handle> owned;
         uint32_t width = 0, height = 0;
         int frameStamp = 0;
+        uint32_t completedFrames = 0;
 
         conduit::texture_handle atlas;
         int atlasTilePx = 16, atlasTiles = 0, gridCols = 1, gridRows = 1, atlasWidth = 0, atlasLevels = 1;

@@ -439,12 +439,15 @@ namespace perlin {
         plan.packUpscale = plan.packSharpen = false;
         static const bool noUpscale = PERLIN_ENV("PERLIN_NO_UPSCALE") != nullptr;
         const float scale = noUpscale ? 1.0f : std::clamp(jpackScale, 0.25f, 1.0f);
-        const bool temporal = !noUpscale && jpackUpscaler == 3 && ProgramIndex(Program::Temporal) >= 0;
+        // Runtime packs control their own jitter, motion vectors and temporal history.
+        // Use a spatial upscale rather than injecting a second incompatible temporal sequence.
         const bool spatial = !noUpscale && jpackUpscaler != 0 && scale < 0.999f;
         const bool aa = params.antiAliasing > 0;
-        const bool want = PackRunning() && (spatial || (!noUpscale && temporal) || aa) &&
+        // Keep a completed image even at native resolution, with AA disabled.
+        const bool want = PackRunning() &&
                           ProgramIndex(Program::Upscale) >= 0 && width > 0 && height > 0;
         if (!want) {
+            post.packLowValid = post.packWaiting = false;
             ReleasePostTexture(post.packDepth);
             post.upHistoryValid = false;
             if (post.packLow) {
@@ -461,6 +464,7 @@ namespace perlin {
         const uint32_t iw = std::max(1u, static_cast<uint32_t>(static_cast<float>(width) * scale));
         const uint32_t ih = std::max(1u, static_cast<uint32_t>(static_cast<float>(height) * scale));
         if (!post.packLow || post.packLowW != iw || post.packLowH != ih) {
+            post.packLowValid = post.packWaiting = false;
             ReleasePostTexture(post.packDepth);
             post.upHistoryValid = false;
             if (post.packLow) {
@@ -471,38 +475,14 @@ namespace perlin {
                 gpu.DestroyTexture(post.packLow);
             }
             post.packLow =
-                MakeTarget(gpu, iw, ih, conduit::format::rgba8_unorm, kColorRt, "pack low resolution");
+                MakeTarget(gpu, iw, ih, conduit::format::rgba8_unorm, kColorRt, "pack completed color");
             post.packLowW = post.packLow ? iw : 0;
             post.packLowH = post.packLow ? ih : 0;
             if (!post.packLow)
                 return false;
             postTextures.push_back(post.packLow);
         }
-        const bool sharpen = (spatial || temporal) && params.upscaleSharpness > 0.001f;
-        if (temporal) {
-            if (!post.packDepth) {
-                post.packDepth =
-                    MakeTarget(gpu, iw, ih, kPostDepth,
-                               conduit::texture_usage::depth_target | conduit::texture_usage::sampled,
-                               "pack temporal depth");
-                if (post.packDepth)
-                    postTextures.push_back(post.packDepth);
-                post.upHistoryValid = false;
-            }
-            if (post.packDepth && EnsureUpscaleTargets(sharpen ? 3 : 2)) {
-                plan.packUpscale = plan.temporal = true;
-                plan.w = static_cast<int>(iw);
-                plan.h = static_cast<int>(ih);
-                PlanUpscaleStages(params, noUpscale, conduit::format::rgba8_unorm);
-                const auto j = gpu::JitterFor(post.frameIndex++, plan.w, plan.h, kOrigin > 0.5f);
-                plan.jitter[0] = j.clip[0];
-                plan.jitter[1] = j.clip[1];
-                plan.jitterUv[0] = j.uv[0];
-                plan.jitterUv[1] = j.uv[1];
-                PlanOutputStage();
-                return true;
-            }
-        }
+        const bool sharpen = spatial && params.upscaleSharpness > 0.001f;
         ReleasePostTexture(post.packDepth);
         post.upHistoryValid = false;
         const bool filter = spatial && (jpackUpscaler != 4 || sharpen);

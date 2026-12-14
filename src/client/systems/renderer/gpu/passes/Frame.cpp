@@ -1,4 +1,5 @@
 #include "client/systems/renderer/gpu/DepthClearPolicy.hpp"
+#include "client/systems/renderer/gpu/PackPresentationPolicy.hpp"
 #include "client/systems/renderer/gpu/DynamicLightBound.hpp"
 #include "client/systems/renderer/gpu/UiTexturePolicy.hpp"
 #include "client/systems/renderer/gpu/DirectDrawOffsets.hpp"
@@ -129,7 +130,7 @@ namespace perlin {
         }
         if (jpackRetryFrames > 0) {
             --jpackRetryFrames;
-        } else if (jpack && !jpackReady && jpackError.empty()) {
+        } else if (jpack && !jpackReady && jpackError.empty() && !jpack->WaitingForPipelines()) {
             static uint32_t waitFrames = 0;
             const int left = jpack->WarmUp();
             if (left == 0 && !jpack->TerrainUsable()) {
@@ -415,6 +416,8 @@ namespace perlin {
     }
 
     void RenderContext_rhi::InvalidatePresentedHistory() {
+        post.packLowValid = post.packWaiting = false;
+        post.upHistoryValid = false;
         fgen.valid = fgen.historyValid = false;
         fgen.captureTime = 0.0;
         post.histValid = false;
@@ -650,53 +653,48 @@ namespace perlin {
                 po.scale = 1.0f;
             }
 
-            FrameParams packFrame = frame;
-            if (plan.temporal)
-                gpu::ApplyJitter(packFrame.projection, plan.jitter[0], plan.jitter[1]);
-            const bool recorded = jpack->Record(*list, packFrame, po);
-            if (!recorded && !jpack->Error().empty()) {
+            if (frame.teleported)
+                post.packLowValid = false;
+            const bool haveCompleteImage = plan.packUpscale && post.packLow && post.packLowValid;
+            const bool waiting = haveCompleteImage && post.packWaiting && jpack->WaitingForPipelines();
+            const bool recorded = !waiting && jpack->Record(*list, frame, po);
+            const bool failed = !recorded && !waiting && !jpack->Error().empty();
+            const auto presentation = gpu::ChoosePackPresentation(recorded, haveCompleteImage, failed);
+            const bool retained = presentation == gpu::PackPresentation::Retain;
+            post.packWaiting = retained && (waiting || jpack->PipelinePending());
+            bool depthReady = recorded && jpack->EngineDepthReady();
+            if (presentation == gpu::PackPresentation::Fatal) {
                 jpackError = jpack->Error();
                 jpackReady = false;
+                post.packLowValid = false;
                 Log("javapack", "shader pass aborted: {} (using normal renderer next frame)", jpackError);
-            } else if (!recorded && jpack->PipelinePending()) {
-                // Pipeline compilation is asynchronous. Keep the pack selected,
-                // render normally while it finishes, then try again.
+            } else if (presentation == gpu::PackPresentation::Fallback) {
+                // No completed image yet. Keep the normal renderer active until
+                // the outstanding pipeline work finishes; do not probe every other frame.
                 jpackReady = false;
                 jpackRetryFrames = 2;
             }
-            if (recorded && plan.packUpscale && post.packLow) {
-                if (plan.temporal) {
-                    if (jpack->EngineDepthReady())
-                        gpu.Transition(*list, post.packDepth, conduit::state::shader_read);
-                    else {
-                        views[static_cast<size_t>(View::Up0)].draws.clear();
-                        views[static_cast<size_t>(View::Up1)].draws.clear();
-                        views[static_cast<size_t>(View::BlurOut)].draws.clear();
-                        post.upHistoryValid = false;
-                        RecordTemporalOutput(post.packLow);
-                    }
-                }
-                const bool depthReady = jpack->WriteEngineDepth(*list, full);
-                generate = generate && depthReady;
+            if ((recorded || retained) && plan.packUpscale && post.packLow) {
+                post.packLowValid = true;
+                if (recorded)
+                    depthReady = jpack->WriteEngineDepth(*list, full);
                 gpu.Transition(*list, post.packLow, conduit::state::shader_read);
             } else if (plan.packUpscale) {
                 views[static_cast<size_t>(View::Up0)].draws.clear();
                 views[static_cast<size_t>(View::Up1)].draws.clear();
                 views[static_cast<size_t>(View::BlurOut)].draws.clear();
-                if (plan.temporal)
-                    post.upHistoryValid = false;
             }
-            if (!recorded || (!plan.packUpscale && !jpack->EngineDepthReady()))
-                generate = false;
+            generate = generate && recorded && depthReady;
             jpack->DropQueued();
             if (std::getenv("JSHADER_TRACE"))
                 std::fprintf(stderr, "[jshader] pack frame recorded: %d (stages %zu, first views %zu)\n",
                              recorded ? 1 : 0, stages.size(),
                              stages.empty() ? size_t{0} : stages[0].views.size());
-            if (recorded)
+            if (recorded || retained)
                 for (Stage& stage : stages)
                     if (stage.toScreen && !stage.views.empty() && stage.views[0] == View::World) {
-                        stage.clearColor = stage.clearDepth = false;
+                        stage.clearColor = false;
+                        stage.clearDepth = !depthReady;
                         break;
                     }
         }

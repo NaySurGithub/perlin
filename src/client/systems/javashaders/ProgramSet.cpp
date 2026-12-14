@@ -837,8 +837,38 @@ namespace perlin::jshader {
             if (ProgramExists(use))
                 break;
             const std::string fb = FallbackFor(use);
-            if (fb.empty())
+            if (fb.empty()) {
+                // A pack can define only selected g-buffer stages. Minecraft's
+                // default draw still takes place if its entire fallback chain is absent.
+                // Do not replace a present-but-invalid shader or invent post-process passes.
+                if (!name.starts_with("gbuffers_"))
+                    return program;
+                const bool untextured = name == "gbuffers_basic" || name == "gbuffers_line" ||
+                                        name == "gbuffers_skybasic";
+                program->sourceName = "builtin_fixed_function";
+                program->found = true;
+                program->vertex.text = R"(#version 330 compatibility
+varying vec4 perlinFallbackColor;
+varying vec2 perlinFallbackUv;
+void main() {
+    gl_Position = ftransform();
+    perlinFallbackColor = gl_Color;
+    perlinFallbackUv = gl_MultiTexCoord0.xy;
+}
+)";
+                program->fragment.text = untextured ? R"(#version 330 compatibility
+varying vec4 perlinFallbackColor;
+void main() { gl_FragData[0] = perlinFallbackColor; }
+)" : R"(#version 330 compatibility
+uniform sampler2D gtexture;
+varying vec4 perlinFallbackColor;
+varying vec2 perlinFallbackUv;
+void main() { gl_FragData[0] = texture2D(gtexture, perlinFallbackUv) * perlinFallbackColor; }
+)";
+                program->drawBuffers = {0};
+                program->hasDrawBuffersTag = true;
                 return program;
+            }
             use = fb;
         }
         if (!ProgramExists(use))

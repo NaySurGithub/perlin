@@ -293,3 +293,4 @@ add_test(NAME cloud_transport_selftest COMMAND "${Python3_EXECUTABLE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/cloud_transport_selftest.py")
 
 perlin_selftest(pack_hand_selftest tests/pack_hand_selftest.cpp)
+perlin_selftest(pack_shadow_policy_selftest tests/pack_shadow_policy_selftest.cpp)

@@ -4,6 +4,7 @@
 #include "client/systems/resources/AssetJobs.hpp"
 #include "util/ThreadPool.hpp"
 #include "util/Log.hpp"
+#include <algorithm>
 #include <atomic>
 #include <filesystem>
 #include <fstream>
@@ -17,7 +18,7 @@ namespace fs = std::filesystem;
 namespace perlin {
     namespace {
         constexpr const char* kMarker = ".ready4";
-        enum class RefreshState { Idle, Checking, Pending, Downloading, Staged, Done };
+        enum class RefreshState { Idle, Checking, Pending, Downloading, Staged, Done, CheckFailed, Failed };
         std::atomic<RefreshState> refreshState{RefreshState::Idle};
         // Published before the release-store of Pending and then immutable.
         std::string refreshRevision;
@@ -86,7 +87,10 @@ namespace perlin {
             const auto revision = samples::ReadRevision(staged);
             if (revision.empty() || (Cached(root) && revision == samples::ReadRevision(root / "repo")) || !Complete(staged))
                 return false;
-            if (!samples::Publish(root, staged)) return false;
+            if (!samples::Publish(root, staged)) {
+                Log("samples", "could not activate staged revision {}; retaining the existing cache", revision);
+                return false;
+            }
             std::ofstream(root / kMarker).close();
             Log("samples", "activated samples revision {}", revision);
             return true;
@@ -101,7 +105,8 @@ namespace perlin {
         const std::string cached = samples::ReadRevision(root / "repo");
         constexpr std::string_view buildRevision = PERLIN_SAMPLES_REVISION;
         if (samples::ValidRevision(buildRevision) && cached != buildRevision)
-            Log("samples", "cache differs from build snapshot {}; checking upstream asynchronously", buildRevision);
+            Log("samples", "cache revision {} differs from build snapshot {}; checking upstream asynchronously",
+                cached.empty() ? "untracked" : cached, buildRevision);
 #endif
     }
 
@@ -153,11 +158,18 @@ namespace perlin {
         const fs::path root(targetDir);
         const std::string cached = samples::ReadRevision(root / "repo");
         const std::string upstream = LatestSamplesRevision();
-        if (upstream.empty() || !samples::NeedsRefresh(true, cached, upstream)) {
+        if (upstream.empty()) {
+            Log("samples", "upstream revision check failed; keeping the existing cache");
+            refreshState = RefreshState::CheckFailed;
+            return;
+        }
+        if (!samples::NeedsRefresh(true, cached, upstream)) {
+            Log("samples", "cache revision {} is current", cached);
             refreshState = RefreshState::Done;
             return;
         }
         if (samples::ReadRevision(root / ".refresh" / "repo") == upstream && Complete(root / ".refresh" / "repo")) {
+            Log("samples", "samples {} already staged; restart to activate", upstream);
             refreshState = RefreshState::Staged;
             return;
         }
@@ -165,6 +177,43 @@ namespace perlin {
         Log("samples", "upstream revision {} available; will stage it at the main menu", upstream);
         refreshState = RefreshState::Pending;
 #endif
+    }
+
+    std::string BedrockSamples::RefreshStatus() {
+        const auto state = refreshState.load();
+        switch (state) {
+        case RefreshState::Checking:
+            return "Samples: checking...";
+        case RefreshState::Pending:
+            return "Samples: update queued";
+        case RefreshState::Downloading: {
+            const auto& job = assets::SamplesRefresh();
+            const auto stage = job.stage.load();
+            if (stage == assets::Stage::Checking || stage == assets::Stage::Idle)
+                return "Samples: preparing...";
+            const bool extracting = stage == assets::Stage::Extracting;
+            const auto byteTotal = job.bytes.total.load();
+            const bool countFiles = extracting || !byteTotal;
+            const auto total = countFiles ? job.filesTotal.load() : byteTotal;
+            const auto done = countFiles ? job.filesDone.load() : job.bytes.done.load();
+            const std::string label = extracting ? "Samples: unpacking" : "Samples: downloading";
+            if (!total)
+                return label + "...";
+            const int percent = static_cast<int>(100.0 * static_cast<double>(std::min(done, total)) /
+                                                 static_cast<double>(total));
+            return label + " " + std::to_string(percent) + "%";
+        }
+        case RefreshState::Staged:
+            return "Samples: restart to apply";
+        case RefreshState::CheckFailed:
+            return "Samples: check failed";
+        case RefreshState::Failed:
+            return "Samples: update failed";
+        case RefreshState::Idle:
+        case RefreshState::Done:
+            return {};
+        }
+        return {};
     }
 
     void BedrockSamples::CancelRefresh() {
@@ -182,11 +231,16 @@ namespace perlin {
         if (refreshState.load() != expected) return;
         auto& job = assets::SamplesRefresh();
         job.bytes.cancel = false;
+        job.bytes.done = 0;
+        job.bytes.total = 0;
+        job.filesDone = 0;
+        job.filesTotal = 0;
+        job.stage = assets::Stage::Checking;
         if (!refreshState.compare_exchange_strong(expected, RefreshState::Downloading)) return;
         if (!workers.TrySubmit([targetDir] {
             const fs::path root(targetDir);
             auto& job = assets::SamplesRefresh();
-            job.stage = assets::Stage::Checking;
+            Log("samples", "staging revision {} in the menu", refreshRevision);
             // Clean an old rollback tree only here, never on the render/startup thread.
             const bool staged = RemoveRefreshTree(root / ".previous-repo", job.bytes.cancel) &&
                                 StageSnapshot(root, refreshRevision, job, true);
@@ -198,9 +252,16 @@ namespace perlin {
             } else {
                 // Retry a cancelled update when the user returns to the menu. A network
                 // failure waits until the next launch instead of looping every frame.
-                refreshState = cancelled ? RefreshState::Pending : RefreshState::Done;
+                if (cancelled)
+                    Log("samples", "refresh interrupted; will retry in the menu");
+                else
+                    Log("samples", "refresh failed; keeping the existing cache and retrying next launch");
+                refreshState = cancelled ? RefreshState::Pending : RefreshState::Failed;
             }
-        })) refreshState = RefreshState::Pending;
+        })) {
+            job.stage = assets::Stage::Idle;
+            refreshState = RefreshState::Pending;
+        }
 #endif
     }
 }

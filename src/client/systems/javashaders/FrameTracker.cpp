@@ -1,6 +1,7 @@
 #include "client/systems/javashaders/FrameTracker.hpp"
 
 #include "client/systems/javashaders/Biomes.hpp"
+#include "client/systems/javashaders/ProjectionRange.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -74,7 +75,7 @@ namespace perlin::jshader {
             glm::dmat4(ToMat(params.view)) * glm::translate(glm::dmat4(1.0), glm::dvec3(CameraOf(params)));
         FromMat(glm::mat4(relative), s.modelView);
         ToGlDepth(params.projection, s.projection);
-        if (havePrev) {
+        if (havePrev && !params.teleported) {
             std::memcpy(s.prevModelView, prevModelView, sizeof(prevModelView));
             std::memcpy(s.prevProjection, prevProjection, sizeof(prevProjection));
             std::memcpy(s.previousCameraPosition, prevCamera, sizeof(prevCamera));
@@ -196,10 +197,9 @@ namespace perlin::jshader {
         s.frameTimeCounter = params.timeSeconds;
         s.frameTime = std::clamp(params.timeSeconds - lastTime, 0.0f, 0.25f);
         lastTime = params.timeSeconds;
-        const float c = s.projection[10], d = s.projection[14];
-        if (std::fabs(c - 1.0f) > 1e-6f && std::fabs(c + 1.0f) > 1e-6f)
-            s.nearPlane = d / (c - 1.0f);
-        s.farPlane = static_cast<float>(std::clamp(params.renderDistance, 2, 256) * 16);
+        const auto clip = PackProjectionRange(params.cameraNear, params.cameraFar, s.projection[10], s.projection[14]);
+        s.nearPlane = clip.nearPlane;
+        s.farPlane = clip.farPlane;
         s.isEyeInWater = params.cameraMedium == 1 ? 1 : (params.cameraMedium == 2 ? 2 : 0);
         s.eyeAltitude = params.cameraPosition[1];
         s.heldBlockLightValue = static_cast<int>(params.heldLight);

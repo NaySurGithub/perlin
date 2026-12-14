@@ -517,7 +517,7 @@ namespace perlin {
         if (layer == UiLayer::Hand && !glint && translucent) {
             const TexRec* rec = LookupUiTexture(draw.texture);
             if (gpu::PackOpaqueHand(rec && rec->binaryAlpha, draw.blend, draw.premultiplied,
-                                    draw.customBlend, draw.depthWrite))
+                                    draw.customBlend, draw.depthWrite, draw.packOpaqueHand))
                 translucent = false;
         }
         const bool lightning =
@@ -528,7 +528,7 @@ namespace perlin {
             d.alphaRef = kNonZero;
         } else if (layer == UiLayer::Hand) {
             d.kind = translucent ? K::HandTranslucent : K::Hand;
-            d.alphaRef = kTenth;
+            d.alphaRef = std::max(kTenth, draw.alphaCutoff);
         } else if (draw.packKind == UiDraw::PackKind::Line) {
             d.kind = K::Line;
         } else if (draw.packKind == UiDraw::PackKind::Clouds) {

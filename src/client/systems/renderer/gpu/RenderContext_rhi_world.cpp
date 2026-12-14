@@ -123,6 +123,7 @@ namespace perlin {
     }
 
     void RenderContext_rhi::UnloadLevelResources() {
+        post.packLowValid = post.packWaiting = false;
         FreeTexture(rayVolumeTex);
         rayVolumeRevision = 0;
         rayQuality.Reset();

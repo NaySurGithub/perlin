@@ -13,5 +13,7 @@ namespace perlin {
         static void CheckForRefresh(const std::string& targetDir);
         static void TickRefresh(const std::string& targetDir, bool menu, ThreadPool& workers);
         static void CancelRefresh();
+        // Non-blocking snapshot for menu UI; does not access disk or the network.
+        static std::string RefreshStatus();
     };
 }

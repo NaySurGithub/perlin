@@ -306,13 +306,14 @@ namespace perlin::gpu {
             return nullptr;
         }
         const bool tessellated = source && source->HasTessellation();
-        if (tessellated && ((gpu.Api() != conduit::api::vulkan && gpu.Api() != conduit::api::gles) ||
+        if (tessellated && ((gpu.Api() != conduit::api::vulkan && gpu.Api() != conduit::api::gles &&
+                             gpu.Api() != conduit::api::d3d12) ||
                             !gpu.Caps().features.tessellation_shaders ||
                             gpu.Caps().limits.max_patch_control_points < 3 || std::getenv("JSHADER_FORCE_HLSL") ||
                             std::getenv("JSHADER_VIA_HLSL") ||
                             IsFullscreenPass(progName) || !source->geometry.text.empty() || !source->geometry.ok)) {
             tessellationFailed = true;
-            lastError = progName + ": requires native triangle tessellation (Vulkan or OpenGL ES 3.2, no geometry stage)";
+            lastError = progName + ": requires native triangle tessellation (Vulkan, Direct3D 12 or OpenGL ES 3.2, no geometry stage)";
             Log("jshader", "{}", lastError);
             programs[key] = std::make_unique<Program>();
             return nullptr;
@@ -566,6 +567,20 @@ namespace perlin::gpu {
             return nullptr;
         }
         return p;
+    }
+
+    bool JavaPack::WaitingForPipelines() const {
+        for (const auto& [key, work] : pending)
+            if (work.valid() && work.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+                return true;
+        for (const auto& [key, pipe] : pipelines)
+            if (pipe && gpu.Dev().get_pipeline_status(pipe) == conduit::pipeline_status::pending)
+                return true;
+        for (const auto& [key, program] : programs)
+            if (program && program->computePipeline &&
+                gpu.Dev().get_pipeline_status(program->computePipeline) == conduit::pipeline_status::pending)
+                return true;
+        return false;
     }
 
     int JavaPack::WarmUp() {

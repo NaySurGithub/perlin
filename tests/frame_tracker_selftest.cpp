@@ -59,6 +59,16 @@ namespace {
                "second frame prev matrix is last frame");
         Expect(Near(b.frameTime, 0.05f), "frame time is delta");
         Expect(b.cameraPosition[0] == 12, "camera position copied");
+        FrameParams jump = Params(1.1f, 1000, 64, 5);
+        jump.teleported = true;
+        jump.cameraNear = 0.075f;
+        jump.cameraFar = 1500.0f;
+        tracker.Update(jump, cfg, scene, b);
+        Expect(b.previousCameraPosition[0] == 1000, "teleport discards old camera history");
+        Expect(Near(b.nearPlane, jump.cameraNear) && Near(b.farPlane, jump.cameraFar), "clip range matches camera");
+        tracker.ForgetHistory();
+        tracker.Update(Params(1.2f, 1001, 64, 5), cfg, scene, b);
+        Expect(b.previousCameraPosition[0] == 1001, "aborted frame history is not reused");
     }
 
     void TestSmoothing() {

@@ -171,6 +171,7 @@ add_test(NAME framegen_reprojection_selftest COMMAND "${Python3_EXECUTABLE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/framegen_reprojection_selftest.py")
 
 perlin_selftest(pack_frame_work_selftest tests/pack_frame_work_selftest.cpp)
+perlin_selftest(pack_stability_selftest tests/pack_stability_selftest.cpp)
 perlin_selftest(pack_terrain_color_selftest tests/pack_terrain_color_selftest.cpp)
 
 perlin_selftest(legacy_world_selftest tests/legacy_world_selftest.cpp)

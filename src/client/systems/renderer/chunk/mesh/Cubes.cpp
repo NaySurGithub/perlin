@@ -1,4 +1,5 @@
 #include "client/systems/renderer/chunk/mesh/BlockMesher.hpp"
+#include "client/systems/renderer/chunk/mesh/OverlayFace.hpp"
 
 namespace perlin::mesh_detail {
     static uint16_t EffLiquid(const BlockCache& cache, BlockLibrary* library, int x, int y, int z) {
@@ -505,7 +506,10 @@ namespace perlin::mesh_detail {
                 col[i][2] = overlay.b * kv[i];
             }
             tess().SetLayer(RenderLayer::Cutout);
-            tess().AddQuad(f.verts, col, uv, flip, lt, ao, f.shade);
+            float overlayVerts[4][3];
+            const int normal[3] = {f.nx, f.ny, f.nz};
+            OffsetOverlayFace(f.verts, normal, overlayVerts);
+            tess().AddQuad(overlayVerts, col, uv, flip, lt, ao, f.shade);
             tess().SetLayer(restore);
         }
 

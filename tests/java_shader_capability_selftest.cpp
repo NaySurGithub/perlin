@@ -34,6 +34,7 @@ int main() {
     pack->files = {{"shaders.properties", "iris.features.required=COMPUTE_SHADERS\n"
         "iris.features.optional=CUSTOM_IMAGES\n"
         "RT_STEPS.values=8 16 32\ncolortex4Format=RGBA16F\nclear.colortex4=false\n"
+        "shadowDistance=128\nshadowHardwareFiltering=true\n"
         "sliders=RT_STEPS EXPOSURE\nEXPOSURE=1.0\nEXPOSURE.min=0.2\nEXPOSURE.max=3.0\n"},
         {"setup_b.csh", "#version 430\n#ifndef RT_STEPS\n#define RT_STEPS 16\n#endif\nvoid main() {}\n"},
         {"composite2_a.csh", "#version 430\nvoid main() {}\n"},
@@ -70,6 +71,16 @@ int main() {
     auto config = ParsePipelineConfig(instance);
     CHECK(config.color[4].format == BufferFormat::RGBA16F && !config.color[4].clear);
     CHECK(config.color[2].mipmap && config.color[4].mipmap);
+    CHECK(config.shadowDistance == 128 && config.shadowHardwareFiltering[0] && config.shadowHardwareFiltering[1]);
+    const auto sky = instance.Program("gbuffers_skybasic");
+    CHECK(sky->found && sky->sourceName == "builtin_fixed_function");
+    CHECK(sky->fragment.text.contains("gl_FragData[0]") && !sky->fragment.text.contains("sampler2D"));
+    const auto hand = instance.Program("gbuffers_hand");
+    CHECK(hand->found && hand->fragment.text.contains("texture2D(gtexture"));
+    CHECK(hand->drawBuffers == std::vector<int>{0});
+    CHECK(!instance.Program("composite99")->found);
+    CHECK(!instance.Program("shadow")->found);
+    CHECK(instance.Program("gbuffers_terrain")->sourceName == "gbuffers_terrain");
     CHECK(instance.Program("deferred")->colorMips[2] && instance.Program("deferred")->colorMips[4]);
     CHECK(!instance.Program("final")->colorMips[2]);
     pack->files["world1/composite.fsh"] = "#incude \"/settings.glsl\"\nvoid main() {}\n";

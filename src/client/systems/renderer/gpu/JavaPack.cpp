@@ -1,6 +1,7 @@
 #include "client/systems/renderer/gpu/pack/ProgramResources.hpp"
 #include "client/systems/renderer/gpu/FeedbackPoolPlan.hpp"
 #include "client/systems/renderer/gpu/PackTargetPolicy.hpp"
+#include "client/systems/renderer/gpu/PackShadowPolicy.hpp"
 #include "client/systems/renderer/gpu/PackFrameWork.hpp"
 #include "client/systems/renderer/gpu/PackEntityPolicy.hpp"
 #include "client/systems/renderer/gpu/JavaPack.hpp"
@@ -378,7 +379,8 @@ namespace perlin::gpu {
         std::vector<std::string> features;
         if (api == conduit::api::vulkan || api == conduit::api::d3d12 || api == conduit::api::metal)
             features = {"CUSTOM_IMAGES", "COMPUTE_SHADERS", "SSBO"};
-        if ((api == conduit::api::vulkan || api == conduit::api::gles) && gpu.Caps().features.tessellation_shaders &&
+        if ((api == conduit::api::vulkan || api == conduit::api::gles || api == conduit::api::d3d12) &&
+            gpu.Caps().features.tessellation_shaders &&
             gpu.Caps().limits.max_patch_control_points >= 3 &&
             !std::getenv("JSHADER_FORCE_HLSL") && !std::getenv("JSHADER_VIA_HLSL"))
             features.emplace_back("TESSELLATION_SHADERS");
@@ -458,19 +460,39 @@ namespace perlin::gpu {
     }
 
     void JavaPack::ResetShadowState(const Config& cfg) {
+        bool programmable = false;
+        for (const auto& info : jshader::StandardPrograms()) {
+            if (!std::string_view(info.name).starts_with("shadow") ||
+                !instance->ProgramEnabled(info.name))
+                continue;
+            const auto program = instance->Program(info.name);
+            if (program && (!program->geometry.text.empty() || !program->geometry.ok ||
+                            program->HasTessellation() || !program->compute.empty())) {
+                programmable = true;
+                break;
+            }
+        }
+        for (const auto& pass : instance->PassChain("shadowcomp"))
+            programmable = programmable || instance->ProgramEnabled(pass);
+        const auto policy = ChoosePackShadowPolicy(config.shadowMapResolution, cfg.shadowResolutionLimit,
+                                                   cfg.shadowInterval, cfg.shadowCache, programmable);
+        shadowProgrammable = policy.programmable;
         shadowResPatch = 0;
-        shadowInterval = std::clamp(cfg.shadowInterval, 1, 4);
-        shadowSkipState = -1;
+        shadowInterval = policy.interval;
+        shadowSkipState = programmable ? 0 : -1;
         prepassState = -1;
         tracker.ForgetShadow();
         shadowReuse = false;
-        shadowCacheOn = cfg.shadowCache;
+        shadowCacheOn = policy.cache;
         shadowPartial = shadowCacheValid = false;
-        if (cfg.shadowResolutionLimit >= 128 && config.shadowMapResolution > cfg.shadowResolutionLimit) {
+        if (programmable) {
+            Log("jshader", "programmable shadow map: preserving {}x{}, rebuilding every frame",
+                policy.resolution, policy.resolution);
+        } else if (policy.resolution != config.shadowMapResolution) {
             Log("jshader", "shadow map {} capped to {} for this gpu and shadow quality",
-                config.shadowMapResolution, cfg.shadowResolutionLimit);
-            config.shadowMapResolution = cfg.shadowResolutionLimit;
-            shadowResPatch = cfg.shadowResolutionLimit;
+                config.shadowMapResolution, policy.resolution);
+            config.shadowMapResolution = policy.resolution;
+            shadowResPatch = policy.resolution;
         }
     }
 

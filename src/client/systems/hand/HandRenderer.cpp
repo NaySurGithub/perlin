@@ -136,7 +136,7 @@ namespace perlin {
 
     void HandRenderer::DrawModel(const std::vector<Quad>& quads, uint32_t texture, const glm::mat4& model,
                                  const glm::vec3& light, float alphaCutoff, bool glint, float redTint,
-                                 const Model* cacheable, float whiteFlash) {
+                                 const Model* cacheable, float whiteFlash, bool opaqueHand) {
         if (!renderer || !texture || quads.empty())
             return;
         static const glm::vec3 l0 = glm::normalize(glm::vec3(0.2f, 1.0f, -0.7f));
@@ -249,6 +249,7 @@ namespace perlin {
         std::copy_n(&model[0][0], 16, draw.model);
         draw.premultiplied = false;
         draw.alphaCutoff = alphaCutoff;
+        draw.packOpaqueHand = opaqueHand && !worldPass;
         draw.blend = 1;
         draw.depth = true;
         if (whiteFlash > 0.0f) {
@@ -508,7 +509,7 @@ namespace perlin {
             m = m * part;
         }
         const ArmModel& arm = (in.slimArm ? armSlim : armClassic)[rightArm ? 0 : 1];
-        DrawModel(arm.base, skinTexture, m, in.light, 0.1f, false, in.hurt);
+        DrawModel(arm.base, skinTexture, m, in.light, 0.1f, false, in.hurt, nullptr, 0.0f, true);
         if (rightArm ? in.rightSleeve : in.leftSleeve) {
             EnsureSleeves3d(in);
             const std::vector<Quad>& voxels = sleeve3d[rightArm ? 0 : 1];

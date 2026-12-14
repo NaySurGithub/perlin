@@ -34,7 +34,8 @@ namespace perlin::jshader {
         constexpr uint32_t kMslImageBase = 96, kMslStorageBufferBase = 10;
 
         bool CrossHlsl(const std::vector<uint32_t>& spirv, Stage stage, std::string& out,
-                       std::string& error) {
+                       std::string& error, const std::vector<uint32_t>* tessOther = nullptr,
+                       uint32_t patchControlPoints = 0) {
             try {
                 spirv_cross::CompilerHLSL c(spirv);
                 const spirv_cross::ShaderResources res = c.get_shader_resources();
@@ -53,6 +54,25 @@ namespace perlin::jshader {
                 h.point_size_compat = true;
                 h.point_coord_compat = true;
                 h.flatten_matrix_vertex_input_semantics = false;
+                if (stage == Stage::TessControl && tessOther) {
+                    // GLSL stores domain, spacing and winding on the evaluation module;
+                    // HLSL needs them on the hull entry point instead.
+                    spirv_cross::Compiler evaluation(*tessOther);
+                    const auto& modes = evaluation.get_execution_mode_bitset();
+                    for (const auto mode : {spv::ExecutionModeTriangles, spv::ExecutionModeQuads,
+                                            spv::ExecutionModeIsolines, spv::ExecutionModeSpacingEqual,
+                                            spv::ExecutionModeSpacingFractionalEven,
+                                            spv::ExecutionModeSpacingFractionalOdd,
+                                            spv::ExecutionModeVertexOrderCw, spv::ExecutionModeVertexOrderCcw,
+                                            spv::ExecutionModePointMode}) {
+                        if (modes.get(mode))
+                            c.set_execution_mode(mode);
+                    }
+                    h.tess_input_control_points = patchControlPoints;
+                    h.tess_domain_origin_lower_left = true;
+                } else if (stage == Stage::TessEvaluation) {
+                    c.set_execution_mode(spv::ExecutionModeOutputVertices, patchControlPoints);
+                }
                 c.set_hlsl_options(h);
                 out = c.compile();
                 for (size_t at = out.find("IsHelperLane()"); at != std::string::npos;
@@ -173,8 +193,9 @@ namespace perlin::jshader {
             result.error = "Java geometry requires native SPIR-V or HLSL geometry support";
             return result;
         }
-        if (program.tessellated && kind != RhiShaderKind::SpirV) {
-            result.error = "Java tessellation currently requires a native SPIR-V graphics pipeline (Vulkan or OpenGL ES 3.2)";
+        if (program.tessellated && kind != RhiShaderKind::SpirV && kind != RhiShaderKind::Dxbc &&
+            kind != RhiShaderKind::Hlsl) {
+            result.error = "Java tessellation requires native SPIR-V or HLSL tessellation support";
             return result;
         }
         if (kind == RhiShaderKind::Dxbc && !dxbc) {
@@ -214,10 +235,47 @@ namespace perlin::jshader {
             }
             std::vector<uint8_t>* tessOutputs[] = {
                 &result.vertex, &result.tessControl, &result.tessEvaluation, &result.fragment};
+            const Stage types[] = {Stage::Vertex, Stage::TessControl, Stage::TessEvaluation, Stage::Fragment};
+            std::array<std::string, 4> hlsl;
             for (size_t i = 0; i < spirv.size(); ++i) {
                 if (!SamplerNames(spirv[i], declaredNames, usedNames))
                     namesKnown = false;
-                *tessOutputs[i] = Bytes(spirv[i]);
+                if (kind == RhiShaderKind::SpirV) {
+                    *tessOutputs[i] = Bytes(spirv[i]);
+                    continue;
+                }
+                if (!CrossHlsl(spirv[i], types[i], hlsl[i], log, i == 1 ? &spirv[2] : nullptr,
+                               program.patchControlPoints)) {
+                    result.error = "tessellation pipeline stage " + std::to_string(i) + " HLSL conversion: " + log;
+                    return result;
+                }
+                // Keep the hull shader's explicit unroll: its generated patch-constant
+                // function replays the control-point invocations with constant indices.
+                if (i != 1)
+                    for (size_t at = hlsl[i].find("[unroll]"); at != std::string::npos;
+                         at = hlsl[i].find("[unroll]", at))
+                        hlsl[i].erase(at, 8);
+                for (size_t at = hlsl[i].find(".SampleCmp("); at != std::string::npos;
+                     at = hlsl[i].find(".SampleCmp(", at))
+                    hlsl[i].replace(at, 11, ".SampleCmpLevelZero(");
+            }
+            if (kind != RhiShaderKind::SpirV) {
+                // Patch constants are separate from the control-point interface.
+                // Do not synthesize output assignments inside the hull/domain entry points.
+                for (size_t i = 0; i + 1 < hlsl.size(); ++i)
+                    MatchStageInterface(hlsl[i], hlsl[i + 1], false);
+                for (size_t i = 0; i < hlsl.size(); ++i) {
+                    if (kind == RhiShaderKind::Hlsl) {
+                        tessOutputs[i]->assign(hlsl[i].begin(), hlsl[i].end());
+                        continue;
+                    }
+                    if (!dxbc(hlsl[i], types[i], *tessOutputs[i], log)) {
+                        result.error = "tessellation pipeline stage " + std::to_string(i) + " DXBC compilation: " + log;
+                        return result;
+                    }
+                }
+                result.vertexSource = std::move(hlsl.front());
+                result.fragmentSource = std::move(hlsl.back());
             }
         } else if (program.geometryEnabled) {
             std::array<std::vector<uint32_t>, 3> spirv;
@@ -337,7 +395,8 @@ namespace perlin::jshader {
                                                      return !NamedIn(usedNames, r.name);
                                                  }),
                                   result.samplers.end());
-        if (!program.geometryEnabled && (kind == RhiShaderKind::Hlsl || kind == RhiShaderKind::Dxbc)) {
+        if (!program.geometryEnabled && !program.tessellated &&
+            (kind == RhiShaderKind::Hlsl || kind == RhiShaderKind::Dxbc)) {
             MatchStageInterface(result.vertexSource, result.fragmentSource);
             for (int i = 0; i < 2; i++) {
                 const bool fragment = i == 1;
@@ -538,6 +597,11 @@ namespace perlin::jshader {
         return
             [](const std::string& hlsl, Stage stage, std::vector<uint8_t>& dxbc, std::string& error) -> bool {
                 const bool fragment = stage == Stage::Fragment;
+                const char* profile = stage == Stage::TessControl ? "hs_5_1"
+                                    : stage == Stage::TessEvaluation ? "ds_5_1"
+                                    : stage == Stage::Geometry ? "gs_5_1"
+                                    : stage == Stage::Compute ? "cs_5_1"
+                                    : fragment ? "ps_5_1" : "vs_5_1";
 #ifdef PERLIN_UWP
                 static pD3DCompile compile = &D3DCompile;
 #else
@@ -557,10 +621,10 @@ namespace perlin::jshader {
                         h ^= c;
                         h *= 1099511628211ull;
                     }
-                    h ^= stage == Stage::Geometry ? 0x728a15d47c9d08e3ull
-                         : stage == Stage::Compute ? 0x2545f4914f6cdd1dull
-                         : fragment              ? 0x9e3779b97f4a7c15ull
-                                                 : 0x517cc1b727220a95ull;
+                    for (const char* c = profile; *c; ++c) {
+                        h ^= static_cast<unsigned char>(*c);
+                        h *= 1099511628211ull;
+                    }
                     char name[48];
                     std::snprintf(name, sizeof(name), "%016llx_%zx.dxbc", static_cast<unsigned long long>(h),
                                   hlsl.size());
@@ -593,10 +657,7 @@ namespace perlin::jshader {
                     ID3DBlob* code = nullptr;
                     ID3DBlob* messages = nullptr;
                     const HRESULT hr = compile(text.data(), text.size(), "javapack", nullptr, nullptr, "main",
-                                               stage == Stage::Geometry ? "gs_5_1"
-                                               : stage == Stage::Compute ? "cs_5_1"
-                                               : fragment              ? "ps_5_1"
-                                                                       : "vs_5_1",
+                                               profile,
                                                flags, 0, &code, &messages);
                     if (FAILED(hr) || !code) {
                         err = messages ? std::string(static_cast<const char*>(messages->GetBufferPointer()),
@@ -638,7 +699,7 @@ namespace perlin::jshader {
                     const size_t nl = hlsl.find('\n', at);
                     const size_t end = nl == std::string::npos ? hlsl.size() : nl + 1;
                     const size_t first = hlsl.find_first_not_of(" \t", at);
-                    if (first != std::string::npos && first < end &&
+                    if (stage != Stage::TessControl && first != std::string::npos && first < end &&
                         (hlsl.compare(first, 5, "for (") == 0 || hlsl.compare(first, 7, "while (") == 0))
                         looped.append(hlsl, at, first - at).append("[loop] ");
                     else

@@ -155,14 +155,15 @@ namespace perlin::gpu {
         // Alternate targets may intentionally retain old contents (partial
         // writes, discard, blend or explicit no-flip passes). Do not invalidate
         // them just because a program happens to cover the full viewport.
-        BeginPass(list, targets, {}, rw, rh, false, toBackbuffer ? &clears : nullptr, "pack pass");
-        list.set_viewport({static_cast<float>(vx), static_cast<float>(vy), static_cast<float>(vw),
-                           static_cast<float>(vh), 0.0f, 1.0f});
-        list.set_scissor({static_cast<int32_t>(vx), static_cast<int32_t>(vy), vw, vh});
         jshader::PackDrawState d;
         const float mv[16] = {2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 1, 0, -1, -1, 0, 1};
         std::memcpy(d.modelView, mv, sizeof(mv));
         d.viewHeight = static_cast<int>(rh);
+        if (!BindUniforms(list, *p, d, false)) return false;
+        BeginPass(list, targets, {}, rw, rh, false, toBackbuffer ? &clears : nullptr, "pack pass");
+        list.set_viewport({static_cast<float>(vx), static_cast<float>(vy), static_cast<float>(vw),
+                           static_cast<float>(vh), 0.0f, 1.0f});
+        list.set_scissor({static_cast<int32_t>(vx), static_cast<int32_t>(vy), vw, vh});
         if (!BindUniforms(list, *p, d)) {
             list.end_rendering();
             return false;
@@ -427,11 +428,12 @@ namespace perlin::gpu {
         if (!textures || !pipe)
             return false;
         const std::vector<std::array<float, 4>> clears = {{0, 0, 0, 1}};
-        BeginPass(list, {out.color}, {}, out.width, out.height, false, &clears, "pack copy");
         jshader::PackDrawState d;
         const float mv[16] = {2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 1, 0, -1, -1, 0, 1};
         std::memcpy(d.modelView, mv, sizeof(mv));
         d.viewHeight = static_cast<int>(out.height);
+        if (!BindUniforms(list, *p, d, false)) return false;
+        BeginPass(list, {out.color}, {}, out.width, out.height, false, &clears, "pack copy");
         const bool bound = BindUniforms(list, *p, d);
         if (bound) {
             list.set_bind_group(1, textures);
@@ -457,19 +459,30 @@ namespace perlin::gpu {
             return false;
         GpuTimesBegin(list);
         GpuMark(list, "uniforms");
+        resetPackHistory = resetPackHistory || params.teleported;
+        if (resetPackHistory) {
+            tracker.ForgetHistory();
+            tracker.ForgetShadow();
+            shadowReuse = shadowCacheValid = false;
+        }
         BuildFrame(params, out);
         // Use the current shadow matrices and skip traversal for cached frames.
         GatherShadowGeometry(params.cameraPosition[0], params.cameraPosition[2]);
         BucketPackDraws(queued, externalByKind);
         GpuMark(list, "clears");
         ClearImages(list, false);
-        resetPackHistory = resetPackHistory || params.teleported;
         for (Buffer& buffer : bufs)
             buffer.cur = 0;
         ClearBuffers(list, params);
         resetPackHistory = false;
         if (!RunSetupOnce(list) || !RecordScene(list, out) || frameIncomplete) {
             resetPackHistory = true;
+            // An aborted compute/scene chain may have partially written persistent images.
+            // Re-run setup from clean storage rather than reusing the partial frame.
+            storageFresh = true;
+            setupDone = false;
+            shadowReuse = shadowCacheValid = false;
+            tracker.ForgetShadow();
             GpuTimesEnd(list);
             return false;
         }
@@ -482,6 +495,12 @@ namespace perlin::gpu {
                                   : CopyColorToOutput(list, out, debugTex);
         if (!finished || frameIncomplete) {
             resetPackHistory = true;
+            // An aborted compute/scene chain may have partially written persistent images.
+            // Re-run setup from clean storage rather than reusing the partial frame.
+            storageFresh = true;
+            setupDone = false;
+            shadowReuse = shadowCacheValid = false;
+            tracker.ForgetShadow();
             GpuTimesEnd(list);
             return false;
         }
@@ -500,6 +519,7 @@ namespace perlin::gpu {
         }
         GpuMark(list, "depth to engine");
         engineDepthReady = DepthToEngine(list, out);
+        ++completedFrames;
         GpuTimesEnd(list);
         return true;
     }

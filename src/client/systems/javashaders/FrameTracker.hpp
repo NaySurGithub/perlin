@@ -41,6 +41,9 @@ namespace perlin::jshader {
                     FrameState& state);
         ShadowFrame UpdateShadows(const FrameParams& params, const PipelineConfig& config,
                                   const FrameState& state, const ShadowInputs& inputs);
+        void ForgetHistory() {
+            havePrev = false;
+        }
         void ForgetShadow() {
             shadowKept = false;
         }

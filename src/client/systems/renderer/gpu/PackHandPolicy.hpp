@@ -18,7 +18,7 @@ namespace perlin::gpu {
     // Vanilla blends hand meshes even for cutout skins. Iris requires these to
     // write G-buffers before deferred lighting, without alpha blending.
     inline bool PackOpaqueHand(bool binaryAlpha, uint8_t blend, bool premultiplied,
-                               bool customBlend, bool depthWrite) {
-        return binaryAlpha && blend == 1 && !premultiplied && !customBlend && depthWrite;
+                               bool customBlend, bool depthWrite, bool solidSurface = false) {
+        return (binaryAlpha || solidSurface) && blend == 1 && !premultiplied && !customBlend && depthWrite;
     }
 }

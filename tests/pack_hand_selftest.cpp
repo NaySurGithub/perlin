@@ -14,5 +14,11 @@ int main() {
         for (int blend = 0; blend < 3; ++blend)
             if (PackOpaqueHand(mask & 1, blend, mask & 2, mask & 4, mask & 8) !=
                 (mask == 9 && blend == 1)) return 1;
+    // A solid arm may share a texture with a translucent sleeve, while an
+    // actual translucent held item must stay in the late pass.
+    for (int mask = 0; mask < 16; ++mask)
+        for (int blend = 0; blend < 3; ++blend)
+            if (PackOpaqueHand(mask & 1, blend, mask & 2, mask & 4, mask & 8, true) !=
+                ((mask & 14) == 8 && blend == 1)) return 1;
     std::puts("hand alpha and blend policy passed");
 }

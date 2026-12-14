@@ -239,9 +239,12 @@ namespace perlin::jshader {
             cfg.shadowColorLinear[i] = !(d.Bool(n + "Nearest", false) || d.Bool(cap + "Nearest", false) ||
                                          d.Bool(cap + "MinMagNearest", false));
             const std::string t = "shadowtex" + std::to_string(i);
-            cfg.shadowHardwareFiltering[i] = d.Bool(t + "HardwareFiltering", false) ||
-                                             d.Bool("shadowHardwareFiltering", false) ||
-                                             d.Bool("shadowHardwareFiltering" + std::to_string(i), false);
+            const auto shadowFlag = [&](const std::string& name) {
+                return d.Bool(name, p.Bool(name, false));
+            };
+            cfg.shadowHardwareFiltering[i] = shadowFlag(t + "HardwareFiltering") ||
+                                             shadowFlag("shadowHardwareFiltering") ||
+                                             shadowFlag("shadowHardwareFiltering" + std::to_string(i));
             cfg.shadowFilterLinear[i] = !(d.Bool(t + "Nearest", false) ||
                                           d.Bool("shadow" + std::to_string(i) + "MinMagNearest", false) ||
                                           (i == 0 && d.Bool("shadowtexNearest", false)));
@@ -252,7 +255,7 @@ namespace perlin::jshader {
         cfg.shadowMapResolution = static_cast<int>(d.Number("shadowMapResolution", 1024));
         cfg.noiseTextureResolution =
             std::clamp(static_cast<int>(d.Number("noiseTextureResolution", 256)), 1, 4096);
-        cfg.shadowDistance = static_cast<float>(d.Number("shadowDistance", 160));
+        cfg.shadowDistance = static_cast<float>(d.Number("shadowDistance", p.Number("shadowDistance", 160)));
         cfg.shadowNearPlane = static_cast<float>(d.Number("shadowNearPlane", -100.05));
         cfg.shadowFarPlane = static_cast<float>(d.Number("shadowFarPlane", 156.0));
         cfg.shadowIntervalSize = static_cast<float>(d.Number("shadowIntervalSize", 2));

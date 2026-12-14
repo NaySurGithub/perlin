@@ -77,6 +77,11 @@ void main(){ for(int j=0;j<2;j++){for(int i=0;i<3;i++){
         std::fprintf(stderr, "HLSL geometry: %s\n", hlsl.error.c_str());
         return 1;
     }
+    const std::string geometryHlsl(hlsl.geometry.begin(), hlsl.geometry.end());
+    if (geometryHlsl.contains("gl_in[")) {
+        std::fprintf(stderr, "GLSL geometry built-in escaped HLSL conversion\n");
+        return 1;
+    }
 #ifdef _WIN32
     const auto dxbc = BuildRhiProgram(p, RhiShaderKind::Dxbc, SystemDxbcCompiler());
     if (!dxbc.ok || dxbc.geometry.empty()) {

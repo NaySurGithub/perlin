@@ -280,6 +280,7 @@ namespace perlin {
                 *t = {};
             }
         post.packLowW = post.packLowH = post.javaFinalW = post.javaFinalH = 0;
+        post.packLowValid = post.packWaiting = false;
         post.worldW = post.worldH = post.upW = post.upH = 0;
         post.worldFormat = conduit::format::unknown;
         post.histIdle = post.bloomIdle = post.sceneIdle = post.inactiveFrames = 0;

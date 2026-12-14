@@ -63,6 +63,7 @@ namespace perlin::gpu {
         scene.viewWidth = static_cast<int>(width);
         scene.viewHeight = static_cast<int>(height);
         tracker.Update(params, config, scene, frameState);
+        frameState.frameCounter = static_cast<int>(completedFrames & 0x7fffffffu);
         frameState.dynamicCount = params.dynMode ? std::clamp(params.dynCount, 0, 8) : 0;
         std::memcpy(frameState.dynamicLights, params.dynLights, sizeof(frameState.dynamicLights));
 
@@ -140,7 +141,9 @@ namespace perlin::gpu {
 
         bool haveShadowCull = false;
         std::array<std::array<double, 4>, 4> shadowPlanes{};
-        if (config.shadowCulling != "false" && config.shadowCulling != "reversed" &&
+        // Programmable stages can emit geometry outside the light projection,
+        // including into voxel storage quadrants of the shadow framebuffer.
+        if (!shadowProgrammable && config.shadowCulling != "false" && config.shadowCulling != "reversed" &&
             shadowDrawView[15] != 0.0f && shadowProjection[15] != 0.0f) {
             glm::mat4 proj = ToMat(shadowProjection);
             proj[0] *= 0.9f;
@@ -188,7 +191,7 @@ namespace perlin::gpu {
                              static_cast<float>(g.size) * 0.5f - camX;
             const float dz = static_cast<float>(g.cz) * static_cast<float>(g.size) +
                              static_cast<float>(g.size) * 0.5f - camZ;
-            if (dx * dx + dz * dz > reach * reach)
+            if (!shadowProgrammable && dx * dx + dz * dz > reach * reach)
                 continue;
 
             if (haveShadowCull) {
@@ -486,7 +489,6 @@ namespace perlin::gpu {
         BeginPass(list, colors, depthTarget, w, h, false, nullptr, shadow ? "pack shadow" : "pack scene");
         if (!BindUniforms(list, *p, draw)) {
             frameIncomplete = true;
-            if (lastError.empty()) lastError = std::string(programName) + ": terrain uniforms unavailable";
             list.end_rendering();
             return false;
         }
@@ -643,7 +645,7 @@ namespace perlin::gpu {
                                 conduit::bind_group_handle textures, conduit::texture_handle depthTarget,
                                 uint32_t w, uint32_t h) {
         // The legacy depth-only fragment override is not linked to the evaluation stage.
-        if (p.patchControlPoints)
+        if (p.patchControlPoints || p.gs)
             return false;
         if (prepassState < 0) {
             prepassState = 0;
@@ -835,8 +837,10 @@ namespace perlin::gpu {
         if (mesh.Empty())
             return;
         const gpu::RingSlice slice = gpu.Ring(mesh.SizeBytes(), 16);
-        if (!slice.data)
+        if (!slice.data) {
+            frameIncomplete = true;
             return;
+        }
         std::memcpy(slice.data, mesh.bytes.data(), mesh.SizeBytes());
         DrawSkyObjects(list, layer.program, layer.stage, {}, 0, mesh.count, slice.buffer, slice.offset,
                        layer.modelView, layer.texture, layer.additive, layer.colorModulator);

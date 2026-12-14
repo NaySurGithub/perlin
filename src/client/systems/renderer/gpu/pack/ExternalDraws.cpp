@@ -445,8 +445,10 @@ namespace perlin::gpu {
                         }
                     }
                     r.slice = geometry.ring;
-                    if (!r.slice.data)
+                    if (!r.slice.data) {
+                        frameIncomplete = true;
                         continue;
+                    }
                 }
                 r.count = d->count;
                 r.ranges = d->buffer && !d->ranges.empty() ? &d->ranges : nullptr;
