@@ -21,6 +21,7 @@
 #include <algorithm>
 #include "util/ResourcePaths.hpp"
 #include "util/Strings.hpp"
+#include <charconv>
 #include <filesystem>
 #include <future>
 #include <thread>
@@ -779,31 +780,36 @@ namespace perlin::servers {
             SetJoinMessage("Refresh the LAN list first");
             return;
         }
+        const std::string_view target(entry.xuid);
+        uint64_t id = 0;
+        if (target.starts_with("lan:")) {
+            const std::string_view number = target.substr(4);
+            const auto parsed = std::from_chars(number.data(), number.data() + number.size(), id);
+            if (parsed.ec != std::errc{} || parsed.ptr != number.data() + number.size())
+                id = 0;
+        }
+        const auto host = session->FindHost(id);
+        if (!host) {
+            SetJoinMessage("That game is no longer visible on the network");
+            return;
+        }
         if (friendJoinBusy.exchange(true))
             return;
         BeginLeaseJoin("Joining " + entry.name + "...");
-        const std::string authPath = activeAuthPath();
-        const uint64_t id = std::strtoull(entry.xuid.c_str() + 4, nullptr, 10);
-        const std::string name = entry.name, version = entry.version;
-        tasks.Run([this, authPath, id, name, version, session] {
-            xbox::Account acct(authPath);
-            std::string error;
-            xbox::ServiceInfo info;
-            if (acct.SignInSaved(error) && acct.ServiceSession(kBedrockVersion, info, error)) {
-                auto lease = std::make_shared<friendworld::Lease>();
-                lease->signaling = std::make_shared<SharedSignaling>(session);
-                lease->hostNetworkId = std::to_string(id);
-                lease->issuer = info.issuer;
-                lease->hostName = name;
-                lease->version = version;
-                std::lock_guard lock(tabMutex);
-                friendLeaseReady = std::move(lease);
-            } else {
-                Log("lan", "join failed: {}", error);
-                FailLeaseJoin(error.empty() ? "Could not join " + name : error);
-            }
-            friendJoinBusy = false;
-        });
+        auto lease = std::make_shared<friendworld::Lease>();
+        lease->signaling = std::make_shared<SharedSignaling>(session);
+        lease->hostNetworkId = std::to_string(id);
+        lease->hostName = entry.name;
+        lease->worldName = host->level;
+        lease->version = host->version;
+        lease->protocol = host->protocol;
+        lease->nonce = host->nonce;
+        lease->localNetwork = true;
+        {
+            std::lock_guard lock(tabMutex);
+            friendLeaseReady = std::move(lease);
+        }
+        friendJoinBusy = false;
     }
 
     void ServerBrowser::ReleaseFriendLease() {

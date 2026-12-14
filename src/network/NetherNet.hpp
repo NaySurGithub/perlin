@@ -120,10 +120,10 @@ namespace perlin {
         std::expected<void, std::string> BuildPeer(const std::vector<friendworld::IceServerInfo>& relays);
         std::shared_ptr<nethernet::CandidateLog> WirePeerCallbacks();
         std::expected<void, std::string> OpenChannels();
-        std::expected<std::string, std::string> BuildSignedOffer(const friendworld::Lease& lease,
-                                                                 const ClientIdentity& identity);
+        std::expected<std::string, std::string> BuildPeerOffer(const friendworld::Lease& lease,
+                                                               const ClientIdentity& identity);
         std::expected<void, std::string> SendOffer(friendworld::Lease& lease, const std::string& connectionId,
-                                                   const std::string& signedOffer,
+                                                   const std::string& offer,
                                                    const nethernet::CandidateLog& candidates);
         void AddRemoteCandidate(const std::string& text);
         std::expected<void, std::string> AwaitChannelOpen(const friendworld::Lease& lease,

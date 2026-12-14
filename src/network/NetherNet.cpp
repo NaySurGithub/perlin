@@ -495,8 +495,8 @@ namespace perlin {
         return {};
     }
 
-    std::expected<std::string, std::string> NetherNet::BuildSignedOffer(const friendworld::Lease& lease,
-                                                                        const ClientIdentity& identity) {
+    std::expected<std::string, std::string> NetherNet::BuildPeerOffer(const friendworld::Lease& lease,
+                                                                      const ClientIdentity& identity) {
         impl->pc->setLocalDescription();
         if (!impl->signals->Wait(impl->signals->gatheringDone, std::chrono::seconds(15)))
             return std::unexpected("ICE gathering did not complete (no usable candidates?)");
@@ -509,8 +509,11 @@ namespace perlin {
         } catch (const std::exception& e) {
             return std::unexpected(std::string("localDescription failed: ") + e.what());
         }
-        std::string identified =
-            identity.AssertOffer(nethernet::CollapseDoubledCarriageReturns(std::move(offer)), lease.issuer);
+        offer = nethernet::CollapseDoubledCarriageReturns(std::move(offer));
+        // LAN peers authenticate through the Bedrock login after the data channel opens.
+        if (lease.localNetwork)
+            return offer;
+        std::string identified = identity.AssertOffer(offer, lease.issuer);
         if (identified.empty())
             return std::unexpected("failed to build offer identity assertion");
         return identified;
@@ -518,12 +521,12 @@ namespace perlin {
 
     std::expected<void, std::string> NetherNet::SendOffer(friendworld::Lease& lease,
                                                           const std::string& connectionId,
-                                                          const std::string& signedOffer,
+                                                          const std::string& offer,
                                                           const nethernet::CandidateLog& candidates) {
         Log("nethernet", "sending the offer to {} (connection {})", lease.hostNetworkId, connectionId);
         std::string sendError;
-        if (!lease.signaling->Send(lease.hostNetworkId, "CONNECTREQUEST " + connectionId + " " + signedOffer,
-                                   true, sendError))
+        if (!lease.signaling->Send(lease.hostNetworkId, "CONNECTREQUEST " + connectionId + " " + offer, true,
+                                   sendError))
             return std::unexpected("could not reach the host: " + sendError);
         const std::vector<std::string> mine = candidates.Snapshot();
         Log("nethernet", "sending {} local candidates", mine.size());
@@ -600,9 +603,9 @@ namespace perlin {
         HandlerScope handler(*lease.signaling, [inbox](const std::string& from, const std::string& text) {
             inbox->Receive(from, text);
         });
-        const auto outcome = BuildSignedOffer(lease, identity)
-                                 .and_then([&](const std::string& signedOffer) {
-                                     return SendOffer(lease, connectionId, signedOffer, candidates);
+        const auto outcome = BuildPeerOffer(lease, identity)
+                                 .and_then([&](const std::string& offer) {
+                                     return SendOffer(lease, connectionId, offer, candidates);
                                  })
                                  .and_then([&] {
                                      return AwaitChannelOpen(lease, *inbox);
@@ -655,7 +658,11 @@ namespace perlin {
                 try {
                     std::string mid = "0";
                     if (auto remote = pc->remoteDescription(); remote && remote->mediaCount() > 0)
-                        mid = std::visit([](auto* m) { return m->mid(); }, remote->media(0));
+                        mid = std::visit(
+                            [](auto* m) {
+                                return m->mid();
+                            },
+                            remote->media(0));
                     pc->addRemoteCandidate(rtc::Candidate(signal.payload, mid));
                 } catch (const std::exception& e) {
                     Log("nethernet", "bad late remote candidate: {}", e.what());

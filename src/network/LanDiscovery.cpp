@@ -1,5 +1,6 @@
 #include "network/LanDiscovery.hpp"
 #include "network/Interfaces.hpp"
+#include "network/LanDiscoveryWire.hpp"
 
 #ifdef __EMSCRIPTEN__
 
@@ -14,6 +15,9 @@ namespace perlin::lan {
     void Session::Scan() {}
     std::vector<Host> Session::Hosts() const {
         return {};
+    }
+    std::optional<Host> Session::FindHost(uint64_t) const {
+        return std::nullopt;
     }
     bool Session::WaitFor(uint64_t, int) {
         return false;
@@ -51,18 +55,15 @@ namespace perlin::lan {
 #include <unistd.h>
 #endif
 
-#include <openssl/evp.h>
-#include <openssl/hmac.h>
-#include <openssl/sha.h>
-
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
-#include <cstring>
-#include <iostream>
+#include <algorithm>
+#include <charconv>
 #include <map>
 #include <mutex>
 #include <random>
+#include <set>
 #include <thread>
 
 namespace perlin::lan {
@@ -92,183 +93,7 @@ namespace perlin::lan {
 #endif
 
         constexpr uint16_t kPort = 7551;
-        enum : uint16_t { kRequest = 0, kResponse = 1, kMessage = 2 };
 
-        const uint8_t* Key() {
-            static uint8_t key[32];
-            static const bool once = [] {
-                const uint8_t id[8] = {0xef, 0xbe, 0xad, 0xde, 0, 0, 0, 0};
-                SHA256(id, sizeof id, key);
-                return true;
-            }();
-            (void)once;
-            return key;
-        }
-
-        bool Ecb(bool encrypt, const std::vector<uint8_t>& in, std::vector<uint8_t>& out) {
-            EVP_CIPHER_CTX* ctx = EVP_CIPHER_CTX_new();
-            if (!ctx)
-                return false;
-            out.assign(in.size() + 16, 0);
-            int n = 0, m = 0;
-            const bool ok =
-                EVP_CipherInit_ex(ctx, EVP_aes_256_ecb(), nullptr, Key(), nullptr, encrypt ? 1 : 0) == 1 &&
-                EVP_CIPHER_CTX_set_padding(ctx, 0) == 1 &&
-                EVP_CipherUpdate(ctx, out.data(), &n, in.data(), static_cast<int>(in.size())) == 1 &&
-                EVP_CipherFinal_ex(ctx, out.data() + n, &m) == 1;
-            EVP_CIPHER_CTX_free(ctx);
-            out.resize(ok ? static_cast<size_t>(n + m) : 0);
-            return ok;
-        }
-
-        std::vector<uint8_t> Hmac(const std::vector<uint8_t>& data) {
-            std::vector<uint8_t> mac(32);
-            unsigned len = 0;
-            HMAC(EVP_sha256(), Key(), 32, data.data(), data.size(), mac.data(), &len);
-            return mac;
-        }
-
-        void PutU16(std::vector<uint8_t>& b, uint16_t v) {
-            for (int i = 0; i < 2; i++)
-                b.push_back(static_cast<uint8_t>(v >> (8 * i)));
-        }
-        void PutU32(std::vector<uint8_t>& b, uint32_t v) {
-            for (int i = 0; i < 4; i++)
-                b.push_back(static_cast<uint8_t>(v >> (8 * i)));
-        }
-        void PutU64(std::vector<uint8_t>& b, uint64_t v) {
-            for (int i = 0; i < 8; i++)
-                b.push_back(static_cast<uint8_t>(v >> (8 * i)));
-        }
-        uint64_t GetLe(const uint8_t* p, int n) {
-            uint64_t v = 0;
-            for (int i = 0; i < n; i++)
-                v |= static_cast<uint64_t>(p[i]) << (8 * i);
-            return v;
-        }
-
-        std::vector<uint8_t> Marshal(uint16_t id, uint64_t sender, const std::vector<uint8_t>& body) {
-            std::vector<uint8_t> inner;
-            PutU16(inner, id);
-            PutU64(inner, sender);
-            inner.insert(inner.end(), 8, 0);
-            inner.insert(inner.end(), body.begin(), body.end());
-            std::vector<uint8_t> payload;
-            PutU16(payload, static_cast<uint16_t>(inner.size() + 2));
-            payload.insert(payload.end(), inner.begin(), inner.end());
-            std::vector<uint8_t> padded = payload;
-            const uint8_t pad = static_cast<uint8_t>(16 - padded.size() % 16);
-            padded.insert(padded.end(), pad, pad);
-            std::vector<uint8_t> cipher;
-            if (!Ecb(true, padded, cipher))
-                return {};
-            std::vector<uint8_t> out = Hmac(payload);
-            out.insert(out.end(), cipher.begin(), cipher.end());
-            return out;
-        }
-
-        struct Packet {
-            uint16_t id = 0;
-            uint64_t sender = 0;
-            std::vector<uint8_t> body;
-        };
-
-        bool Unmarshal(const uint8_t* data, size_t size, Packet& out) {
-            if (size < 32 + 16 || (size - 32) % 16 != 0)
-                return false;
-            std::vector<uint8_t> cipher(data + 32, data + size), plain;
-            if (!Ecb(false, cipher, plain) || plain.empty())
-                return false;
-            const uint8_t pad = plain.back();
-            if (pad == 0 || pad > 16 || pad > plain.size())
-                return false;
-            plain.resize(plain.size() - pad);
-            const std::vector<uint8_t> mac = Hmac(plain);
-            if (std::memcmp(mac.data(), data, 32) != 0)
-                return false;
-            if (plain.size() < 2 + 2 + 8 + 8)
-                return false;
-            out.id = static_cast<uint16_t>(GetLe(&plain[2], 2));
-            out.sender = GetLe(&plain[4], 8);
-            out.body.assign(plain.begin() + 20, plain.end());
-            return true;
-        }
-
-        bool ReadVaruint(const std::vector<uint8_t>& b, size_t& at, uint32_t& v) {
-            v = 0;
-            for (unsigned shift = 0; shift < 35; shift += 7) {
-                if (at >= b.size())
-                    return false;
-                const uint8_t c = b[at++];
-                v |= static_cast<uint32_t>(c & 0x7f) << shift;
-                if (!(c & 0x80))
-                    return true;
-            }
-            return false;
-        }
-        bool ReadVarint(const std::vector<uint8_t>& b, size_t& at, int32_t& v) {
-            uint32_t u = 0;
-            if (!ReadVaruint(b, at, u))
-                return false;
-            v = static_cast<int32_t>(u >> 1);
-            if (u & 1)
-                v = ~v;
-            return true;
-        }
-        bool ReadString(const std::vector<uint8_t>& b, size_t& at, std::string& s) {
-            uint32_t n = 0;
-            if (!ReadVaruint(b, at, n) || n > b.size() - at)
-                return false;
-            s.assign(b.begin() + at, b.begin() + at + n);
-            at += n;
-            return true;
-        }
-
-        int HexValue(char c) {
-            if (c >= '0' && c <= '9')
-                return c - '0';
-            if (c >= 'a' && c <= 'f')
-                return c - 'a' + 10;
-            if (c >= 'A' && c <= 'F')
-                return c - 'A' + 10;
-            return -1;
-        }
-
-        bool ParseServerData(const std::vector<uint8_t>& body, Host& host) {
-            if (body.size() < 4)
-                return false;
-            const uint32_t n = static_cast<uint32_t>(GetLe(body.data(), 4));
-            if (n > body.size() - 4 || n % 2 != 0)
-                return false;
-            std::vector<uint8_t> data;
-            for (uint32_t i = 0; i < n; i += 2) {
-                const int hi = HexValue(static_cast<char>(body[4 + i])),
-                          lo = HexValue(static_cast<char>(body[5 + i]));
-                if (hi < 0 || lo < 0)
-                    return false;
-                data.push_back(static_cast<uint8_t>(hi * 16 + lo));
-            }
-            size_t at = 0;
-            if (data.empty() || data[at++] != 7)
-                return false;
-            int32_t protocol = 0, players = 0, maxPlayers = 0, gameType = 0;
-            std::string name, version, level;
-            if (!ReadString(data, at, name) || !ReadVarint(data, at, protocol) ||
-                !ReadString(data, at, version) || !ReadString(data, at, level) ||
-                !ReadVarint(data, at, players) || !ReadVarint(data, at, maxPlayers) ||
-                !ReadVarint(data, at, gameType) || at + 4 > data.size())
-                return false;
-            host.name = name;
-            host.protocol = protocol;
-            host.version = version;
-            host.level = level;
-            host.players = players;
-            host.maxPlayers = maxPlayers;
-            host.gameType = gameType;
-            host.onlineAuth = data[at] != 0;
-            host.selfSignedAuth = data[at + 1] != 0 ? true : false;
-            return true;
-        }
     }
 
     struct Session::Impl {
@@ -278,62 +103,108 @@ namespace perlin::lan {
         std::thread reader;
         mutable std::mutex mutex;
         std::condition_variable cv;
-        std::map<uint64_t, Host> hosts;
-        std::map<uint64_t, sockaddr_in> addresses;
+        struct Peer {
+            Host host;
+            sockaddr_in address{};
+            uint64_t version = 0;
+            uint64_t receiveStream = 0;
+            std::set<uint64_t> received;
+        };
+        struct PendingDelivery {
+            uint64_t recipient;
+            sockaddr_in address;
+            bool acknowledged = false;
+        };
+        std::map<uint64_t, Peer> peers;
+        std::map<uint64_t, PendingDelivery> pending;
+        uint64_t nextSequence = 0;
         std::function<void(const std::string&, const std::string&)> handler;
         std::vector<sockaddr_in> targets;
         std::mutex sendMutex;
 
-        void SendTo(const std::vector<uint8_t>& packet, const sockaddr_in& to) {
+        bool SendTo(const std::vector<uint8_t>& packet, const sockaddr_in& to) {
             std::lock_guard lock(sendMutex);
-            sendto(sock, reinterpret_cast<const char*>(packet.data()), static_cast<int>(packet.size()), 0,
-                   reinterpret_cast<const sockaddr*>(&to), sizeof(to));
+            if (stop || packet.empty())
+                return false;
+            return sendto(sock, reinterpret_cast<const char*>(packet.data()), static_cast<int>(packet.size()),
+                          0, reinterpret_cast<const sockaddr*>(&to),
+                          sizeof(to)) == static_cast<int>(packet.size());
         }
 
         void Handle(const uint8_t* data, size_t size, const sockaddr_in& from) {
-            Packet pk;
-            if (!Unmarshal(data, size, pk) || pk.sender == networkId)
+            wire::Packet packet;
+            if (!wire::Decode({data, size}, packet) || packet.sender == networkId)
                 return;
-            char ip[INET_ADDRSTRLEN] = {};
-            inet_ntop(AF_INET, &from.sin_addr, ip, sizeof ip);
-            if (pk.id == kRequest) {
-                return;
-            }
-            if (pk.id == kResponse) {
+            if (packet.kind == wire::Response) {
                 Host host;
-                if (!ParseServerData(pk.body, host))
+                if (!wire::ParseServerData(packet.advertisement, host))
                     return;
-                host.networkId = pk.sender;
+                char ip[INET_ADDRSTRLEN] = {};
+                inet_ntop(AF_INET, &from.sin_addr, ip, sizeof ip);
+                host.networkId = packet.sender;
                 host.ip = ip;
                 host.port = ntohs(from.sin_port);
                 std::lock_guard lock(mutex);
-                hosts[pk.sender] = host;
-                addresses[pk.sender] = from;
+                Peer& peer = peers[packet.sender];
+                peer.host = std::move(host);
+                peer.address = from;
+                peer.version = packet.version;
                 cv.notify_all();
                 return;
             }
-            if (pk.id == kMessage && pk.body.size() >= 12) {
-                const uint64_t recipient = GetLe(pk.body.data(), 8);
-                if (recipient != networkId)
-                    return;
-                const uint32_t n = static_cast<uint32_t>(GetLe(&pk.body[8], 4));
-                std::string text;
-                if (n <= pk.body.size() - 12)
-                    text.assign(pk.body.begin() + 12, pk.body.end());
-                if (text.empty() || text == "Ping")
-                    return;
-                {
-                    std::lock_guard lock(mutex);
-                    addresses[pk.sender] = from;
+            if (packet.recipient != networkId)
+                return;
+            if (packet.kind == wire::Ack) {
+                std::lock_guard lock(mutex);
+                const auto it = pending.find(packet.sequence);
+                if (packet.stream == networkId && it != pending.end() &&
+                    it->second.recipient == packet.sender &&
+                    it->second.address.sin_addr.s_addr == from.sin_addr.s_addr &&
+                    it->second.address.sin_port == from.sin_port) {
+                    it->second.acknowledged = true;
+                    cv.notify_all();
                 }
-                std::function<void(const std::string&, const std::string&)> h;
-                {
-                    std::lock_guard lock(mutex);
-                    h = handler;
-                }
-                if (h)
-                    h(std::to_string(pk.sender), text);
+                return;
             }
+
+            const bool reliable = packet.kind == wire::ReliableMessage;
+            std::function<void(const std::string&, const std::string&)> onSignal;
+            {
+                std::lock_guard lock(mutex);
+                const auto it = peers.find(packet.sender);
+                if (it == peers.end())
+                    return;
+                Peer& peer = it->second;
+                bool firstDelivery = true;
+                if (reliable) {
+                    if (peer.receiveStream != packet.stream) {
+                        peer.receiveStream = packet.stream;
+                        peer.received.clear();
+                    }
+                    constexpr uint64_t receiveWindow = 256;
+                    const uint64_t highest = peer.received.empty() ? 0 : *peer.received.rbegin();
+                    if (packet.sequence <= highest && highest - packet.sequence >= receiveWindow)
+                        return;
+                    firstDelivery = peer.received.insert(packet.sequence).second;
+                    const uint64_t latest = std::max(highest, packet.sequence);
+                    if (latest >= receiveWindow)
+                        peer.received.erase(peer.received.begin(),
+                                            peer.received.upper_bound(latest - receiveWindow));
+                }
+                if (firstDelivery && !packet.text.empty() && packet.text != "Ping")
+                    onSignal = handler;
+            }
+            if (reliable) {
+                SendTo(wire::Encode({.kind = wire::Ack,
+                                     .sender = networkId,
+                                     .version = wire::kReliableVersion,
+                                     .recipient = packet.sender,
+                                     .stream = packet.stream,
+                                     .sequence = packet.sequence}),
+                       from);
+            }
+            if (onSignal)
+                onSignal(std::to_string(packet.sender), packet.text);
         }
     };
 
@@ -379,7 +250,7 @@ namespace perlin::lan {
         });
         Impl* raw = &im;
         im.reader = std::thread([raw] {
-            uint8_t buf[4096];
+            uint8_t buf[wire::kMaxDatagramSize];
             while (!raw->stop) {
                 sockaddr_in from{};
 #ifdef _WIN32
@@ -397,7 +268,7 @@ namespace perlin::lan {
     }
 
     void Session::Scan() {
-        const std::vector<uint8_t> packet = Marshal(kRequest, impl->networkId, {});
+        const std::vector<uint8_t> packet = wire::Encode({.kind = wire::Request, .sender = impl->networkId});
         if (packet.empty())
             return;
         for (const sockaddr_in& t : impl->targets)
@@ -407,20 +278,28 @@ namespace perlin::lan {
     std::vector<Host> Session::Hosts() const {
         std::lock_guard lock(impl->mutex);
         std::vector<Host> out;
-        for (const auto& [id, host] : impl->hosts)
-            out.push_back(host);
+        for (const auto& [id, peer] : impl->peers)
+            out.push_back(peer.host);
         return out;
+    }
+
+    std::optional<Host> Session::FindHost(uint64_t networkId) const {
+        std::lock_guard lock(impl->mutex);
+        const auto it = impl->peers.find(networkId);
+        if (it == impl->peers.end())
+            return std::nullopt;
+        return it->second.host;
     }
 
     bool Session::WaitFor(uint64_t networkId, int timeoutMs) {
         const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
         std::unique_lock lock(impl->mutex);
-        while (!impl->hosts.contains(networkId)) {
+        while (!impl->peers.contains(networkId)) {
             lock.unlock();
             Scan();
             lock.lock();
             if (impl->cv.wait_for(lock, std::chrono::milliseconds(500), [&] {
-                    return impl->hosts.contains(networkId);
+                    return impl->peers.contains(networkId);
                 }))
                 break;
             if (std::chrono::steady_clock::now() > end)
@@ -429,29 +308,61 @@ namespace perlin::lan {
         return true;
     }
 
-    bool Session::Send(const std::string& to, const std::string& text, bool, std::string& error) {
-        const uint64_t id = std::strtoull(to.c_str(), nullptr, 10);
-        sockaddr_in addr{};
+    bool Session::Send(const std::string& to, const std::string& text, bool waitDelivery,
+                       std::string& error) {
+        uint64_t id = 0;
+        const auto parsed = std::from_chars(to.data(), to.data() + to.size(), id);
+        if (parsed.ec != std::errc{} || parsed.ptr != to.data() + to.size() || id == 0) {
+            error = "invalid LAN host identifier";
+            return false;
+        }
+        wire::Packet packet{.kind = wire::Message, .sender = impl->networkId, .recipient = id, .text = text};
+        sockaddr_in address{};
         {
             std::lock_guard lock(impl->mutex);
-            const auto it = impl->addresses.find(id);
-            if (it == impl->addresses.end()) {
+            const auto it = impl->peers.find(id);
+            if (it == impl->peers.end()) {
                 error = "that game is no longer visible on the network";
                 return false;
             }
-            addr = it->second;
+            address = it->second.address;
+            packet.version = it->second.version;
+            if (waitDelivery && packet.version == wire::kReliableVersion) {
+                packet.kind = wire::ReliableMessage;
+                packet.stream = impl->networkId;
+                packet.sequence = ++impl->nextSequence;
+                impl->pending.emplace(packet.sequence, Impl::PendingDelivery{id, address});
+            }
         }
-        std::vector<uint8_t> body;
-        PutU64(body, id);
-        PutU32(body, static_cast<uint32_t>(text.size()));
-        body.insert(body.end(), text.begin(), text.end());
-        const std::vector<uint8_t> packet = Marshal(kMessage, impl->networkId, body);
-        if (packet.empty()) {
-            error = "could not encrypt the signal";
-            return false;
+        const auto datagram = wire::Encode(packet);
+        bool sent = impl->SendTo(datagram, address);
+        if (packet.kind != wire::ReliableMessage) {
+            if (!sent)
+                error = "could not send the LAN signal";
+            return sent;
         }
-        impl->SendTo(packet, addr);
-        return true;
+
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+        std::unique_lock lock(impl->mutex);
+        const auto delivery = impl->pending.find(packet.sequence);
+        while (sent && !impl->stop && !delivery->second.acknowledged) {
+            const auto retryAt =
+                std::min(deadline, std::chrono::steady_clock::now() + std::chrono::milliseconds(250));
+            if (impl->cv.wait_until(lock, retryAt,
+                                    [&] {
+                                        return delivery->second.acknowledged || impl->stop;
+                                    }) ||
+                std::chrono::steady_clock::now() >= deadline)
+                break;
+            lock.unlock();
+            sent = impl->SendTo(datagram, address);
+            lock.lock();
+        }
+        const bool acknowledged = delivery->second.acknowledged;
+        impl->pending.erase(delivery);
+        if (!acknowledged)
+            error = sent ? "the LAN host did not acknowledge the signal" : "could not send the LAN signal";
+        return acknowledged;
     }
 
     void Session::SetHandler(std::function<void(const std::string&, const std::string&)> handler) {
@@ -464,14 +375,19 @@ namespace perlin::lan {
     }
 
     bool Session::Alive() const {
-        return impl && impl->sock != kInvalid && !impl->stop;
+        return impl && !impl->stop;
     }
 
     void Session::Close() {
         if (!impl || impl->stop.exchange(true))
             return;
+        {
+            std::lock_guard lock(impl->mutex);
+            impl->cv.notify_all();
+        }
         if (impl->reader.joinable())
             impl->reader.join();
+        std::lock_guard lock(impl->sendMutex);
         if (impl->sock != kInvalid)
             CloseSocket(impl->sock);
         impl->sock = kInvalid;
