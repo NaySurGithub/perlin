@@ -16,6 +16,7 @@
 #include <fstream>
 #include <cmath>
 #include <iostream>
+#include <limits>
 #include <map>
 
 namespace perlin {
@@ -290,6 +291,13 @@ namespace perlin {
             int emission = -1, dampening = -1;
             if (const json::Value* components = nbt.Find("components");
                 components && components->IsObject()) {
+                if (const auto* mining = components->Find("minecraft:destructible_by_mining")) {
+                    if (const auto* value = mining->Find("value")) {
+                        const double hardness = value->NumberOr(0.0);
+                        if (std::abs(hardness) <= std::numeric_limits<float>::max())
+                            def.miningHardness = static_cast<float>(hardness);
+                    }
+                }
                 collision.base = ParseBlockBoxComponent(components->Find("minecraft:collision_box"));
                 collision.selection = ParseBlockBoxComponent(components->Find("minecraft:selection_box"));
                 collision.transform = ParseBlockTransform(components->Find("minecraft:transformation"));

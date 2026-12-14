@@ -257,7 +257,7 @@ namespace perlin::interaction {
                 if (held.Empty() || !listed)
                     return false;
             }
-            return live.IsJava() || destroy::Lookup(blockName).hardness >= 0.0f;
+            return true;
         }
     }
 
@@ -483,20 +483,22 @@ namespace perlin::interaction {
                     live->EndBlockActionTick();
                     breakClock = 0.0;
                     breakDelayTicks = 5;
-                } else if (const std::string targetName =
-                               BlockNameAt(*live, blockPalette, aimHit.bx, aimHit.by, aimHit.bz);
-                           !MayStartBreaking(*live, held, targetName)) {
-
                 } else {
-                    bkx = aimHit.bx;
-                    bky = aimHit.by;
-                    bkz = aimHit.bz;
-                    bkFace = aimHit.face;
-                    breaking = true;
-                    breakProgress = 0.0f;
-                    breakClock = std::min(breakClock, tickSeconds);
-                    hitTicks = 0;
-                    live->Actions().SendBreakAction(0, bkx, bky, bkz, bkFace);
+                    const std::string targetName =
+                        BlockNameAt(*live, blockPalette, aimHit.bx, aimHit.by, aimHit.bz);
+                    const auto customHardness = serverBlocks.MiningHardness(targetName);
+                    if (MayStartBreaking(*live, held, targetName) &&
+                        destroy::Lookup(targetName, customHardness).hardness >= 0.0f) {
+                        bkx = aimHit.bx;
+                        bky = aimHit.by;
+                        bkz = aimHit.bz;
+                        bkFace = aimHit.face;
+                        breaking = true;
+                        breakProgress = 0.0f;
+                        breakClock = customHardness == 0.0f ? tickSeconds : std::min(breakClock, tickSeconds);
+                        hitTicks = 0;
+                        live->Actions().SendBreakAction(0, bkx, bky, bkz, bkFace);
+                    }
                 }
             }
             if (breaking) {
@@ -511,6 +513,7 @@ namespace perlin::interaction {
                 bool loaded = false;
                 const uint16_t id = live->NetLevel().GetBlock(bkx, bky, bkz, loaded);
                 const std::string blockName = loaded ? blockPalette.Name(id) : std::string();
+                const auto customHardness = serverBlocks.MiningHardness(blockName);
                 float step = 0.0f;
                 if (!blockName.empty() && blockName != "minecraft:air") {
                     destroy::Conditions c;
@@ -527,7 +530,7 @@ namespace perlin::interaction {
                         else if (fx.id == 4)
                             c.miningFatigue = fx.amplifier + 1;
                     }
-                    step = destroy::ProgressPerTick(destroy::Lookup(blockName), c);
+                    step = destroy::ProgressPerTick(destroy::Lookup(blockName, customHardness), c);
                 }
                 if (!live->ServerAuthoritativeBlockBreaking())
                     live->Actions().SendBreakAction(18, bkx, bky, bkz, bkFace);
@@ -542,7 +545,7 @@ namespace perlin::interaction {
                 }
                 if (++hitTicks % 4 == 0 && !blockName.empty())
                     sounds.PlayBlockEvent(blockName, "hit", glm::dvec3(bkx + 0.5, bky + 0.5, bkz + 0.5));
-                if (breakProgress >= 1.0f) {
+                if (breakProgress >= 0.99999f) {
                     live->Actions().SendBreakAction(26, bkx, bky, bkz, bkFace);
                     if (!live->ServerAuthoritativeBlockBreaking())
                         live->Actions().SendBreakAction(2, bkx, bky, bkz, bkFace);
@@ -552,9 +555,8 @@ namespace perlin::interaction {
                     localCrack.active = false;
                     live->ClearCrack(bkx, bky, bkz);
                     SwingHand();
-                    // A Survival break that takes only one tick can chain
-                    // directly into the next target while Attack is held.
-                    breakDelayTicks = hitTicks > 1 ? 5 : 0;
+                    // A positive custom hardness cleared in one tick can chain while Attack is held.
+                    breakDelayTicks = hitTicks > 1 || customHardness == 0.0f ? 5 : 0;
                 } else {
                     localCrack = {breakProgress > 0.0f,
                                   bkx,

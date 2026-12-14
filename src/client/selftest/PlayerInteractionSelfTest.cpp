@@ -2,6 +2,7 @@
 #include "client/selftest/SelfTests.hpp"
 #include "client/selftest/ItemFixtures.hpp"
 #include "client/selftest/MovementProtocolFixtures.hpp"
+#include "client/systems/multiplayer/CustomBlocks.hpp"
 #include "client/systems/player/AmmoRules.hpp"
 #include "network/Stream.hpp"
 #include "network/Transport.hpp"
@@ -226,6 +227,31 @@ namespace perlin::selftest {
             session.BeginReplayMode("held-breaking", 1, kBedrockProtocol);
             auto& palette = G().blockPalette;
             const bool sequential = palette.Sequential();
+            const auto customBlock = [](const char* name, float hardness) {
+                proto::BlockPropertiesEntry entry;
+                entry.name = name;
+                net::WriteStream stream(entry.state.bytes);
+                const auto tag = [&](uint8_t type, std::string key) {
+                    stream.u8(type);
+                    uint32_t length = static_cast<uint32_t>(key.size());
+                    stream.varint(length);
+                    stream.chars(key, key.size());
+                };
+                tag(10, "");
+                tag(10, "components");
+                tag(10, "minecraft:destructible_by_mining");
+                tag(5, "value");
+                stream.le(hardness);
+                uint8_t end = 0;
+                for (int i = 0; i < 3; ++i)
+                    stream.u8(end);
+                return entry;
+            };
+            const auto fast = customBlock("test:mine_ore", 0.0001f);
+            const auto instant = customBlock("test:instant_ore", 0.0f);
+            const auto unbreakable = customBlock("test:unbreakable_ore", -1.0f);
+            t.Equal(RegisterCustomBlocks({fast, instant, unbreakable}), size_t{3},
+                    "the network definitions register three custom blocks");
             palette.SetSequential(false);
             const auto registerBlock = [&](const char* name) {
                 const int32_t hash = BlockPalette::HashState(name, {});
@@ -241,6 +267,11 @@ namespace perlin::selftest {
             const uint16_t dirt = registerBlock("minecraft:dirt");
             session.NetLevel().SetBlock(10, 64, 2, dirt);
             session.NetLevel().SetBlock(12, 64, 2, dirt);
+            const uint16_t ore = registerBlock("test:mine_ore");
+            session.NetLevel().SetBlock(1, 64, 2, ore);
+            session.NetLevel().SetBlock(3, 64, 2, ore);
+            session.NetLevel().SetBlock(5, 64, 2, registerBlock("test:instant_ore"));
+            session.NetLevel().SetBlock(7, 64, 2, registerBlock("test:unbreakable_ore"));
             physics::State grounded;
             grounded.onGround = true;
             MovementProtocolTestAccess::Place(r.player, grounded);
@@ -261,6 +292,19 @@ namespace perlin::selftest {
             };
             t.Check(mine(2), "a torch breaks in a single Survival tick");
             t.Check(mine(4), "holding attack breaks the next one-tick block on the next tick");
+            grounded.onGround = false;
+            MovementProtocolTestAccess::Place(r.player, grounded);
+            r.hudState.inWater = true;
+            t.Check(mine(1) && mine(3),
+                    "0.0001-hardness custom blocks chain in one tick even underwater and airborne");
+            t.Check(!mine(7) && !r.interactionPlayer.localCrack.active,
+                    "negative custom hardness prevents mining");
+            t.Check(mine(5), "zero custom hardness breaks instantly");
+            r.hudState.inWater = false;
+            grounded.onGround = true;
+            MovementProtocolTestAccess::Place(r.player, grounded);
+            for (int tick = 0; tick < 5; ++tick)
+                t.Check(!mine(10), "zero custom hardness gives a five-tick break delay");
             held.name = "minecraft:diamond_shovel";
             held.count = 1;
             held.enchants = {{15, 5}};
@@ -272,6 +316,9 @@ namespace perlin::selftest {
             t.Check(brokeStone, "the held attack finishes ordinary Survival mining");
             for (int tick = 0; tick < 4; ++tick)
                 t.Check(!mine(8), "multi-tick Survival mining retains its post-break delay");
+            RegisterCustomBlocks({});
+            t.Check(!G().serverBlocks.MiningHardness("test:mine_ore"),
+                    "world replacement clears custom mining data");
             palette.SetSequential(sequential);
         }
         {

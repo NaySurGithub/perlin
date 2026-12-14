@@ -38,6 +38,7 @@ namespace perlin {
         bool cutout = false;
         std::string json;
         std::string geometry;
+        float miningHardness = 0.0f;
     };
 
     struct CustomItemDef {
@@ -57,6 +58,7 @@ namespace perlin {
         static ServerBlocks& Instance();
 
         void Add(CustomBlockDef def);
+        std::optional<float> MiningHardness(const std::string& name) const;
 
         void Want(const std::string& name, int chunkX, int chunkZ);
         static constexpr int kNoChunk = 0x7fffffff;
