@@ -6,6 +6,6 @@ namespace perlin::ui {
     using jsonui::engine::AsepriteFrame;
     using jsonui::engine::AsepriteAnimation;
     using jsonui::engine::TextureSidecar;
-    using jsonui::engine::ReadNineSlice;
+    using jsonui::engine::ReadNineSliceMargins;
     using jsonui::engine::ParseTextureSidecar;
 }

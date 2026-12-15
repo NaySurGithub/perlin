@@ -335,7 +335,7 @@ namespace perlin::ui {
         }
         if (st.uw == 0 && st.vh == 0)
             st.uw = st.vh = -1;
-        st.hasNine = ReadNineSlice(n.Get("nineslice_size"), st.nine);
+        st.hasNine = ReadNineSliceMargins(n.Get("nineslice_size"), st.nine);
         if (const auto* base = n.Get("base_size"); base && base->IsArray() && base->ArrayOrEmpty().size() == 2) {
             st.baseW = static_cast<float>(base->ArrayOrEmpty()[0].NumberOr(0));
             st.baseH = static_cast<float>(base->ArrayOrEmpty()[1].NumberOr(0));

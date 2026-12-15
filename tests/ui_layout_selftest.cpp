@@ -328,7 +328,7 @@ int main() {
     json::Value sheet;
     std::string error;
     CHECK(json::Value::Parse(
-        R"({"frames":[{"frame":{"x":0,"y":32,"w":16,"h":16},"duration":300},{"frame":{"x":16,"y":32,"w":16,"h":16},"duration":70},{"frame":{"x":32,"y":32,"w":16,"h":16},"duration":130}]})",
+        R"({"meta":{"image":"atlas.png","size":{"w":48,"h":48}},"frames":[{"frame":{"x":0,"y":32,"w":16,"h":16},"duration":300},{"frame":{"x":16,"y":32,"w":16,"h":16},"duration":70},{"frame":{"x":32,"y":32,"w":16,"h":16},"duration":130}]})",
         sheet, error));
     auto meta = ParseTextureSidecar(sheet);
     CHECK(meta.animation && meta.animation->frames.size() == 3);
@@ -356,18 +356,28 @@ int main() {
     svc.animDef = [](const std::string&, const std::string&) {
         json::Value v;
         std::string e;
-        json::Value::Parse(
-            R"({"anim_type":"flip_book","initial_uv":[0,0],"frame_step":16,"frame_count":4,"fps":10,"looping":false})",
-            v, e);
+        json::Value::Parse(R"({"anim_type":"flip_book","frame_count":4,"fps":10,"looping":false})", v, e);
         return v;
     };
+    svc.textureSize = [](const std::string&, int& w, int& h) {
+        w = 64;
+        h = 16;
+        return true;
+    };
     frame0 = EvaluateTree(*animImage, data, svc, 320, 180);
-    host.now = .21;
+    host.now = .11;
     frame1 = EvaluateTree(*animImage, data, svc, 320, 180);
-    CHECK(frame1->Get("uv")->ArrayOrEmpty()[0].NumberOr(0) == 32 && host.animating);
+    CHECK(eq(static_cast<float>(frame1->Get("uv")->ArrayOrEmpty()[0].NumberOr(0)), 16.f + 1.f / 256));
+    host.now = .22;
+    frame1 = EvaluateTree(*animImage, data, svc, 320, 180);
+    CHECK(eq(static_cast<float>(frame1->Get("uv")->ArrayOrEmpty()[0].NumberOr(0)), 32.f + 1.f / 256) &&
+          host.animating);
+    host.now = .33;
+    frame1 = EvaluateTree(*animImage, data, svc, 320, 180);
     host.now = 1;
     frame1 = EvaluateTree(*animImage, data, svc, 320, 180);
-    CHECK(frame1->Get("uv")->ArrayOrEmpty()[0].NumberOr(0) == 48);
+    CHECK(eq(static_cast<float>(frame1->Get("uv")->ArrayOrEmpty()[0].NumberOr(0)), 48.f + 1.f / 256));
+    svc.textureSize = {};
     // Forward references must resolve without changing draw order.
     auto forward = Make("forward", "screen", "{}");
     auto consumer = Make("consumer", "panel", "{}");
