@@ -1,6 +1,7 @@
 #include "client/screen/screens/connection/AssetDownloadController.hpp"
 #include "client/screen/screens/connection/DisconnectController.hpp"
 #include "client/screen/screens/connection/LoadingController.hpp"
+#include "client/screen/screens/forms/FormScreen.hpp"
 #include "client/selftest/Check.hpp"
 #include "client/selftest/SelfTestGlobals.hpp"
 #include "client/selftest/SelfTests.hpp"
@@ -9,6 +10,7 @@
 #include "client/systems/resources/TexturePack.hpp"
 
 #include <algorithm>
+#include <fstream>
 #include <memory>
 
 namespace {
@@ -125,6 +127,60 @@ namespace perlin::selftest {
         TempDataDir data;
 
         if (!preview) {
+            {
+                const auto pack = data.Path() / "form_pack";
+                std::filesystem::create_directories(pack / "ui");
+                std::ofstream(pack / "ui" / "_ui_defs.json")
+                    << R"({"ui_defs":["ui/server_form.json"]})";
+                std::ofstream(pack / "ui" / "server_form.json") << R"({
+                    "namespace": "server_form",
+                    "third_party_server_screen": {
+                        "type": "panel",
+                        "controls": [{"server_form_factory": {
+                            "type": "factory",
+                            "control_ids": {"long_form": "@server_form.simple", "custom_form": "@server_form.custom"}
+                        }}]
+                    },
+                    "simple": {
+                        "type": "stack_panel",
+                        "controls": [
+                            {"title@form_label": {"text":"#title_text",
+                                "property_bag":{"#title_text":"uninitialized title"}}},
+                            {"body@form_label": {"text":"#form_text",
+                                "property_bag":{"#form_text":"uninitialized body"}}}
+                        ]
+                    },
+                    "custom": {
+                        "type": "stack_panel",
+                        "controls": [
+                            {"title@form_label": {"text":"#title_text",
+                                "property_bag":{"#title_text":"uninitialized title"}}},
+                            {"submit@form_label": {"text":"#submit_text",
+                                "property_bag":{"#submit_text":"default submit"}}}
+                        ]
+                    },
+                    "form_label": {"type":"label", "localize":false}
+                })";
+
+                ui::FormUi formUi;
+                formUi.Warm({pack.string()});
+                t.Check(formUi.WaitReady(2000), "server form pack compiles");
+
+                ui::FormModel model;
+                model.title = "Server title";
+                model.content = "Server body";
+                ui::SceneDoc scene;
+                float contentHeight = 0, viewHeight = 0;
+                t.Check(formUi.Build(model, 320, 240, 0, scene, contentHeight, viewHeight) &&
+                            ui::SceneHasText(scene, "Server title") && ui::SceneHasText(scene, "Server body"),
+                        "simple form factory passes title and body to the pack's labels");
+                model.type = ui::FormModel::Type::Custom;
+                model.submit = "Send report";
+                formUi.BeginForm();
+                t.Check(formUi.Build(model, 320, 240, 0, scene, contentHeight, viewHeight) &&
+                            ui::SceneHasText(scene, "Server title") && ui::SceneHasText(scene, "Send report"),
+                        "custom form factory passes title and submit text to the pack's labels");
+            }
             {
                 Rig r;
                 using State = BedrockSamples::RefreshState;
