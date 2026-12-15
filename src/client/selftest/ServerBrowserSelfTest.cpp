@@ -111,6 +111,10 @@ namespace perlin::selftest {
                     "signed-out join attempts explain the Microsoft requirement");
             t.Check(!r.browser.LeaseJoining(), "signed-out join does not start a lease join");
             t.Equal(r.connected, 0, "signed-out join never connects");
+            r.browser.JoinServer("lan:Pal");
+            r.browser.Poll(title);
+            t.Check(title.joinMessage.find("Microsoft") != std::string::npos && !r.browser.LeaseJoining(),
+                    "the command-line LAN route uses the same account checks as the browser");
         }
         {
             Rig r;

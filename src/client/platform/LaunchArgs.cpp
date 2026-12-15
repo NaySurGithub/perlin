@@ -16,6 +16,7 @@ namespace perlin {
             std::printf(
                 "Perlin options:\n"
                 "  --join <host:port>   server to join\n"
+                "  --join-lan <name>    discover and join a Bedrock LAN host by gamertag\n"
                 "  --name <name>        offline player name\n"
                 "  --skin <png>         skin image (64x32, 64x64 or 128x128)\n"
                 "  --cape <png>         cape image (64x32)\n"
@@ -98,7 +99,12 @@ namespace perlin {
                 continue;
             if (arg == "--join" && i + 1 < argc)
                 args.server = argv[++i];
-            else if (arg == "--name" && i + 1 < argc)
+            else if (arg == "--join-lan" && i + 1 < argc)
+                args.server = std::string("lan:") + argv[++i];
+            else if (arg == "--join-lan") {
+                std::fprintf(stderr, "Missing host gamertag for --join-lan\n");
+                std::exit(2);
+            } else if (arg == "--name" && i + 1 < argc)
                 args.playerName = argv[++i];
             else if (arg == "--skin" && i + 1 < argc)
                 args.skin = argv[++i];

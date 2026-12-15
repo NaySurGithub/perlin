@@ -71,6 +71,8 @@ namespace perlin::servers {
         using TimePoint = Clock::time_point;
 
         bool CheckBedrockAccount();
+        bool CheckLanAccount();
+        void JoinLan(const std::string& name, uint64_t id);
         void BeginLeaseJoin(const std::string& text);
         void FailLeaseJoin(const std::string& text);
         void RebuildFriendSections(ui::TitleModel& title);

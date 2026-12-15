@@ -162,6 +162,8 @@ namespace perlin {
         if (!PERLIN_ENV("PERLIN_PREVIEW")) {
             if (args.server.empty())
                 titleScreen.active = true;
+            else if (args.server.starts_with("lan:"))
+                serverBrowser.JoinServer(args.server);
             else
                 Connect();
         }
