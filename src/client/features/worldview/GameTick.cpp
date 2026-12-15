@@ -1,5 +1,6 @@
 #include "client/systems/player/OffhandRules.hpp"
 #include "client/systems/model/DialFrames.hpp"
+#include "client/systems/model/SpearTiming.hpp"
 #include <numbers>
 #include <cmath>
 #include "client/features/worldview/GameTick.hpp"
@@ -102,6 +103,10 @@ namespace perlin::worldview {
                             darknessTicks = fx.ticks;
                     }
                     handIn.swingTicks = hand::SwingTicks(6, fast, slow);
+                    const int mainTicks = handIn.javaEdition ? 6 : bedrock::BaseSwingTicks(handIn.main.name);
+                    const int offTicks = handIn.javaEdition ? 6 : bedrock::BaseSwingTicks(handIn.off.name);
+                    handIn.bedrockSwingTicks = hand::ModifiedSwingTicks(mainTicks, fast, slow);
+                    handIn.bedrockOffSwingTicks = hand::ModifiedSwingTicks(offTicks, fast, slow);
                 }
                 handIn.survival = hudState.Survival();
                 handIn.sneaking = player.Sneaking();
@@ -110,7 +115,8 @@ namespace perlin::worldview {
                 const ui::HudItem& userItem = handIn.useOff ? handIn.off : handIn.main;
                 const bool ranged = userItem.name == "minecraft:bow" ||
                                     userItem.name == "minecraft:crossbow" ||
-                                    userItem.name == "minecraft:trident";
+                                    userItem.name == "minecraft:trident" ||
+                                    (!handIn.javaEdition && bedrock::FindSpear(userItem.name));
                 const bool rawUse = input.Captured() && inputManager.IsDown(Action::Use);
                 const bool previewUse = PERLIN_ENV("PERLIN_PREVIEW_USE") != nullptr;
                 handIn.useHeld =

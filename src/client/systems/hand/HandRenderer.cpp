@@ -100,9 +100,13 @@ namespace perlin {
         }
     }
 
-    void WalkBob::Tick(double moved, bool onGround, bool swimming, double movedY, bool sneaking) {
+    void WalkBob::Tick(double moved, double horizontalVelocity, bool onGround, bool swimming, double movedY,
+                       bool sneaking) {
         bedrockDistO = bedrockDist;
         bedrockDist += entity::bedrock::WalkStep(static_cast<float>(moved), onGround, sneaking);
+        bedrockBobO = bedrockBob;
+        bedrockBob = entity::bedrock::CameraBobAmount(bedrockBob, static_cast<float>(horizontalVelocity),
+                                                      onGround && !swimming && moved <= 8.0);
         walkDistO = walkDist;
         oBob = bob;
         oPitch = pitch;
@@ -375,8 +379,10 @@ namespace perlin {
         if (!renderer || item.Empty())
             return;
         const bool classic = anim::ClassicThirdPerson(bedrockAnimations) && !ModernItem(item.name);
+        const bool bedrockCrossbow = item.name == "minecraft:crossbow" && bedrockAnimations &&
+                                     !anim::ClassicThirdPerson(bedrockAnimations);
         ui::HudItem renderedItem = item;
-        if (item.name == "minecraft:crossbow" && bowUseTicks >= 0.0f &&
+        if (!bedrockCrossbow && item.name == "minecraft:crossbow" && bowUseTicks >= 0.0f &&
             !anim::ClassicThirdPerson(bedrockAnimations)) {
             const int frame = bowUseTicks >= 25.0f ? 2 : bowUseTicks >= 14.5f ? 1 : 0;
             renderedItem.name = "minecraft:crossbow_pulling_" + std::to_string(frame);
@@ -390,7 +396,8 @@ namespace perlin {
         }
         const itemdisplay::Context context =
             raised ? itemdisplay::Context::HandUse : itemdisplay::Context::Hand;
-        const Model& model = ItemModel(renderedItem, context);
+        const int frame = bedrockCrossbow ? entity::bedrock::CrossbowFrame(item.crossbow, bowUseTicks) : -1;
+        const Model& model = ItemModel(renderedItem, context, frame);
         if (!model.valid)
             return;
         if (javaEdition && LegacySkull(item) && model.special) {
@@ -653,13 +660,29 @@ namespace perlin {
         const bool isMain = (&item == &mainShown) != useOffhandAnim;
         const bool isBow = item.name == "minecraft:bow", isTrident = item.name == "minecraft:trident",
                    isCrossbow = item.name == "minecraft:crossbow";
-        const bool useAnim = isMain && useHeld && !blocking && (isBow || isTrident || isCrossbow);
+        const auto* spear = in.bedrockAnimations && !in.javaEdition && &item == &mainShown &&
+                                    !anim::ClassicFirstPerson(in.bedrockAnimations)
+                                ? bedrock::FindSpear(item.name)
+                                : nullptr;
+        const bool bedrockCrossbow =
+            isCrossbow && in.bedrockAnimations && !anim::ClassicFirstPerson(in.bedrockAnimations);
+        const bool loaded = bedrockCrossbow && item.crossbow.projectile != CrossbowState::Projectile::None;
+        const bool displayedUseItem =
+            !bedrockCrossbow || (usedItemName == item.name && (useOffhandAnim || mainSlot == usedItemSlot));
+        const bool useAnim = isMain && useHeld && !blocking && !loaded && displayedUseItem &&
+                             (isBow || isTrident || isCrossbow);
+        const float crossbowUseTicks = bedrockCrossbow && useAnim ? RangedUseTicks(in.partial) : -1.0f;
         const auto applyArm = [&](glm::mat4 b) {
             return b * T(side * 0.56f, -0.52f + equip * -0.6f, -0.72f);
         };
-        if (useAnim) {
+        if (spear) {
+            const bool usingSpear = isMain && item.name == usedItemName && mainSlot == usedItemSlot;
+            const auto motion =
+                entity::bedrock::SampleSpear(*spear, swing, usingSpear ? RangedUseTicks(in.partial) : -1.0f);
+            m = m * entity::bedrock::SpearItemTransform(motion, equip, !rightArm);
+        } else if (useAnim) {
             m = applyArm(m);
-            const float t = static_cast<float>(usedTicks) + in.partial;
+            const float t = bedrockCrossbow ? crossbowUseTicks : static_cast<float>(usedTicks) + in.partial;
             float f9;
             if (isBow) {
                 m = m * T(side * -0.2785682f, 0.18344387f, 0.15731531f) * Rx(-13.935f) * Ry(side * 35.3f) *
@@ -672,7 +695,9 @@ namespace perlin {
             } else {
                 m = m * T(side * -0.4785682f, -0.094387f, 0.05731531f) * Rx(-11.935f) * Ry(side * 65.3f) *
                     Rz(side * -9.785f);
-                f9 = t / 25.0f;
+                const int duration =
+                    bedrockCrossbow ? entity::bedrock::CrossbowChargeTicks(item.crossbow.quickCharge) : 25;
+                f9 = t / static_cast<float>(duration);
             }
             f9 = std::min(f9, 1.0f);
             if (f9 > 0.1f) {
@@ -683,7 +708,7 @@ namespace perlin {
                 glm::scale(glm::mat4(1.0f), glm::vec3(1.0f, 1.0f, 1.0f + f9 * 0.2f)) * Ry(side * -45.0f);
         }
         const float sq = std::sqrt(swing);
-        if (!useAnim) {
+        if (!spear && !useAnim) {
             if (eatTicks > 0 && isMain && ui::IsFood(item.name)) {
                 const float remaining = 32.0f - (static_cast<float>(eatTicks) + in.partial) + 1.0f;
                 const float f0 = remaining / 32.0f;
@@ -715,7 +740,7 @@ namespace perlin {
             DrawGeometryItem(item, m, !rightArm, true, in.light))
             return;
         ui::HudItem pulled;
-        if (useAnim && (isBow || isCrossbow)) {
+        if (useAnim && (isBow || (isCrossbow && !bedrockCrossbow))) {
             const float pull = (static_cast<float>(usedTicks) + in.partial) / (isBow ? 20.0f : 25.0f);
             const int frame = isBow ? (pull >= 0.9f    ? 2
                                        : pull >= 0.65f ? 1
@@ -727,7 +752,8 @@ namespace perlin {
             pulled.name = std::string(isBow ? "minecraft:bow_pulling_" : "minecraft:crossbow_pulling_") +
                           std::to_string(frame);
         }
-        const Model& model = ItemModel(pulled.name.empty() ? item : pulled, context);
+        const int frame = bedrockCrossbow ? entity::bedrock::CrossbowFrame(item.crossbow, crossbowUseTicks) : -1;
+        const Model& model = ItemModel(pulled.name.empty() ? item : pulled, context, frame);
         if (!model.valid)
             return;
         const itemdisplay::Entry& display = itemdisplay::Lookup(item.name, item.aux, context);
@@ -806,10 +832,14 @@ namespace perlin {
         return r;
     }
 
+    float HandRenderer::RangedUseTicks(float partial) const {
+        return useHeld ? static_cast<float>(std::max(0, usedTicks - 1)) + partial : -1.0f;
+    }
+
     bool HandRenderer::WantsRig(bool bedrockAnimations, const HandSettings& settings) const {
-        return renderer && settings.show && !firstTick && !scoping && settings.bedrockRig &&
-               !modernJavaHands && !settings.leftHanded && !anim::ClassicFirstPerson(bedrockAnimations) &&
-               mainShown.Empty();
+        return !bedrockAnimations && renderer && settings.show && !firstTick && !scoping &&
+               settings.bedrockRig && !modernJavaHands && !settings.leftHanded &&
+               !anim::ClassicFirstPerson(bedrockAnimations) && mainShown.Empty();
     }
 
     bool HandRenderer::PlayerAttachable(attachable::ItemState& state,
@@ -854,7 +884,16 @@ namespace perlin {
         if (s.sway)
             local.viewEffect = in.viewEffect * Rx((in.pitch - xb) * 0.1f) * Ry((yaw - yb) * 0.1f);
 
-        const float swing = showSwing ? SwingProgress(in.partial) : 0.0f;
+        float swing = 0.0f, offhandSwing = 0.0f;
+        if (showSwing) {
+            if (in.bedrockAnimations && !anim::ClassicFirstPerson(in.bedrockAnimations)) {
+                const SwingState state = BedrockSwing(in.partial);
+                (state.offhand ? offhandSwing : swing) = state.progress;
+            } else {
+                swing = SwingProgress(in.partial);
+                offhandSwing = offSwing.Progress(in.partial);
+            }
+        }
         const float mainEquip = 1.0f - Lerp(in.partial, oMainHandHeight, mainHandHeight);
         const float offEquip = 1.0f - Lerp(in.partial, oOffHandHeight, offHandHeight);
         const bool mainRight = !s.leftHanded;
@@ -873,6 +912,6 @@ namespace perlin {
                 item(mainShown, mainRight, swing, mainEquip);
         }
         if ((modernJavaHands || s.showOffhand || bedrockOffhandParity) && !offShown.Empty())
-            item(offShown, !mainRight, showSwing ? offSwing.Progress(in.partial) : 0.0f, offEquip);
+            item(offShown, !mainRight, offhandSwing, offEquip);
     }
 }

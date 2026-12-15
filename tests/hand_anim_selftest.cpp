@@ -27,6 +27,10 @@ int main() {
     CHECK(hand::SwingTicks(6, 0, 2) == 5);
     CHECK(hand::SwingTicks(6, -1, 0) == 8);
     CHECK(hand::SwingTicks(6, -1, 2) == 12);
+    CHECK(hand::ModifiedSwingTicks(6, 5, -1) == 0);
+    CHECK(hand::ModifiedSwingTicks(6, 7, 2) == -2);
+    CHECK(hand::ModifiedSwingTicks(6, -1, 2) == 12);
+    CHECK(hand::SwingTicks(6, 7, 2) == 1);
 
     {
         hand::Swing swing;
@@ -65,6 +69,34 @@ int main() {
         swing.Start();
         swing.Tick(0);
         CHECK(!swing.swinging && swing.anim == 0.0f);
+    }
+    {
+        hand::Swing swing;
+        swing.Start(false);
+        for (int tick = 0; tick < 3; ++tick)
+            swing.Tick(6);
+        swing.Start(true);
+        CHECK(!swing.offhand && swing.time == 2);
+        swing.Tick(6);
+        swing.Start(true);
+        CHECK(swing.offhand && swing.time == -1);
+        swing.Tick(6);
+        swing.Start(false);
+        CHECK(swing.offhand && swing.time == 0);
+        for (int tick = 0; tick < 6; ++tick)
+            swing.Tick(6);
+        swing.Start(false);
+        CHECK(!swing.offhand && swing.time == -1);
+        swing.Tick(hand::ModifiedSwingTicks(6, 5, -1));
+        CHECK(!swing.swinging && swing.Progress(0.5f) == 0.0f);
+    }
+    {
+        hand::Swing swing;
+        swing.Start(false);
+        for (int tick = 0; tick < 3; ++tick)
+            swing.Tick(5);
+        swing.Start(true);
+        CHECK(swing.offhand && swing.time == -1);
     }
 
     {

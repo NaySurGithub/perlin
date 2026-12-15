@@ -19,6 +19,7 @@ namespace perlin {
         item.color = info.color;
         item.nbtTags = info.nbtTags;
         item.enchants = info.enchants;
+        item.crossbow = info.crossbow;
         item.lore = info.lore;
         item.canDestroy = info.canDestroy;
         item.maxDamage = ui::MaxDurability(info.name);

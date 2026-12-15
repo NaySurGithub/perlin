@@ -234,6 +234,7 @@ namespace perlin::session {
         std::string customName;
         std::string chargedItemName;
         int chargedItemCount = 0;
+        CrossbowState crossbow;
         bool hasColor = false;
         int32_t color = 0;
         int nbtTags = 0;

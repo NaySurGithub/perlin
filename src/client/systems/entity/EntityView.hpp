@@ -4,6 +4,7 @@
 #include "client/systems/entity/JavaAnimation.hpp"
 #include "client/systems/entity/CapePhysics.hpp"
 #include "client/systems/attachable/AnimationStyle.hpp"
+#include "client/systems/hand/HandAnim.hpp"
 #include <deque>
 
 namespace perlin::entity {
@@ -22,6 +23,7 @@ namespace perlin::entity {
         float limbSpd = 0, limbSpdPrev = 0, limbPos = 0, limbPosPrev = 0;
         float bob = 0, bobPrev = 0, walkDist = 0, walkDistPrev = 0, capeX = 6.0f, capeZ = 0.0f;
         glm::mat4 itemR{1.0f}, itemL{1.0f};
+        attachable::BoneXform spearGrip;
         bool hasItemR = false, hasItemL = false;
         bool attachedItem[2] = {false, false};
         std::shared_ptr<attachable::Attachables::Instance> heldAnimation[2];
@@ -30,6 +32,7 @@ namespace perlin::entity {
         bool fp = false;
         double usingSince = 0;
         bool wasUsing = false;
+        hand::Swing remotePlayerSwing;
         float attackTime = 0, hurtTimer = 0, deathTime = 0;
         double born = 0, lastSeen = 0, now = 0;
         float dt = 0;
@@ -75,6 +78,7 @@ namespace perlin::entity {
         std::vector<EntityRenderer::Layer> cachedLayers;
         uint64_t spawnSerial = 0, cachedSkinSerial = 0;
         bool cachedClassic = true;
+        bool cachedBuiltinPlayer = false;
         float cachedScale = 1.0f;
         glm::vec3 axisScale{1.0f};
         int cacheAge = 1 << 20;

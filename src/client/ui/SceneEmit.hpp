@@ -178,7 +178,11 @@ namespace perlin::ui {
 
         std::string progressName, progressHoverName;
         float progressWidth = -1, progressLeft = 0;
-        std::string editTextName, editShown;
+        struct EditBoxText {
+            std::string label, placeholder, shown;
+            bool hidePlaceholder = false;
+        };
+        const EditBoxText* activeEdit = nullptr;
         float contentHeight = 0, viewportHeight = 0;
         std::string viewportName, contentName;
         ScrollThumb thumb, fallbackThumb;

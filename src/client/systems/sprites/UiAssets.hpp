@@ -62,6 +62,7 @@ namespace perlin::ui {
         TextureSidecar Sidecar(const std::string& rel);
 
         const ItemSprite* Item(const std::string& key);
+        bool ItemTextureFrame(const std::string& key, size_t frame, Texture& out);
         bool BlocksReady();
         bool ItemIcon(const std::string& key, Texture& out);
         // A Java inventory block model with its own compact texture atlas.

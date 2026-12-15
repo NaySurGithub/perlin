@@ -139,6 +139,7 @@ namespace perlin::entity {
             e.flags = flags;
         e.mainHand = mainHand;
         e.mainHandAux = 0;
+        e.mainHandCrossbow = {};
         e.mainHandHeadTexture.clear();
         e.isSelf = rid == selfRuntime && rid != 0;
         ReviveLocked(e);
@@ -467,21 +468,23 @@ namespace perlin::entity {
     }
 
     void EntityTracker::SetHeld(uint64_t rid, const std::string& item, int aux,
-                                const std::string& headTexture) {
+                                const std::string& headTexture, CrossbowState crossbow) {
         std::lock_guard lock(mutex);
         if (auto* entity = FindLocked(rid)) {
             entity->mainHand = item;
             entity->mainHandAux = aux;
+            entity->mainHandCrossbow = crossbow;
             entity->mainHandHeadTexture = headTexture;
         }
     }
 
     void EntityTracker::SetOffHand(uint64_t rid, const std::string& item, int aux,
-                                const std::string& headTexture) {
+                                   const std::string& headTexture, CrossbowState crossbow) {
         std::lock_guard lock(mutex);
         if (auto* entity = FindLocked(rid)) {
             entity->offHand = item;
             entity->offHandAux = aux;
+            entity->offHandCrossbow = crossbow;
             entity->offHandHeadTexture = headTexture;
         }
     }

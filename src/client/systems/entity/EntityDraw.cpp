@@ -4,6 +4,7 @@
 #include "client/systems/entity/GeometryPolicy.hpp"
 #include <string_view>
 #include "client/systems/attachable/AnimationStyle.hpp"
+#include "client/systems/model/SpearTiming.hpp"
 #include "client/systems/entity/EntityRenderer.hpp"
 #include "client/systems/entity/NametagGlyphMesh.hpp"
 #include "client/systems/model/ClassicVisuals.hpp"
@@ -508,18 +509,32 @@ namespace perlin::entity {
                 item.count = 1;
                 item.maxDamage = ui::MaxDurability(name);
                 const bool main = left == leftMain;
+                item.crossbow = main ? e.mainHandCrossbow : e.offHandCrossbow;
                 const bool classic = anim::ClassicThirdPerson(in.bedrockAnimations);
                 const bool drawing =
                     e.AimingBow() ||
                     (!classic && v.wasUsing && (name == "minecraft:bow" || name == "minecraft:crossbow"));
                 const bool active = main != (!classic && e.isSelf && in.ownUseOffhand);
-                const float bowTicks =
+                float bowTicks =
                     active && drawing ? static_cast<float>((v.now - v.usingSince) * 20.0) : -1.0f;
+                if (active && e.isSelf && name == "minecraft:crossbow" && in.bedrockAnimations && !classic)
+                    bowTicks = in.ownRangedUseTicks;
                 // Only the hand that holds the raised shield uses shield_blocking; with a shield in
                 // both hands the main hand is the one in use.
                 const bool raised = v.blockingShield && name == "minecraft:shield" &&
                                     (main || e.mainHand != "minecraft:shield");
-                itemRenderer->DrawHeldItem(item, model * arm, left, light, bowTicks, raised, e.javaEdition,
+                glm::mat4 grip = model * arm;
+                if (e.isPlayer && main && !e.javaEdition && in.bedrockAnimations && !classic &&
+                    perlin::bedrock::FindSpear(name)) {
+                    const auto& spear = v.spearGrip;
+                    const glm::vec3 handAxes(1, -1, 1);
+                    const glm::mat4 toHand = glm::scale(glm::mat4(1), handAxes);
+                    const glm::vec3 offset = spear.position * handAxes / 16.0f;
+                    grip = glm::translate(grip, offset + glm::vec3(0, 0.4375f, 0)) *
+                           toHand * attachable::EulerZYX(spear.rotation) * toHand *
+                           glm::translate(glm::mat4(1), glm::vec3(0, -0.4375f, 0));
+                }
+                itemRenderer->DrawHeldItem(item, grip, left, light, bowTicks, raised, e.javaEdition,
                                            in.bedrockAnimations);
             };
             itemRenderer->SetWorldShadowOnly(shadowOnlyPass);

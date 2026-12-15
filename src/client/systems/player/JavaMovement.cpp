@@ -425,7 +425,8 @@ namespace perlin {
         sprintHeld = sprint;
         const double horizontal = std::hypot(state.x - previous.x, state.z - previous.z),
                      vertical = state.y - previous.y;
-        walkBob.Tick(horizontal, state.onGround && !flying, false, vertical, sneaking);
+        walkBob.Tick(horizontal, std::hypot(state.vx, state.vz), state.onGround && !flying, false, vertical,
+                     sneaking);
         tickTravelDistance = std::hypot(horizontal, vertical);
         travelDistance += tickTravelDistance;
         ++tickCounter;

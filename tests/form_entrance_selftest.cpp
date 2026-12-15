@@ -88,6 +88,42 @@ int main() {
         return json::Value{};
     };
     SceneEmitter emitter;
+    {
+        auto edit = Make("edit", "edit_box", R"({"size":[80,20],"place_holder_control":"example"})");
+        edit->children.push_back(Make("display_text", "label", R"({"size":[80,20],"text":""})"));
+        auto wrapper = Make("visibility_panel", "panel", R"({"size":[80,20]})");
+        wrapper->children.push_back(Make("example", "label", R"({"size":[80,20],"text":"000000"})"));
+        edit->children.push_back(std::move(wrapper));
+        auto layout = EvaluateTree(*edit, data, svc, 320, 180);
+        CHECK(layout);
+        std::string entered;
+        bool focused = false;
+        emitter.SetEditText([&](const LNode&, std::string& text, std::string& placeholder, bool& isFocused) {
+            text = entered;
+            placeholder = "Fallback example";
+            isFocused = focused;
+            return true;
+        });
+        const auto emit = [&] {
+            return emitter.Emit(*layout, 320, 180, EmitLayout::Screen);
+        };
+        auto idle = emit();
+        CHECK(SceneHasText(idle, "000000") && !SceneHasText(idle, "Fallback example"));
+        focused = true;
+        CHECK(!SceneHasText(emit(), "000000"));
+        entered = "47";
+        auto editing = emit();
+        CHECK(SceneHasText(editing, "47_") && !SceneHasText(editing, "000000"));
+        focused = false;
+        auto filled = emit();
+        CHECK(SceneHasText(filled, "47") && !SceneHasText(filled, "000000"));
+        entered.clear();
+        CHECK(SceneHasText(emit(), "000000"));
+        edit->children.pop_back();
+        layout = EvaluateTree(*edit, data, svc, 320, 180);
+        CHECK(layout && SceneHasText(emit(), "Fallback example"));
+        emitter.SetEditText({});
+    }
     auto root = Make("root", "panel", "{}");
     auto ancestor =
         Make("ancestor", "panel", R"({"size":[120,60],"propagate_alpha":true,"anims":["@test.delay"]})");

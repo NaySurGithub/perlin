@@ -166,10 +166,20 @@ namespace perlin::selftest {
                        "an unloaded survival crossbow without inventory ammo cannot start charging");
             test.Check(rig.session.CanStartUsingHeldItem(false),
                        "unloaded crossbow startup remains separate from the inventory ammo check");
+            rig.Slot(0, EnchantedItem(10, 101, 35, 3));
+            test.Check(rig.session.GetInventory().hotbar[0].crossbow.quickCharge == 3,
+                       "the crossbow appearance uses active Quick Charge from incoming inventory data");
+            rig.Slot(0, EnchantedItem(10, 101, 35, 3, std::nullopt, true));
+            test.Check(rig.session.GetInventory().hotbar[0].crossbow.quickCharge == 0,
+                       "stored enchantments do not change the draw animation");
             for (const std::string_view projectile : {"minecraft:arrow", "minecraft:firework_rocket"}) {
                 const auto loaded = Item(10, 101, projectile);
                 rig.Slot(0, loaded);
                 const auto view = rig.session.GetInventory().hotbar[0];
+                test.Check(view.crossbow.projectile == (projectile == "minecraft:arrow"
+                                                            ? CrossbowState::Projectile::Arrow
+                                                            : CrossbowState::Projectile::Rocket),
+                           "crossbow appearance distinguishes loaded arrows from rockets");
                 test.Check(
                     view.name == "minecraft:crossbow" && view.chargedItemName == projectile &&
                         view.chargedItemCount == 1 && view.customName.empty() && view.damage == 0,

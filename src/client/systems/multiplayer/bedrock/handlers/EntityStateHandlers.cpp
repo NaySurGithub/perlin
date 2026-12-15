@@ -67,10 +67,15 @@ namespace perlin {
             if (const auto it = game.inventoryState.itemNames.find(p.item.networkId);
                 p.item.networkId != 0 && it != game.inventoryState.itemNames.end())
                 name = it->second;
+            const CrossbowState crossbow = name == "minecraft:crossbow"
+                                               ? game.inventoryState.ConvertItemStack(p.item).crossbow
+                                               : CrossbowState{};
             if (static_cast<int>(p.windowId) == 119)
-                game.entities.SetOffHand(p.runtimeEntityId, name, static_cast<int>(p.item.metadata));
+                game.entities.SetOffHand(p.runtimeEntityId, name, static_cast<int>(p.item.metadata), {},
+                                         crossbow);
             else
-                game.entities.SetHeld(p.runtimeEntityId, name, static_cast<int>(p.item.metadata));
+                game.entities.SetHeld(p.runtimeEntityId, name, static_cast<int>(p.item.metadata), {},
+                                      crossbow);
         });
 
         game.On<MobArmorEquipmentPacket>([&game](const MobArmorEquipmentPacket& p) {

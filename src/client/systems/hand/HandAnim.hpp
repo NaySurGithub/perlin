@@ -5,25 +5,32 @@
 
 namespace perlin::hand {
 
-    inline int SwingTicks(int itemTicks, int fastAmplifier, int slowAmplifier) {
+    inline int ModifiedSwingTicks(int itemTicks, int fastAmplifier, int slowAmplifier) {
         if (fastAmplifier >= 0)
-            return std::max(1, itemTicks - (fastAmplifier + 1));
+            return itemTicks - fastAmplifier - 1;
         if (slowAmplifier >= 0)
             return itemTicks + 2 * slowAmplifier + 2;
         return itemTicks;
     }
 
+    inline int SwingTicks(int itemTicks, int fastAmplifier, int slowAmplifier) {
+        const int ticks = ModifiedSwingTicks(itemTicks, fastAmplifier, slowAmplifier);
+        return fastAmplifier >= 0 ? std::max(1, ticks) : ticks;
+    }
+
     struct Swing {
         bool swinging = false;
+        bool offhand = false;
         int time = 0;
         int duration = 6;
         float anim = 0, oAnim = 0;
 
-        void Start() {
+        void Start(bool off = false) {
             if (swinging && time < duration / 2 && time >= 0)
                 return;
             time = -1;
             swinging = true;
+            offhand = off;
         }
 
         void Tick(int ticks) {

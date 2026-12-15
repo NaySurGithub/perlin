@@ -333,6 +333,23 @@ namespace perlin {
         return out;
     }
 
+    CrossbowState ItemNbtInfo::Crossbow(bool registeredProjectile) const {
+        CrossbowState state;
+        constexpr int kQuickCharge = 35;
+        for (const auto& [id, level] : activeEnchants) {
+            if (id == kQuickCharge) {
+                state.quickCharge = level;
+                break;
+            }
+        }
+        if (registeredProjectile && chargedItemCount > 0 && !chargedItemName.empty() &&
+            chargedItemName != "minecraft:air")
+            state.projectile = chargedItemName == "minecraft:firework_rocket"
+                                   ? CrossbowState::Projectile::Rocket
+                                   : CrossbowState::Projectile::Arrow;
+        return state;
+    }
+
     bool SetItemNbtDamage(std::vector<uint8_t>& bytes, int16_t damage) {
         static const std::vector<uint8_t> emptyCompound{10, 0, 0, 0};
         const auto& source = bytes.empty() ? emptyCompound : bytes;

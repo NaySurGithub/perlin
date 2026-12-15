@@ -29,6 +29,21 @@ int main() {
     test.Check(rocket.ok && rocket.chargedItemName == "minecraft:firework_rocket" &&
                    rocket.chargedItemCount == 1,
                "network NBT fallback decodes a complete charged firework root");
+    using Projectile = perlin::CrossbowState::Projectile;
+    test.Check(parsed.Crossbow(true).projectile == Projectile::Arrow &&
+                   rocket.Crossbow(true).projectile == Projectile::Rocket &&
+                   rocket.Crossbow(false).projectile == Projectile::None,
+               "the loaded crossbow appearance uses the resolved projectile type");
+    const auto enchanted = [](std::string_view key) {
+        std::vector<uint8_t> bytes{10, 0, 0, 9, static_cast<uint8_t>(key.size()), 0};
+        bytes.insert(bytes.end(), key.begin(), key.end());
+        bytes.insert(bytes.end(),
+                     {10, 1, 0, 0, 0, 2, 2, 0, 'i', 'd', 35, 0, 2, 3, 0, 'l', 'v', 'l', 3, 0, 0, 0});
+        return ParseItemNbt(bytes);
+    };
+    test.Check(enchanted("ench").Crossbow(false).quickCharge == 3 &&
+                   enchanted("StoredEnchantments").Crossbow(false).quickCharge == 0,
+               "only active Quick Charge enchantments change crossbow animation timing");
 
     auto named = arrow;
     named.pop_back();

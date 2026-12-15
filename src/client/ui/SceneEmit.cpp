@@ -474,6 +474,14 @@ namespace perlin::ui {
                     return kid.get();
             return nullptr;
         }
+
+        bool HasEditPlaceholder(const LNode& n, std::string_view name) {
+            for (const auto& kid : n.kids)
+                if (kid->visible && kid->type != "edit_box" &&
+                    (kid->id == name || HasEditPlaceholder(*kid, name)))
+                    return true;
+            return false;
+        }
     }
 
     namespace {
@@ -749,16 +757,22 @@ namespace perlin::ui {
     void SceneEmitter::VisitEditBox(const LNode& n, SceneWriter& out) {
         std::string text, placeholder;
         bool focused = false;
-        if (editText)
-            editText(n, text, placeholder, focused);
+        const bool hasField = editText && editText(n, text, placeholder, focused);
         focused = focused && n.enabled;
-        editTextName = n.Str("text_control", "display_text");
-        editShown = focused               ? text + "_"
-                    : !text.empty()       ? text
-                    : placeholder.empty() ? std::string()
-                                          : "\xC2\xA7"
-                                            "7" +
-                                                placeholder;
+        EditBoxText field;
+        const EditBoxText* previousEdit = activeEdit;
+        activeEdit = hasField ? &field : nullptr;
+        if (hasField) {
+            field.label = n.Str("text_control", "display_text");
+            field.placeholder = n.Str("place_holder_control", "place_holder_control");
+            field.hidePlaceholder = focused || !text.empty();
+            field.shown = focused ? text + "_" : text;
+            if (!field.hidePlaceholder && !placeholder.empty() &&
+                (field.placeholder.empty() || !HasEditPlaceholder(n, field.placeholder)))
+                field.shown = "\xC2\xA7"
+                              "7" +
+                              placeholder;
+        }
         const std::string command = WidgetCommand(n);
         const std::string rest = n.Str("default_control", "default"), hover = n.Str("hover_control", "hover");
         const std::string pressed = n.Str("pressed_control", "pressed"),
@@ -793,7 +807,7 @@ namespace perlin::ui {
             }
         }
         out.EndBox();
-        editTextName.clear();
+        activeEdit = previousEdit;
     }
 
     void SceneEmitter::VisitScroll(const LNode& n, SceneWriter& out) {
@@ -815,6 +829,9 @@ namespace perlin::ui {
 
     void SceneEmitter::Visit(const LNode& n, SceneWriter& out) {
         if (!n.visible || (n.alpha <= 0 && n.descendantAlpha <= 0))
+            return;
+        if (activeEdit && activeEdit->hidePlaceholder && !activeEdit->placeholder.empty() &&
+            n.id == activeEdit->placeholder)
             return;
         if (slotNamer && !inSlot && n.enabled) {
             if (const std::string slot = slotNamer(n); !slot.empty()) {
@@ -892,13 +909,13 @@ namespace perlin::ui {
             out.EndBox();
             return;
         }
-        if (!editTextName.empty() && n.type == "label" &&
-            (n.id == editTextName || n.id == "$text_edit_text_control")) {
-            if (editShown.empty())
+        if (activeEdit && n.type == "label" &&
+            (n.id == activeEdit->label || n.id == "$text_edit_text_control")) {
+            if (activeEdit->shown.empty())
                 return;
             LNode& shown = const_cast<LNode&>(n);
             const std::vector<std::string> saved = shown.lines;
-            shown.lines = {editShown};
+            shown.lines = {activeEdit->shown};
             EmitLabel(shown, out);
             shown.lines = saved;
             return;

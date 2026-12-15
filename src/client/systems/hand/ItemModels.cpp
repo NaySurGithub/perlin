@@ -123,6 +123,7 @@ namespace perlin {
 
     void HandRenderer::Swing(const HandSettings&) {
         armSwing.Start();
+        bedrockSwing.Start();
     }
 
     void HandRenderer::Attack(const HandSettings& s, bool resetsCooldown) {
@@ -139,6 +140,12 @@ namespace perlin {
         return static_cast<float>(armSwing.duration) / 20.0f;
     }
 
+    HandRenderer::SwingState HandRenderer::BedrockSwing(float partial) const {
+        const bool forced = forcedSwing >= 0.0f;
+        return {forced ? forcedSwing : bedrockSwing.Progress(partial),
+                static_cast<float>(bedrockSwingTicks) / 20.0f, !forced && bedrockSwing.offhand};
+    }
+
     bool HandRenderer::ModernItem(const std::string& full) {
         const std::string n = ShortName(full);
         return n == "shield" || n == "trident" || n == "crossbow" || n == "spyglass" || n == "goat_horn" ||
@@ -146,12 +153,16 @@ namespace perlin {
     }
 
     void HandRenderer::Tick(const TickIn& in, const HandSettings& s) {
-        const int swingTicks = s.swingSpeed == 1.0f
-                                   ? in.swingTicks
-                                   : static_cast<int>(std::lround(static_cast<float>(in.swingTicks) /
-                                                                  std::max(0.1f, s.swingSpeed)));
+        const auto scaleTicks = [&s](int ticks) {
+            return s.swingSpeed == 1.0f ? ticks
+                                        : static_cast<int>(std::lround(static_cast<float>(ticks) /
+                                                                       std::max(0.1f, s.swingSpeed)));
+        };
+        const int swingTicks = scaleTicks(in.swingTicks);
         armSwing.Tick(swingTicks);
         offSwing.Tick(swingTicks);
+        bedrockSwingTicks = scaleTicks(bedrockSwing.offhand ? in.bedrockOffSwingTicks : in.bedrockSwingTicks);
+        bedrockSwing.Tick(bedrockSwingTicks);
         showSwing = s.swing;
         attackStrengthTicker++;
 
@@ -177,8 +188,9 @@ namespace perlin {
             bedrockOffhandParity = in.offhandParity;
             usedItemName = user.name;
             usedItemSlot = in.useOff ? 45 : in.slot;
-            const bool drawable =
-                is(user, "minecraft:bow") || is(user, "minecraft:crossbow") || is(user, "minecraft:trident");
+            const bool drawable = is(user, "minecraft:bow") || is(user, "minecraft:crossbow") ||
+                                  is(user, "minecraft:trident") ||
+                                  (!in.javaEdition && bedrock::FindSpear(user.name));
             const bool shield = is(in.main, "minecraft:shield") || is(in.off, "minecraft:shield");
             useHeld = in.useHeld && drawable;
             swordBlocking = in.useHeld && !in.useOff && in.javaEdition && !in.java1122 &&
@@ -403,8 +415,8 @@ namespace perlin {
             DrawModel(part.quads, part.texture, m, light * part.tint, 0.1f, glint, 0.0f, &part, whiteFlash);
     }
 
-    const HandRenderer::Model& HandRenderer::ItemModel(const ui::HudItem& item,
-                                                       itemdisplay::Context context) {
+    const HandRenderer::Model& HandRenderer::ItemModel(const ui::HudItem& item, itemdisplay::Context context,
+                                                       int crossbowFrame) {
         auto& assets = ui::UiAssets::Instance();
         if (assets.Generation() != itemGeneration) {
             UnloadLevelResources();
@@ -422,6 +434,8 @@ namespace perlin {
             key += '|';
             key += static_cast<char>('0' + static_cast<int>(context));
         }
+        if (crossbowFrame >= 0)
+            key += "|bedrock-crossbow-" + std::to_string(crossbowFrame);
         auto it = items.find(key);
         if (it != items.end())
             return it->second;
@@ -453,8 +467,27 @@ namespace perlin {
             }
             model.quads.clear();
         }
-        const ui::ItemSprite* sprite = assets.Item(item.Key());
         ui::ItemSprite baked;
+        const ui::ItemSprite* sprite = nullptr;
+        if (crossbowFrame >= 0) {
+            Texture frame;
+            if (assets.ItemTextureFrame("crossbow_pulling", static_cast<size_t>(crossbowFrame), frame)) {
+                baked.ok = true;
+                baked.w = frame.width;
+                baked.h = frame.height;
+                baked.rgba = std::move(frame.pixels);
+                sprite = &baked;
+            } else {
+                const std::string fallbackName =
+                    crossbowFrame == 5 ? "minecraft:crossbow_firework"
+                                       : "minecraft:crossbow_pulling_" + std::to_string(crossbowFrame / 2);
+                const ui::ItemSprite* fallback = assets.Item(fallbackName);
+                if (fallback && !fallback->generic)
+                    sprite = fallback;
+            }
+        }
+        if (!sprite)
+            sprite = assets.Item(item.Key());
         if (!sprite || sprite->generic || sprite->fromBlock) {
             // ItemIcon gives the flat Java-style sprite for flat-kind items (lantern, chain) even when the
             // Bedrock id only resolved to a block.
