@@ -511,8 +511,6 @@ int main(int argc, char** argv) try {
     std::cout << "build_ms=" << elapsed(start, built) << " eval_ms=" << elapsed(built, evaluated)
               << " evaluated_nodes=" << evaluatedNodes << " visible_nodes=" << visibleNodes << "\n";
     SceneEmitter emitter;
-    if (const char* scroll = std::getenv("PERLIN_UI_VISUAL_SCROLL"))
-        emitter.SetScroll(std::max(0.0, std::atof(scroll)));
     auto doc = emitter.Emit(*layout, gw, gh, EmitLayout::Screen);
     Rendered rendered;
     RenderScene(doc.scene, {}, textures, gw, gh, rendered);

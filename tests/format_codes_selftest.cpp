@@ -55,12 +55,12 @@ int main() {
                  "ecd"),
            "ab[#FFFF55]cd[/]", "mid-word");
 
-    Expect(Spans("\xC2\xA7mx\xC2\xA7nY"), "[#EE222C]x[/][#C87363]Y[/]", "m and n");
+    Expect(Spans("\xC2\xA7mx\xC2\xA7nY"), "[#971607]x[/][#B4684D]Y[/]", "m and n");
 
     SetFormatColorOverrides({{'i', 0xD461FF}});
     Expect(Spans("\xC2\xA7ix"), "[#D461FF]x[/]", "pack override");
     SetFormatColorOverrides({});
-    Expect(Spans("\xC2\xA7ix"), "[#A9B4B7]x[/]", "override cleared");
+    Expect(Spans("\xC2\xA7ix"), "[#CECACA]x[/]", "override cleared");
     Expect(Spans("\xC2\xA7ox"), "[italic]x[/]", "italic");
 
     Expect(StripFormatCodes("\xC2\xA7\xC3\xA9x"), "x", "multibyte code strip");
@@ -103,7 +103,7 @@ int main() {
            "Java decorations reach scene runs");
     Expect(Spans("\xc2\xa7"
                  "9x"),
-           "[#447FFF]x[/]", "Bedrock blue remains unchanged");
+           "[#5555FF]x[/]", "Bedrock blue matches the game palette");
     st.Apply('~');
     st.Apply('{');
     st.Apply('}');

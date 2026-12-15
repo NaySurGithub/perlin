@@ -20,6 +20,7 @@ namespace perlin::ui {
         return true;
     }
 
+    // The palette of the Bedrock client (Minecraft.Windows.exe), including the material colours g-v.
     static bool BuiltinFormatCodeColor(char code, uint32_t& rgb) {
         switch (std::tolower(static_cast<unsigned char>(code))) {
         case '0':
@@ -50,7 +51,7 @@ namespace perlin::ui {
             rgb = 0x555555;
             return true;
         case '9':
-            rgb = 0x447FFF;
+            rgb = 0x5555FF;
             return true;
         case 'a':
             rgb = 0x55FF55;
@@ -71,40 +72,40 @@ namespace perlin::ui {
             rgb = 0xFFFFFF;
             return true;
         case 'g':
-            rgb = 0xDDD605;
+            rgb = 0xDED605;
             return true;
         case 'h':
-            rgb = 0xD9CCB8;
+            rgb = 0xE3D4D1;
             return true;
         case 'i':
-            rgb = 0xA9B4B7;
+            rgb = 0xCECACA;
             return true;
         case 'j':
-            rgb = 0x8F727D;
+            rgb = 0x443A3B;
             return true;
         case 'm':
-            rgb = 0xEE222C;
+            rgb = 0x971607;
             return true;
         case 'n':
-            rgb = 0xC87363;
+            rgb = 0xB4684D;
             return true;
         case 'p':
-            rgb = 0xFFBF1E;
+            rgb = 0xDEB12D;
             return true;
         case 'q':
-            rgb = 0x13A045;
+            rgb = 0x11A036;
             return true;
         case 's':
-            rgb = 0x5FECFF;
+            rgb = 0x2CBAA8;
             return true;
         case 't':
-            rgb = 0x577BFF;
+            rgb = 0x21497B;
             return true;
         case 'u':
-            rgb = 0xB66CDD;
+            rgb = 0x9A5CC6;
             return true;
         case 'v':
-            rgb = 0xFF6A00;
+            rgb = 0xEC7214;
             return true;
         default:
             return false;

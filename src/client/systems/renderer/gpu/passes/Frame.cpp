@@ -652,6 +652,8 @@ namespace perlin {
                         EnsureFrameGenTargets(screen.w, screen.h, screen.colorFormat);
         if (PackRunning() && !jpackGathered)
             generate = false;
+        if (shaderHold.requested || shaderHold.active)
+            generate = false; // nothing to interpolate while a shader switch shows a held image
         if (PackRunning() && jpackGathered) {
             gpu::JavaPack::Output po;
             po.color = image.texture;
@@ -682,6 +684,8 @@ namespace perlin {
             const bool failed = !recorded && !waiting && !jpack->Error().empty();
             const auto presentation = gpu::ChoosePackPresentation(recorded, haveCompleteImage, failed);
             const bool retained = presentation == gpu::PackPresentation::Retain;
+            if (presentation == gpu::PackPresentation::Fresh && shaderHold.active)
+                ++shaderHold.freshPackFrames;
             post.packWaiting = retained && (waiting || jpack->PipelinePending());
             bool depthReady = recorded && jpack->EngineDepthReady();
             if (presentation == gpu::PackPresentation::Fatal) {
@@ -802,6 +806,7 @@ namespace perlin {
             fgen.captureTime = 0.0;
         bool hudlessTaken = false;
         bool underHudDone = false;
+        bool holdDone = false;
         conduit::texture_handle passDepth;
         // Built-in post passes read image attachments, not terrain storage or
         // indirect commands. Release terrain after its last world/occlusion
@@ -875,6 +880,12 @@ namespace perlin {
                 CaptureHudless(*list, screen);
                 hudlessTaken = true;
             }
+            if (!holdDone && stage.kind == Stage::Kind::Pass && std::ranges::any_of(stage.views, [](View v) {
+                    return v == View::Hand || v == View::Gui;
+                })) {
+                HoldAtOverlay(*list, screen);
+                holdDone = true;
+            }
             if (!underHudDone && stage.kind == Stage::Kind::Pass &&
                 std::ranges::any_of(stage.views, [](View v) {
                     return v == View::Hand || v == View::Gui;
@@ -886,6 +897,8 @@ namespace perlin {
             if (!RecordParallelDraws(stage, list, orderedGraphics))
                 RunStage(*list, stage);
         }
+        if (!holdDone)
+            HoldAtOverlay(*list, screen);
         features.Mark(*list, "mods_overlay");
         if (!underHudDone)
             modGpu->Record(*list, gpu::ModStage::UnderHud, &modScreen);

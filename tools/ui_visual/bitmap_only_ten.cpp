@@ -22,6 +22,9 @@ namespace perlin::ui {
     float TenFont::Descent(float s) const {
         return 2 * s;
     }
+    float TenFont::CellHeight(float s) const {
+        return LineHeight(s);
+    }
     float TenFont::Advance(uint32_t cp, float s) const {
         return McFont::Instance().Get(cp).advance * s;
     }

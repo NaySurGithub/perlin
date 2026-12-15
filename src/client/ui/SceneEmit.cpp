@@ -233,9 +233,12 @@ namespace perlin::ui {
         ay -= oy;
         count++;
         const float size = FontEm(st.font) * st.scale;
+        // Bedrock steps lines by the font's wrap height (10 units for the bitmap font) plus
+        // line_padding; the 9-unit glyph line height is not the step.
         const float lineHeight =
-            (st.font != FontKind::Bitmap ? TenFont::Instance(st.font).LineHeight(st.scale)
-                                         : 9.0f * st.scale) +
+            (st.font != FontKind::Bitmap
+                 ? std::max(9.0f * st.scale, TenFont::Instance(st.font).CellHeight(st.scale))
+                 : 10.0f * st.scale) +
             st.linePadding;
         SceneNode n;
         n.kind = SceneNode::Text;

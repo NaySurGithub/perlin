@@ -209,6 +209,27 @@ namespace perlin {
             return false;
         }
         virtual void ClearJavaShaderPack() {}
+        // Shader switches without flicker: the renderer keeps showing the last world image (with
+        // the live hand and HUD on top) until the new shaders draw. BeginShaderSwitch() asks the
+        // next frame to snapshot the world; apply the switch once ShaderSwitchCaptured(), then call
+        // ShaderSwitchApplied(). EndShaderSwitch() resumes live world output.
+        virtual bool BeginShaderSwitch() {
+            return false;
+        }
+        virtual bool ShaderSwitchCaptured() const {
+            return true;
+        }
+        virtual void ShaderSwitchApplied(bool expectJavaPack) {
+            (void)expectJavaPack;
+        }
+        virtual bool ShaderSwitchHolding() const {
+            return false;
+        }
+        // Whether the shaders the switch selected are drawing complete frames.
+        virtual bool ShaderSwitchRendererReady() const {
+            return true;
+        }
+        virtual void EndShaderSwitch() {}
         virtual bool JavaShaderPackActive() const {
             return false;
         }

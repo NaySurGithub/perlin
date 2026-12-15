@@ -38,6 +38,9 @@ namespace perlin::ui {
         float LineHeight(float scale) const {
             return 9.0f * scale;
         }
+        // The height Bedrock gives a line of this font in JSON UI: its glyph cell, which spans
+        // the font's ascent and descent (rasterized into 63 of 64 texel rows).
+        float CellHeight(float scale) const;
         float Advance(uint32_t cp, float scale) const;
         float Width(const std::string& utf8, float scale) const;
 

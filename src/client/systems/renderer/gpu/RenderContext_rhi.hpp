@@ -76,6 +76,16 @@ namespace perlin {
         bool SetJavaShaderPack(const std::string& path, const std::map<std::string, std::string>& options,
                                std::string& error) override;
         void ClearJavaShaderPack() override;
+        bool BeginShaderSwitch() override;
+        bool ShaderSwitchCaptured() const override {
+            return !shaderHold.requested;
+        }
+        void ShaderSwitchApplied(bool expectJavaPack) override;
+        bool ShaderSwitchHolding() const override {
+            return shaderHold.active;
+        }
+        bool ShaderSwitchRendererReady() const override;
+        void EndShaderSwitch() override;
         bool JavaShaderPackActive() const override {
             return javaActive || jpack != nullptr;
         }
@@ -886,6 +896,17 @@ namespace perlin {
         std::map<std::string, std::string> jpackOptions;
         bool jpackReady = false;
         unsigned jpackRetryFrames = 0;
+        // The world image shown while a shader switch settles (see BeginShaderSwitch).
+        struct ShaderHold {
+            conduit::texture_handle image;
+            uint32_t w = 0, h = 0;
+            conduit::format format{};
+            bool requested = false, captured = false, active = false, expectJava = false;
+            unsigned requestFrames = 0;   // frames that could not take the snapshot
+            unsigned freshPackFrames = 0; // complete shader pack images drawn since the switch
+        } shaderHold;
+        // At the first hand/HUD pass: take the requested snapshot, or show it over the live world.
+        void HoldAtOverlay(conduit::command_list& list, const Target& screen);
         bool jpackGathered = false;
         bool packFixedCullAttempted = false;
         float jpackScale = 1.0f;

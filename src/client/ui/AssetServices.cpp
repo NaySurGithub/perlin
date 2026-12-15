@@ -14,7 +14,7 @@ namespace perlin::ui {
                                             : McFont::Instance().Width(text, s);
         };
         services.lineHeight = [](float s, FontKind font) {
-            return font != FontKind::Bitmap ? TenFont::Instance(font).LineHeight(s)
+            return font != FontKind::Bitmap ? TenFont::Instance(font).CellHeight(s)
                                             : static_cast<float>(McFont::kLineHeight) * s;
         };
         services.textureSize = [](const std::string& tex, int& w, int& h) {

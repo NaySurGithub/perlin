@@ -223,6 +223,11 @@ namespace perlin::ui {
         return impl ? impl->descent * Em(scale) : 0.0f;
     }
 
+    float TenFont::CellHeight(float scale) const {
+        const float cell = (Ascent(scale) + Descent(scale)) * 64.0f / 63.0f;
+        return cell > 0.0f ? cell : LineHeight(scale);
+    }
+
     float TenFont::XHeight(float scale) const {
         if (!impl)
             return 0.0f;

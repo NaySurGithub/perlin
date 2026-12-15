@@ -615,6 +615,13 @@ namespace perlin::gpu {
         return keys;
     }
 
+    bool Gpu::PipelinesPending() const {
+        for (const auto& [key, handle] : pipelines)
+            if (handle.value != 0 && device->get_pipeline_status(handle) == pipeline_status::pending)
+                return true;
+        return false;
+    }
+
     bool Gpu::PipelineReady(const PipelineKey& key) {
         return device->get_pipeline_status(Pipeline(key)) == pipeline_status::ready;
     }

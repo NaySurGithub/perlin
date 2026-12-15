@@ -99,6 +99,9 @@ namespace perlin {
         size_t MeshesInFlight() const {
             return inFlight.size();
         }
+        size_t PendingUploads() const {
+            return pendingUploads.size();
+        }
         size_t MaxMeshesInFlight() const {
             return maxInFlight;
         }

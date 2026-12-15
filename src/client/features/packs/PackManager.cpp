@@ -134,6 +134,15 @@ namespace perlin::packs {
     }
 
     void PackManager::ApplyShaderPack() {
+        // Keep showing the current world until the new shaders can draw it (no flash of the
+        // built-in renderer, missing chunks or skipped draws in between).
+        if (renderer && !shaderSwitchDeferred && !renderer->ShaderSwitchHolding() &&
+            renderer->BeginShaderSwitch()) {
+            shaderSwitchDeferred = true;
+            shaderSwitchSince = Clock::now();
+            return;
+        }
+        shaderSwitchDeferred = false;
         ShaderPack& pack = shaderPack;
         pack.Close();
         shaderPackCache.Invalidate();
@@ -156,6 +165,37 @@ namespace perlin::packs {
         if (renderer)
             renderer->ReloadShaders();
         hotShaderStamp.clear();
+        if (renderer) {
+            renderer->ShaderSwitchApplied(!javaPackPending.empty());
+            shaderSwitchSince = Clock::now();
+            shaderSwitchChunks = levelRenderer ? levelRenderer->UploadedChunks() : 0;
+            shaderSwitchQuietFrames = 0;
+        }
+    }
+
+    void PackManager::SettleShaderSwitch() {
+        if (shaderSwitchDeferred) {
+            // The snapshot is taken by the next rendered frame; never wait long for it.
+            if (renderer->ShaderSwitchCaptured() ||
+                Clock::now() - shaderSwitchSince > std::chrono::seconds(1))
+                ApplyShaderPack();
+            return;
+        }
+        if (!renderer->ShaderSwitchHolding())
+            return;
+        bool meshed = true;
+        if (levelRenderer) {
+            const size_t outstanding = levelRenderer->PendingMeshes() + levelRenderer->PendingChunkColumns() +
+                                       levelRenderer->PendingUploads();
+            shaderSwitchQuietFrames = outstanding == 0 ? shaderSwitchQuietFrames + 1 : 0;
+            // Back to (nearly) every chunk shown before the switch, or nothing left to build for a
+            // while (the player moved, or chunks unloaded meanwhile).
+            meshed = levelRenderer->UploadedChunks() * 10 >= shaderSwitchChunks * 9 ||
+                     shaderSwitchQuietFrames >= 20;
+        }
+        const bool ready = javaPackPending.empty() && renderer->ShaderSwitchRendererReady() && meshed;
+        if (ready || Clock::now() - shaderSwitchSince > std::chrono::seconds(15))
+            renderer->EndShaderSwitch();
     }
 
     void PackManager::PollJavaServerPack(GameSession* live) {
@@ -181,6 +221,7 @@ namespace perlin::packs {
     void PackManager::PollJavaPack(GameSession* live) {
         if (!renderer)
             return;
+        SettleShaderSwitch();
         if (!startupChecked) {
             startupChecked = true;
             if (!options.shaderPack.empty()) {

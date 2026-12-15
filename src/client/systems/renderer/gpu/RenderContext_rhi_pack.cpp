@@ -5,6 +5,8 @@
 #include <set>
 #include "util/Env.hpp"
 #include "client/systems/renderer/gpu/RenderContext_rhi.hpp"
+#include "client/systems/renderer/gpu/passes/PostTargets.hpp"
+#include <span>
 
 #include <iostream>
 #include "util/Log.hpp"
@@ -100,6 +102,93 @@ namespace perlin {
         }
         AttachJavaPack();
         return true;
+    }
+
+    bool RenderContext_rhi::BeginShaderSwitch() {
+        // Copying into the presentable image needs copy-destination support on the swapchain.
+        const auto api = gpu.Api();
+        if (!initialized || (api != conduit::api::d3d12 && api != conduit::api::vulkan &&
+                             api != conduit::api::metal && api != conduit::api::d3d11))
+            return false;
+        shaderHold.requested = true;
+        shaderHold.captured = shaderHold.active = false;
+        shaderHold.requestFrames = 0;
+        return true;
+    }
+
+    void RenderContext_rhi::ShaderSwitchApplied(bool expectJavaPack) {
+        if (!shaderHold.captured && !shaderHold.active)
+            return; // a further switch during a hold keeps the same snapshot
+        shaderHold.captured = false;
+        shaderHold.active = true;
+        shaderHold.expectJava = expectJavaPack;
+        shaderHold.freshPackFrames = 0;
+    }
+
+    bool RenderContext_rhi::ShaderSwitchRendererReady() const {
+        // Draws are skipped while their pipelines compile: wait until every created one is ready.
+        if (shaderReloadPending || gpu.PipelinesPending())
+            return false;
+        if (shaderHold.expectJava)
+            return (jpack && jpackReady && shaderHold.freshPackFrames >= 2) || !jpackError.empty();
+        return !jpack;
+    }
+
+    void RenderContext_rhi::EndShaderSwitch() {
+        shaderHold.requested = shaderHold.captured = shaderHold.active = false;
+        if (shaderHold.image) {
+            gpu.DestroyTexture(shaderHold.image); // deferred until in-flight frames finish
+            shaderHold.image = {};
+        }
+        shaderHold.w = shaderHold.h = 0;
+    }
+
+    void RenderContext_rhi::HoldAtOverlay(conduit::command_list& list, const Target& screen) {
+        ShaderHold& hold = shaderHold;
+        if (!hold.requested && !hold.active)
+            return;
+        const auto copy = [&](conduit::texture_handle src, conduit::texture_handle dst) {
+            gpu.Transition(list, src, conduit::state::copy_src);
+            gpu.Transition(list, dst, conduit::state::copy_dst);
+            conduit::texture_copy c;
+            c.width = hold.w;
+            c.height = hold.h;
+            list.copy_texture(dst, src, std::span<const conduit::texture_copy>(&c, 1));
+        };
+        if (hold.requested) {
+            if (!screen.color || !screen.w || !screen.h) {
+                if (++hold.requestFrames > 3)
+                    hold.requested = false; // give up: the switch applies without a hold
+                return;
+            }
+            if (!hold.image || hold.w != screen.w || hold.h != screen.h ||
+                hold.format != screen.colorFormat) {
+                if (hold.image)
+                    gpu.DestroyTexture(hold.image);
+                hold.image =
+                    post::MakeTarget(gpu, screen.w, screen.h, screen.colorFormat,
+                                     conduit::texture_usage::sampled | conduit::texture_usage::copy_src |
+                                         conduit::texture_usage::copy_dst,
+                                     "shader switch hold");
+                hold.w = screen.w;
+                hold.h = screen.h;
+                hold.format = screen.colorFormat;
+            }
+            if (!hold.image) {
+                hold.requested = false;
+                return;
+            }
+            copy(screen.color, hold.image);
+            hold.requested = false;
+            hold.captured = true;
+            return;
+        }
+        // A resized window has no matching snapshot: show the live output instead.
+        if (hold.w != screen.w || hold.h != screen.h || hold.format != screen.colorFormat) {
+            EndShaderSwitch();
+            return;
+        }
+        copy(hold.image, screen.color);
     }
 
     void RenderContext_rhi::ClearJavaShaderPack() {

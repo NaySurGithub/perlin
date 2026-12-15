@@ -638,22 +638,20 @@ namespace perlin::ui::draw {
                     for (const Line& l : lines)
                         blockW = std::max(blockW, l.width);
                 float top = c.ay + offY;
-                // JSON UI labels are measured as a text block. Respect their fixed
-                // height, and count line padding only between successive lines.
-                // Otherwise a 10px box containing a 9px line sits visibly high.
+                // JSON UI labels draw like the game: line i starts i line steps below the
+                // label's top (never centred in the label's box), and glyphs hang from the
+                // top of their line, so the baseline sits one ascent below it.
                 const bool explicitLabel = c.n->kind == SceneNode::Text;
-                const float baselineLine = explicitLabel ? m.line : s.line;
-                if (explicitLabel && !lines.empty()) {
-                    const float blockH = m.line + s.line * static_cast<float>(lines.size() - 1);
-                    top += std::max(0.0f, (c.h - blockH) * .5f);
-                }
+                const float baselineLine = s.line;
                 for (const Line& line : lines) {
                     float x = c.ax + offX;
                     if (s.align == 1)
                         x += (blockW - line.width) * 0.5f;
                     else if (s.align == 2)
                         x += blockW - line.width;
-                    const float baseline = top + (baselineLine - (m.ascent + m.descent)) * 0.5f + m.ascent;
+                    const float baseline =
+                        explicitLabel ? top + m.ascent
+                                      : top + (baselineLine - (m.ascent + m.descent)) * 0.5f + m.ascent;
                     for (const Frag& f : line.frags) {
                         const SceneRun* run = f.run;
                         const Face face = RunFace(s, run);

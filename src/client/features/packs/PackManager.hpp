@@ -129,6 +129,13 @@ namespace perlin::packs {
 
         std::string javaPackPending;
         std::string javaServerPack;
+        // A shader switch waits one frame for the renderer's snapshot of the world, then the
+        // snapshot stays on screen until the new shaders draw and the chunks have been rebuilt.
+        void SettleShaderSwitch();
+        bool shaderSwitchDeferred = false;
+        TimePoint shaderSwitchSince{};
+        size_t shaderSwitchChunks = 0;
+        int shaderSwitchQuietFrames = 0;
         const GameSession* javaPackSession = nullptr;
         int javaPackDimension = 0;
         bool startupChecked = false;

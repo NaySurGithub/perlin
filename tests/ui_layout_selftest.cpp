@@ -107,7 +107,7 @@ int main() {
         auto withoutFonts = EvaluateTree(*root, data, fontServices, 200, 100);
         for (const auto& kid : withoutFonts->kids) {
             CHECK(eq(kid->textWidth, 20));
-            CHECK(eq(kid->h, 9));
+            CHECK(eq(kid->h, 8)); // bitmap fallback: the game's 8-unit first-line box
         }
     }
     auto cards = Make("cards", "stack_panel", R"({"size":["100%c","100%c"],"orientation":"horizontal"})");

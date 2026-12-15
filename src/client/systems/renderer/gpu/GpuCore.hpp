@@ -261,6 +261,8 @@ namespace perlin::gpu {
             return library.programs()[static_cast<size_t>(program)];
         }
         bool PipelineReady(const PipelineKey& key);
+        // Whether any created graphics pipeline is still compiling (its draws are being skipped).
+        bool PipelinesPending() const;
         conduit::pipeline_handle Pipeline(const PipelineKey& key);
         const char* PipelineName(conduit::pipeline_handle h) const {
             const auto it = pipelineNames.find(h.value);
