@@ -593,6 +593,9 @@ namespace perlin::gpu {
         conduit::format targetFormat = conduit::format::bgra8_unorm;
         uint32_t targetWidth = 0, targetHeight = 0;
         SurfaceResizeState surfaceResize;
+#if defined(_WIN32) && !defined(PERLIN_UWP)
+        bool firstNativePresent = true;
+#endif
     };
 
     uint32_t FormatBytes(conduit::format format);

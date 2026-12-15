@@ -384,7 +384,17 @@ namespace perlin::gpu {
 
     void Gpu::PresentImage() {
         if (swapchain && !offscreen) {
+#if defined(_WIN32) && !defined(PERLIN_UWP)
+            if (firstNativePresent)
+                Log("gpu", "first native Present entered ({})", api_name(settings.api));
+#endif
             swapchain->present();
+#if defined(_WIN32) && !defined(PERLIN_UWP)
+            if (firstNativePresent) {
+                Log("gpu", "first native Present returned ({})", api_name(settings.api));
+                firstNativePresent = false;
+            }
+#endif
 #ifdef __EMSCRIPTEN__
             perlin_web_frame_presented();
 #endif

@@ -97,9 +97,8 @@ namespace perlin {
             return;
         }
         InitRenderThread();
-#ifdef PERLIN_UWP
-        Log("uwp", "render services initialized; entering frame loop");
-#endif
+        platform->OnRendererReady();
+        Log("render", "render services initialized; entering frame loop");
 #ifdef __EMSCRIPTEN__
         RunWebMainLoop(
             [this] {
@@ -120,6 +119,8 @@ namespace perlin {
 #else
         while (renderRunning && platform->isRunning)
             FrameStep();
+        Log("render", "frame loop stopped (render running={}, app running={}, exit code={})",
+            renderRunning.load(), platform->isRunning.load(), platform->exitCode.load());
         replayStudio.Finalize();
         TearDownRenderThread();
 #endif
@@ -244,10 +245,10 @@ namespace perlin {
     }
 
     void Perlin::FrameStep() {
-#ifdef PERLIN_UWP
+#if defined(_WIN32) || defined(PERLIN_UWP)
         const bool startupTrace = loop->frameCounter == 0;
         if (startupTrace)
-            Log("uwp", "first game frame: begin");
+            Log("render", "first game frame: begin");
 #endif
 #ifndef __EMSCRIPTEN__
         performance::SyncCriticalThread();
@@ -359,14 +360,14 @@ namespace perlin {
 
         UpdateCameraEffects();
         view.SampleEyeEnvironment(f);
-#ifdef PERLIN_UWP
+#if defined(_WIN32) || defined(PERLIN_UWP)
         if (startupTrace)
-            Log("uwp", "first game frame: audio update");
+            Log("render", "first game frame: audio update");
 #endif
         audioDirector.Update(f.live, detail::SecondsSince(loop->startedAt, f.frameStart), f.dt);
-#ifdef PERLIN_UWP
+#if defined(_WIN32) || defined(PERLIN_UWP)
         if (startupTrace)
-            Log("uwp", "first game frame: view preparation");
+            Log("render", "first game frame: view preparation");
 #endif
         frameParams.PrepareView(f);
         // Never synthesize loading screens, inventories, menus, or unfocused windows.
@@ -381,32 +382,32 @@ namespace perlin {
             // geometry or GPU cache handles from the previous snapshot.
             entityRenderer.PrepareAssets();
         }
-#ifdef PERLIN_UWP
+#if defined(_WIN32) || defined(PERLIN_UWP)
         if (startupTrace)
-            Log("uwp", "first game frame: scene rendering");
+            Log("render", "first game frame: scene rendering");
 #endif
         levelPass.RenderLevel(f);
         levelPass.HandleLiveScreenshot(f);
         entityPass.RenderEntities(f);
         levelPass.RenderHand(f);
-#ifdef PERLIN_UWP
+#if defined(_WIN32) || defined(PERLIN_UWP)
         if (startupTrace)
-            Log("uwp", "first game frame: HUD initialization");
+            Log("render", "first game frame: HUD initialization");
 #endif
         UpdateHudAndScreens(f);
         // Screens are routed late in the frame; publish their new state now,
         // not a frame later (or after the next movement packet).
         SyncEmbeddedPause();
         UpdateTouch(f);
-#ifdef PERLIN_UWP
+#if defined(_WIN32) || defined(PERLIN_UWP)
         if (startupTrace)
-            Log("uwp", "first game frame: submit and present");
+            Log("render", "first game frame: submit and present");
 #endif
         const bool submitted = EndFrame(f);
         loop->previousFrameSubmitted = submitted;
-#ifdef PERLIN_UWP
+#if defined(_WIN32) || defined(PERLIN_UWP)
         if (startupTrace)
-            Log("uwp", "first game frame: end returned");
+            Log("render", "first game frame: end returned (submitted={})", submitted);
 #endif
         replayStudio.PublishAutomation();
         if (submitted && benchmark && benchmark->Current().Current() == bench::Phase::Recording &&

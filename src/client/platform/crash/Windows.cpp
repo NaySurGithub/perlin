@@ -82,6 +82,37 @@ namespace {
 
     std::atomic<bool> reported{false};
 
+    std::wstring crashBreadcrumbPath;
+
+    // Persist the raw failure before attempting symbol lookup or stack walking.
+    // Those operations can fail when the process has exhausted stack or heap space.
+    void WriteCrashBreadcrumb(const char* reason, DWORD code = 0, void* address = nullptr) noexcept {
+        if (crashBreadcrumbPath.empty())
+            return;
+        HANDLE file = CreateFileW(crashBreadcrumbPath.c_str(), FILE_APPEND_DATA,
+                                  FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS,
+                                  FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file == INVALID_HANDLE_VALUE)
+            return;
+        SYSTEMTIME now{};
+        GetSystemTime(&now);
+        char line[256];
+        const int length = std::snprintf(line, sizeof(line),
+            "%04u-%02u-%02uT%02u:%02u:%02uZ pid=%lu thread=%lu %s code=0x%08lx address=%p\n",
+            static_cast<unsigned>(now.wYear), static_cast<unsigned>(now.wMonth),
+            static_cast<unsigned>(now.wDay), static_cast<unsigned>(now.wHour),
+            static_cast<unsigned>(now.wMinute), static_cast<unsigned>(now.wSecond),
+            GetCurrentProcessId(), GetCurrentThreadId(), reason, code, address);
+        DWORD written = 0;
+        if (length > 0) {
+            const size_t size = static_cast<size_t>(length);
+            const DWORD count = static_cast<DWORD>(size < sizeof(line) ? size : sizeof(line) - 1);
+            WriteFile(file, line, count, &written, nullptr);
+            FlushFileBuffers(file);
+        }
+        CloseHandle(file);
+    }
+
     // Stack overflow and heap corruption never reach the unhandled exception
     // filter (the process is out of stack, or Windows fails fast). A vectored
     // handler sees them first; walk the faulting stack from another thread so
@@ -93,6 +124,7 @@ namespace {
             return EXCEPTION_CONTINUE_SEARCH;
         if (reported.exchange(true))
             return EXCEPTION_CONTINUE_SEARCH;
+        WriteCrashBreadcrumb("fatal exception", code, info->ExceptionRecord->ExceptionAddress);
         std::printf("[crash] fatal exception 0x%08lx at %p (thread %lu): %s\n", code,
                     info->ExceptionRecord->ExceptionAddress, GetCurrentThreadId(),
                     code == EXCEPTION_STACK_OVERFLOW ? "stack overflow"
@@ -113,6 +145,7 @@ namespace {
 
     void OnTerminate() {
         if (!reported.exchange(true)) {
+            WriteCrashBreadcrumb("std::terminate");
             const char* what = "no active exception";
             std::string text;
             if (const std::exception_ptr current = std::current_exception()) {
@@ -132,28 +165,35 @@ namespace {
     }
 
     void OnAbort(int) {
-        if (!reported.exchange(true))
+        if (!reported.exchange(true)) {
+            WriteCrashBreadcrumb("abort()");
             PrintCurrentStack("abort()");
+        }
         std::_Exit(3);
     }
 
 #if defined(_MSC_VER)
     void OnPureCall() {
-        if (!reported.exchange(true))
+        if (!reported.exchange(true)) {
+            WriteCrashBreadcrumb("pure virtual function call");
             PrintCurrentStack("pure virtual function call");
+        }
         std::_Exit(3);
     }
 
     void OnInvalidParameter(const wchar_t*, const wchar_t*, const wchar_t*, unsigned int, uintptr_t) {
-        if (!reported.exchange(true))
+        if (!reported.exchange(true)) {
+            WriteCrashBreadcrumb("invalid CRT parameter");
             PrintCurrentStack("invalid CRT parameter");
+        }
         std::_Exit(3);
     }
 #endif
 
     LONG WINAPI CrashFilter(EXCEPTION_POINTERS* info) {
-        reported.store(true);
         const EXCEPTION_RECORD* record = info->ExceptionRecord;
+        if (!reported.exchange(true))
+            WriteCrashBreadcrumb("unhandled exception", record->ExceptionCode, record->ExceptionAddress);
         std::printf("[crash] unhandled exception 0x%08lx at %p (thread %lu)\n", record->ExceptionCode,
                     record->ExceptionAddress, GetCurrentThreadId());
         if (record->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && record->NumberParameters >= 2)
@@ -193,7 +233,15 @@ namespace {
 }
 
 namespace perlin::platform {
-    void InstallCrashHandler(const std::string&) {
+    void InstallCrashHandler(const std::string& dataDir) {
+        const std::string path = dataDir + "/windows-crash.log";
+        const int count = MultiByteToWideChar(CP_UTF8, 0, path.data(), static_cast<int>(path.size()), nullptr, 0);
+        if (count > 0) {
+            crashBreadcrumbPath.resize(static_cast<size_t>(count));
+            if (!MultiByteToWideChar(CP_UTF8, 0, path.data(), static_cast<int>(path.size()),
+                                     crashBreadcrumbPath.data(), count))
+                crashBreadcrumbPath.clear();
+        }
         SetUnhandledExceptionFilter(CrashFilter);
         AddVectoredExceptionHandler(0, FatalVectoredHandler);
         ULONG guarantee = 64 * 1024;

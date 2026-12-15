@@ -31,6 +31,11 @@ public:
     void Run() override;
     void Shutdown() override;
     void PumpFrame() override;
+#if defined(_WIN32) && !defined(PERLIN_UWP)
+    void OnRendererReady() override {
+        startupRendererReady.store(true, std::memory_order_release);
+    }
+#endif
 
     perlin::NativeWindowInfo GetNativeWindowInfo() override;
     void GetFramebufferSize(int& width, int& height) override;
@@ -168,6 +173,17 @@ private:
     }
     std::chrono::steady_clock::time_point metricsChecked{};
     void SyncWindowMetrics(bool force = false);
+#if defined(_WIN32) && !defined(PERLIN_UWP)
+    // SDL window queries belong to the event thread, not the renderer.
+    enum DesktopWindowState : uint32_t { Visible = 1u, Focused = 2u, Minimized = 4u };
+    std::atomic<uint32_t> desktopWindowState{0};
+    bool startupWindowShown = false;
+    bool startupWindowChecked = false;
+    std::atomic<bool> startupRendererReady{false};
+    bool startupRendererWindowChecked = false;
+    void EnsureStartupWindowVisible(const char* stage, bool firstAttempt);
+    void SyncDesktopWindowState(const char* stage = nullptr);
+#endif
     void SyncPointer(float x, float y, perlin::Input& input);
     std::mutex titleMutex;
     std::string pendingTitle;

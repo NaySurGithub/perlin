@@ -684,10 +684,23 @@ void AppPlatform_SDL::HandleEvent(const SDL_Event& e) {
     if (args.headless && e.type != SDL_EVENT_QUIT)
         return;
     perlin::Input* input = game ? &game->GetInput() : nullptr;
+#if defined(SDL_PLATFORM_WIN32) && !defined(PERLIN_UWP)
+    if (e.type >= SDL_EVENT_WINDOW_FIRST && e.type <= SDL_EVENT_WINDOW_LAST) {
+        if (!window || e.window.windowID != SDL_GetWindowID(window))
+            return;
+        SyncDesktopWindowState();
+    }
+#endif
     switch (e.type) {
     case SDL_EVENT_QUIT:
-    case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
+        perlin::Log("boot", "SDL quit event received");
         isRunning = false;
+        break;
+    case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
+        if (window && e.window.windowID == SDL_GetWindowID(window)) {
+            perlin::Log("boot", "game window close requested");
+            isRunning = false;
+        }
         break;
     case SDL_EVENT_DROP_FILE:
         if (e.drop.data)

@@ -176,6 +176,9 @@ namespace perlin {
 
     bool RenderContext_rhi::Initialize(RenderSurface& p, const Options& options) {
         surface = &p;
+#if defined(_WIN32) && !defined(PERLIN_UWP)
+        startupFrameRecovery = {};
+#endif
         vsync = options.vsync;
         NativeWindowInfo native = surface->GetNativeWindowInfo();
         surface->GetFramebufferSize(width, height);

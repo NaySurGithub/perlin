@@ -3,6 +3,7 @@
 #include "client/services/update/Updater.hpp"
 #include "util/GamePerformance.hpp"
 #include "util/TaskGroup.hpp"
+#include "util/Log.hpp"
 
 #include <cstdio>
 #include <utility>
@@ -26,8 +27,11 @@ namespace perlin::platform {
         }
         BootMark("running");
 
+        Log("boot", "entering the window event loop");
         platform.Run();
+        Log("boot", "window event loop stopped (exit code {})", platform.exitCode.load());
         platform.Shutdown();
+        Log("boot", "window and renderer shut down");
         perlin::ProcessTasks().Shutdown();
         if (!headless)
             perlin::update::OnExit();

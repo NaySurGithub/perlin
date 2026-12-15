@@ -127,6 +127,8 @@ perlin_selftest(uwp_input_policy_selftest tests/uwp_input_policy_selftest.cpp)
 
 perlin_selftest(display_metrics_selftest tests/display_metrics_selftest.cpp)
 
+perlin_selftest(windows_startup_selftest tests/windows_startup_selftest.cpp)
+
 perlin_selftest(fullscreen_resolution_selftest tests/fullscreen_resolution_selftest.cpp
     src/client/systems/bindings/KeyMapping.cpp src/client/systems/bindings/Keys.cpp)
 
@@ -208,3 +210,6 @@ add_test(NAME websocket_selftest COMMAND websocket_selftest)
 set_tests_properties(websocket_selftest PROPERTIES TIMEOUT 120)
 
 perlin_selftest(level_dat_utf8_selftest tests/level_dat_utf8_selftest.cpp src/util/NbtLE.cpp)
+
+add_test(NAME mimalloc_tls_selftest COMMAND "${Python3_EXECUTABLE}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/mimalloc_tls_selftest.py")

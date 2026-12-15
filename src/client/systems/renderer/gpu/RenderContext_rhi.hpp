@@ -1,4 +1,5 @@
 #pragma once
+#include "client/systems/renderer/gpu/StartupFrameRecovery.hpp"
 #include "client/systems/renderer/gpu/RecentSkinJobs.hpp"
 #include "client/systems/renderer/SoftwareRayQuality.hpp"
 #include "client/systems/renderer/gpu/SkinWorkPolicy.hpp"
@@ -844,6 +845,9 @@ namespace perlin {
         bool frameTargetsReady = false;
         bool webFrameDrawable = false, webFrameRendered = false;
         uint32_t webMissedFrames = 0;
+#if defined(_WIN32) && !defined(PERLIN_UWP)
+        gpu::StartupFrameRecovery startupFrameRecovery;
+#endif
         conduit::swapchain::image frameImage{};
         conduit::format frameTargetFormat = conduit::format::unknown;
         bool packActive = false;

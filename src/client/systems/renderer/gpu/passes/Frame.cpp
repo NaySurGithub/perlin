@@ -343,6 +343,27 @@ namespace perlin {
         frameOpen = false;
         const bool submitted = ExecuteFrame();
         gpu.EndFrame();
+#if defined(_WIN32) && !defined(PERLIN_UWP)
+        if (!offscreen && !startupFrameRecovery.Complete()) {
+            using Action = gpu::StartupFrameRecovery::Action;
+            const auto action = startupFrameRecovery.Observe(
+                submitted, surface && !surface->WindowMinimized(), std::chrono::steady_clock::now());
+            if (submitted)
+                Log("render", "first normal frame submitted on {}", rendererName);
+            else if (action != Action::None) {
+                Log("render", "startup frame missing on {}: surface={} image={} targets={} extent={}x{} acquire failures={}",
+                    rendererName, frameSurfaceReady, frameImageReady, frameTargetsReady, width, height,
+                    gpu.AcquireFailures());
+                if (action == Action::Recreate) {
+                    Log("render", "retrying startup swapchain");
+                    gpu.InvalidateSurface();
+                    InvalidatePresentedHistory();
+                } else if (action == Action::Report) {
+                    Log("render", "startup swapchain retries exhausted; try PERLIN_RENDERER=d3d11 to isolate the backend");
+                }
+            }
+        }
+#endif
 #ifdef __EMSCRIPTEN__
         // A completed queue fence alone does not prove a frame was rendered.
         // In particular an abandoned/clear-only frame also advances the fence.

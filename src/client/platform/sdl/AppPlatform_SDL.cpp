@@ -4,6 +4,7 @@
 #include "client/platform/sdl/AppPlatform_SDL.hpp"
 #include "client/platform/sdl/DesktopEntry.hpp"
 #include "client/platform/sdl/CursorCapturePolicy.hpp"
+#include "client/platform/sdl/StartupWindowPolicy.hpp"
 #ifdef PERLIN_UWP
 #include "client/platform/sdl/UwpInputPolicy.hpp"
 #endif
@@ -168,6 +169,9 @@ bool AppPlatform_SDL::WindowFocused() const {
     return !backgrounded.load() && uwpFocused.load();
 #elif defined(PERLIN_MOBILE)
     return mobileFocused.load() && !WindowMinimized();
+#elif defined(SDL_PLATFORM_WIN32)
+    const auto state = desktopWindowState.load(std::memory_order_acquire);
+    return (state & (Visible | Focused | Minimized)) == (Visible | Focused);
 #else
     return window && (SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) != 0;
 #endif
@@ -180,6 +184,11 @@ bool AppPlatform_SDL::WindowMinimized() const {
     return !args.headless && (!androidSurface.Ready() || !FramebufferExtent().Valid());
 #elif defined(PERLIN_IOS)
     return !args.headless && (backgrounded.load() || mobileMinimized.load() || !FramebufferExtent().Valid());
+#elif defined(SDL_PLATFORM_WIN32)
+    if (args.hidden || args.headless)
+        return false;
+    const auto state = desktopWindowState.load(std::memory_order_acquire);
+    return (state & (Visible | Minimized)) != Visible;
 #else
     return window && (SDL_GetWindowFlags(window) & SDL_WINDOW_MINIMIZED) != 0;
 #endif
@@ -288,6 +297,7 @@ bool AppPlatform_SDL::Initialize() {
     tvMode = true;
     touchMode = false;
 #endif
+    perlin::Log("window", "launch mode: hidden={} headless={}", args.hidden, args.headless);
     SDL_PropertiesID props = SDL_CreateProperties();
     const std::string windowTitle =
         perlin::build::WindowTitle(PERLIN_VERSION, PERLIN_BUILD_CHANNEL, PERLIN_TITLE_COMMIT);
@@ -323,6 +333,9 @@ bool AppPlatform_SDL::Initialize() {
         perlin::Log("sdl", "window creation failed: {}", SDL_GetError());
         return false;
     }
+#if defined(SDL_PLATFORM_WIN32) && !defined(PERLIN_UWP)
+    EnsureStartupWindowVisible("created", true);
+#endif
     ApplyWindowIcon(window);
     {
         std::ifstream marker(perlin::paths::DataDir() + "/gpu-hang.txt");
@@ -431,8 +444,10 @@ bool AppPlatform_SDL::Initialize() {
     if (args.hidden && args.controlPort)
         SetCursorCaptured(true);
 #ifndef __EMSCRIPTEN__
+#if !defined(SDL_PLATFORM_WIN32) || defined(PERLIN_UWP)
     if (!args.hidden)
         SDL_RaiseWindow(window);
+#endif
 #ifdef PERLIN_UWP
     if (!args.hidden)
         SyncUwpCursor();
@@ -440,6 +455,70 @@ bool AppPlatform_SDL::Initialize() {
 #endif
     return true;
 }
+
+#if defined(SDL_PLATFORM_WIN32) && !defined(PERLIN_UWP)
+void AppPlatform_SDL::SyncDesktopWindowState(const char* stage) {
+    if (!window || !SDL_IsMainThread())
+        return;
+    const auto flags = SDL_GetWindowFlags(window);
+    const HWND hwnd = static_cast<HWND>(SDL_GetPointerProperty(
+        SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
+    const bool visible = hwnd && IsWindowVisible(hwnd);
+    const bool minimized = hwnd && IsIconic(hwnd);
+    const bool focused = (flags & SDL_WINDOW_INPUT_FOCUS) != 0;
+    const uint32_t state = (visible ? Visible : 0u) | (focused ? Focused : 0u) |
+                           (minimized ? Minimized : 0u);
+    const auto previous = desktopWindowState.exchange(state, std::memory_order_acq_rel);
+    if (stage || ((previous ^ state) & (Visible | Minimized))) {
+        RECT bounds{};
+        if (hwnd)
+            GetWindowRect(hwnd, &bounds);
+        perlin::Log("window", "{} hwnd={} visible={} minimized={} focused={} flags={} bounds=({}, {})-({}, {})",
+                    stage ? stage : "state changed", hwnd, visible, minimized, focused,
+                    static_cast<uint64_t>(flags), bounds.left, bounds.top, bounds.right, bounds.bottom);
+    }
+}
+
+void AppPlatform_SDL::EnsureStartupWindowVisible(const char* stage, bool firstAttempt) {
+    if (!window || !SDL_IsMainThread())
+        return;
+    const HWND hwnd = static_cast<HWND>(SDL_GetPointerProperty(
+        SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
+    if (!hwnd) {
+        perlin::Log("window", "{}: no native HWND", stage);
+        return;
+    }
+    using namespace perlin::display;
+    const StartupWindowObservation state{IsWindowVisible(hwnd) != FALSE, IsIconic(hwnd) != FALSE,
+                                         MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL) != nullptr};
+    const auto plan = PlanStartupWindow(args.hidden, args.headless, startupWindowShown, firstAttempt, state);
+    if (plan.restore && !SDL_RestoreWindow(window))
+        perlin::Log("window", "SDL_RestoreWindow failed: {}", SDL_GetError());
+    if (plan.center && !SDL_SetWindowPosition(window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED))
+        perlin::Log("window", "SDL_SetWindowPosition failed: {}", SDL_GetError());
+    if (plan.show && !SDL_ShowWindow(window))
+        perlin::Log("window", "SDL_ShowWindow failed: {}", SDL_GetError());
+    if (plan.show || plan.restore || plan.center) {
+        // SDL can already consider a window shown even when the native show
+        // command inherited from the launcher left the HWND hidden.
+        if (IsIconic(hwnd))
+            ShowWindow(hwnd, SW_RESTORE);
+        if (!IsWindowVisible(hwnd) &&
+            !SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+                          SWP_SHOWWINDOW | SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER))
+            perlin::Log("window", "native show failed: {}", GetLastError());
+        if (firstAttempt && IsWindowVisible(hwnd) && !IsIconic(hwnd) && !SDL_RaiseWindow(window))
+            perlin::Log("window", "SDL_RaiseWindow failed: {}", SDL_GetError());
+        SDL_PumpEvents();
+    }
+    const bool shown = IsWindowVisible(hwnd) && !IsIconic(hwnd) &&
+                       MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL) != nullptr;
+    startupWindowShown |= shown;
+    SyncDesktopWindowState(stage);
+    if (!args.hidden && !args.headless && !shown && !IsIconic(hwnd))
+        perlin::Log("window", "{}: interactive window is not visible on a display", stage);
+}
+#endif
 
 void AppPlatform_SDL::SyncWindowMetrics(bool force) {
     if (!window || !SDL_IsMainThread())
@@ -558,6 +637,18 @@ void AppPlatform_SDL::PumpFrame() {
     SDL_Event e;
     while (SDL_PollEvent(&e))
         HandleEvent(e);
+#endif
+#if defined(SDL_PLATFORM_WIN32) && !defined(PERLIN_UWP)
+    if (window && isRunning && !startupWindowChecked) {
+        startupWindowChecked = true;
+        EnsureStartupWindowVisible("first event pump", false);
+    }
+    if (window && isRunning && !startupRendererWindowChecked &&
+        startupRendererReady.load(std::memory_order_acquire)) {
+        startupRendererWindowChecked = true;
+        EnsureStartupWindowVisible("renderer ready", false);
+    }
+    SyncDesktopWindowState();
 #endif
 #ifdef PERLIN_MOBILE
     if (window) {

@@ -40,6 +40,8 @@ public:
     }
 
     virtual void PumpFrame() {}
+    // Called on the render thread; native window work must be deferred to the event thread.
+    virtual void OnRendererReady() {}
 
     virtual void SetTitle(const std::string& title) {
         (void)title;

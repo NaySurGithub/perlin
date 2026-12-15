@@ -52,6 +52,8 @@ if(PERLIN_BUILD_APP)
             EXCLUDE_FROM_ALL YES
             OPTIONS "MI_BUILD_SHARED OFF" "MI_BUILD_OBJECT OFF" "MI_BUILD_TESTS OFF" "MI_OVERRIDE OFF"
                     "MI_INSTALL_TOPLEVEL OFF")
+        include(cmake/PerlinMimalloc.cmake)
+        perlin_configure_mimalloc(mimalloc-static "${mimalloc_SOURCE_DIR}")
     endif()
 
     if(EMSCRIPTEN)

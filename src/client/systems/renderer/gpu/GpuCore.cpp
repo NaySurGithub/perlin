@@ -192,6 +192,9 @@ namespace perlin::gpu {
             return false;
         };
         settings = s;
+#if defined(_WIN32) && !defined(PERLIN_UWP)
+        firstNativePresent = true;
+#endif
         settings.indexedAtlas = s.indexedAtlas && SafeModeLevel().load() == 0;
         indexedAtlasEnabled = false;
         ringStorage = !SeparateIndexBuffers();

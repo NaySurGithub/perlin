@@ -264,6 +264,10 @@ jobs:
       - name: Package
         run: cmake --install build --config Release --prefix dist
 
+      - name: Check packaged Windows executable reaches main
+        if: runner.os == 'Windows'
+        run: python tools/ci/windows_boot_smoke.py dist/Perlin.exe
+
       - name: Slim the package
 
         shell: bash
