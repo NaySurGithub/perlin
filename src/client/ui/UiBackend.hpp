@@ -56,6 +56,7 @@ namespace perlin::ui {
 
         void MouseMove(float guiX, float guiY);
         std::string OverlayHover();
+        std::string OverlayHoveredAnimatedWidget();
         bool OverlayHoverClickSound(std::string& name, float& volume, float& pitch);
         std::string HoverLink();
         void Update();

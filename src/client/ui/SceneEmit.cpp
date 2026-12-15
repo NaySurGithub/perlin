@@ -136,12 +136,13 @@ namespace perlin::ui {
 
     void SceneWriter::BeginBox(float ax, float ay, float w, float h, int z, const std::string& cls,
                                const std::string& id, bool clip, float scroll, const BoxSound& sound,
-                               bool inheritedClip) {
+                               bool inheritedClip, std::string_view animatedWidgetPath) {
         count++;
         SceneNode n;
         n.kind = SceneNode::Box;
         n.cls = cls;
         n.inheritedClip = inheritedClip;
+        n.animatedWidgetPath = animatedWidgetPath;
         if (clip)
             n.cls += n.cls.empty() ? "clip" : " clip";
         n.id = id;
@@ -393,16 +394,9 @@ namespace perlin::ui {
         st.a = a * n.alpha * static_cast<float>(!n.enabled ? n.Num("locked_alpha", 1) : 1);
         st.shadow = n.Bool("shadow", false);
         st.outline = n.Bool("perlin_text_outline", false);
-        st.align = n.Str("text_alignment");
-        if (st.align.empty()) {
-            // The omitted alignment follows the label's own anchor. Explicit
-            // alignment always wins (including intentionally padded server text).
-            const auto anchor = n.Str("anchor_to", "center");
-            st.align = anchor.find("left") != std::string::npos    ? "left"
-                       : anchor.find("right") != std::string::npos ? "right"
-                                                                   : "center";
-        }
-        st.linePadding = static_cast<float>(n.Num("line_padding", 0));
+        // Anchors place the label rectangle. They do not set paragraph alignment.
+        st.align = n.Str("text_alignment", "left");
+        st.linePadding = static_cast<float>(n.Num("line_padding", 0)) * scale;
         st.font = TenFont::Resolve(ParseFontKind(n.Str("font_type")));
         out.Text(n.ax, n.ay, n.w, n.h, n.layer, n.lines, st);
     }
@@ -564,6 +558,14 @@ namespace perlin::ui {
         }
     }
 
+    namespace {
+        bool HasAnimatedArtwork(const LNode& n) {
+            return std::ranges::any_of(n.kids, [](const auto& child) {
+                return child->widgetArtwork && child->hasArtworkAnimation;
+            });
+        }
+    }
+
     void SceneEmitter::VisitButton(const LNode& n, SceneWriter& out) {
         const bool enabled = n.enabled;
         const std::string command = enabled ? ButtonCommand(n) : std::string();
@@ -572,6 +574,17 @@ namespace perlin::ui {
         const bool hasLocked = !enabled && !lockedName.empty() && FindKid(n, lockedName) != nullptr;
         const bool hasHover = enabled && FindKid(n, hoverName) != nullptr && (!command.empty() || inSlot);
         const BoxSound sound = SoundOf(n);
+        if (HasAnimatedArtwork(n)) {
+            out.BeginBox(n.ax, n.ay, n.w, n.h, SceneWriter::kAutoZ,
+                         command.empty() && !inSlot ? "" : "bt", command, false, 0.0f,
+                         command.empty() && !inSlot ? BoxSound() : sound, false,
+                         command.empty() ? std::string_view{} : std::string_view(n.instanceKey));
+            for (const auto& kid : n.kids)
+                if (kid->visible && kid->paint)
+                    Visit(*kid, out);
+            out.EndBox();
+            return;
+        }
         out.BeginBox(n.ax, n.ay, n.w, n.h, SceneWriter::kAutoZ, command.empty() && !inSlot ? "" : "bt",
                      command, false, 0.0f, command.empty() && !inSlot ? BoxSound() : sound);
         for (const auto& kid : n.kids) {
@@ -649,6 +662,17 @@ namespace perlin::ui {
             const auto group = n.Str("toggle_name");
             if (index >= 0 && !group.empty())
                 command = "radio:" + std::to_string(index) + ":" + group;
+        }
+        if (HasAnimatedArtwork(n)) {
+            out.BeginBox(n.ax, n.ay, n.w, n.h, SceneWriter::kAutoZ,
+                         command.empty() ? "" : "bt", command, false, 0.0f,
+                         command.empty() ? BoxSound() : SoundOf(n), false,
+                         command.empty() ? std::string_view{} : std::string_view(n.instanceKey));
+            for (const auto& kid : n.kids)
+                if (kid->visible && kid->paint)
+                    Visit(*kid, out);
+            out.EndBox();
+            return;
         }
         const bool hasHover = !hover.empty() && FindKid(n, hover) != nullptr && !command.empty();
         out.BeginBox(n.ax, n.ay, n.w, n.h, SceneWriter::kAutoZ, command.empty() ? "" : "bt", command, false,

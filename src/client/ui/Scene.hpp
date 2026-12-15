@@ -96,6 +96,7 @@ namespace perlin::ui {
         std::vector<SceneRun> runs;
 
         std::vector<SceneNode> children;
+        std::string animatedWidgetPath;
 
         bool operator==(const SceneNode&) const = default;
     };

@@ -92,6 +92,16 @@ namespace perlin::ui {
         bool Animating() const {
             return anim.animating;
         }
+        bool SetWidgetInput(std::string path, bool pressed) {
+            pressed = pressed && !path.empty();
+            if (path == hoveredWidget && pressed == widgetPressed)
+                return false;
+            hoveredWidget = std::move(path);
+            widgetPressed = pressed;
+            widgetInput["#hovered"] = json::Value(!hoveredWidget.empty());
+            widgetInput["#pressed"] = json::Value(pressed);
+            return true;
+        }
         bool BeginExit() {
             if (anim.rootKey.empty())
                 return false;
@@ -111,6 +121,7 @@ namespace perlin::ui {
             return emitter.Thumb();
         }
         void BeginForm() {
+            SetWidgetInput({}, false);
             anim = AnimHost{};
             buttonValidation = {};
             textValidation = {};
@@ -123,6 +134,9 @@ namespace perlin::ui {
         SceneEmitter emitter;
         FormContentGate buttonValidation, textValidation;
         UiServices services;
+        std::string hoveredWidget;
+        Vars widgetInput;
+        bool widgetPressed = false;
         AnimHost anim;
         std::unordered_map<std::string, json::Value> animCache;
         std::chrono::steady_clock::time_point animStart = std::chrono::steady_clock::now();

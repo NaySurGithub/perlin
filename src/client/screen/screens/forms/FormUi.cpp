@@ -370,6 +370,10 @@ namespace perlin::ui {
     FormUi::FormUi() {
         BindAssetServices(services);
         services.anim = &anim;
+        services.hostWidgetAnimationState = true;
+        services.controlProperties = [this](std::string_view path) -> const Vars* {
+            return !hoveredWidget.empty() && path == hoveredWidget ? &widgetInput : nullptr;
+        };
         services.factoryTemplate = [this](DeferredFactory& factory) {
             BuildReport report;
             auto node = CompileFactory(library, factory, report);
@@ -400,6 +404,7 @@ namespace perlin::ui {
     }
 
     void FormUi::Reset() {
+        SetWidgetInput({}, false);
         if (worker.joinable())
             worker.join();
         state = 0;

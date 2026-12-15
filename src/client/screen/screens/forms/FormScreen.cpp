@@ -301,6 +301,15 @@ namespace perlin::screen {
             model.id, model.focus, model.openDropdown, ui::FormCustomResponse(model), ui::FormImageVersion(),
             str::Cat(gui.w, "x", gui.h), static_cast<int>(scroll), engine ? "e" : "b");
 
+        // Native hit testing supplies the exact control instance, even for factory rows.
+        // Rebuild on hover entry/exit as well as while an authored track is running.
+        if (engine && hud.Overlay().HasOverlay()) {
+            hud.Overlay().MouseMove(gui.ToGui(host.input.MouseX()), gui.ToGui(host.input.MouseY()));
+            if (ui.SetWidgetInput(hud.Overlay().OverlayHoveredAnimatedWidget(), host.input.IsMouseDown(0)))
+                this->signature.clear();
+        } else {
+            ui.SetWidgetInput({}, false);
+        }
         if (engine && ui.Animating() && now - lastAnim >= animDelay) {
             this->signature.clear();
             lastAnim = now;

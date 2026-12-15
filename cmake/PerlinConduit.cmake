@@ -13,6 +13,9 @@ if(NOT TARGET conduit::conduit)
         if(EMSCRIPTEN)
             set(_perlin_conduit_patch PATCH_COMMAND "${CMAKE_COMMAND}" -P
                 "${CMAKE_CURRENT_LIST_DIR}/PatchConduitWeb.cmake")
+        elseif(APPLE)
+            set(_perlin_conduit_patch PATCH_COMMAND "${CMAKE_COMMAND}" -P
+                "${CMAKE_CURRENT_LIST_DIR}/PatchConduitApple.cmake")
         endif()
         FetchContent_Declare(conduit
             GIT_REPOSITORY https://github.com/theperlinproject/conduit.git

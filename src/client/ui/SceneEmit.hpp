@@ -10,6 +10,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -65,7 +66,7 @@ namespace perlin::ui {
         static constexpr int kAutoZ = INT32_MIN;
         void BeginBox(float ax, float ay, float w, float h, int z, const std::string& cls,
                       const std::string& id, bool clip, float scroll = 0.0f, const BoxSound& sound = {},
-                      bool inheritedClip = false);
+                      bool inheritedClip = false, std::string_view animatedWidgetPath = {});
         void EndBox();
         // A zero-size box at the origin whose subtree draws to the named UI layer ("debug"); close with EndBox.
         void BeginLayer(int z, const std::string& layer);

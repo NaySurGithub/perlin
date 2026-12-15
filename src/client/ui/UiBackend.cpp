@@ -669,6 +669,19 @@ namespace perlin::ui {
         return {};
     }
 
+    std::string UiBackend::OverlayHoveredAnimatedWidget() {
+        if (!impl || !impl->slots[kSlotOverlay].current)
+            return {};
+        impl->UpdateAll();
+        auto& d = *impl->slots[kSlotOverlay].current;
+        for (int index = impl->Hit(d); index >= 0; index = d.rendered.hits[static_cast<size_t>(index)].parent) {
+            const auto* node = d.rendered.hits[static_cast<size_t>(index)].node;
+            if (node && !node->animatedWidgetPath.empty())
+                return node->animatedWidgetPath;
+        }
+        return {};
+    }
+
     bool UiBackend::OverlayHoverClickSound(std::string& name, float& volume, float& pitch) {
         if (!impl || !impl->slots[kSlotOverlay].current)
             return false;
