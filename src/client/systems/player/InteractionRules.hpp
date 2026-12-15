@@ -1,12 +1,15 @@
 #pragma once
+#include "util/Strings.hpp"
+
 #include <string_view>
 
 namespace perlin::frame {
     inline bool TakesItemUse(std::string_view type) {
         if (type == "minecraft:cushion")
             return true;
-        if (type.contains("boat") || type.contains("raft"))
-            return !type.contains("chest");
+        const auto name = str::StripAnyNamespace(type);
+        if (name.contains("boat") || name.contains("raft"))
+            return !name.contains("chest");
         if (type.contains("minecart"))
             return type == "minecraft:minecart";
         return type == "minecraft:horse" || type == "minecraft:donkey" || type == "minecraft:mule" ||
@@ -29,8 +32,9 @@ namespace perlin::frame {
     inline bool IsInteractable(std::string_view type) {
         if (type == "minecraft:cushion")
             return true;
-        if (type.contains("boat") || type.contains("raft"))
-            return !type.contains("chest");
+        const auto name = str::StripAnyNamespace(type);
+        if (name.contains("boat") || name.contains("raft"))
+            return !name.contains("chest");
         if (type.contains("minecart"))
             return type == "minecraft:minecart";
         static constexpr std::string_view kInert[] = {"minecraft:item",

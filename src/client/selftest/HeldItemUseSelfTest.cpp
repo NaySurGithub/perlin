@@ -121,7 +121,7 @@ namespace {
                 return {};
             }
         } air;
-        int attempts = 0, releases = 0, starts = 0;
+        int attempts = 0, releases = 0, starts = 0, entityUses = 0;
         std::optional<proto::PlayerAuthInputPacket> lastMovement;
         bool decoded = true;
 
@@ -133,9 +133,9 @@ namespace {
             player.ReplayPlace(0.5, 64, 0.5);
             proto::ItemRegistryPacket registry;
             int16_t id = 10;
-            for (const char* name :
-                 {"minecraft:crossbow", "minecraft:arrow", "minecraft:trident", "minecraft:apple",
-                  "minecraft:stone", "minecraft:ender_pearl", "minecraft:wind_charge", "minecraft:bow"}) {
+            for (const char* name : {"minecraft:crossbow", "minecraft:arrow", "minecraft:trident",
+                                     "minecraft:apple", "minecraft:stone", "minecraft:ender_pearl",
+                                     "minecraft:wind_charge", "minecraft:bow", "minecraft:snowball"}) {
                 proto::ItemstatesEntry item;
                 item.name = name;
                 item.runtimeId = id++;
@@ -161,6 +161,8 @@ namespace {
                         attempts += use->actionType == proto::TransactionUseItemActionType::ClickAir;
                     releases +=
                         packet.transaction.transactionType == proto::TransactionTransactionType::ItemRelease;
+                    entityUses += packet.transaction.transactionType ==
+                                  proto::TransactionTransactionType::ItemUseOnEntity;
                 } else if (id == proto::PlayerAuthInputPacket::kId) {
                     proto::PlayerAuthInputPacket packet;
                     decoded &= proto::Read(stream, packet) && stream.remaining() == 0;
@@ -202,9 +204,14 @@ namespace {
 
 namespace perlin::selftest {
     void CheckHeldItemUse(Checker& t) {
-        {
+        for (const bool aimingAtPlayer : {false, true}) {
             UseRig r;
             r.Held(EnchantedUseItem(17, 0, 0), "minecraft:bow");
+            if (aimingAtPlayer) {
+                r.session.Entities().AddPlayer(8, 8, "", "Target", {0.5, 64, 2.5}, 0, 0, 0, 0, "");
+                r.interactionPlayer.aimHit.kind = AimHit::Kind::Entity;
+                r.interactionPlayer.aimHit.entity = 8;
+            }
             r.input.OnKeyDown(r.options.GetKey(Action::Forward).code);
             r.input.OnKeyDown(r.options.GetKey(Action::Sprint).code);
             r.Frame();
@@ -215,7 +222,9 @@ namespace perlin::selftest {
                     "starting a bow draw activates its slowdown immediately");
             t.Check(!r.player.Sprinting() && r.lastMovement &&
                         std::fabs(r.lastMovement->moveVector.z - 0.35f * 0.35f) < 0.00001f,
-                    "first air-draw movement packet is slowed and stops the existing sprint");
+                    "the first draw tick stops sprint and carries the slowdown");
+            t.Check(r.starts == 1, "the first draw tick announces bow use");
+            t.Check(r.entityUses == 0, "drawing the bow sends no entity interaction");
 
             proto::SetEntityDataPacket update;
             update.runtimeEntityId = 7;
@@ -237,6 +246,25 @@ namespace perlin::selftest {
                     "releasing the bow ends its movement slowdown");
             t.Check(r.lastMovement && std::fabs(r.lastMovement->moveVector.z - 1.0f) < 0.00001f,
                     "bow release restores ordinary forward input");
+        }
+        for (const bool aimingAtPlayer : {true, false}) {
+            UseRig r;
+            r.Held(EnchantedUseItem(18, 0, 0), "minecraft:snowball");
+            if (aimingAtPlayer)
+                r.session.Entities().AddPlayer(8, 8, "", "Target", {0.5, 64, 2.5}, 0, 0, 0, 0, "");
+            else
+                r.session.Entities().AddEntity(8, 8, "minecraft:bamboo_raft", {0.5, 64, 2.5}, 0, 0, 0, 0, 1,
+                                               0, 0, 0);
+            r.interactionPlayer.aimHit.kind = AimHit::Kind::Entity;
+            r.interactionPlayer.aimHit.entity = 8;
+            r.input.OnMouseDown(Mouse::Right);
+            r.Frame();
+            if (aimingAtPlayer)
+                t.Check(r.attempts == 1 && r.entityUses == 0,
+                        "throwing a snowball at a player sends only a click-air transaction");
+            else
+                t.Check(r.attempts == 0 && r.entityUses == 1,
+                        "using a snowball at a raft still interacts with it");
         }
         {
             UseRig r;

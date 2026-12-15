@@ -386,20 +386,24 @@ namespace perlin::interaction {
         const bool eating = (hudState.Survival() || drinkInCreative) && ui::CanEatNow(name, hudState.food);
         blockedFoodUse = ui::IsFood(name) && !eating;
         bool aimInteracts = false;
+        bool bowCanDrawHere = aimHit.kind == AimHit::Kind::None;
         if (aimHit.kind == AimHit::Kind::Block) {
             bool loaded = false;
             const uint16_t id = live.NetLevel().GetBlock(aimHit.bx, aimHit.by, aimHit.bz, loaded);
             aimInteracts = !loaded || (blockuse::IsInteractive(blockPalette.Name(id)) && !player.Sneaking());
         } else if (aimHit.kind == AimHit::Kind::Entity) {
             entity::Entity target;
-            aimInteracts = !live.Entities().Find(aimHit.entity, target) || frame::TakesItemUse(target.type);
+            const bool found = live.Entities().Find(aimHit.entity, target);
+            aimInteracts = !found || (frame::IsInteractable(target.type) &&
+                                      frame::InteractionTakesUse(target.type, ui::IsFood(name)));
+            bowCanDrawHere = found && target.isPlayer;
         }
-        // An unobstructed bow draw starts before the first movement tick, like
-        // eating. Block and entity interactions retain their existing precedence.
+        // Drawing at a player uses the bow just as aiming into empty space does.
+        // Start before movement so the first input reports both use and slowdown.
         const bool bowDraw = use && !usingItem && inputManager.Pressed(Action::Use) &&
-                             name == "minecraft:bow" && aimHit.kind == AimHit::Kind::None &&
-                             !useRestartBlocked && detail::HasAmmo(hudState, &live, name) &&
-                             live.CanStartUsingHeldItem(false) && !live.HeldItemUseOnCooldown();
+                             name == "minecraft:bow" && bowCanDrawHere && !useRestartBlocked &&
+                             detail::HasAmmo(hudState, &live, name) && live.CanStartUsingHeldItem(false) &&
+                             !live.HeldItemUseOnCooldown();
         const bool shieldUse = live.BedrockOffhandParity() && name == "minecraft:shield" &&
                                live.CanStartUsingHeldItem(false) && !live.HeldItemUseOnCooldown();
         const bool spearUse = bedrock::FindSpear(name) && !useRestartBlocked &&
