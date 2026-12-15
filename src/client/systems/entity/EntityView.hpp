@@ -4,6 +4,7 @@
 #include "client/systems/entity/JavaAnimation.hpp"
 #include "client/systems/entity/CapePhysics.hpp"
 #include "client/systems/attachable/AnimationStyle.hpp"
+#include "client/systems/hand/HandAnim.hpp"
 #include <deque>
 
 namespace perlin::entity {
@@ -30,6 +31,7 @@ namespace perlin::entity {
         bool fp = false;
         double usingSince = 0;
         bool wasUsing = false;
+        hand::Swing remotePlayerSwing;
         float attackTime = 0, hurtTimer = 0, deathTime = 0;
         double born = 0, lastSeen = 0, now = 0;
         float dt = 0;
@@ -75,6 +77,7 @@ namespace perlin::entity {
         std::vector<EntityRenderer::Layer> cachedLayers;
         uint64_t spawnSerial = 0, cachedSkinSerial = 0;
         bool cachedClassic = true;
+        bool cachedBuiltinPlayer = false;
         float cachedScale = 1.0f;
         glm::vec3 axisScale{1.0f};
         int cacheAge = 1 << 20;

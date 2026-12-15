@@ -133,6 +133,7 @@ namespace perlin::entity {
             v.moveSerial = e.moveSerial;
             v.hurtSerial = e.hurtSerial;
             v.swingSerial = e.swingSerial;
+            v.remotePlayerSwing = {};
         }
         const bool projectile = motion::Profile(e.type).has_value();
 
@@ -218,10 +219,15 @@ namespace perlin::entity {
         const glm::dvec3 step = v.pos - v.lastPos;
         const float horizontal = static_cast<float>(std::sqrt(step.x * step.x + step.z * step.z));
         if (dt > 0.0f) {
-            v.walkDistance += bedrock::WalkStep(horizontal, e.onGround, e.Has(flag::Sneaking));
+            v.walkDistance += bedrock::WalkStep(horizontal, e.onGround, e.Has(flag::Sneaking)) *
+                              bedrock::kWalkDistanceScale;
             v.groundSpeed = horizontal / dt;
             v.verticalSpeed = static_cast<float>(step.y) / dt;
         }
+        const bool remotePlayer = e.isPlayer && !e.isSelf;
+        const bool newSwing = e.swingSerial != v.swingSerial;
+        if (remotePlayer && newSwing)
+            v.remotePlayerSwing.Start();
         {
             if (!v.limbInit) {
                 v.limbInit = true;
@@ -233,6 +239,8 @@ namespace perlin::entity {
             while (v.limbAcc >= 0.05 && ticks < 8) {
                 v.limbAcc -= 0.05;
                 ticks++;
+                if (remotePlayer)
+                    v.remotePlayerSwing.Tick(6);
                 v.tickPosPrev = v.tickPos;
                 v.tickPos = v.pos;
                 const glm::dvec3 moved = v.tickPos - v.tickPosPrev;
@@ -313,7 +321,7 @@ namespace perlin::entity {
         if (usingItem && !v.wasUsing)
             v.usingSince = in.time;
         v.wasUsing = usingItem;
-        if (e.swingSerial != v.swingSerial) {
+        if (newSwing) {
             v.swingSerial = e.swingSerial;
             if (v.attackTime <= 0.0f || v.attackTime >= 0.5f)
                 v.attackTime = 0.0001f;
@@ -322,6 +330,8 @@ namespace perlin::entity {
             v.attackTime = static_cast<float>(std::atof(forced));
         else if (e.isSelf && in.ownAttackTime >= 0.0f)
             v.attackTime = in.ownAttackTime;
+        else if (remotePlayer && in.bedrockAnimations && !anim::ClassicThirdPerson(in.bedrockAnimations))
+            v.attackTime = v.remotePlayerSwing.Progress(static_cast<float>(v.limbAcc / 0.05));
         else if (v.attackTime > 0) {
             const float seconds = 6.0f / 20.0f;
             v.attackTime = v.attackTime + dt / seconds >= 1.0f ? 0.0f : v.attackTime + dt / seconds;
@@ -358,7 +368,7 @@ namespace perlin::entity {
                                        bool nativePlayer) {
         if (nativePlayer) {
             v.ctrl.clear();
-            if (e.serverAnimations.empty()) {
+            if (in.bedrockAnimations || e.serverAnimations.empty()) {
                 v.animStart.clear();
                 v.serverControllers.clear();
                 return false;
@@ -488,8 +498,7 @@ namespace perlin::entity {
             attachable::Apply(*a, scope, static_cast<float>(since), weight, pose, restRotation,
                               defaultTranslation);
         };
-        // Standard Bedrock players have a native base pose. Only explicit server
-        // requests may layer clips on it, even when a pack replaces the root controller.
+        // A plugin can select the Bedrock base pose independently of the built-in mode.
         if (!nativePlayer) {
             for (const auto& entry : def.animate) {
                 const float w = entry.weight ? static_cast<float>(entry.weight->Number(scope)) : 1.0f;

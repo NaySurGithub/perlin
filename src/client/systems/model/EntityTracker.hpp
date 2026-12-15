@@ -13,6 +13,7 @@
 #include <span>
 #include <string>
 #include <unordered_map>
+#include "client/systems/model/CrossbowState.hpp"
 #include "client/systems/model/LocalActor.hpp"
 #include "client/systems/model/ProjectileMotion.hpp"
 #include "network/java/JavaVersions.hpp"
@@ -243,6 +244,7 @@ namespace perlin::entity {
         std::string mainHand, offHand;
         std::string mainHandHeadTexture, offHandHeadTexture;
         int mainHandAux = 0, offHandAux = 0;
+        CrossbowState mainHandCrossbow, offHandCrossbow;
         std::string armor[4];
         bool armorEnchanted[4] = {};
         // Dye colour (0xRRGGBB) of each armour piece, -1 when it has none (leather then takes its
@@ -368,10 +370,10 @@ namespace perlin::entity {
         void SetAttribute(uint64_t rid, const std::string& name, float min, float value, float max);
         void SetOwner(uint64_t rid, int64_t ownerUid);
         void SetTarget(uint64_t rid, int64_t targetUid);
-        void SetHeld(uint64_t rid, const std::string& item, int aux = 0,
-                     const std::string& headTexture = {});
+        void SetHeld(uint64_t rid, const std::string& item, int aux = 0, const std::string& headTexture = {},
+                     CrossbowState crossbow = {});
         void SetOffHand(uint64_t rid, const std::string& item, int aux = 0,
-                     const std::string& headTexture = {});
+                        const std::string& headTexture = {}, CrossbowState crossbow = {});
         void SetArmor(uint64_t rid, int slot, const std::string& item, int64_t color = -1,
                       bool enchanted = false);
         void SetVehicle(int64_t riderUid, int64_t vehicleUid,

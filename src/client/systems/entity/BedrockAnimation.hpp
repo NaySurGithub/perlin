@@ -5,5 +5,6 @@
 
 namespace perlin::entity::bedrock {
     bool UsePlayerPose(bool standardRig, bool firstPerson, bool bedrockAnimations);
-    attachable::Pose PlayerPose(const QueryContext& context, float attack, bool leftHanded, bool eating);
+    attachable::Pose PlayerPose(const QueryContext& context, float attack, bool leftHanded, bool eating,
+                                bool offhandSwing = false);
 }

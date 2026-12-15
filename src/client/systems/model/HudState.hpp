@@ -1,4 +1,5 @@
 #pragma once
+#include "client/systems/model/CrossbowState.hpp"
 #include "client/systems/model/DialFrames.hpp"
 #include "client/systems/model/EffectData.hpp"
 #include <cstdint>
@@ -22,6 +23,7 @@ namespace perlin::ui {
         std::vector<std::string> lore;
         std::vector<std::string> canDestroy;
         std::string headTexture;
+        CrossbowState crossbow;
         bool Empty() const {
             return name.empty() || count <= 0;
         }
@@ -42,7 +44,7 @@ namespace perlin::ui {
                    maxDamage == o.maxDamage && enchanted == o.enchanted && customName == o.customName &&
                    hasColor == o.hasColor && color == o.color && nbtTags == o.nbtTags &&
                    enchants == o.enchants && lore == o.lore && canDestroy == o.canDestroy &&
-                   headTexture == o.headTexture;
+                   headTexture == o.headTexture && crossbow == o.crossbow;
         }
     };
 

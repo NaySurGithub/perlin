@@ -1,12 +1,18 @@
 #pragma once
 
 #include "client/systems/attachable/Animation.hpp"
+#include "client/systems/model/CrossbowState.hpp"
 #include <glm/mat4x4.hpp>
 
 namespace perlin::entity::bedrock {
+    constexpr float kWalkDistanceScale = 0.6f;
     float WalkStep(float horizontal, bool onGround, bool sneaking);
+    float CameraBobAmount(float previous, float horizontal, bool walking);
+    glm::mat4 CameraBob(float distance, float amount, float pitch);
     attachable::BoneXform FirstPersonArm(float attack, float equip);
     glm::mat4 ArmTransform(float attack, float equip, bool left, bool slim);
     glm::mat4 ItemTransform(float attack, float equip, bool left);
+    int CrossbowChargeTicks(int quickCharge);
+    int CrossbowFrame(const CrossbowState& state, float usedTicks);
     glm::vec3 HandBob(float distance, float amount);
 }

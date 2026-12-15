@@ -1,5 +1,6 @@
 #include "client/systems/blocks/JavaGrass.hpp"
 #include "client/features/worldview/EntityPass.hpp"
+#include "client/systems/attachable/AnimationStyle.hpp"
 #include "client/systems/diagnostics/FrameProfiler.hpp"
 #include "client/systems/entity/BlockEntityView.hpp"
 #include "client/systems/particle/TerrainTile.hpp"
@@ -175,9 +176,11 @@ namespace perlin::worldview {
         self.moveSerial = 1;
         self.swingSerial = interaction.selfSwing;
         self.hurtSerial = live ? live->Player().HurtCount() : 0;
-        self.mainHand = hudState.hotbar[std::clamp(hudState.selectedSlot, 0, 8)].name;
-        self.mainHandAux = hudState.hotbar[std::clamp(hudState.selectedSlot, 0, 8)].aux;
-        self.mainHandHeadTexture = hudState.hotbar[std::clamp(hudState.selectedSlot, 0, 8)].headTexture;
+        const auto& held = hudState.hotbar[std::clamp(hudState.selectedSlot, 0, 8)];
+        self.mainHand = held.name;
+        self.mainHandAux = held.aux;
+        self.mainHandHeadTexture = held.headTexture;
+        self.mainHandCrossbow = held.crossbow;
         for (int i = 0; i < 4; i++) {
             self.armor[i] = hudState.armorItems[i].name;
             self.armorEnchanted[i] = hudState.armorItems[i].enchanted;
@@ -189,6 +192,7 @@ namespace perlin::worldview {
         self.offHand = hudState.offhand.name;
         self.offHandAux = hudState.offhand.aux;
         self.offHandHeadTexture = hudState.offhand.headTexture;
+        self.offHandCrossbow = hudState.offhand.crossbow;
         {
             const HandRenderer::RigState rig = handRenderer.Rig(0.0f);
             if (rig.blocking)
@@ -328,9 +332,17 @@ namespace perlin::worldview {
         }
         modHost.PrepareModRender(ein);
         ein.capePhysics = options.capePhysics == "shoulder" ? 2 : options.capePhysics == "off" ? 0 : 1;
-        ein.ownAttackTime = handRenderer.SwingProgress(f.partial);
-        ein.ownSwingDuration = handRenderer.SwingDuration();
+        if (options.bedrockAnimations && !anim::ClassicThirdPerson(options.bedrockAnimations)) {
+            const auto swing = handRenderer.BedrockSwing(f.partial);
+            ein.ownAttackTime = swing.progress;
+            ein.ownSwingDuration = swing.seconds;
+            ein.ownAttackOffhand = swing.offhand;
+        } else {
+            ein.ownAttackTime = handRenderer.SwingProgress(f.partial);
+            ein.ownSwingDuration = handRenderer.SwingDuration();
+        }
         ein.ownUseOffhand = handRenderer.UseOffhandAnim();
+        ein.ownRangedUseTicks = handRenderer.RangedUseTicks(f.partial);
         ein.frustum = &frustum;
         ein.sectionReached = [this](int sx, int sy, int sz) {
             return renderer->SectionReached(sx, sy, sz);

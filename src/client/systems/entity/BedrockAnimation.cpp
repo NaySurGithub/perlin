@@ -52,7 +52,11 @@ namespace perlin::entity::bedrock {
                 arm.rotation = {c.pitch - 90 - crouch, yaw - side * 5, 0};
                 other.rotation = {arm.rotation.x, yaw + side * 27.5f, 0};
             } else if (item == "minecraft:crossbow") {
-                const float draw = std::clamp(c.usedTicks / 25.0f, 0.0f, 1.0f);
+                const auto& state = c.useOffhand ? e.offHandCrossbow : e.mainHandCrossbow;
+                if (state.projectile != CrossbowState::Projectile::None)
+                    return;
+                const float draw = std::clamp(
+                    c.usedTicks / static_cast<float>(CrossbowChargeTicks(state.quickCharge)), 0.0f, 1.0f);
                 arm.rotation = {-60, -45 * side, -2.5f * side};
                 other.position.z = 0.5f;
                 other.rotation = {-65 - 5 * draw, side * 30 * draw, side * (20 + 10 * draw)};
@@ -74,11 +78,13 @@ namespace perlin::entity::bedrock {
     }
 
     bool UsePlayerPose(bool standardRig, bool firstPerson, bool bedrockAnimations) {
-        return standardRig && !(firstPerson ? anim::ClassicFirstPerson(bedrockAnimations)
-                                            : anim::ClassicThirdPerson(bedrockAnimations));
+        return (bedrockAnimations || standardRig) &&
+               !(firstPerson ? anim::ClassicFirstPerson(bedrockAnimations)
+                             : anim::ClassicThirdPerson(bedrockAnimations));
     }
 
-    attachable::Pose PlayerPose(const QueryContext& c, float attack, bool leftHanded, bool eating) {
+    attachable::Pose PlayerPose(const QueryContext& c, float attack, bool leftHanded, bool eating,
+                                bool offhandSwing) {
         const auto& e = *c.e;
         attachable::Pose pose;
         const float yaw = math::WrapDegrees(c.headYaw - c.bodyYaw);
@@ -118,16 +124,17 @@ namespace perlin::entity::bedrock {
         if (e.sleeping)
             pose["head"].rotation = {30, 0, 0};
         if (attack > 0 && attack < 1) {
-            const float side = leftHanded ? -1.0f : 1.0f;
+            const bool attackLeft = leftHanded != offhandSwing;
+            const float side = attackLeft ? -1.0f : 1.0f;
             const float remaining = 1 - attack;
             const float square = remaining * remaining;
             const float windup = std::sin(pi * square * square);
             const float strike = std::sin(pi * attack) + 1.2f * windup;
             pose["body"].rotation.y = side * 5 * std::sin(2 * pi * std::sqrt(attack));
-            auto& lead = pose[leftHanded ? "leftarm" : "rightarm"].rotation;
+            auto& lead = pose[attackLeft ? "leftarm" : "rightarm"].rotation;
             lead.x -= 30 * strike;
             lead.y += side * (90 * windup - 30);
-            pose[leftHanded ? "rightarm" : "leftarm"].rotation.x -= 10 * strike;
+            pose[attackLeft ? "rightarm" : "leftarm"].rotation.x -= 10 * strike;
         }
         if (c.using_)
             UseItem(pose, c, leftHanded != c.useOffhand, eating, yaw);

@@ -23,9 +23,11 @@ namespace perlin {
     struct WalkBob {
         float walkDist = 0, walkDistO = 0;
         float bedrockDist = 0, bedrockDistO = 0;
+        float bedrockBob = 0, bedrockBobO = 0;
         float bob = 0, oBob = 0;
         float pitch = 0, oPitch = 0;
-        void Tick(double moved, bool onGround, bool swimming, double movedY, bool sneaking);
+        void Tick(double moved, double horizontalVelocity, bool onGround, bool swimming, double movedY,
+                  bool sneaking);
     };
 
     glm::mat4 BobViewMatrix(const WalkBob& bob, float partial, float strength);
@@ -51,6 +53,7 @@ namespace perlin {
             bool offhandParity = false;
             int slot = 0;
             int swingTicks = 6;
+            int bedrockSwingTicks = 6;
             // getCooledAttackStrength(1.0F) on 1.9+ Java: the main hand sinks after a hit
             // and rises with the cooldown (equippedProgress target = strength cubed).
             float attackStrength = 1.0f;
@@ -67,6 +70,7 @@ namespace perlin {
         void Swing(const HandSettings& settings);
         void SwingOffhand() {
             offSwing.Start();
+            bedrockSwing.Start(true);
         }
         void Attack(const HandSettings& settings, bool resetsCooldown);
         float SwingProgress(float partial) const;
@@ -74,6 +78,12 @@ namespace perlin {
         float OffSwingProgress(float partial) const {
             return offSwing.Progress(partial);
         }
+        struct SwingState {
+            float progress;
+            float seconds;
+            bool offhand;
+        };
+        SwingState BedrockSwing(float partial) const;
         bool UseOffhandAnim() const {
             return useOffhandAnim;
         }
@@ -135,6 +145,7 @@ namespace perlin {
             float usedTicks = 0;
         };
         RigState Rig(float partial) const;
+        float RangedUseTicks(float partial) const;
         bool WantsRig(bool bedrockAnimations, const HandSettings& settings) const;
 
         bool ArmorAttachable(const std::string& identifier, std::string& geometry, std::string& texture);
@@ -180,7 +191,8 @@ namespace perlin {
         uint64_t sleeve3dSerial = ~0ull;
         bool sleeve3dFlags = false, sleeve3dValid = false, sleeve3dFallback = true;
         const Model& ItemModel(const ui::HudItem& item,
-                               itemdisplay::Context context = itemdisplay::Context::Hand);
+                               itemdisplay::Context context = itemdisplay::Context::Hand,
+                               int crossbowFrame = -1);
         bool BuildSpecialModel(const ui::HudItem& item, const itemdisplay::Entry& display,
                                ui::UiAssets& assets, Model& out);
         void DrawItemModel(const Model& model, const glm::mat4& m, const glm::vec3& light, bool glint,
@@ -206,6 +218,8 @@ namespace perlin {
 
         hand::Swing armSwing;
         hand::Swing offSwing;
+        hand::Swing bedrockSwing;
+        int bedrockSwingTicks = 6;
         bool useOffhandAnim = false;
         bool modernJavaHands = false;
         bool bedrockOffhandParity = false;

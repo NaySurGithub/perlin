@@ -1,5 +1,6 @@
 #pragma once
 
+#include "client/systems/model/CrossbowState.hpp"
 #include "client/systems/multiplayer/BookDocument.hpp"
 #include <cstdint>
 #include <string>
@@ -24,6 +25,8 @@ namespace perlin {
         std::vector<std::string> lore;
         std::vector<book::Page> bookPages;
         std::string bookTitle, bookAuthor;
+
+        CrossbowState Crossbow(bool registeredProjectile) const;
     };
 
     ItemNbtInfo ParseItemNbt(const std::vector<uint8_t>& bytes, bool readBook = false);

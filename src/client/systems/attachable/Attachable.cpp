@@ -102,6 +102,7 @@ namespace perlin::attachable {
         uint64_t generation = 0;
         std::string identifier;
         bool firstPerson = false;
+        bool bindPose = false;
         molang::Scope scope;
         Host host;
         bool initialised = false;
@@ -355,11 +356,13 @@ namespace perlin::attachable {
         if (!e)
             return frame;
         if (!inst || inst->generation != generation || inst->identifier != state.identifier ||
-            inst->firstPerson != state.firstPerson || state.lifeSeconds < inst->now) {
+            inst->firstPerson != state.firstPerson || inst->bindPose != state.bindPose ||
+            state.lifeSeconds < inst->now) {
             inst = std::make_shared<Instance>();
             inst->generation = generation;
             inst->identifier = state.identifier;
             inst->firstPerson = state.firstPerson;
+            inst->bindPose = state.bindPose;
         }
         Instance& in = *inst;
         in.host.state = &state;

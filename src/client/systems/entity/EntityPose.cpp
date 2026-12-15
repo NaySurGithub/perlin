@@ -216,7 +216,8 @@ namespace perlin::entity {
             const std::string& usedItem = host.useOffhand ? e.offHand : e.mainHand;
             float maxUse = usedItem.empty() || usedItem == "minecraft:air" ? 0.0f : 72000.0f;
             if (usedItem == "minecraft:crossbow")
-                maxUse = 25.0f;
+                maxUse = static_cast<float>(bedrock::CrossbowChargeTicks(
+                    (host.useOffhand ? e.offHandCrossbow : e.mainHandCrossbow).quickCharge));
             else if (ui::IsFood(usedItem))
                 maxUse = 32.0f;
             else if (usedItem == "minecraft:spyglass")
@@ -230,6 +231,10 @@ namespace perlin::entity {
             } else {
                 host.using_ = e.Has(flag::UsingItem) || e.AimingBow();
                 host.usedTicks = host.using_ ? static_cast<float>((v.now - v.usingSince) * 20.0) : 0.0f;
+                if (e.isSelf && usedItem == "minecraft:crossbow" && in.bedrockAnimations && !host.classic) {
+                    host.using_ = in.ownRangedUseTicks >= 0.0f;
+                    host.usedTicks = std::max(0.0f, in.ownRangedUseTicks);
+                }
                 if (e.javaEdition && in.javaProtocol != 0) {
                     // Java raises a shield only while that hand is the active hand; holding one
                     // in the off hand while eating or drawing a bow must not block.
@@ -370,13 +375,16 @@ namespace perlin::entity {
             return false;
         };
         const bool classicRig = ClassicRig(e, bindGeometry);
-        const bool nativePlayer = bedrock::UsePlayerPose(classicRig, v.fp, in.bedrockAnimations);
+        const bool nativePlayer =
+            e.isPlayer && bedrock::UsePlayerPose(classicRig, v.fp, in.bedrockAnimations);
+        const bool builtinPlayer = nativePlayer && in.bedrockAnimations;
         if (nativePlayer) {
             if (v.fp && fp) {
                 pose["rightarm"] = bedrock::FirstPersonArm(fp->attackTime, 1.0f - fp->armHeight);
             } else {
                 const bool eating = host.using_ && ui::IsFood(host.useOffhand ? e.offHand : e.mainHand);
-                pose = bedrock::PlayerPose(host, v.attackTime, e.isSelf && in.ownLeftHanded, eating);
+                pose = bedrock::PlayerPose(host, v.attackTime, e.isSelf && in.ownLeftHanded, eating,
+                                           e.isSelf && in.ownAttackOffhand);
             }
         }
         const bool serverPosed = RunAnimations(e, v, *def, pose, in, bindGeometry, nativePlayer);
@@ -599,11 +607,13 @@ namespace perlin::entity {
                 xf.position.x *= px;
         }
 
-        const float scale =
-            ModelScale(e, def->scale ? static_cast<float>(def->scale->Number(v.scope)) : 1.0f);
+        const float scale = ModelScale(
+            e, !builtinPlayer && def->scale ? static_cast<float>(def->scale->Number(v.scope)) : 1.0f);
         outScale = scale;
         for (int axis = 0; axis < 3; axis++) {
-            float a = def->scaleAxis[axis] ? static_cast<float>(def->scaleAxis[axis]->Number(v.scope)) : 1.0f;
+            float a = !builtinPlayer && def->scaleAxis[axis]
+                          ? static_cast<float>(def->scaleAxis[axis]->Number(v.scope))
+                          : 1.0f;
             if (!std::isfinite(a))
                 a = 1.0f;
             v.axisScale[axis] = std::clamp(a, -64.0f, 64.0f);
@@ -897,6 +907,7 @@ namespace perlin::entity {
                 item.usedTicks = host.usedTicks;
                 item.maxUseTicks = host.maxUseTicks;
                 item.blocking = host.blocking;
+                item.bindPose = builtinPlayer;
                 item.mainHandItem = e.mainHand;
                 item.offHandItem = e.offHand;
                 if (!itemRenderer->PlayerAttachable(item, v.heldAnimation[left], frame))

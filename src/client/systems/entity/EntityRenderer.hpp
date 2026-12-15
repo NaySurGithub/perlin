@@ -180,6 +180,8 @@ namespace perlin::entity {
 
             float ownAttackTime = -1.0f;
             float ownSwingDuration = 0.3f;
+            float ownRangedUseTicks = -1.0f;
+            bool ownAttackOffhand = false;
             bool ownUseOffhand = false;
             bool selfShadow = false;
             int capePhysics = 1;

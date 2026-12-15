@@ -57,22 +57,38 @@ namespace perlin::worldview {
         env = SampleEnvironment(envIn);
         const bool playerEffects = !live || live->Camera().PlayerEffectsEnabled();
 
-        glm::mat4 bobMatrix(1.0f), jumpMatrix(1.0f);
+        glm::mat4 cameraBob(1.0f), handBob(1.0f), jumpMatrix(1.0f);
+        const auto& hand = modHost.ModHand();
+        const bool bedrockHands = !anim::ClassicFirstPerson(options.bedrockAnimations);
         const bool firstPersonEffects = live && playerEffects &&
                                         camera.mode == PerspectiveMode::FirstPerson &&
                                         !modHost.CameraDetachActive();
         if (firstPersonEffects) {
-            if (modHost.ModHand().viewBobbing)
-                bobMatrix = BobViewMatrix(player.Bob(), player.PartialTick(), modHost.ModHand().bobStrength);
             const auto& bob = player.Bob();
-            const float pitch =
-                jump_tilt::Angle(options.jumpTilt, bob.oPitch, bob.pitch, player.PartialTick());
+            const float alpha = player.PartialTick();
+            if (hand.viewBobbing) {
+                cameraBob = BobViewMatrix(bob, alpha, hand.bobStrength);
+                handBob = cameraBob;
+                if (bedrockHands) {
+                    const float distance = std::lerp(bob.bedrockDistO, bob.bedrockDist, alpha);
+                    const float handAmount = std::lerp(bob.oBob, bob.bob, alpha) * hand.bobStrength;
+                    handBob = glm::translate(
+                        glm::mat4(1),
+                        entity::bedrock::HandBob(distance * entity::bedrock::kWalkDistanceScale, handAmount));
+                }
+                if (bedrockHands && options.bedrockAnimations) {
+                    const float distance = bob.bedrockDist + (bob.bedrockDist - bob.bedrockDistO) * alpha;
+                    const float amount = std::lerp(bob.bedrockBobO, bob.bedrockBob, alpha) * hand.bobStrength;
+                    cameraBob = entity::bedrock::CameraBob(distance * entity::bedrock::kWalkDistanceScale,
+                                                           amount, camera.pitch);
+                }
+            }
+            const float pitch = jump_tilt::Angle(options.jumpTilt, bob.oPitch, bob.pitch, alpha);
             jumpMatrix = glm::rotate(glm::mat4(1.0f), glm::radians(pitch), glm::vec3(1, 0, 0));
         }
         const glm::mat4 hurtMatrix =
             sessionReady && playerEffects ? damage.ViewMatrix(partial, options.damageTilt) : glm::mat4(1.0f);
-        camera.viewEffect =
-            hurtMatrix * (modHost.ModHand().bobCamera ? bobMatrix : glm::mat4(1.0f)) * jumpMatrix;
+        camera.viewEffect = hurtMatrix * (hand.bobCamera ? cameraBob : glm::mat4(1.0f)) * jumpMatrix;
         if (sessionReady && session) {
             camera.viewEffect = session->Camera().ShakeMatrix() * camera.viewEffect;
             if (session->Camera().PoseActive()) {
@@ -81,16 +97,7 @@ namespace perlin::worldview {
                     glm::rotate(glm::mat4(1.0f), glm::radians(roll), glm::vec3(0, 0, 1)) * camera.viewEffect;
             }
         }
-        const auto& hand = modHost.ModHand();
-        if (firstPersonEffects && hand.viewBobbing && hand.bobHand &&
-            !anim::ClassicFirstPerson(options.bedrockAnimations)) {
-            const auto& walk = player.Bob();
-            const float alpha = player.PartialTick();
-            const float distance = std::lerp(walk.bedrockDistO, walk.bedrockDist, alpha);
-            const float amount = std::lerp(walk.oBob, walk.bob, alpha) * hand.bobStrength;
-            bobMatrix = glm::translate(glm::mat4(1), entity::bedrock::HandBob(distance, amount));
-        }
-        handViewEffect = hurtMatrix * (hand.bobHand ? bobMatrix : glm::mat4(1.0f)) * jumpMatrix;
+        handViewEffect = hurtMatrix * (hand.bobHand ? handBob : glm::mat4(1.0f)) * jumpMatrix;
         {
             camera.farPlane = std::max(static_cast<float>(options.renderDistance * 16) * 1.6f,
                                        static_cast<float>(GraphicsSettings::From(options).cloudRange * 16));

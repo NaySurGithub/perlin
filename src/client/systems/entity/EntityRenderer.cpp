@@ -601,11 +601,13 @@ namespace perlin::entity {
 
     void EntityRenderer::DrawModelEntity(const Entity& e, View& v, const FrameIn::ModStyle* style,
                                          const glm::dvec3& delta, const FrameIn& in) {
-        const double reuseFor = LayerReuseSeconds(e, glm::dot(delta, delta));
         const uint64_t skinSerial = e.skin ? e.skin->serial : 0;
         const bool classic = anim::ClassicThirdPerson(in.bedrockAnimations);
+        const bool builtinPlayer = e.isPlayer && in.bedrockAnimations && !classic;
+        const double reuseFor = builtinPlayer ? 0.0 : LayerReuseSeconds(e, glm::dot(delta, delta));
         if ((reuseFor > 0.0 || in.paused) && v.cachedClassic == classic && v.cachedSkinSerial == skinSerial &&
-            (in.paused || in.time - v.cacheTime < reuseFor) && !v.cachedLayers.empty()) {
+            v.cachedBuiltinPlayer == builtinPlayer && (in.paused || in.time - v.cacheTime < reuseFor) &&
+            !v.cachedLayers.empty()) {
             DrawStyledLayers(e, v, v.cachedLayers, v.cachedScale, style, in);
             drawn++;
             return;
@@ -634,6 +636,7 @@ namespace perlin::entity {
         v.cachedScale = scale;
         v.cachedSkinSerial = skinSerial;
         v.cachedClassic = classic;
+        v.cachedBuiltinPlayer = builtinPlayer;
         v.cacheTime = in.time;
         drawn++;
     }

@@ -508,13 +508,16 @@ namespace perlin::entity {
                 item.count = 1;
                 item.maxDamage = ui::MaxDurability(name);
                 const bool main = left == leftMain;
+                item.crossbow = main ? e.mainHandCrossbow : e.offHandCrossbow;
                 const bool classic = anim::ClassicThirdPerson(in.bedrockAnimations);
                 const bool drawing =
                     e.AimingBow() ||
                     (!classic && v.wasUsing && (name == "minecraft:bow" || name == "minecraft:crossbow"));
                 const bool active = main != (!classic && e.isSelf && in.ownUseOffhand);
-                const float bowTicks =
+                float bowTicks =
                     active && drawing ? static_cast<float>((v.now - v.usingSince) * 20.0) : -1.0f;
+                if (active && e.isSelf && name == "minecraft:crossbow" && in.bedrockAnimations && !classic)
+                    bowTicks = in.ownRangedUseTicks;
                 // Only the hand that holds the raised shield uses shield_blocking; with a shield in
                 // both hands the main hand is the one in use.
                 const bool raised = v.blockingShield && name == "minecraft:shield" &&

@@ -1,6 +1,7 @@
 #include "client/systems/attachable/BedrockHandAnimation.hpp"
 #include "client/systems/attachable/Geometry.hpp"
 #include "client/systems/model/EntityTracker.hpp"
+#include "world/movement/PerlinSineTable.hpp"
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
 #include <cmath>
@@ -11,7 +12,29 @@ namespace perlin::entity::bedrock {
         constexpr float pi = std::numbers::pi_v<float>;
     }
     float WalkStep(float horizontal, bool onGround, bool sneaking) {
-        return onGround && !sneaking && horizontal <= 8.0f ? horizontal * 0.6f : 0.0f;
+        return onGround && !sneaking && horizontal <= 8.0f ? horizontal : 0.0f;
+    }
+
+    float CameraBobAmount(float previous, float horizontal, bool walking) {
+        const float target = walking ? std::min(horizontal, 0.1f) : 0.0f;
+        return previous + (target - previous) * 0.08f;
+    }
+
+    glm::mat4 CameraBob(float distance, float amount, float pitch) {
+        using physics::bds::CurrentSineEntry;
+        using physics::bds::SineIndex;
+        const float cycle = std::abs(distance) < 32768.0f ? distance : std::fmod(distance, 2.0f);
+        const float phase = -cycle * pi * 10430.378f;
+        const float sine = CurrentSineEntry(SineIndex(phase));
+        const float cosine = CurrentSineEntry(SineIndex(phase + 16384.0f));
+        const float roll = glm::radians(amount * sine * 3.0f * 0.6f);
+        const glm::mat4 bank = glm::rotate(glm::mat4(1), roll, glm::vec3(0, 0, 1));
+        const glm::vec4 step(amount * sine * 0.65f * 0.6f * 0.6f, amount * std::abs(cosine) * 1.75f * 0.6f, 0,
+                             0);
+        // The camera offset is yaw-aligned. Undo the bank for the offset, then project it into the pitched view.
+        const glm::vec4 level = glm::transpose(bank) * step;
+        const float tilt = glm::radians(pitch);
+        return glm::translate(bank, glm::vec3(level.x, level.y * std::cos(tilt), -level.y * std::sin(tilt)));
     }
 
     attachable::BoneXform FirstPersonArm(float attack, float equip) {
@@ -52,6 +75,27 @@ namespace perlin::entity::bedrock {
             return item;
         const glm::mat4 mirror = glm::scale(glm::mat4(1), glm::vec3(-1, 1, 1));
         return mirror * item * mirror;
+    }
+
+    int CrossbowChargeTicks(int quickCharge) {
+        return std::max(1, 25 - 5 * std::clamp(quickCharge, 0, 5));
+    }
+
+    int CrossbowFrame(const CrossbowState& state, float usedTicks) {
+        switch (state.projectile) {
+        case CrossbowState::Projectile::Arrow:
+            return 4;
+        case CrossbowState::Projectile::Rocket:
+            return 5;
+        case CrossbowState::Projectile::None:
+            break;
+        }
+        if (!(usedTicks >= 0.0f))
+            return -1;
+        const float duration = static_cast<float>(CrossbowChargeTicks(state.quickCharge));
+        const float pull = std::min(std::floor(usedTicks), duration) / duration;
+        const float eased = (pull * pull + 2.0f * pull) / 3.0f;
+        return static_cast<int>(eased * 0.99f * 5.0f);
     }
 
     glm::vec3 HandBob(float distance, float amount) {

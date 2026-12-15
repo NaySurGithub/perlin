@@ -4,9 +4,10 @@ Java-style animations remain the default. Video → Bedrock Animations selects b
 
 ## Where packs still apply
 
-- First-person hands use the built-in renderer for both arm widths and either hand. It computes the arm swing, equip height, item motion and walk bob. Bow and crossbow draws use the existing item transforms and select pull frames directly. A server clip can still use the first-person rig with a right-handed empty hand.
-- Standard classic and slim players use a native third-person pose. The renderer skips the player's animation list and the separate held-item animation controllers for vanilla items. An explicit server animation can still layer a clip over the base pose.
-- This setting does not disable resource packs. Skin geometry, textures, materials, render-controller visibility and item models can still change the result. Custom rigs, custom third-person items and other entities retain their own animation graphs. This preserves rigs with extra bones and server-defined behavior.
+- First-person hands use the built-in renderer for both arm widths and either hand. It computes the arm swing, equip height, item motion and walk bob. Crossbow draw timing and loaded frames use inventory and equipment state. The ranged item grips still use the existing transforms.
+- Third-person player motion uses the built-in pose, including for custom rigs with matching bones. Pack controllers and server requests that resolve to pack clips are bypassed. Held-item attachables use their bind pose. Player scale comes from actor metadata.
+- The built-in pose updates each rendered frame during gameplay. Switching the toggle invalidates cached player render layers, including while paused.
+- Packs still provide appearance, including skin geometry, textures, materials, render-controller visibility and item models. Extra bones without a built-in motion stay in their bind pose. Non-player entities keep their animation graphs.
 
 ## What the reference establishes
 
@@ -14,16 +15,19 @@ These observations come from a read-only inspection of the 26.70 Windows client'
 
 - The deprecated first-person query returns zero. The first-person variable and context still identify the view.
 - Walk distance counts grounded movement outside sneaking and uses a factor of 0.6. Modified distance uses an interpolated walk cycle. Modified speed is capped at one before the baby multiplier of 1.5.
+- The walking camera bob approaches a horizontal speed capped at 0.1 by 8% each tick. The view uses the negative walk phase, absolute vertical cosine, and a lateral sine that also drives roll. For a level camera the lateral and vertical view offsets are scaled by 0.234 and 1.05 respectively, and roll is scaled by 1.8 degrees.
 - Base and modified swing durations are in seconds. Attack progress is a separate variable.
+- A player shares one swing counter across both hands. The client starts a replacement swing at or after the integer halfway tick of the current swing. The stronger of Haste and Conduit Power subtracts ticks, with no minimum duration. Mining Fatigue adds ticks when neither speed-up effect is active.
 - The legacy main-hand counters use ticks. Remaining use time is in seconds unless the caller supplies a normalization range. A normalized countdown goes from the supplied value to zero. The elapsed and maximum use evaluators multiply tick counts by 20 in this version, despite the elapsed query's description mentioning seconds.
+- A crossbow charges in 25 ticks, reduced by five ticks per active Quick Charge level. The icon eases normalized charge with `(t² + 2t) / 3` and selects one of five frames from the whole-tick countdown. Loaded arrows and rockets use distinct frames.
 - Controller state time is in seconds. A state can specify an outgoing transition duration or a time-to-weight curve. A missing initial curve weight defaults to one. The shortest-path option applies to each rotation axis.
 
 ## Perlin choices and remaining checks
 
 - Compare first-person hands, item grips, charge and eating motion, equip transitions and bob against captured gameplay. Repeat with an animation pack that replaces the player controller and held-item clips. No live comparison with Ambient’s pack has been performed.
-- Both passes use the same grounded step rule and eight-block discontinuity threshold. The hand uses simulated horizontal travel and the world renderer measures interpolated displacement. Exact movement smoothing, fire effects and remote sneak timing still need capture comparisons.
+- The camera and hand use simulated horizontal travel. The camera extrapolates the latest walk-distance step and interpolates its velocity-driven bob amplitude. Third-person tracking measures interpolated displacement. Perlin treats steps above eight blocks as discontinuities. The camera and held-item transforms still need side-by-side capture comparisons.
 - Third-person stride, crouch, riding, attack and item use read actor state directly. Crawl follows movement distance. Swimming tracks elapsed stroke time and uses actor age for the kick. Check stroke entry, gliding, special attacks and interrupted use against gameplay. Custom held-item controller instances belong to each player view and hand.
-- Perlin uses the normal six-tick base swing and the local hand clock for modified duration. Remote effect modifiers, item-specific swing lengths, remote offhand selection and custom item use limits remain approximate.
+- The toggle shares one local swing timer between first- and third-person views and applies the same 20 Hz progression to received player swings. It uses six ticks as the base duration. Remote effect modifiers, item-specific swing lengths, remote offhand selection and custom item use limits remain approximate.
 - Controller fades retain the outgoing pose relative to earlier layers. This avoids repeating entry scripts and particle events. Compare interrupted fades, nested controllers and animated outgoing poses against live playback.
 - Server animation requests retain their existing dispatch, replacement and blend-out rules. Stop expressions now see elapsed state time independently of looped clip time. Check replacement, explicit next states and replay seeks with a server. No packet format changes are required.
 

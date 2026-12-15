@@ -22,16 +22,52 @@ namespace {
 
 int main() {
     Check(bedrock::UsePlayerPose(true, false, true), "standard Bedrock player skips pack controllers");
-    Check(!bedrock::UsePlayerPose(false, false, true), "custom rigs keep pack controllers");
+    Check(bedrock::UsePlayerPose(false, false, true),
+          "the toggle also bypasses pack controllers for custom rigs");
     Check(!bedrock::UsePlayerPose(true, false, false), "Java remains the default");
+    perlin::anim::gThirdPersonStyle.store(2);
+    Check(bedrock::UsePlayerPose(true, false, false) && !bedrock::UsePlayerPose(false, false, false),
+          "the plugin override alone keeps the existing custom rig behavior");
+    perlin::anim::gThirdPersonStyle.store(0);
     perlin::anim::gFirstPersonStyle.store(1);
     Check(!bedrock::UsePlayerPose(true, true, true) && bedrock::UsePlayerPose(true, false, true),
           "first-person override leaves third person alone");
     perlin::anim::gFirstPersonStyle.store(0);
-    Check(Close(bedrock::WalkStep(2, true, false), 1.2f), "grounded distance");
+    Check(Close(bedrock::WalkStep(2, true, false) * bedrock::kWalkDistanceScale, 1.2f), "grounded distance");
     Check(bedrock::WalkStep(2, false, false) == 0 && bedrock::WalkStep(2, true, true) == 0 &&
               bedrock::WalkStep(9, true, false) == 0,
           "air travel, sneaking and teleports do not advance the walk phase");
+    Check(Close(bedrock::CameraBobAmount(0, 0.3f, true), 0.008f), "camera bob caps step speed");
+    Check(Close(bedrock::CameraBobAmount(0, 0.05f, true), 0.004f), "camera bob uses low step speed");
+    Check(Close(bedrock::CameraBobAmount(0.1f, 0.3f, false), 0.092f), "camera bob decays in the air");
+    Check(bedrock::CameraBob(0.5f, 0, 25) == glm::mat4(1), "stationary camera has no walk transform");
+    Check(Close(bedrock::CameraBob(0, 0.1f, 0)[3].y, 0.105f), "camera vertical step");
+    const auto cameraStep = bedrock::CameraBob(0.5f, 0.1f, 0);
+    Check(Close(cameraStep[3].x, -0.0234f) && Close(cameraStep[3].y, 0) &&
+              Close(cameraStep[0].y, -std::sin(glm::radians(0.18f))),
+          "camera lateral step and roll");
+    Check(Close(bedrock::CameraBob(0, 0.1f, 30)[3].z, -0.0525f), "camera offset follows pitch");
+    Check(bedrock::CameraBob(70000.5f, 0.1f, 0) == cameraStep, "camera phase wraps before index overflow");
+
+    perlin::CrossbowState crossbow;
+    Check(bedrock::CrossbowChargeTicks(0) == 25 && bedrock::CrossbowChargeTicks(3) == 10,
+          "Quick Charge reduces the Bedrock draw duration by five ticks per level");
+    Check(bedrock::CrossbowChargeTicks(10) == 1, "over-levelled enchantments keep a valid draw duration");
+    Check(bedrock::CrossbowFrame(crossbow, -1) == -1, "idle unloaded crossbow uses its standby texture");
+    const int firstTick[] = {0, 7, 13, 17, 22};
+    for (int frame = 0; frame < 5; ++frame) {
+        Check(bedrock::CrossbowFrame(crossbow, static_cast<float>(firstTick[frame])) == frame,
+              "Bedrock crossbow switches to each of its five draw frames");
+        if (frame > 0)
+            Check(bedrock::CrossbowFrame(crossbow, static_cast<float>(firstTick[frame]) - 0.1f) == frame - 1,
+                  "Bedrock crossbow frame selection samples whole ticks");
+    }
+    crossbow.quickCharge = 3;
+    Check(bedrock::CrossbowFrame(crossbow, 9.0f) == 4, "Quick Charge speeds up the draw frames");
+    crossbow.projectile = perlin::CrossbowState::Projectile::Arrow;
+    Check(bedrock::CrossbowFrame(crossbow, -1) == 4, "loaded arrow selects frame four");
+    crossbow.projectile = perlin::CrossbowState::Projectile::Rocket;
+    Check(bedrock::CrossbowFrame(crossbow, -1) == 5, "loaded rocket selects frame five");
 
     Entity player;
     player.isPlayer = true;
@@ -58,8 +94,13 @@ int main() {
     player.mainHand.clear();
     const auto attack = pose(0.25f);
     const auto mirrored = pose(0.25f, true);
+    const auto offhand = bedrock::PlayerPose(c, 0.25f, false, false, true);
+    const auto leftHandedOffhand = bedrock::PlayerPose(c, 0.25f, true, false, true);
     Check(attack.at("rightarm").rotation.x < attack.at("leftarm").rotation.x, "main arm leads attack");
     Check(attack.at("rightarm").rotation.y == -mirrored.at("leftarm").rotation.y, "mirror swing yaw");
+    Check(offhand.at("leftarm").rotation == mirrored.at("leftarm").rotation &&
+              leftHandedOffhand.at("rightarm").rotation == attack.at("rightarm").rotation,
+          "offhand attacks lead with the opposite arm for either handedness");
     Check(pose(1).at("rightarm").rotation == pose().at("rightarm").rotation,
           "finished swing returns to idle");
 
@@ -76,6 +117,11 @@ int main() {
     player.mainHand = "minecraft:crossbow";
     c.usedTicks = 25;
     Check(Close(pose().at("leftarm").rotation.y, 30), "crossbow reaches full draw");
+    c.usedTicks = 10;
+    const float unenchantedDraw = pose().at("leftarm").rotation.y;
+    player.mainHandCrossbow.quickCharge = 3;
+    Check(unenchantedDraw < 30 && Close(pose().at("leftarm").rotation.y, 30),
+          "Quick Charge speeds up the third-person bow arm");
     player.mainHand = "minecraft:apple";
     c.usedTicks = 4;
     Check(Close(pose(0, false, true).at("rightarm").rotation.x, -78), "lift food");

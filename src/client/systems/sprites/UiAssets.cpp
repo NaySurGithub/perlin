@@ -426,6 +426,13 @@ namespace perlin::ui {
         }
     }
 
+    bool UiAssets::ItemTextureFrame(const std::string& key, size_t frame, Texture& out) {
+        std::lock_guard lock(mutex);
+        LoadItemTextureTable();
+        const auto it = itemTextures.find(key);
+        return it != itemTextures.end() && frame < it->second.size() && FindImage(it->second[frame], out);
+    }
+
     bool UiAssets::FlatSprite(const std::string& name, int aux, ItemSprite& out, int64_t dyeColor,
                               const std::string& iconKey) {
         LoadItemTextureTable();

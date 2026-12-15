@@ -102,6 +102,7 @@ namespace perlin::worldview {
                             darknessTicks = fx.ticks;
                     }
                     handIn.swingTicks = hand::SwingTicks(6, fast, slow);
+                    handIn.bedrockSwingTicks = hand::ModifiedSwingTicks(6, fast, slow);
                 }
                 handIn.survival = hudState.Survival();
                 handIn.sneaking = player.Sneaking();

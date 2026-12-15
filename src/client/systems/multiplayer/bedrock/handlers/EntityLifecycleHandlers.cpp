@@ -53,7 +53,10 @@ namespace perlin {
             game.entities.AddPlayer(p.runtimeId, p.uniqueId, UuidKey(p.uuid), p.username,
                                     {p.position.x, p.position.y, p.position.z}, p.pitch, p.yaw, p.headYaw,
                                     MetaFlags(p.metadata), held);
-            game.entities.SetHeld(p.runtimeId, held, static_cast<int>(p.heldItem.metadata));
+            const CrossbowState crossbow = held == "minecraft:crossbow"
+                                               ? game.inventoryState.ConvertItemStack(p.heldItem).crossbow
+                                               : CrossbowState{};
+            game.entities.SetHeld(p.runtimeId, held, static_cast<int>(p.heldItem.metadata), {}, crossbow);
             if (std::getenv("PERLIN_DEBUG_NAMETAGS") != nullptr) {
                 std::string flat = p.username;
                 for (char& c : flat)

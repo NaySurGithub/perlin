@@ -128,6 +128,13 @@ namespace perlin {
                 info.lore = parsed.lore;
                 info.chargedItemName = parsed.chargedItemName;
                 info.chargedItemCount = parsed.chargedItemCount;
+                if (info.name == "minecraft:crossbow") {
+                    const bool registered =
+                        parsed.chargedItemCount > 0 && std::ranges::any_of(itemNames, [&](const auto& entry) {
+                            return entry.first != 0 && entry.second == parsed.chargedItemName;
+                        });
+                    info.crossbow = parsed.Crossbow(registered);
+                }
                 // A charged projectile has its own Name and Damage fields.
                 // Successful structured parsing takes precedence over byte
                 // searches that cannot distinguish nested item metadata.
