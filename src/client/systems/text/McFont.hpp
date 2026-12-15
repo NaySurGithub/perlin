@@ -115,7 +115,6 @@ namespace perlin::ui {
         mutable int glyphShelfX = 0, glyphShelfY = 0, glyphShelfHeight = 0, dynLimitY = 0;
         mutable int dynNext = 0;
         int dynY0 = 0;
-        mutable uint32_t dynVersion = 0;
         mutable std::vector<uint8_t> atlas;
         int atlasWidth = 0, atlasHeight = 0;
         std::vector<Glyph> glyphs;

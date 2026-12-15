@@ -123,7 +123,7 @@ namespace perlin::ui {
                                  "r");
         }
         text = ColorMentions(text, localPlayer);
-        messages.push_back({text, original, tick, ++messageId});
+        messages.push_back({text, original, tick, ++messageId, {}, {}});
         while (messages.size() > kMaxLines)
             messages.pop_front();
         if (ChatMessageVisible(visibilityExpressions, original))
@@ -193,7 +193,7 @@ namespace perlin::ui {
             const auto& piece = pieces[row];
             if (scroll > 0)
                 scroll++;
-            Line line{piece, tick, {}};
+            Line line{piece, tick, {}, {}, 0, false, {}, {}};
             size_t at = 0;
             while (urlAt < urls.size() && at < piece.size()) {
                 const std::string& u = urls[urlAt];

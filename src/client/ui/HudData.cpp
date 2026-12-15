@@ -323,7 +323,7 @@ namespace perlin::ui {
             if (s.visible)
                 for (size_t i = 0; i < s.rawChat.size(); ++i) {
                     const auto& message = s.rawChat[i];
-                    FactoryItem item{"chat_item", {}, "chat_text_grid", static_cast<int>(i)};
+                    FactoryItem item{"chat_item", {}, "chat_text_grid", static_cast<int>(i), {}, 0};
                     item.identity = "message:" + std::to_string(message.id);
                     item.age = message.age;
                     item.vars["$chat_text"] = json::Value(message.text);
@@ -335,13 +335,13 @@ namespace perlin::ui {
                 items.push_back({players ? "scoreboard_sidebar_player" : "scoreboard_sidebar_score",
                                  {},
                                  players ? "scoreboard_players" : "scoreboard_scores",
-                                 static_cast<int>(i)});
+                                 static_cast<int>(i), {}, 0});
         } else if (name == "item_text_factory") {
             if (s.visible && !s.itemName.empty() && s.itemNameAlpha > 0.0f)
-                items.push_back({"item_text", {{"$show_text_background", B(false)}}});
+                items.push_back({"item_text", {{"$show_text_background", B(false)}}, {}, -1, {}, 0});
         } else if (name == "hud_actionbar_text_factory") {
             if (s.visible && !s.actionBar.empty() && s.actionBarAlpha > 0.0f) {
-                FactoryItem f{"hud_actionbar_text", {}};
+                FactoryItem f{"hud_actionbar_text", {}, {}, -1, {}, 0};
                 f.vars["$actionbar_text"] = json::Value(s.actionBar);
                 f.vars["$actionbar_text_background_alpha"] = json::Value(0.0);
                 f.collection = "hud_actionbar_instance";
@@ -351,7 +351,8 @@ namespace perlin::ui {
             }
         } else if (name == "hud_title_text_factory" || name == "hud_transition_image_factory") {
             if (s.visible && !s.title.empty()) {
-                FactoryItem f{name == "hud_title_text_factory" ? "hud_title_text" : "transition_image", {}};
+                FactoryItem f{name == "hud_title_text_factory" ? "hud_title_text" : "transition_image",
+                              {}, {}, -1, {}, 0};
                 // Native HUD factory variables are runtime data, not pack globals.
                 f.vars["$title_text"] = json::Value(s.title);
                 f.vars["$subtitle_text"] = json::Value(s.subtitle);

@@ -231,10 +231,20 @@ jobs:
           key: ${{ steps.cpm-cache.outputs.cache-primary-key }}
 
       - name: Build
+        id: native-build
         # Bound concurrent heavy C++ compilations on Apple Silicon. Keep reporting independent errors.
+        # Preserve the actual linker diagnostic even if the Actions log is truncated.
         env:
           NINJA_STATUS: "[%f/%t] %r running, %es elapsed: "
-        run: cmake --build build --config Release --parallel ${{ matrix.name == 'macos-arm64' && '3' || '' }} -- -k 0
+        run: python tools/ci/build_logged.py --log build/native-build.log -- cmake --build build --config Release --parallel ${{ matrix.name == 'macos-arm64' && '3' || '' }} -- -k 0
+
+      - name: Upload complete failed build log
+        if: failure() && steps.native-build.outcome == 'failure'
+        uses: actions/upload-artifact@v7
+        with:
+          name: Perlin-${{ matrix.name }}-build-log
+          path: build/native-build.log
+          if-no-files-found: warn
 
       - name: Check completed FFmpeg SDK
         id: ffmpeg-ready
