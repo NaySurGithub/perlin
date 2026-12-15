@@ -69,6 +69,39 @@ int main() {
     crossbow.projectile = perlin::CrossbowState::Projectile::Rocket;
     Check(bedrock::CrossbowFrame(crossbow, -1) == 5, "loaded rocket selects frame five");
 
+    Check(perlin::bedrock::BaseSwingTicks("minecraft:wooden_spear") == 13 &&
+              perlin::bedrock::BaseSwingTicks("minecraft:netherite_spear") == 23 &&
+              perlin::bedrock::BaseSwingTicks("minecraft:trident") == 6 &&
+              !perlin::bedrock::FindSpear("example:wooden_spear"),
+          "only vanilla melee spears use the material swing clock");
+    for (const auto& spear : perlin::bedrock::kSpearTimings) {
+        const auto stand = bedrock::SampleSpear(spear, 0, -1);
+        const float duration = static_cast<float>(spear.swingTicks) / 20;
+        const auto windup = bedrock::SampleSpear(spear, 0.05f / duration, -1);
+        const auto jab = bedrock::SampleSpear(spear, 0.2f / duration, -1);
+        const auto recovered = bedrock::SampleSpear(spear, 1, -1);
+        Check(Close(windup.firstPosition.z, 0.65f) && std::abs(windup.armRotation.x - 90) < 0.02f &&
+                  Close(jab.firstPosition.z, 0) && jab.armRotation.x < 0 && jab.thirdReach < 0,
+              "jab pulls back and thrusts at the vanilla phase boundaries");
+        Check(bedrock::SpearItemTransform(stand, 0, false) ==
+                  bedrock::SpearItemTransform(recovered, 0, false),
+              "recovered jab uses the idle grip");
+        const auto raised = bedrock::SampleSpear(spear, 0.25f, static_cast<float>(spear.raiseTicks));
+        Check(Close(raised.thirdPitch, 60) && Close(raised.firstRoll, -50) && Close(raised.thirdRoll, -90),
+              "held charge takes priority over an ongoing jab");
+        const auto sway =
+            bedrock::SampleSpear(spear, 0, static_cast<float>(spear.raiseTicks + spear.dismountTicks));
+        const auto exhausted =
+            bedrock::SampleSpear(spear, 0, static_cast<float>(spear.raiseTicks + spear.damageTicks));
+        Check(Close(sway.firstRoll, 40) && Close(sway.thirdRoll, 0) && Close(exhausted.thirdPitch, 0) &&
+                  Close(exhausted.armRotation.x, 0),
+              "charge sways after the dismount window and returns to idle after exhaustion");
+        const auto right = bedrock::SpearItemTransform(windup, 0, false);
+        const auto left = bedrock::SpearItemTransform(windup, 0, true);
+        Check(Close(right[3].x, -left[3].x) && Close(right[3].z, left[3].z),
+              "first-person spear mirrors with handedness");
+    }
+
     Entity player;
     player.isPlayer = true;
     QueryContext c;
@@ -91,6 +124,15 @@ int main() {
     player.mainHand = "minecraft:stick";
     Check(Close(pose().at("rightarm").rotation.x, -46.65f), "reduce stride with a held item");
     c.limbAmount = 0;
+    player.mainHand = "minecraft:wooden_spear";
+    const auto spearHold = bedrock::PlayerPose(c, 0, false, false, false, true);
+    const auto spearJab = bedrock::PlayerPose(c, 0.2f / 0.65f, true, false, false, true);
+    Check(Close(spearHold.at("rightarm").rotation.x, -30) &&
+              Close(spearHold.at("rightitem").position.z, -1.5f),
+          "third-person ready grip aims the spear with the leading arm");
+    Check(spearJab.at("leftarm").rotation.x < -30 && spearJab.at("leftitem").position.z < -1.5f,
+          "third-person jab follows the left-handed leading arm and grip");
+    Check(!pose().contains("rightitem"), "spear pose requires Bedrock Animations");
     player.mainHand.clear();
     const auto attack = pose(0.25f);
     const auto mirrored = pose(0.25f, true);

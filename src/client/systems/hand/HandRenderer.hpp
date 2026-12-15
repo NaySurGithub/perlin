@@ -54,6 +54,7 @@ namespace perlin {
             int slot = 0;
             int swingTicks = 6;
             int bedrockSwingTicks = 6;
+            int bedrockOffSwingTicks = 6;
             // getCooledAttackStrength(1.0F) on 1.9+ Java: the main hand sinks after a hit
             // and rises with the cooldown (equippedProgress target = strength cubed).
             float attackStrength = 1.0f;

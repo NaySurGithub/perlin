@@ -660,6 +660,10 @@ namespace perlin {
         const bool isMain = (&item == &mainShown) != useOffhandAnim;
         const bool isBow = item.name == "minecraft:bow", isTrident = item.name == "minecraft:trident",
                    isCrossbow = item.name == "minecraft:crossbow";
+        const auto* spear = in.bedrockAnimations && !in.javaEdition && &item == &mainShown &&
+                                    !anim::ClassicFirstPerson(in.bedrockAnimations)
+                                ? bedrock::FindSpear(item.name)
+                                : nullptr;
         const bool bedrockCrossbow =
             isCrossbow && in.bedrockAnimations && !anim::ClassicFirstPerson(in.bedrockAnimations);
         const bool loaded = bedrockCrossbow && item.crossbow.projectile != CrossbowState::Projectile::None;
@@ -671,7 +675,12 @@ namespace perlin {
         const auto applyArm = [&](glm::mat4 b) {
             return b * T(side * 0.56f, -0.52f + equip * -0.6f, -0.72f);
         };
-        if (useAnim) {
+        if (spear) {
+            const bool usingSpear = isMain && item.name == usedItemName && mainSlot == usedItemSlot;
+            const auto motion =
+                entity::bedrock::SampleSpear(*spear, swing, usingSpear ? RangedUseTicks(in.partial) : -1.0f);
+            m = m * entity::bedrock::SpearItemTransform(motion, equip, !rightArm);
+        } else if (useAnim) {
             m = applyArm(m);
             const float t = bedrockCrossbow ? crossbowUseTicks : static_cast<float>(usedTicks) + in.partial;
             float f9;
@@ -699,7 +708,7 @@ namespace perlin {
                 glm::scale(glm::mat4(1.0f), glm::vec3(1.0f, 1.0f, 1.0f + f9 * 0.2f)) * Ry(side * -45.0f);
         }
         const float sq = std::sqrt(swing);
-        if (!useAnim) {
+        if (!spear && !useAnim) {
             if (eatTicks > 0 && isMain && ui::IsFood(item.name)) {
                 const float remaining = 32.0f - (static_cast<float>(eatTicks) + in.partial) + 1.0f;
                 const float f0 = remaining / 32.0f;

@@ -10,6 +10,33 @@
 namespace perlin::entity::bedrock {
     namespace {
         constexpr float pi = std::numbers::pi_v<float>;
+
+        float Phase(float t, float begin, float end) {
+            return std::clamp((t - begin) / (end - begin), 0.0f, 1.0f);
+        }
+
+        float EaseInOutExpo(float t) {
+            if (t <= 0.0f || t >= 1.0f)
+                return t;
+            return t < 0.5f ? std::exp2(20 * t - 10) / 2 : 1 - std::exp2(10 - 20 * t) / 2;
+        }
+
+        float EaseInOutElastic(float t) {
+            if (t <= 0.0f || t >= 1.0f)
+                return t;
+            const float wave = std::sin((20 * t - 11.125f) * (2 * pi / 4.5f));
+            return t < 0.5f ? -std::exp2(20 * t - 10) * wave / 2 : 1 + std::exp2(10 - 20 * t) * wave / 2;
+        }
+
+        float EaseInOutBack(float t) {
+            constexpr float overshoot = 1.70158f * 1.525f;
+            if (t < 0.5f) {
+                const float x = 2 * t;
+                return x * x * ((overshoot + 1) * x - overshoot) / 2;
+            }
+            const float x = 2 * t - 2;
+            return 1 + x * x * ((overshoot + 1) * x + overshoot) / 2;
+        }
     }
     float WalkStep(float horizontal, bool onGround, bool sneaking) {
         return onGround && !sneaking && horizontal <= 8.0f ? horizontal : 0.0f;
@@ -96,6 +123,62 @@ namespace perlin::entity::bedrock {
         const float pull = std::min(std::floor(usedTicks), duration) / duration;
         const float eased = (pull * pull + 2.0f * pull) / 3.0f;
         return static_cast<int>(eased * 0.99f * 5.0f);
+    }
+
+    SpearMotion SampleSpear(const perlin::bedrock::SpearTiming& timing, float attack, float useTicks) {
+        SpearMotion motion;
+        if (useTicks >= 0.0f) {
+            const float raisedAt = static_cast<float>(timing.raiseTicks);
+            const float dismountEnds = raisedAt + timing.dismountTicks;
+            const float knockbackEnds = raisedAt + timing.knockbackTicks;
+            const float damageEnds = raisedAt + timing.damageTicks;
+            const float raise = Phase(useTicks, 0, raisedAt);
+            const float start = Phase(raise, 0, 0.5f);
+            const float middle = Phase(raise, 0.5f, 0.8f);
+            const float end = Phase(raise, 0.8f, 1);
+            const float sway = Phase(useTicks, dismountEnds - 20, dismountEnds);
+            const float lower = EaseInOutElastic(Phase(useTicks - 20, knockbackEnds - 40, knockbackEnds));
+            const float recover = Phase(useTicks, damageEnds - 5, damageEnds);
+            const float intensity = 2 * (std::sqrt(sway * (2 - sway)) + std::sqrt(1 - recover * recover) - 1);
+            const float slow = std::sin(glm::radians(useTicks * 19)) * intensity;
+            const float fast = std::sin(glm::radians(useTicks * 30)) * intensity;
+            const float across = (start - end) * 0.05f + slow * 0.005f;
+            motion.firstPosition = glm::vec3(across, (middle - start) * 0.075f + fast * 0.01f, across);
+            motion.firstRotation = {0, 20 * (raise + lower - 2 * recover) + slow * 0.5f,
+                                    -60 * EaseInOutBack(raise) - 25 * lower + 85 * recover + fast * 0.5f};
+            motion.firstRoll = -50 * Phase(raise, 0.5f, 0.55f) + 90 * sway - 40 * recover;
+            motion.armRotation = {-40 * start + 30 * middle - 20 * end + 20 * lower + 10 * recover +
+                                      0.6f * slow,
+                                  fast, 0.5f * slow};
+            motion.thirdPitch = 60 * (raise - recover);
+            motion.thirdRoll = 90 * (sway - raise);
+        } else if (attack > 0.0f && attack < 1.0f) {
+            const float duration = static_cast<float>(timing.swingTicks) / 20;
+            const float raise = (1 - std::cos(pi * Phase(attack, 0, 0.05f / duration))) / 2;
+            const float thrust = Phase(attack, 0.05f / duration, 0.2f / duration);
+            const float strike = thrust * thrust;
+            const float recover = EaseInOutExpo(Phase(attack, 1 - 0.6f / duration, 1));
+            motion.firstPosition = {(raise - strike) * 0.1f, (recover - raise) * 0.075f,
+                                    (raise - strike) * 0.65f};
+            motion.firstRotation = {0, 20 * (raise - recover), 60 * (recover - raise)};
+            motion.firstRoll = 40 * (raise - recover);
+            motion.armRotation.x = 90 * raise - 120 * strike + 30 * recover;
+            motion.thirdPitch = 60 * (strike - recover);
+            motion.thirdReach = (recover - strike) * 0.15f;
+        }
+        return motion;
+    }
+
+    glm::mat4 SpearItemTransform(const SpearMotion& motion, float equip, bool left) {
+        const glm::mat4 rest = attachable::EulerZYX({45, 55, -12.5f});
+        const glm::mat4 turn = attachable::EulerZYX(glm::vec3(45, 55, -12.5f) + motion.firstRotation);
+        const glm::mat4 roll = attachable::EulerZYX({0, 0, motion.firstRoll});
+        const glm::vec3 grip =
+            glm::vec3(0.56f - 1.5f / 16, -0.52f + 2.0f / 16 - 0.625f * equip, -0.72f + 3.5f / 16) +
+            motion.firstPosition;
+        const glm::mat4 item = glm::translate(glm::mat4(1), grip) * turn * roll * glm::transpose(rest);
+        const glm::mat4 mirror = glm::scale(glm::mat4(1), glm::vec3(-1, 1, 1));
+        return left ? mirror * item * mirror : item;
     }
 
     glm::vec3 HandBob(float distance, float amount) {

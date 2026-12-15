@@ -161,7 +161,7 @@ namespace perlin {
         const int swingTicks = scaleTicks(in.swingTicks);
         armSwing.Tick(swingTicks);
         offSwing.Tick(swingTicks);
-        bedrockSwingTicks = scaleTicks(in.bedrockSwingTicks);
+        bedrockSwingTicks = scaleTicks(bedrockSwing.offhand ? in.bedrockOffSwingTicks : in.bedrockSwingTicks);
         bedrockSwing.Tick(bedrockSwingTicks);
         showSwing = s.swing;
         attackStrengthTicker++;
@@ -188,8 +188,9 @@ namespace perlin {
             bedrockOffhandParity = in.offhandParity;
             usedItemName = user.name;
             usedItemSlot = in.useOff ? 45 : in.slot;
-            const bool drawable =
-                is(user, "minecraft:bow") || is(user, "minecraft:crossbow") || is(user, "minecraft:trident");
+            const bool drawable = is(user, "minecraft:bow") || is(user, "minecraft:crossbow") ||
+                                  is(user, "minecraft:trident") ||
+                                  (!in.javaEdition && bedrock::FindSpear(user.name));
             const bool shield = is(in.main, "minecraft:shield") || is(in.off, "minecraft:shield");
             useHeld = in.useHeld && drawable;
             swordBlocking = in.useHeld && !in.useOff && in.javaEdition && !in.java1122 &&

@@ -2,6 +2,7 @@
 #include "client/systems/entity/EntityHost.hpp"
 #include "client/systems/entity/BedrockAnimation.hpp"
 #include "client/systems/model/ProjectileMotion.hpp"
+#include "client/systems/model/SpearTiming.hpp"
 #include "client/systems/entity/GeometryPolicy.hpp"
 #include <string_view>
 #include "client/systems/attachable/AnimationStyle.hpp"
@@ -240,7 +241,9 @@ namespace perlin::entity {
                 v.limbAcc -= 0.05;
                 ticks++;
                 if (remotePlayer)
-                    v.remotePlayerSwing.Tick(6);
+                    v.remotePlayerSwing.Tick(in.bedrockAnimations && !e.javaEdition
+                                                 ? perlin::bedrock::BaseSwingTicks(e.mainHand)
+                                                 : 6);
                 v.tickPosPrev = v.tickPos;
                 v.tickPos = v.pos;
                 const glm::dvec3 moved = v.tickPos - v.tickPosPrev;

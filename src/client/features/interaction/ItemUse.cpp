@@ -2,6 +2,7 @@
 #include "client/features/interaction/PlayerInteraction.hpp"
 #include "client/systems/blocks/BlockUse.hpp"
 #include "client/systems/blocks/BlockCollision.hpp"
+#include "client/systems/model/SpearTiming.hpp"
 #include "client/systems/player/BlockDestroy.hpp"
 #include "world/movement/java/1.8.9/Mining.hpp"
 #include "world/movement/java/1.8.9/Physics.hpp"
@@ -244,8 +245,7 @@ namespace perlin::interaction {
                 const bool wet =
                     held.name == "minecraft:trident" && (player.State().inWater || RainingOnPlayer(*live));
                 const bool heldUse = !ammoBlocked && live->CanStartUsingHeldItem(wet) &&
-                                     ((live->BedrockOffhandParity() && held.name == "minecraft:shield") ||
-                                      held.name == "minecraft:crossbow" || HeldUseDuration(held, *live) > 0);
+                                     (held.name == "minecraft:crossbow" || HeldUseDuration(held, *live) != 0);
                 const bool onCooldown = live->HeldItemUseOnCooldown();
                 const bool sent = live->Actions().SendUseItemInAir(eyeF, heldUse);
                 if (sent && !onCooldown && held.name == "minecraft:firework_rocket")
@@ -402,7 +402,9 @@ namespace perlin::interaction {
                              live.CanStartUsingHeldItem(false) && !live.HeldItemUseOnCooldown();
         const bool shieldUse = live.BedrockOffhandParity() && name == "minecraft:shield" &&
                                live.CanStartUsingHeldItem(false) && !live.HeldItemUseOnCooldown();
-        if (use && !usingItem && (eating || bowDraw || shieldUse) && !aimInteracts &&
+        const bool spearUse = bedrock::FindSpear(name) && !useRestartBlocked &&
+                              live.CanStartUsingHeldItem(false) && !live.HeldItemUseOnCooldown();
+        if (use && !usingItem && (eating || bowDraw || shieldUse || spearUse) && !aimInteracts &&
             inputManager.Pressed(Action::Use) &&
             !dispatchModInteract(abi::InteractKind::UseItem, 0, 0, 0, 0, 0)) {
             const float eye[3] = {static_cast<float>(camera.x), static_cast<float>(camera.y),
@@ -490,7 +492,7 @@ namespace perlin::interaction {
                        ? 32
                        : 0;
         }
-        if (held.name == "minecraft:shield" && live.BedrockOffhandParity())
+        if ((held.name == "minecraft:shield" && live.BedrockOffhandParity()) || bedrock::FindSpear(held.name))
             return -1; // Retain use until the button is released.
         if (held.name == "minecraft:crossbow")
             return blockuse::VanillaUseTicks(held.name, false, live.HeldItemEnchantLevel(35));

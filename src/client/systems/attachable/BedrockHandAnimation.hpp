@@ -2,6 +2,7 @@
 
 #include "client/systems/attachable/Animation.hpp"
 #include "client/systems/model/CrossbowState.hpp"
+#include "client/systems/model/SpearTiming.hpp"
 #include <glm/mat4x4.hpp>
 
 namespace perlin::entity::bedrock {
@@ -14,5 +15,16 @@ namespace perlin::entity::bedrock {
     glm::mat4 ItemTransform(float attack, float equip, bool left);
     int CrossbowChargeTicks(int quickCharge);
     int CrossbowFrame(const CrossbowState& state, float usedTicks);
+    struct SpearMotion {
+        glm::vec3 firstPosition{0.0f};
+        glm::vec3 firstRotation{0.0f};
+        glm::vec3 armRotation{0.0f};
+        float firstRoll = 0.0f;
+        float thirdPitch = 0.0f;
+        float thirdRoll = 0.0f;
+        float thirdReach = 0.0f;
+    };
+    SpearMotion SampleSpear(const perlin::bedrock::SpearTiming& timing, float attack, float useTicks);
+    glm::mat4 SpearItemTransform(const SpearMotion& motion, float equip, bool left);
     glm::vec3 HandBob(float distance, float amount);
 }

@@ -6,6 +6,7 @@
 #include "client/systems/entity/GeometryPolicy.hpp"
 #include <string_view>
 #include "client/systems/attachable/AnimationStyle.hpp"
+#include "client/systems/model/SpearTiming.hpp"
 #include "client/systems/entity/EntityRenderer.hpp"
 #include "client/systems/entity/NametagGlyphMesh.hpp"
 #include "client/systems/model/ClassicVisuals.hpp"
@@ -231,7 +232,9 @@ namespace perlin::entity {
             } else {
                 host.using_ = e.Has(flag::UsingItem) || e.AimingBow();
                 host.usedTicks = host.using_ ? static_cast<float>((v.now - v.usingSince) * 20.0) : 0.0f;
-                if (e.isSelf && usedItem == "minecraft:crossbow" && in.bedrockAnimations && !host.classic) {
+                if (e.isSelf && in.bedrockAnimations && !host.classic &&
+                    (usedItem == "minecraft:crossbow" ||
+                     (!e.javaEdition && perlin::bedrock::FindSpear(usedItem)))) {
                     host.using_ = in.ownRangedUseTicks >= 0.0f;
                     host.usedTicks = std::max(0.0f, in.ownRangedUseTicks);
                 }
@@ -378,13 +381,17 @@ namespace perlin::entity {
         const bool nativePlayer =
             e.isPlayer && bedrock::UsePlayerPose(classicRig, v.fp, in.bedrockAnimations);
         const bool builtinPlayer = nativePlayer && in.bedrockAnimations;
+        v.spearGrip = {};
         if (nativePlayer) {
             if (v.fp && fp) {
                 pose["rightarm"] = bedrock::FirstPersonArm(fp->attackTime, 1.0f - fp->armHeight);
             } else {
                 const bool eating = host.using_ && ui::IsFood(host.useOffhand ? e.offHand : e.mainHand);
-                pose = bedrock::PlayerPose(host, v.attackTime, e.isSelf && in.ownLeftHanded, eating,
-                                           e.isSelf && in.ownAttackOffhand);
+                const bool left = e.isSelf && in.ownLeftHanded;
+                pose = bedrock::PlayerPose(host, v.attackTime, left, eating, e.isSelf && in.ownAttackOffhand,
+                                           builtinPlayer && !e.javaEdition);
+                if (builtinPlayer && !e.javaEdition && perlin::bedrock::FindSpear(e.mainHand))
+                    v.spearGrip = pose.at(left ? "leftitem" : "rightitem");
             }
         }
         const bool serverPosed = RunAnimations(e, v, *def, pose, in, bindGeometry, nativePlayer);
@@ -890,6 +897,8 @@ namespace perlin::entity {
             const auto bind = [&](const std::string& name, const std::string& headTexture,
                                   const glm::mat4& boneWorld, bool left) {
                 if (name.empty() || !headTexture.empty())
+                    return;
+                if (builtinPlayer && !e.javaEdition && perlin::bedrock::FindSpear(name))
                     return;
                 if (classicRig && name.starts_with("minecraft:"))
                     return;

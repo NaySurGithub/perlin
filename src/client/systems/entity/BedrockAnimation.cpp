@@ -84,8 +84,9 @@ namespace perlin::entity::bedrock {
     }
 
     attachable::Pose PlayerPose(const QueryContext& c, float attack, bool leftHanded, bool eating,
-                                bool offhandSwing) {
+                                bool offhandSwing, bool spearAnimations) {
         const auto& e = *c.e;
+        const auto* spear = spearAnimations ? perlin::bedrock::FindSpear(e.mainHand) : nullptr;
         attachable::Pose pose;
         const float yaw = math::WrapDegrees(c.headYaw - c.bodyYaw);
         const bool riding = e.Has(flag::Riding);
@@ -123,7 +124,7 @@ namespace perlin::entity::bedrock {
             Swim(pose, c);
         if (e.sleeping)
             pose["head"].rotation = {30, 0, 0};
-        if (attack > 0 && attack < 1) {
+        if (attack > 0 && attack < 1 && (!spear || offhandSwing)) {
             const bool attackLeft = leftHanded != offhandSwing;
             const float side = attackLeft ? -1.0f : 1.0f;
             const float remaining = 1 - attack;
@@ -135,6 +136,24 @@ namespace perlin::entity::bedrock {
             lead.x -= 30 * strike;
             lead.y += side * (90 * windup - 30);
             pose[attackLeft ? "rightarm" : "leftarm"].rotation.x -= 10 * strike;
+        }
+        if (spear) {
+            const float side = leftHanded ? -1.0f : 1.0f;
+            const bool usingSpear = c.using_ && !c.useOffhand;
+            const float jab = offhandSwing ? 0.0f : attack;
+            const auto motion = SampleSpear(*spear, jab, usingSpear ? c.usedTicks : -1.0f);
+            const bool horizontal = e.crawling || c.swimAmount > 0 || e.Has(flag::Gliding);
+            const float aim = horizontal ? -115 + (e.crawling ? c.pitch : 0) : c.pitch - 30;
+            const float twist =
+                !usingSpear && jab > 0 && jab < 1 ? side * 10 * std::sin(2 * pi * std::sqrt(jab)) : 0.0f;
+            pose["body"].rotation.y += twist;
+            auto& arm = pose[leftHanded ? "leftarm" : "rightarm"].rotation;
+            arm.x = aim - (crouch ? 27 : 0) + motion.armRotation.x;
+            arm.y = side * (std::clamp(side * yaw, -60.0f, 45.0f) + motion.armRotation.y) - twist;
+            arm.z += side * motion.armRotation.z;
+            auto& grip = pose[leftHanded ? "leftitem" : "rightitem"];
+            grip.position = {0, -1.5f, -1.5f + 40 * motion.thirdReach};
+            grip.rotation = {motion.thirdPitch, 0, side * motion.thirdRoll};
         }
         if (c.using_)
             UseItem(pose, c, leftHanded != c.useOffhand, eating, yaw);
