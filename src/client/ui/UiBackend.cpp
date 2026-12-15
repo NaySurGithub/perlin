@@ -56,6 +56,8 @@ namespace perlin::ui {
             bool hitValid = false;
             float hitX = 0, hitY = 0;
             int hitIndex = -1;
+            bool hoverValid = false;
+            float hoverX = 0, hoverY = 0;
             int renderW = -1, renderH = -1, renderScale = -1;
             std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
         };
@@ -303,6 +305,7 @@ namespace perlin::ui {
         // can reuse unchanged geometry rather than upload an entire screen again.
         void Rebuild(Doc& d) {
             d.hitValid = false;
+            d.hoverValid = false;
             draw::Rendered next;
             draw::RenderScene(d.scene, d.hover, *this, guiW, guiH, next);
             draw::ReconcileMeshes(d.rendered.batches, next.batches, [this](uint32_t id) {
@@ -360,23 +363,31 @@ namespace perlin::ui {
             }
             if (claimMouse && mouse) {
                 const int hit = Hit(d);
-                draw::HoverSet next;
-                if (hit >= 0)
-                    draw::HoverChain(d.rendered, hit, next);
-                if (next != d.hover) {
-                    d.hover = std::move(next);
-                    if (d.rendered.usesHover) {
-                        Rebuild(d);
-                        d.upload = true;
+                if (!d.hoverValid || d.hoverX != mx || d.hoverY != my) {
+                    d.hoverValid = true;
+                    d.hoverX = mx;
+                    d.hoverY = my;
+                    draw::HoverSet next;
+                    if (hit >= 0)
+                        draw::HoverChain(d.rendered, hit, next);
+                    if (next != d.hover) {
+                        d.hover = std::move(next);
+                        if (d.rendered.usesHover) {
+                            Rebuild(d);
+                            d.upload = true;
+                        }
                     }
                 }
                 if (hit >= 0)
                     claimed = true;
-            } else if (!d.hover.empty()) {
-                d.hover.clear();
-                if (d.rendered.usesHover) {
-                    Rebuild(d);
-                    d.upload = true;
+            } else {
+                d.hoverValid = false;
+                if (!d.hover.empty()) {
+                    d.hover.clear();
+                    if (d.rendered.usesHover) {
+                        Rebuild(d);
+                        d.upload = true;
+                    }
                 }
             }
             UploadDoc(d);
@@ -428,6 +439,7 @@ namespace perlin::ui {
             Doc& current = *slot.current;
             current.hover.clear();
             current.hitValid = false;
+            current.hoverValid = false;
             current.rendered.hits.clear();
             current.scene = scene;
             current.dirty = true;

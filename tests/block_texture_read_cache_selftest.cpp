@@ -1,7 +1,30 @@
 #include "client/systems/blocks/BlockTextureReadCache.hpp"
 #include <iostream>
+#include <fstream>
+#include <chrono>
 using namespace perlin;
 int main() {
+    namespace fs = std::filesystem;
+    auto dir = fs::temp_directory_path() / ("perlin-texture-index-" + std::to_string(
+        std::chrono::steady_clock::now().time_since_epoch().count()));
+    struct Cleanup { fs::path path; ~Cleanup() { std::error_code ec; fs::remove_all(path, ec); } } cleanup{dir};
+    fs::create_directories(dir / "textures");
+    std::ofstream(dir / "textures" / "sheet.PNG").put('x');
+    std::ofstream(dir / "textures" / "flat.texture_set.json").put('x');
+    BlockTextureDirectoryIndex index;
+    auto candidate = [&](std::string_view name) { return (dir / "textures" / name).string(); };
+    if (!index.MaybeContains(candidate("sheet.png")) || !index.MaybeContains(candidate("flat.tga")))
+        return 10;
+    for (int i = 0; i < 10000; ++i)
+        if (index.MaybeContains(candidate("missing" + std::to_string(i) + ".png")))
+            return 11;
+    if (index.MaybeContains((dir / "absent" / "file.png").string()))
+        return 12;
+    std::ofstream(dir / "textures" / "new.png").put('x');
+    index.Clear();
+    if (!index.MaybeContains(candidate("new.png")) || !index.MaybeContains(candidate("SHEET~1.PNG")))
+        return 13;
+    std::cout << "10000 absent texture candidates skipped; texture_set, case and generation invalidation checked\n";
     BlockTextureReadCache cache;
     Texture scratch;
     int decodes = 0;
@@ -37,5 +60,30 @@ int main() {
     cache.Clear();
     if (!cache.Read("pack/textures/sheet.png", scratch, load) || decodes != 3)
         return 5;
+    // Preserve pack precedence and cache both resolutions and misses until a generation change.
+    fs::create_directories(dir / "high" / "textures");
+    fs::create_directories(dir / "low" / "textures");
+    for (auto pack : {"high", "low"})
+        std::ofstream(dir / pack / "textures" / "sheet.png").put('x');
+    const std::vector<std::string> dirs{(dir / "high").string(), (dir / "low").string()};
+    const std::vector<std::string> tries{"textures/sheet.tga", "textures/sheet.png"};
+    int searches = 0;
+    auto read = [&](const std::string& path) -> const Texture* {
+        ++searches;
+        if (path.find("high") != std::string::npos && path.ends_with("sheet.png"))
+            return &scratch;
+        return nullptr;
+    };
+    for (int i = 0; i < 256; ++i)
+        if (index.Resolve("sheet", dirs, tries, read) != &scratch) return 14;
+    if (searches != 256) return 15;
+    // Missing path remains missing until invalidation, even if a new file arrives.
+    const std::vector<std::string> missing{"textures/new.png"};
+    if (index.Resolve("missing", dirs, missing, read)) return 16;
+    std::ofstream(dir / "high" / "textures" / "new.png").put('x');
+    auto newRead = [&](const std::string&) -> const Texture* { return &scratch; };
+    if (index.Resolve("missing", dirs, missing, newRead)) return 17;
+    index.Clear();
+    if (index.Resolve("missing", dirs, missing, newRead) != &scratch) return 18;
     std::cout << "256 cells: 1 image decode, 1 missing-file probe; exact crops and invalidation passed\n";
 }

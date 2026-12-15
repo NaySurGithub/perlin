@@ -705,6 +705,7 @@ namespace perlin::ui {
     }
 
     float McFont::Width(std::string_view s, float scale, bool bold) const {
+        const bool java = JavaMetrics();
         float width = 0;
         size_t i = 0;
         uint32_t cp;
@@ -719,7 +720,9 @@ namespace perlin::ui {
                 }
                 continue;
             }
-            const float adv = Advance(cp);
+            const float adv = java && cp != '\n' && cp != '\r'
+                                  ? static_cast<float>(cp == '\t' ? 4 : font189::CharWidth(cp))
+                                  : static_cast<float>(Get(cp).advance);
             width += adv + (bold && adv > 0 ? 1.0f : 0.0f);
         }
         return width * scale;

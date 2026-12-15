@@ -5,6 +5,7 @@
 
 #include "client/systems/i18n/Lang.hpp"
 #include "client/systems/resources/TexturePack.hpp"
+#include "client/systems/resources/ServerPacks.hpp"
 #include "client/ui/Hud.hpp"
 #include "client/ui/TenFont.hpp"
 #include "client/ui/HudData.hpp"
@@ -175,11 +176,18 @@ namespace perlin::ui {
     }
 
     JsonScreens::~JsonScreens() {
+        if (changeProbe.valid())
+            changeProbe.wait();
         if (worker.joinable())
             worker.join();
     }
 
     void JsonScreens::Reset() {
+        if (changeProbe.valid()) {
+            changeProbe.wait();
+            changeProbe = {};
+        }
+        lastProbe = {};
         if (worker.joinable())
             worker.join();
         std::lock_guard lock(mutex);
@@ -203,21 +211,28 @@ namespace perlin::ui {
         for (const std::string& d : serverPackDirs)
             wanted += d + "|";
         wanted += data + "|" + UiAssets::Instance().VanillaRoot() + "|" +
-                  std::to_string(TexturePack::Instance().Generation());
+                  std::to_string(TexturePack::Instance().Generation()) + "|" +
+                  std::to_string(ServerPacks::Instance().Generation());
 
-        if (state.load() == 2 && wanted == key) {
-            static auto lastProbe = std::chrono::steady_clock::now();
-            const auto now = std::chrono::steady_clock::now();
-            if (now - lastProbe < std::chrono::seconds(2))
+        if (changeProbe.valid()) {
+            if (changeProbe.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
                 return;
-            lastProbe = now;
-            {
-                std::lock_guard lock(mutex);
-                if (!library.Changed())
-                    return;
+            bool changed = false;
+            try { changed = changeProbe.get(); } catch (...) {}
+            if (changed && wanted == key) {
+                Log("screens", "ui files changed, reloading");
+                key.clear();
             }
-            Log("screens", "ui files changed, reloading");
-            key.clear();
+        }
+        if (state.load() == 2 && wanted == key) {
+            const auto now = std::chrono::steady_clock::now();
+            if (now - lastProbe >= std::chrono::seconds(3)) {
+                lastProbe = now;
+                // Changed reads only the immutable scan stamps and root list. The
+                // evaluator may continue building trees while the probe runs.
+                changeProbe = std::async(std::launch::async, [this] { return library.Changed(); });
+            }
+            return;
         }
         if (state.load() == 1 || (state.load() != 0 && wanted == key))
             return;

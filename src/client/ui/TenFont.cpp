@@ -6,6 +6,7 @@
 #include <stb_truetype.h>
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
@@ -23,6 +24,9 @@ namespace perlin::ui {
         std::vector<unsigned char> data;
         stbtt_fontinfo info{};
         float ascent = 0, descent = 0;
+        // Immutable after publication. Negative marks a missing glyph; bitmap fallback
+        // remains dynamic so resource-pack font changes are still respected.
+        std::array<float, 0x180> advances{};
     };
 
     namespace {
@@ -189,6 +193,16 @@ namespace perlin::ui {
                 loaded->ascent = static_cast<float>(asc) / em;
                 loaded->descent = static_cast<float>(-desc) / em;
             }
+            loaded->advances.fill(-1.f);
+            if (em > 0.0f) {
+                for (uint32_t cp = 32; cp < loaded->advances.size(); ++cp) {
+                    const int glyph = stbtt_FindGlyphIndex(&loaded->info, static_cast<int>(cp));
+                    if (!glyph) continue;
+                    int advance = 0, bearing = 0;
+                    stbtt_GetGlyphHMetrics(&loaded->info, glyph, &advance, &bearing);
+                    loaded->advances[cp] = static_cast<float>(advance) / em;
+                }
+            }
             impl = std::move(loaded);
             path = p.string();
             ready.store(true, std::memory_order_release);
@@ -221,11 +235,9 @@ namespace perlin::ui {
     float TenFont::Advance(uint32_t cp, float scale) const {
         if (!impl)
             return 0.0f;
-        if (cp < 32 || cp >= 0x180 || stbtt_FindGlyphIndex(&impl->info, static_cast<int>(cp)) == 0)
+        if (cp >= impl->advances.size() || impl->advances[cp] < 0.f)
             return static_cast<float>(McFont::Instance().Get(cp).advance) * Em(scale) / 8.0f;
-        int advance = 0, bearing = 0;
-        stbtt_GetCodepointHMetrics(&impl->info, static_cast<int>(cp), &advance, &bearing);
-        return static_cast<float>(advance) * stbtt_ScaleForMappingEmToPixels(&impl->info, Em(scale));
+        return impl->advances[cp] * Em(scale);
     }
 
     float TenFont::Width(const std::string& utf8, float scale) const {
@@ -276,7 +288,7 @@ namespace perlin::ui {
 
         std::vector<uint32_t> codepoints;
         for (uint32_t cp = 32; cp < 0x180; cp++)
-            if (stbtt_FindGlyphIndex(&impl->info, static_cast<int>(cp)) != 0)
+            if (impl->advances[cp] >= 0.f)
                 codepoints.push_back(cp);
 
         struct Raster {

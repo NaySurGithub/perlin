@@ -7,6 +7,7 @@ namespace perlin::ui {
                                         float guiW, float guiH) {
         auto host = static_cast<const jsonui::engine::UiServices&>(services);
         host.hostWidgetPresentation = true;
+        host.cacheHostReads = true;
         if (!host.resolveFont)
             host.resolveFont = TenFont::Resolve;
         if (!host.alphaOverride) {

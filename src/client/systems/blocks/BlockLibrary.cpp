@@ -86,12 +86,12 @@ namespace perlin {
                 at = end + 1;
                 for (const char* ext : {".png", ".tga"}) {
                     const std::string path = root + "/" + stem + ext;
-                    if (fs::is_regular_file(path, ec))
-                        paths.push_back(path);
+                    paths.push_back(path);
                 }
             }
             std::ranges::sort(paths);
             paths.erase(std::unique(paths.begin(), paths.end()), paths.end());
+            std::erase_if(paths, [&](const auto& path) { return !fs::is_regular_file(path, ec); });
             std::vector<Texture> decoded(paths.size());
             std::vector<char> ok(paths.size(), 0);
             ThreadPool pool(BackgroundThreads(), true);
@@ -874,11 +874,15 @@ namespace perlin {
         struct ClearReads {
             BlockTextureReadCache& a;
             BlockTextureReadCache& b;
+            BlockTextureDirectoryIndex& index;
             ~ClearReads() {
                 a.Clear();
                 b.Clear();
+                index.Clear();
             }
-        } clearReads{serverTextureReads, localTextureReads};
+        } clearReads{serverTextureReads, localTextureReads, serverTextureIndex};
+        serverTextureIndex.Clear();
+        texturePackDirsValid = false;
 
         VanillaDefinitions vanilla;
         if (!vanilla.Load(vanillaRpRoot, HardwareThreads() >= 4, [&](const std::string& terrainText) {

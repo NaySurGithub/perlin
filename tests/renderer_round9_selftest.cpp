@@ -55,7 +55,7 @@ static void timing() {
         other = key;
         other.rgss = !key.rgss;
         assert(t.Select(other, true, baseline) == baseline);
-        for (int n = 0; n < 1000; ++n) {
+        for (int n = 0; n < 7300; ++n) {
             key.camera[0] += 1.0f;
             t.Select(key, true, baseline);
         }

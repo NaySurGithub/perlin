@@ -147,7 +147,9 @@ namespace perlin {
                         stem = it->path().stem().string();
                         extSize = ext.size();
                     }
-                    std::string rel = std::filesystem::relative(it->path(), dir, ec).generic_string();
+                    std::string rel = it->path().lexically_relative(std::filesystem::path(dir)).generic_string();
+                    if (rel.size() <= extSize || rel.starts_with("../"))
+                        continue;
                     rel.resize(rel.size() - extSize);
                     stems.emplace(std::move(stem), std::move(rel));
                 }
@@ -165,6 +167,8 @@ namespace perlin {
         // large server pack may include hundreds of unrelated cosmetics and
         // decorative sheets; scanning them all eagerly delays the first frame.
         serverTextureReads.Clear();
+        serverTextureIndex.Clear();
+        texturePackDirsValid = false;
         ReadServerTexturePaths(serverDirs, customCtx.pathByKey);
         ReadVanillaTexturePaths(vanillaRpRoot, customCtx.vanillaPathByKey);
         ReadLegacyFaces(serverDirs, customCtx.legacyFaces);
@@ -269,6 +273,8 @@ namespace perlin {
         if (!ServerBlocks::Instance().Pending()) {
 
             serverTextureReads.Clear();
+            serverTextureIndex.Clear();
+            texturePackDirsValid = false;
             localTextureReads.Clear();
             return false;
         }
@@ -340,6 +346,8 @@ namespace perlin {
         // only after cutting, and retain them across budgeted build slices.
         if (!ServerBlocks::Instance().Pending()) {
             serverTextureReads.Clear();
+            serverTextureIndex.Clear();
+            texturePackDirsValid = false;
             localTextureReads.Clear();
         }
         Log("blocks", "custom blocks built: {} definitions, {} atlas tiles in total, {} ms", defs.size(),

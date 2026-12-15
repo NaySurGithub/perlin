@@ -148,7 +148,7 @@ namespace perlin::gpu {
                     if (!entry.valid || (slot->valid && entry.when < slot->when))
                         slot = &entry;
                 }
-                *slot = {profile, clock, (alternateWins || baselineWins) ? 900u : 300u, choice, true};
+                *slot = {profile, clock, (alternateWins || baselineWins) ? 7200u : 1800u, choice, true};
             }
             return true;
         }

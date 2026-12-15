@@ -1,3 +1,4 @@
+#include "client/systems/blocks/BlockTextureResample.hpp"
 #include "client/systems/blocks/TextureSources.hpp"
 #include "client/systems/blocks/BlockLibrary.hpp"
 #include "client/systems/blocks/AnimationFrame.hpp"
@@ -68,50 +69,6 @@ namespace perlin {
         Log("textures", "pack={} tile={}px", (active ? texturePack.Description() : "<vanilla>"), size);
     }
 
-    namespace {
-        void ResampleFrame(const unsigned char* data, int w, int h, size_t stride, int size, uint8_t* out) {
-            for (int y = 0; y < size; y++) {
-                for (int x = 0; x < size; x++) {
-                    unsigned char avg[4];
-                    const unsigned char* src = avg;
-                    if (w <= size || h <= size) {
-                        const int sx = std::min(w - 1, static_cast<int>((int64_t)x * w / size));
-                        const int sy = std::min(h - 1, static_cast<int>((int64_t)y * h / size));
-                        src = data + (static_cast<size_t>(sy) * stride + sx) * 4;
-                    } else {
-                        const int x0 = static_cast<int>((int64_t)x * w / size),
-                                  x1 = std::max(x0 + 1, static_cast<int>((int64_t)(x + 1) * w / size));
-                        const int y0 = static_cast<int>((int64_t)y * h / size),
-                                  y1 = std::max(y0 + 1, static_cast<int>((int64_t)(y + 1) * h / size));
-                        double r = 0, g = 0, b = 0, a = 0;
-                        int n = 0;
-                        for (int yy = y0; yy < y1 && yy < h; yy++)
-                            for (int xx = x0; xx < x1 && xx < w; xx++) {
-                                const unsigned char* p = data + (static_cast<size_t>(yy) * stride + xx) * 4;
-                                r += p[0] * p[3];
-                                g += p[1] * p[3];
-                                b += p[2] * p[3];
-                                a += p[3];
-                                n++;
-                            }
-                        if (a > 0) {
-                            avg[0] = static_cast<unsigned char>(r / a + 0.5);
-                            avg[1] = static_cast<unsigned char>(g / a + 0.5);
-                            avg[2] = static_cast<unsigned char>(b / a + 0.5);
-                        } else {
-                            avg[0] = avg[1] = avg[2] = 0;
-                        }
-                        avg[3] = n ? static_cast<unsigned char>(a / n + 0.5) : 0;
-                    }
-                    uint8_t* d = out + (static_cast<size_t>(y) * size + x) * 4;
-                    d[0] = src[0];
-                    d[1] = src[1];
-                    d[2] = src[2];
-                    d[3] = src[3];
-                }
-            }
-        }
-    }
 
     int BlockLibrary::GlassTile(int baseTile, int mode, int) const {
         if (mode != 2 && mode != 3)
@@ -298,15 +255,16 @@ namespace perlin {
         }
         const auto tries = BlockTextureCandidates(stem, fancy);
         TexturePack& pack = texturePack;
-        for (const std::string& dir : serverPacks.Directories()) {
-            for (auto& t : tries) {
-                source = serverTextureReads.Read(dir + "/" + t, scratch, LoadTexture);
-                if (source)
-                    break;
-            }
-            if (source)
-                break;
+        const auto generation = serverPacks.Generation();
+        if (!texturePackDirsValid || texturePackGeneration != generation) {
+            serverTextureReads.Clear();
+            serverTextureIndex.Clear();
+            texturePackDirs = serverPacks.Directories();
+            texturePackGeneration = generation;
+            texturePackDirsValid = true;
         }
+        source = serverTextureIndex.Resolve(std::string(fancy ? "f:" : "o:") + stem, texturePackDirs, tries,
+            [&](const std::string& path) { return serverTextureReads.Read(path, scratch, LoadTexture); });
         if (!source && pack.Active()) {
             std::string key = "pack-candidates/";
             for (const auto& t : tries)
@@ -611,6 +569,9 @@ namespace perlin {
         baseTints.clear();
         geometry.Clear();
         serverTextureReads.Clear();
+        serverTextureIndex.Clear();
+        texturePackDirs.clear();
+        texturePackDirsValid = false;
         localTextureReads.Clear();
         customCtx = CustomContext{};
         geometryTried = false;

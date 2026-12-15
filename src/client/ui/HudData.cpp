@@ -429,7 +429,7 @@ namespace perlin::ui {
         mix(static_cast<uint64_t>(s.xpLevel));
         mix(static_cast<uint64_t>(s.armor));
         mix(static_cast<uint64_t>(s.selectedSlot));
-        for (const HudItem& it : s.hotbar) {
+        const auto mixItem = [&](const HudItem& it) {
             mixs(it.name);
             mix(static_cast<uint64_t>(DialFrame(it.name) + 1));
             mix(static_cast<uint64_t>(it.count));
@@ -438,6 +438,19 @@ namespace perlin::ui {
             mix(it.enchanted);
             mixs(it.customName);
             mixs(it.headTexture);
+            mix(it.maxDamage);
+            mix(it.hasColor);
+            mix(static_cast<uint32_t>(it.color));
+        };
+        for (const HudItem& it : s.hotbar)
+            mixItem(it);
+        mixItem(s.offhand);
+        mix(s.offhandRight);
+        mix(static_cast<uint64_t>(s.javaHotbarAttack + 1));
+        mix(s.slotOverlays.size());
+        for (const auto& overlay : s.slotOverlays) {
+            mix(overlay.slot); mixs(overlay.text); mix(overlay.textColor);
+            mix(overlay.corner); mix(overlay.background); mixf(overlay.bar); mix(overlay.barColor);
         }
         mixs(s.itemName);
         mix(s.burning);
@@ -472,6 +485,10 @@ namespace perlin::ui {
             (s.hungerEffect ? 8u : 0u) | (s.inWater ? 16u : 0u) | (s.regeneration ? 32u : 0u));
         mix(static_cast<uint64_t>(s.food));
         mix(static_cast<uint64_t>(s.air));
+        mix(static_cast<uint64_t>(s.maxAir));
+        mix(s.saturation <= 0.0f);
+        mix(s.healthBlinkUntil > static_cast<int>(s.tick));
+        mix(static_cast<uint64_t>(s.regenIndex + 1));
         mixf(s.guiW);
         mixf(s.guiH);
         mix(s.chatOpen);
@@ -488,16 +505,9 @@ namespace perlin::ui {
                 mix(t.spectator);
             }
         }
-        mix(s.sidebarVisible);
-        mix(s.javaSidebar);
-        if (s.sidebarVisible) {
-            mixs(s.sidebarTitle);
-            for (const auto& row : s.sidebar) {
-                mixs(row.name);
-                mix(static_cast<uint64_t>(static_cast<int64_t>(row.score)));
-            }
-        }
         mix(s.debug);
+        mixs(s.moveStatus);
+        mixs(s.gameModeSwitcher);
         if (s.debug) {
             for (const std::string& l : s.debugLeft)
                 mixs(l);
@@ -509,6 +519,9 @@ namespace perlin::ui {
             (static_cast<uint64_t>(s.chatPageLines) << 40));
         mixq(s.chatTextAlpha);
         mixq(s.chatBackgroundAlpha);
+        mix(s.chatAtTop);
+        mix(s.chatBelowDoll);
+        mix(s.chatScrolled);
         for (const auto& message : s.rawChat) {
             mix(message.id);
             mixs(message.text);
@@ -517,6 +530,10 @@ namespace perlin::ui {
             mixs(l.text);
             mixq(l.alpha);
             mix(static_cast<uint64_t>(l.row));
+            mix(l.clicks.size());
+            for (const auto& click : l.clicks) {
+                mixf(click.x); mixf(click.w); mixs(click.command);
+            }
         }
         if (s.chatOpen) {
             mixs(s.chatInput);

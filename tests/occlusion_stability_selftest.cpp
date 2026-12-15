@@ -28,7 +28,7 @@ int main() {
         }
         assert(samples == 8);
         auto moved = scene;
-        for (int frame = 0; frame < 400; ++frame) {
+        for (int frame = 0; frame < 1500; ++frame) {
             moved.camera[0] += .1f;
             moved.meshEpoch++;
             moved.work = 950000 + (frame % 100) * 1000;
@@ -70,7 +70,7 @@ int main() {
         if (auto sample = crossover.Sample())
             crossover.Observe({sample, 1.0, cpu ? 5.1 : 5.0});
     }
-    for (int frame = 0; frame < 200; ++frame) {
+    for (int frame = 0; frame < 1500; ++frame) {
         key.camera[0] += 0.1f;
         key.meshEpoch++;
         assert(!crossover.Select(key, true, false));

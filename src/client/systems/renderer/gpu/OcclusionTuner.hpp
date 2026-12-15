@@ -138,7 +138,7 @@ namespace perlin::gpu {
             }
             // Even near ties merit a short cooldown: trying again immediately
             // is more expensive than retaining the heuristic.
-            *slot = {scene, clock, (alternateWins || baselineWins) ? 3600u : 600u, heuristic, choice, true};
+            *slot = {scene, clock, (alternateWins || baselineWins) ? 7200u : 1800u, heuristic, choice, true};
         }
 
     private:

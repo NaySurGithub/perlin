@@ -1,4 +1,5 @@
 #include "client/systems/multiplayer/GameSession.hpp"
+#include "client/systems/multiplayer/bedrock/ChunkRingScan.hpp"
 #include "util/Log.hpp"
 #include "client/systems/multiplayer/SessionPolicy.hpp"
 #include "world/level/chunk/ChunkCodec.hpp"
@@ -118,19 +119,14 @@ namespace perlin {
         const DimensionInfo& dim = ChunkCodec::Dimension(world.dimensionId);
         constexpr size_t kPerScan = 48;
         std::vector<ChunkPos> missing;
+        missing.reserve(kPerScan);
         {
             std::lock_guard<std::mutex> lk(loading.reqMutex);
-            for (int ring = 0; ring <= radius && missing.size() < kPerScan; ring++) {
-                for (int dx = -ring; dx <= ring && missing.size() < kPerScan; dx++) {
-                    for (int dz = -ring; dz <= ring && missing.size() < kPerScan; dz++) {
-                        if (std::max(std::abs(dx), std::abs(dz)) != ring ||
-                            dx * dx + dz * dz > radius * radius)
-                            continue;
-                        if (!loading.seenColumns.contains({cx + dx, cz + dz}))
-                            missing.push_back({cx + dx, cz + dz});
-                    }
-                }
-            }
+            VisitChunkRings(radius, [&](int dx, int dz) {
+                if (!loading.seenColumns.contains({cx + dx, cz + dz}))
+                    missing.push_back({cx + dx, cz + dz});
+                return missing.size() < kPerScan;
+            });
         }
         if (missing.empty())
             return;

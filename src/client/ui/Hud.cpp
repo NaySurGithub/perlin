@@ -418,7 +418,9 @@ namespace perlin::ui {
 
         animHost.now = now;
         const bool animTick = animHost.animating && now - lastAnimEval >= 1.0 / 60.0;
-        const uint64_t signature = stateChanged || resized || rebuilt ? HudSignature(state) : lastSignature;
+        // The viewport is checked separately above. Reuse the input fingerprint
+        // instead of traversing chat, hotbar and scoreboard twice on every change.
+        const uint64_t signature = incomingSignature;
         if (!rebuilt && !resized && !animTick && signature == lastSignature &&
             fontVersion == uint64_t(McFont::Instance().Version()) + TenFont::Revision() &&
             filterVersion == HudFilterVersion()) {

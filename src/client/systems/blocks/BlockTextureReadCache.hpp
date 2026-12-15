@@ -45,6 +45,100 @@ namespace perlin {
         std::unordered_set<std::string> misses;
     };
 
+    // One index per immutable asset-build snapshot. Missing files used to trigger
+    // image and texture_set filesystem probes in every mounted pack, for every tile.
+    class BlockTextureDirectoryIndex {
+    public:
+        bool MaybeContains(const std::string& path) {
+            namespace fs = std::filesystem;
+            const fs::path file(path);
+            const auto name = Fold(file.filename().string());
+            if (name.empty())
+                return true;
+            const auto parent = file.parent_path();
+            const auto key = parent.lexically_normal().generic_string();
+            auto it = directories.find(key);
+            if (it == directories.end()) {
+                if (directories.size() >= 4096 || entries >= 262144)
+                    return true;
+                Directory dir;
+                std::error_code ec;
+                fs::directory_iterator iter(parent, ec), end;
+                for (; !ec && iter != end; iter.increment(ec)) {
+                    auto entry = Fold(iter->path().filename().string());
+                    if (entry.empty() || dir.names.size() >= 32768 || entries + dir.names.size() >= 262144) {
+                        dir.uncertain = true;
+                        break;
+                    }
+                    dir.names.insert(std::move(entry));
+                }
+                if (ec && ec != std::errc::no_such_file_or_directory && ec != std::errc::not_a_directory)
+                    dir.uncertain = true;
+                if (dir.uncertain)
+                    dir.names.clear();
+                entries += dir.names.size();
+                it = directories.emplace(key, std::move(dir)).first;
+            }
+            const auto& dir = it->second;
+            if (dir.uncertain || dir.names.contains(name))
+                return true;
+            const auto dot = name.rfind('.');
+            return dot != std::string::npos && dir.names.contains(name.substr(0, dot) + ".texture_set.json");
+        }
+        // All candidates and pack directories belong to this immutable generation.
+        // Cache both successful resolutions and complete misses for atlas subrects.
+        template <class Load> const Texture* Resolve(const std::string& key,
+                const std::vector<std::string>& dirs, const std::vector<std::string>& candidates, Load&& load) {
+            if (auto it = resolved.find(key); it != resolved.end()) {
+                if (it->second.empty())
+                    return nullptr;
+                if (const auto* texture = load(it->second))
+                    return texture;
+                resolved.erase(it);
+            }
+            for (const auto& dir : dirs)
+                for (const auto& candidate : candidates) {
+                    auto path = dir + "/" + candidate;
+                    if (!MaybeContains(path))
+                        continue;
+                    if (const auto* texture = load(path)) {
+                        if (resolved.size() < 8192)
+                            resolved.emplace(key, std::move(path));
+                        return texture;
+                    }
+                }
+            if (resolved.size() < 8192)
+                resolved.emplace(key, std::string{});
+            return nullptr;
+        }
+        void Clear() {
+            resolved.clear();
+            directories.clear();
+            entries = 0;
+        }
+    private:
+        // Case-fold even on case-sensitive filesystems: false positives are safe.
+        // Ambiguous Windows aliases, Unicode and trailing dots/spaces use normal IO.
+        static std::string Fold(std::string name) {
+            if (name.empty() || name.back() == '.' || name.back() == ' ')
+                return {};
+            for (char& c : name) {
+                if (static_cast<unsigned char>(c) >= 128 || c == '~')
+                    return {};
+                if (c >= 'A' && c <= 'Z')
+                    c = static_cast<char>(c - 'A' + 'a');
+            }
+            return name;
+        }
+        struct Directory {
+            std::unordered_set<std::string> names;
+            bool uncertain = false;
+        };
+        std::unordered_map<std::string, Directory> directories;
+        std::unordered_map<std::string, std::string> resolved;
+        size_t entries = 0;
+    };
+
     inline Texture CropBlockTexture(const Texture& source, const float (&crop)[4]) {
         const int w = source.width, h = source.height;
         if (w <= 0 || h <= 0 || source.pixels.size() < static_cast<size_t>(w) * h * 4)

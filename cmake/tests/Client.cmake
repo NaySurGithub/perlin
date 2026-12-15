@@ -102,6 +102,8 @@ perlin_selftest(crosshair_selftest tests/crosshair_selftest.cpp
     src/client/ui/Crosshair.cpp)
 
 perlin_selftest(block_texture_read_cache_selftest tests/block_texture_read_cache_selftest.cpp)
+perlin_selftest(block_texture_resample_selftest tests/block_texture_resample_selftest.cpp)
+perlin_selftest(chunk_ring_scan_selftest tests/chunk_ring_scan_selftest.cpp)
 
 perlin_selftest(ui_mesh_lifetime_selftest tests/ui_mesh_lifetime_selftest.cpp)
 

@@ -7,6 +7,8 @@
 
 #include <atomic>
 #include <functional>
+#include <future>
+#include <chrono>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -131,6 +133,8 @@ namespace perlin::ui {
         AnimHost anim;
         std::unordered_map<std::string, json::Value> animCache;
         std::thread worker;
+        std::future<bool> changeProbe;
+        std::chrono::steady_clock::time_point lastProbe{};
         std::atomic<int> state{0};
         std::atomic<uint64_t> generation{0};
         std::string key;

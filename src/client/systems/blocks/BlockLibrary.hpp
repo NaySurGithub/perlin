@@ -252,6 +252,10 @@ namespace perlin {
         void StoreAppearance(const std::string& blockName, BlockAppearance appearance);
         void AddCustomAppearance(const CustomBlockDef& def, const std::string& vanillaRpRoot);
         BlockTextureReadCache serverTextureReads;
+        BlockTextureDirectoryIndex serverTextureIndex;
+        std::vector<std::string> texturePackDirs;
+        uint32_t texturePackGeneration = 0;
+        bool texturePackDirsValid = false;
         BlockTextureReadCache localTextureReads;
         struct CustomContext {
             std::string key;
