@@ -477,27 +477,40 @@ namespace perlin {
         return true;
     }
 
-    bool HandRenderer::DrawBedrockCrossbow(const ui::HudItem& item, const glm::mat4& transform,
-                                           const glm::vec3& light, float usedTicks, bool thirdPerson) {
+    bool HandRenderer::DrawBedrockRanged(const ui::HudItem& item, const glm::mat4& transform,
+                                         const glm::vec3& light, float usedTicks, bool thirdPerson) {
         if (!renderer)
             return false;
         if (uiAssets.Generation() != itemGeneration)
             UnloadLevelResources();
-        const int frame = std::max(0, entity::bedrock::CrossbowFrame(item.crossbow, usedTicks));
-        auto [it, inserted] = items.try_emplace("minecraft:crossbow|attachment-" + std::to_string(frame));
+        const bool bow = item.name == "minecraft:bow";
+        const int frame = bow ? entity::bedrock::BowFrame(usedTicks)
+                              : std::max(0, entity::bedrock::CrossbowFrame(item.crossbow, usedTicks));
+        auto [it, inserted] = items.try_emplace(item.name + "|attachment-" + std::to_string(frame));
         auto& model = it->second;
         if (inserted) {
-            static constexpr const char* textures[] = {
+            static constexpr const char* bowTextures[] = {
+                "textures/items/bow_standby.png",
+                "textures/items/bow_pulling_0.png",
+                "textures/items/bow_pulling_1.png",
+                "textures/items/bow_pulling_2.png",
+            };
+            static constexpr const char* crossbowTextures[] = {
                 "textures/items/crossbow_standby.png",   "textures/items/crossbow_pulling_0.png",
                 "textures/items/crossbow_pulling_1.png", "textures/items/crossbow_pulling_2.png",
                 "textures/items/crossbow_arrow.png",     "textures/items/crossbow_firework.png",
             };
             Texture texture;
-            if (uiAssets.Image(textures[frame], texture)) {
-                // Every vanilla crossbow frame uses the same item-bone mesh transform.
+            if (uiAssets.Image(bow ? bowTextures[frame] : crossbowTextures[frame], texture)) {
                 attachable::TextureMesh sprite;
-                sprite.position = {0, -5, -3};
-                sprite.rotation = {90, 0, -49};
+                if (bow) {
+                    sprite.localPivot = {6, 0, 6};
+                    sprite.position = {frame < 2 ? 2.0f : 2.01f, 1, frame == 0 ? -2.0f : -1.0f};
+                    sprite.rotation = {0, -135, 90};
+                } else {
+                    sprite.position = {0, -5, -3};
+                    sprite.rotation = {90, 0, -49};
+                }
                 attachable::Geometry geometry;
                 geometry.bones.emplace_back().meshes.push_back(sprite);
                 attachable::BuiltMesh mesh;

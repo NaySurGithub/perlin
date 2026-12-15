@@ -49,8 +49,12 @@ namespace perlin::entity::bedrock {
             const float side = left ? -1.0f : 1.0f;
             const float crouch = e.Has(flag::Sneaking) ? 15.0f : 0.0f;
             if (item == "minecraft:bow") {
-                arm.rotation = {c.pitch - 90 - crouch, yaw - side * 5, 0};
-                other.rotation = {arm.rotation.x, yaw + side * 27.5f, 0};
+                if (c.usedTicks <= 0 || c.usedTicks >= c.maxUseTicks)
+                    return;
+                arm.rotation.x = other.rotation.x = c.pitch - 90 - crouch;
+                arm.rotation.y += yaw - side * 5;
+                other.rotation.y += yaw + side * 27.5f;
+                pose[left ? "leftitem" : "rightitem"].rotation.y -= side * 10;
             } else if (item == "minecraft:crossbow") {
                 const auto& state = c.useOffhand ? e.offHandCrossbow : e.mainHandCrossbow;
                 if (state.projectile != CrossbowState::Projectile::None)
