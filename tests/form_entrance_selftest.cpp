@@ -89,6 +89,13 @@ int main() {
     };
     SceneEmitter emitter;
     {
+        auto label = Make("zero_scale", "label",
+                          R"({"size":[80,20],"text":"Invisible label","font_scale_factor":0})");
+        auto layout = EvaluateTree(*label, data, svc, 320, 180);
+        CHECK(layout);
+        CHECK(!SceneHasText(emitter.Emit(*layout, 320, 180, EmitLayout::Screen), "Invisible label"));
+    }
+    {
         auto edit = Make("edit", "edit_box", R"({"size":[80,20],"place_holder_control":"example"})");
         edit->children.push_back(Make("display_text", "label", R"({"size":[80,20],"text":""})"));
         auto wrapper = Make("visibility_panel", "panel", R"({"size":[80,20]})");

@@ -8,6 +8,7 @@
 #include "client/ui/TenFont.hpp"
 #include "client/ui/SceneKit.hpp"
 #include "client/systems/sprites/UiTextureMeta.hpp"
+#include <jsonui/detail/LabelStyle.hpp>
 
 #include <algorithm>
 #include <cctype>
@@ -382,14 +383,11 @@ namespace perlin::ui {
         if (n.lines.empty())
             return;
         TextStyle st;
-        float scale = static_cast<float>(n.Num("font_scale_factor", 1.0));
-        const std::string size = n.Str("font_size", "normal");
-        if (size == "small")
-            scale *= 0.5f;
-        else if (size == "large")
-            scale *= 2.0f;
-        else if (size == "extra_large")
-            scale *= 4.0f;
+        const auto factor = jsonui::detail::label_number(n.p, "font_scale_factor", 1.f);
+        const float scale = std::clamp(factor, 0.f, 64.f) *
+                            jsonui::font_size_multiplier(n.Str("font_size", "normal"));
+        if (scale == 0.f)
+            return;
         st.scale = scale;
         float a = 1.0f;
         ReadColor(!n.enabled && n.Get("locked_color") ? n.Get("locked_color") : n.Get("color"), st.r, st.g,
@@ -399,7 +397,7 @@ namespace perlin::ui {
         st.outline = n.Bool("perlin_text_outline", false);
         // Anchors place the label rectangle. They do not set paragraph alignment.
         st.align = n.Str("text_alignment", "left");
-        st.linePadding = static_cast<float>(n.Num("line_padding", 0)) * scale;
+        st.linePadding = jsonui::detail::label_number(n.p, "line_padding", 0.f) * scale;
         st.font = TenFont::Resolve(ParseFontKind(n.Str("font_type")));
         out.Text(n.ax, n.ay, n.w, n.h, n.layer, n.lines, st);
     }
