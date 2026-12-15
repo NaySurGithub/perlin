@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -209,6 +210,7 @@ namespace perlin {
     }
 
     void PackDownloader::MountAll() {
+        const auto started = std::chrono::steady_clock::now();
         const ServerPacks::Batch batch;
         std::vector<ServerPacks::PackRef> refs;
         for (const Offered& o : EffectivePacks()) {
@@ -218,6 +220,9 @@ namespace perlin {
                 refs.push_back({path.string(), o.uuid, o.key});
         }
         ServerPacks::Instance().Replace(refs);
+        const auto elapsed = std::chrono::steady_clock::now() - started;
+        Log("startup", "Mounted {} server packs in {} ms", refs.size(),
+            std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count());
     }
 
     PackDownloader::Result PackDownloader::OnDataInfo(const proto::ResourcePackDataInfoPacket& info) {

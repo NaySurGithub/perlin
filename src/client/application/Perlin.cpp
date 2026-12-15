@@ -277,7 +277,6 @@ namespace perlin {
     void Perlin::ResetLoadingForConnect() {
         loading.done = false;
         loading.startAt = {};
-        loading.readyArmed = false;
         loading.chunkBase = 0;
         view.ResetForConnect();
     }

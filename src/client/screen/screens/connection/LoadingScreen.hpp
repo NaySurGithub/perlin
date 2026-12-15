@@ -41,8 +41,8 @@ namespace perlin::ui {
 namespace perlin::screen {
     struct LoadingScreen : OverlayScreen {
         using OverlayScreen::OverlayScreen;
-        bool textMode = false, done = false, readyArmed = false, modHidden = false;
-        std::chrono::steady_clock::time_point readyAt, startAt;
+        bool textMode = false, done = false, modHidden = false;
+        std::chrono::steady_clock::time_point startAt;
         int chunkBase = 0;
     };
 }

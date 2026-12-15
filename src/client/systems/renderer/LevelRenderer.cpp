@@ -242,8 +242,10 @@ namespace perlin {
             serverPackReloadPending = true;
         }
 
+        // A mounted batch is ready to build while the loading screen is waiting for its atlas.
         if (serverPackReloadPending && !serverPacks.Mounting() &&
-            std::chrono::steady_clock::now() - serverPacksChangedAt > std::chrono::milliseconds(300)) {
+            (fastBuild ||
+             std::chrono::steady_clock::now() - serverPacksChangedAt > std::chrono::milliseconds(300))) {
             serverPackReloadPending = false;
             Log("packs", "server packs changed: reloading block textures");
             ReloadResources();

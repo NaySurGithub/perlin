@@ -150,8 +150,14 @@ namespace perlin {
         receive = std::make_shared<ReceiveState>();
         lastError.clear();
 
+        const auto started = std::chrono::steady_clock::now();
+        const auto elapsedMs = [&] {
+            const auto elapsed = std::chrono::steady_clock::now() - started;
+            return std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count();
+        };
         if (!Probe(host, route, serverInfo, lastError, probeTimeout))
             return false;
+        Log("startup", "NetherNet signaling route found after {} ms", elapsedMs());
         Log("nethernet", "probe ok: '{}' protocol {} version {}", serverInfo.name, serverInfo.protocol,
             serverInfo.version);
         if (!nethernet::ApplyJoinProfile(serverInfo, preference)) {
@@ -328,6 +334,7 @@ namespace perlin {
 
         connected = true;
         Log("nethernet", "ReliableDataChannel open");
+        Log("startup", "NetherNet data channel ready after {} ms", elapsedMs());
         return true;
     }
 

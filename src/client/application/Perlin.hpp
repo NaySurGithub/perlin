@@ -832,7 +832,6 @@ namespace perlin {
                                              camera, loop, debugOverlay, replayCtl, session, [this] {
                                                  loading.done = false;
                                                  loading.startAt = {};
-                                                 loading.readyArmed = false;
                                                  loading.chunkBase = session->Loading().ChunksReceived();
                                              }}};
         worldview::GameTick gameTick{worldview::GameTick::Deps{

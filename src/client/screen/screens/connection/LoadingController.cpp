@@ -137,20 +137,14 @@ namespace perlin::screen {
                 return levelRenderer->HasUploadedChunk(session->NetLevel(), ChunkPos{x, z});
             });
         const bool enough = !session->IsJava() && freshChunks > 0 && assets && placed && spawnUploaded;
-        if (enough) {
-            if (!loading.readyArmed) {
-                loading.readyArmed = true;
-                loading.readyAt = now;
-            }
-        } else {
-            loading.readyArmed = false;
-        }
-
         const auto waited = now - loading.startAt;
         const bool settled = !session->IsJava() && assets && placed && freshChunks > 0 && levelRenderer &&
                              levelRenderer->PendingMeshes() == 0 && levelRenderer->MeshesInFlight() == 0 &&
                              waited > std::chrono::seconds(8);
-        if ((loading.readyArmed && now - loading.readyAt >= std::chrono::milliseconds(600)) || settled) {
+        if (enough || settled) {
+            const auto started = loading.IsOpen() ? loading.openedAt : loading.startAt;
+            Log("startup", "Bedrock world ready after {} ms (spawn terrain uploaded: {})",
+                std::chrono::duration_cast<std::chrono::milliseconds>(now - started).count(), spawnUploaded);
             loading.done = true;
             show = false;
         } else if (!assets) {
@@ -190,7 +184,6 @@ namespace perlin::screen {
             screens.Close(loading);
             loading.signature.clear();
             loading.startAt = {};
-            loading.readyArmed = false;
         }
         if (loading.textMode) {
             loading.textMode = false;

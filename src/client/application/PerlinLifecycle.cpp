@@ -34,7 +34,6 @@ namespace perlin {
         loading.textMode = loading.leftDown = false;
         loading.signature.clear();
         loading.startAt = {};
-        loading.readyArmed = false;
         screens.CloseAll({&pause, &inventory, &death, &form});
         death.textMode = false;
         pause.signature.clear();

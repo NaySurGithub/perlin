@@ -37,7 +37,6 @@ namespace perlin {
     void ReplayHostAdapter::ResetLoading() {
         deps.loading.done = false;
         deps.loading.startAt = {};
-        deps.loading.readyArmed = false;
     }
 
     bool ReplayHostAdapter::PauseOpen() const {
