@@ -71,6 +71,24 @@ int main() {
     Check(bedrock::CrossbowFrame(crossbow, -1) == 4, "loaded arrow selects frame four");
     crossbow.projectile = perlin::CrossbowState::Projectile::Rocket;
     Check(bedrock::CrossbowFrame(crossbow, -1) == 5, "loaded rocket selects frame five");
+    const auto crossbowPose = [](const perlin::CrossbowState& state, float useTicks, bool left = false) {
+        return bedrock::FirstPersonCrossbowPose(state, useTicks, 0, 0, left, false, 0, 0);
+    };
+    const auto draw = crossbowPose({}, 6);
+    const auto mirrorDraw = crossbowPose({}, 6, true);
+    Check(draw.supportArm.has_value() && mirrorDraw.supportArm.has_value(),
+          "the second arm grips the crossbow during its draw");
+    Check(Close((*draw.supportArm)[3].x, -(*mirrorDraw.supportArm)[3].x) &&
+              Close(draw.item[3].x, -mirrorDraw.item[3].x),
+          "left-handed draw mirrors the loaded hand and support arm");
+    Check(!crossbowPose({}, -1).supportArm && !crossbowPose({}, 25).supportArm &&
+              !crossbowPose(crossbow, 6).supportArm,
+          "standby, full draw and loaded crossbows use the resting first-person pose");
+    perlin::CrossbowState quick;
+    quick.quickCharge = 3;
+    const auto quickDraw = crossbowPose(quick, 6);
+    Check(quickDraw.supportArm && !Close((*draw.supportArm)[3].x, (*quickDraw.supportArm)[3].x),
+          "Quick Charge advances the first-person support arm");
 
     Check(perlin::bedrock::BaseSwingTicks("minecraft:wooden_spear") == 13 &&
               perlin::bedrock::BaseSwingTicks("minecraft:netherite_spear") == 23 &&
@@ -225,6 +243,24 @@ int main() {
     player.mainHandCrossbow.quickCharge = 3;
     Check(unenchantedDraw < 30 && Close(pose().at("leftarm").rotation.y, 30),
           "Quick Charge speeds up the third-person bow arm");
+    player.mainHandCrossbow.projectile = perlin::CrossbowState::Projectile::Arrow;
+    c.using_ = false;
+    const auto crossbowAim = [&](bool left) {
+        auto p = pose(0, left);
+        bedrock::HoldCrossbow(p, c, left);
+        return p;
+    };
+    const auto aimed = crossbowAim(false);
+    const auto leftAimed = crossbowAim(true);
+    Check(Close(aimed.at("rightarm").rotation.x, -93) && Close(aimed.at("leftarm").rotation.y, 47) &&
+              Close(leftAimed.at("leftarm").rotation.x, -93) &&
+              Close(leftAimed.at("rightarm").rotation.y, -32),
+          "loaded crossbow aims with both arms and follows the player's head");
+    player.flags = flag::Swimming;
+    Check(crossbowAim(false).at("rightarm").rotation == pose().at("rightarm").rotation,
+          "the loaded crossbow preserves swimming arm rotation");
+    player.flags = 0;
+    c.using_ = true;
     player.mainHand = "minecraft:apple";
     c.usedTicks = 4;
     Check(Close(pose(0, false, true).at("rightarm").rotation.x, -78), "lift food");

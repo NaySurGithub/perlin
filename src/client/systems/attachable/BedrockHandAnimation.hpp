@@ -4,6 +4,7 @@
 #include "client/systems/model/CrossbowState.hpp"
 #include "client/systems/model/SpearTiming.hpp"
 #include <glm/mat4x4.hpp>
+#include <optional>
 
 namespace perlin::entity::bedrock {
     constexpr float kWalkDistanceScale = 0.6f;
@@ -15,6 +16,13 @@ namespace perlin::entity::bedrock {
     glm::mat4 ItemTransform(float attack, float equip, bool left);
     int CrossbowChargeTicks(int quickCharge);
     int CrossbowFrame(const CrossbowState& state, float usedTicks);
+    struct CrossbowHandPose {
+        glm::mat4 item{1.0f};
+        std::optional<glm::mat4> supportArm;
+    };
+    CrossbowHandPose FirstPersonCrossbowPose(const CrossbowState& state, float usedTicks, float attack,
+                                             float equip, bool left, bool slim, float bob, double life);
+    glm::mat4 CrossbowAttachmentTransform(bool left);
     struct SpearMotion {
         glm::vec3 firstPosition{0.0f};
         glm::vec3 firstRotation{0.0f};

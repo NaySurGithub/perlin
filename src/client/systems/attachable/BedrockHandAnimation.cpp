@@ -126,6 +126,52 @@ namespace perlin::entity::bedrock {
         return static_cast<int>(eased * 0.99f * 5.0f);
     }
 
+    CrossbowHandPose FirstPersonCrossbowPose(const CrossbowState& state, float usedTicks, float attack,
+                                             float equip, bool left, bool slim, float bob, double life) {
+        const float side = left ? -1.0f : 1.0f;
+        const glm::mat4 eye = glm::translate(glm::mat4(1), glm::vec3(0, -static_cast<float>(kPlayerEye), 0));
+        constexpr float pixelsToBlocks = kBedrockPlayerModelScale / 16.0f;
+        const glm::mat4 view = glm::scale(eye, glm::vec3(side, 1, -1) * pixelsToBlocks);
+        const float shoulderHeight = slim ? 21.5f : 22.0f;
+        const auto arm = FirstPersonArm(attack, equip);
+        const glm::mat4 lead = glm::translate(view, arm.position + glm::vec3(-5, shoulderHeight, 0)) *
+                               attachable::EulerZYX(arm.rotation);
+        const float remaining = 1.0f - usedTicks / static_cast<float>(CrossbowChargeTicks(state.quickCharge));
+        const bool pulling = state.projectile == CrossbowState::Projectile::None && usedTicks >= 0;
+        const bool twoHanded = pulling && remaining > 0 && remaining < 1;
+        glm::vec3 wrist(-1, -7 + bob, 0);
+        glm::vec3 rotation(0);
+        glm::vec3 scale(1);
+        CrossbowHandPose pose;
+        if (twoHanded) {
+            wrist = {-1, -5, 3.5f - 1.5f * remaining};
+            rotation = {-20, -15, -30};
+            scale.y = 1.15f - 0.15f * remaining;
+            const glm::vec3 support(4.5f - 3.5f * remaining, shoulderHeight - 2.8f, 8.25f + remaining);
+            pose.supportArm = glm::translate(view, support) * attachable::EulerZYX({165, -60, 45}) *
+                              glm::scale(glm::mat4(1), 0.4f * glm::vec3(side, -1, 1));
+        }
+        float shake = 0;
+        if (pulling && usedTicks >= 10) {
+            const float phase = glm::radians(static_cast<float>(std::fmod(life, 72.0)));
+            shake = 0.1f * std::sin(1300 * phase) - 0.25f * std::sin(45 * phase);
+        }
+        // Fit the stock grip to Perlin's hand projection, which is centred at the player's eye.
+        const glm::vec3 framing =
+            twoHanded ? glm::vec3(-side * 0.35f, 0.9f, -0.25f) : glm::vec3(0, 0.6f, -0.2f);
+        pose.item = glm::translate(glm::mat4(1), framing) * glm::translate(lead, wrist) *
+                    attachable::EulerZYX(rotation) * glm::scale(glm::mat4(1), scale) *
+                    glm::translate(glm::mat4(1), glm::vec3(13, 7 + shake, 2)) *
+                    attachable::EulerZYX({-9, 60, -47});
+        return pose;
+    }
+
+    glm::mat4 CrossbowAttachmentTransform(bool left) {
+        const glm::mat4 mirror = glm::scale(glm::mat4(1), glm::vec3(left ? -1 : 1, 1, 1));
+        return mirror * glm::translate(glm::mat4(1), glm::vec3(0.5f, -0.5f, -1.5f)) *
+               attachable::EulerZYX({0, -3, 3.25f});
+    }
+
     SpearMotion SampleSpear(const perlin::bedrock::SpearTiming& timing, float attack, float useTicks) {
         SpearMotion motion;
         if (useTicks >= 0.0f) {

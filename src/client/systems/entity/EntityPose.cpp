@@ -393,6 +393,8 @@ namespace perlin::entity {
                     builtinPlayer && !e.javaEdition && perlin::bedrock::FindSpear(e.mainHand);
                 pose = bedrock::PlayerPose(host, v.attackTime, left, eating, e.isSelf && in.ownAttackOffhand,
                                            nativeSpear ? &v.spearAttachment : nullptr);
+                if (builtinPlayer && !e.javaEdition)
+                    bedrock::HoldCrossbow(pose, host, left);
                 if (nativeSpear)
                     v.spearGrip = pose.at(left ? "leftitem" : "rightitem");
             }
@@ -901,6 +903,8 @@ namespace perlin::entity {
             const auto bind = [&](const std::string& name, const std::string& headTexture,
                                   const glm::mat4& boneWorld, bool left) {
                 if (name.empty() || !headTexture.empty())
+                    return;
+                if (builtinPlayer && !e.javaEdition && name == "minecraft:crossbow")
                     return;
                 if (builtinPlayer && !e.javaEdition && perlin::bedrock::FindSpear(name))
                     return;

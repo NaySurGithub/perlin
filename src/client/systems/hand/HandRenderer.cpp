@@ -379,7 +379,7 @@ namespace perlin {
         if (!renderer || item.Empty())
             return;
         const bool classic = anim::ClassicThirdPerson(bedrockAnimations) && !ModernItem(item.name);
-        const bool bedrockCrossbow = item.name == "minecraft:crossbow" && bedrockAnimations &&
+        const bool bedrockCrossbow = item.name == "minecraft:crossbow" && bedrockAnimations && !javaEdition &&
                                      !anim::ClassicThirdPerson(bedrockAnimations);
         ui::HudItem renderedItem = item;
         if (!bedrockCrossbow && item.name == "minecraft:crossbow" && bowUseTicks >= 0.0f &&
@@ -484,8 +484,6 @@ namespace perlin {
 
     void HandRenderer::RenderArm(const FrameIn& in, const HandSettings& s, bool rightArm, float swing,
                                  float equip) {
-        BuildArms(in.slimArm);
-        EnsureSkin(in);
         const float f = rightArm ? 1.0f : -1.0f;
         glm::mat4 m = in.viewEffect;
         m = m * Custom(s.armX, s.armY, s.armZ, s.armRotX, s.armRotY, s.armRotZ, s.armScale, f);
@@ -515,6 +513,12 @@ namespace perlin {
                                    S(1.0f / 16.0f) * S(s.scale);
             m = m * part;
         }
+        DrawArm(in, rightArm, m);
+    }
+
+    void HandRenderer::DrawArm(const FrameIn& in, bool rightArm, const glm::mat4& m) {
+        BuildArms(in.slimArm);
+        EnsureSkin(in);
         const ArmModel& arm = (in.slimArm ? armSlim : armClassic)[rightArm ? 0 : 1];
         DrawModel(arm.base, skinTexture, m, in.light, 0.1f, false, in.hurt, nullptr, 0.0f, true);
         if (rightArm ? in.rightSleeve : in.leftSleeve) {
@@ -664,14 +668,27 @@ namespace perlin {
                                     !anim::ClassicFirstPerson(in.bedrockAnimations)
                                 ? bedrock::FindSpear(item.name)
                                 : nullptr;
-        const bool bedrockCrossbow =
-            isCrossbow && in.bedrockAnimations && !anim::ClassicFirstPerson(in.bedrockAnimations);
+        const bool bedrockCrossbow = isCrossbow && in.bedrockAnimations && !in.javaEdition &&
+                                     !anim::ClassicFirstPerson(in.bedrockAnimations);
         const bool loaded = bedrockCrossbow && item.crossbow.projectile != CrossbowState::Projectile::None;
         const bool displayedUseItem =
             !bedrockCrossbow || (usedItemName == item.name && (useOffhandAnim || mainSlot == usedItemSlot));
         const bool useAnim = isMain && useHeld && !blocking && !loaded && displayedUseItem &&
                              (isBow || isTrident || isCrossbow);
         const float crossbowUseTicks = bedrockCrossbow && useAnim ? RangedUseTicks(in.partial) : -1.0f;
+        if (bedrockCrossbow) {
+            const auto pose = entity::bedrock::FirstPersonCrossbowPose(item.crossbow, crossbowUseTicks, swing,
+                                                                       equip, !rightArm, in.slimArm,
+                                                                       in.breathingBob, in.lifeSeconds);
+            if (DrawBedrockCrossbow(item, m * pose.item * S(s.scale), in.light, crossbowUseTicks, false)) {
+                if (pose.supportArm) {
+                    const glm::mat4 settings =
+                        Custom(s.armX, s.armY, s.armZ, s.armRotX, s.armRotY, s.armRotZ, s.armScale, -side);
+                    DrawArm(in, !rightArm, in.viewEffect * settings * *pose.supportArm * S(s.scale));
+                }
+                return;
+            }
+        }
         const auto applyArm = [&](glm::mat4 b) {
             return b * T(side * 0.56f, -0.52f + equip * -0.6f, -0.72f);
         };
