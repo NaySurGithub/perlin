@@ -134,19 +134,26 @@ namespace perlin {
 
         game.On<EntityEventPacket>([&game](const EntityEventPacket& p) {
             auto& entities = game.entities;
-            auto& motion = game.motionState;
+            const auto ownId = game.motionState.runtimeId;
+            const bool self = ownId != 0 && p.runtimeEntityId == ownId;
 
             if (p.eventId == EntityEventPacketEventId::ArrowShake)
                 entities.ArrowShake(p.runtimeEntityId);
-            if (p.eventId == EntityEventPacketEventId::HurtAnimation &&
-                !(motion.runtimeId != 0 && p.runtimeEntityId == motion.runtimeId))
+            if (p.eventId == EntityEventPacketEventId::KineticDamageDealt) {
+                if (!self) {
+                    entities.SpearHit(p.runtimeEntityId);
+                } else if (!game.UsingOffhand()) {
+                    const auto equipment = game.GetEquipment();
+                    const int slot = std::clamp(equipment.selected, 0, 8);
+                    entities.LocalSpearHit(equipment.hotbar[slot].name, slot);
+                }
+            }
+            if (p.eventId == EntityEventPacketEventId::HurtAnimation && !self)
                 entities.Hurt(p.runtimeEntityId);
-            if (p.eventId == EntityEventPacketEventId::DeathAnimation &&
-                !(motion.runtimeId != 0 && p.runtimeEntityId == motion.runtimeId))
+            if (p.eventId == EntityEventPacketEventId::DeathAnimation && !self)
                 entities.Die(p.runtimeEntityId);
 
-            if (p.eventId == EntityEventPacketEventId::ArmSwing &&
-                !(motion.runtimeId != 0 && p.runtimeEntityId == motion.runtimeId))
+            if (p.eventId == EntityEventPacketEventId::ArmSwing && !self)
                 entities.Swing(p.runtimeEntityId);
         });
 

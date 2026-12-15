@@ -2,6 +2,7 @@
 #include "client/systems/attachable/AnimationStyle.hpp"
 
 #include <cmath>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 
@@ -101,6 +102,27 @@ int main() {
         Check(Close(right[3].x, -left[3].x) && Close(right[3].z, left[3].z),
               "first-person spear mirrors with handedness");
     }
+    using namespace std::chrono_literals;
+    perlin::bedrock::SpearRecoil recoil;
+    const perlin::bedrock::SpearRecoil::Time impact(1s);
+    Check(recoil.Age(impact) < 0, "a charge without contact has no recoil");
+    recoil.Hit(impact);
+    Check(Close(bedrock::SpearRecoilOffset(recoil.Age(impact + 50ms)), 1.5f / 16),
+          "kinetic recoil initially retracts the spear");
+    recoil.Hit(impact + 50ms);
+    Check(Close(bedrock::SpearRecoilOffset(recoil.Age(impact + 100ms)), 7.5f / 16),
+          "an early repeat hit does not interrupt the recoil peak");
+    Check(Close(bedrock::SpearRecoilOffset(recoil.Age(impact + 200ms)), 6.0f / 16),
+          "kinetic recoil begins to extend the spear again");
+    recoil.Hit(impact + 300ms);
+    Check(Close(bedrock::SpearRecoilOffset(recoil.Age(impact + 600ms)), 7.5f / 16),
+          "a hit in the last five ticks starts another recoil after the current one");
+    Check(recoil.Age(impact + 1s) < 0 && Close(bedrock::SpearRecoilOffset(-1), 0),
+          "completed recoil restores the held pose");
+    const auto atRest = bedrock::SpearItemTransform({}, 0, false);
+    const auto recoiled = bedrock::SpearItemTransform({}, 0, false, 7.5f / 16);
+    Check(Close(glm::length(recoiled[3] - atRest[3]), 7.5f / 16) && recoiled[0] == atRest[0],
+          "first-person recoil translates the spear without changing its orientation");
 
     Entity player;
     player.isPlayer = true;

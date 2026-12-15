@@ -169,14 +169,27 @@ namespace perlin::entity::bedrock {
         return motion;
     }
 
-    glm::mat4 SpearItemTransform(const SpearMotion& motion, float equip, bool left) {
+    float SpearRecoilOffset(float seconds) {
+        if (!(seconds >= 0.0f && seconds < 0.5f))
+            return 0.0f;
+        if (seconds < 0.05f)
+            return 1.5f / 16 * (seconds / 0.05f);
+        if (seconds < 0.1f)
+            return std::lerp(1.5f, 7.5f, Phase(seconds, 0.05f, 0.1f)) / 16;
+        if (seconds < 0.2f)
+            return std::lerp(7.5f, 6.0f, Phase(seconds, 0.1f, 0.2f)) / 16;
+        return 6.0f / 16 * (1 - Phase(seconds, 0.2f, 0.5f));
+    }
+
+    glm::mat4 SpearItemTransform(const SpearMotion& motion, float equip, bool left, float recoil) {
         const glm::mat4 rest = attachable::EulerZYX({45, 55, -12.5f});
         const glm::mat4 turn = attachable::EulerZYX(glm::vec3(45, 55, -12.5f) + motion.firstRotation);
         const glm::mat4 roll = attachable::EulerZYX({0, 0, motion.firstRoll});
         const glm::vec3 grip =
             glm::vec3(0.56f - 1.5f / 16, -0.52f + 2.0f / 16 - 0.625f * equip, -0.72f + 3.5f / 16) +
             motion.firstPosition;
-        const glm::mat4 item = glm::translate(glm::mat4(1), grip) * turn * roll * glm::transpose(rest);
+        const glm::mat4 item = glm::translate(glm::mat4(1), grip) *
+                               glm::translate(turn * roll, glm::vec3(0, 0, recoil)) * glm::transpose(rest);
         const glm::mat4 mirror = glm::scale(glm::mat4(1), glm::vec3(-1, 1, 1));
         return left ? mirror * item * mirror : item;
     }

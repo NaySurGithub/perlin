@@ -3,6 +3,7 @@
 #include "client/systems/attachable/AnimationStyle.hpp"
 #include "client/systems/diagnostics/FrameProfiler.hpp"
 #include "client/systems/entity/BlockEntityView.hpp"
+#include "client/systems/model/SpearTiming.hpp"
 #include "client/systems/particle/TerrainTile.hpp"
 #include "client/ui/HudFeed.hpp"
 
@@ -176,11 +177,14 @@ namespace perlin::worldview {
         self.moveSerial = 1;
         self.swingSerial = interaction.selfSwing;
         self.hurtSerial = live ? live->Player().HurtCount() : 0;
-        const auto& held = hudState.hotbar[std::clamp(hudState.selectedSlot, 0, 8)];
+        const int heldSlot = std::clamp(hudState.selectedSlot, 0, 8);
+        const auto& held = hudState.hotbar[heldSlot];
         self.mainHand = held.name;
         self.mainHandAux = held.aux;
         self.mainHandHeadTexture = held.headTexture;
         self.mainHandCrossbow = held.crossbow;
+        if (live && options.bedrockAnimations && bedrock::FindSpear(held.name))
+            self.spearRecoil = live->Entities().LocalSpearRecoil(held.name, heldSlot);
         for (int i = 0; i < 4; i++) {
             self.armor[i] = hudState.armorItems[i].name;
             self.armorEnchanted[i] = hudState.armorItems[i].enchanted;
