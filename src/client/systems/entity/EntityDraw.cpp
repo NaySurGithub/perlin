@@ -527,13 +527,23 @@ namespace perlin::entity {
                 glm::mat4 grip = model * arm;
                 if (e.isPlayer && main && !e.javaEdition && in.bedrockAnimations && !classic &&
                     perlin::bedrock::FindSpear(name)) {
+                    const auto& attachment = v.spearAttachment;
+                    const float recoil = bedrock::SpearRecoilOffset(e.spearRecoil.Age(SimClock::Now()));
+                    if (left ? v.hasItemL : v.hasItemR) {
+                        const glm::mat4& itemBone = left ? v.itemL : v.itemR;
+                        const glm::mat4 placement = bedrock::SpearAttachmentTransform(
+                            attachment.roll, attachment.reach + 16 * recoil, left);
+                        if (itemRenderer->DrawBedrockSpear(item, model * itemBone * placement, light, true))
+                            return;
+                    }
                     const auto& spear = v.spearGrip;
                     const glm::vec3 handAxes(1, -1, 1);
                     const glm::mat4 toHand = glm::scale(glm::mat4(1), handAxes);
-                    const glm::vec3 offset = spear.position * handAxes / 16.0f;
-                    const float recoil = bedrock::SpearRecoilOffset(e.spearRecoil.Age(SimClock::Now()));
+                    const glm::vec3 offset =
+                        (spear.position + glm::vec3(0, 0, attachment.reach)) * handAxes / 16.0f;
+                    const glm::vec3 rotation = spear.rotation + glm::vec3(0, 0, attachment.roll);
                     grip = glm::translate(grip, offset + glm::vec3(0, 0.4375f, 0)) * toHand *
-                           attachable::EulerZYX(spear.rotation) * toHand *
+                           attachable::EulerZYX(rotation) * toHand *
                            glm::translate(glm::mat4(1), glm::vec3(0, -0.4375f, recoil));
                 }
                 itemRenderer->DrawHeldItem(item, grip, left, light, bowTicks, raised, e.javaEdition,

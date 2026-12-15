@@ -382,15 +382,18 @@ namespace perlin::entity {
             e.isPlayer && bedrock::UsePlayerPose(classicRig, v.fp, in.bedrockAnimations);
         const bool builtinPlayer = nativePlayer && in.bedrockAnimations;
         v.spearGrip = {};
+        v.spearAttachment = {};
         if (nativePlayer) {
             if (v.fp && fp) {
                 pose["rightarm"] = bedrock::FirstPersonArm(fp->attackTime, 1.0f - fp->armHeight);
             } else {
                 const bool eating = host.using_ && ui::IsFood(host.useOffhand ? e.offHand : e.mainHand);
                 const bool left = e.isSelf && in.ownLeftHanded;
+                const bool nativeSpear =
+                    builtinPlayer && !e.javaEdition && perlin::bedrock::FindSpear(e.mainHand);
                 pose = bedrock::PlayerPose(host, v.attackTime, left, eating, e.isSelf && in.ownAttackOffhand,
-                                           builtinPlayer && !e.javaEdition);
-                if (builtinPlayer && !e.javaEdition && perlin::bedrock::FindSpear(e.mainHand))
+                                           nativeSpear ? &v.spearAttachment : nullptr);
+                if (nativeSpear)
                     v.spearGrip = pose.at(left ? "leftitem" : "rightitem");
             }
         }
@@ -614,8 +617,9 @@ namespace perlin::entity {
                 xf.position.x *= px;
         }
 
+        const float nativeScale = builtinPlayer && !e.javaEdition ? kBedrockPlayerModelScale : 1.0f;
         const float scale = ModelScale(
-            e, !builtinPlayer && def->scale ? static_cast<float>(def->scale->Number(v.scope)) : 1.0f);
+            e, !builtinPlayer && def->scale ? static_cast<float>(def->scale->Number(v.scope)) : nativeScale);
         outScale = scale;
         for (int axis = 0; axis < 3; axis++) {
             float a = !builtinPlayer && def->scaleAxis[axis]

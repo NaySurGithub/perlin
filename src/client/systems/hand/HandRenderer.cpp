@@ -680,6 +680,10 @@ namespace perlin {
             const auto motion =
                 entity::bedrock::SampleSpear(*spear, swing, usingSpear ? RangedUseTicks(in.partial) : -1.0f);
             const float recoil = mainSlot == usedItemSlot ? in.spearRecoil : 0.0f;
+            const glm::mat4 grip = entity::bedrock::FirstPersonSpearTransform(
+                motion, equip, !rightArm, in.slimArm, recoil, in.breathingBob);
+            if (DrawBedrockSpear(item, m * grip * S(s.scale), in.light, false))
+                return;
             m = m * entity::bedrock::SpearItemTransform(motion, equip, !rightArm, recoil);
         } else if (useAnim) {
             m = applyArm(m);

@@ -1,5 +1,7 @@
 #include "client/systems/entity/BedrockAnimation.hpp"
+#include "client/systems/entity/EntityScale.hpp"
 #include "client/systems/attachable/AnimationStyle.hpp"
+#include "client/systems/attachable/Geometry.hpp"
 
 #include <cmath>
 #include <chrono>
@@ -124,6 +126,41 @@ int main() {
     Check(Close(glm::length(recoiled[3] - atRest[3]), 7.5f / 16) && recoiled[0] == atRest[0],
           "first-person recoil translates the spear without changing its orientation");
 
+    const auto spearRest = bedrock::FirstPersonSpearTransform({}, 0, false, false, 0, 0);
+    const auto leftSpear = bedrock::FirstPersonSpearTransform({}, 0, true, false, 0, 0);
+    const auto loweredSpear = bedrock::FirstPersonSpearTransform({}, 1, false, false, 0, 0);
+    const auto contactSpear = bedrock::FirstPersonSpearTransform({}, 0, false, false, 7.5f / 16, 0);
+    Check(spearRest[3].x > 0 && spearRest[3].y > 0 && spearRest[3].z < 0 &&
+              Close(spearRest[3].x, -leftSpear[3].x) && Close(spearRest[3].z, leftSpear[3].z),
+          "the Bedrock tip sits upright in front of the camera in either hand");
+    Check(Close(spearRest[3].y - loweredSpear[3].y, kBedrockPlayerModelScale * 10.0f / 16) &&
+              Close(glm::length(contactSpear[3] - spearRest[3]), kBedrockPlayerModelScale * 7.5f / 16),
+          "equip lowers the whole grip and contact retracts along the shaft");
+
+    perlin::attachable::GeometryLibrary meshLibrary;
+    meshLibrary.Load(R"({"format_version":"1.16.0","minecraft:geometry":[{
+        "description":{"identifier":"geometry.test_mesh","texture_width":32,"texture_height":16},
+        "bones":[{"name":"test","texture_meshes":[{"texture":"test","use_pixel_depth":false}]}]
+    }]})");
+    const auto* meshGeometry = meshLibrary.Find("geometry.test_mesh");
+    Check(meshGeometry != nullptr, "load synthetic voxel geometry");
+    perlin::Texture meshTexture;
+    meshTexture.width = 32;
+    meshTexture.height = 16;
+    meshTexture.pixels.resize(32 * 16 * 4, 255);
+    perlin::attachable::BuiltMesh voxelMesh;
+    perlin::attachable::BuildMesh(*meshGeometry, {},
+                                  [&](const std::string&) {
+                                      return &meshTexture;
+                                  },
+                                  voxelMesh, {});
+    Check(!voxelMesh.extras.empty() && voxelMesh.extras.front().quads.size() >= 2,
+          "the texture mesh has front and back faces");
+    const auto& faces = voxelMesh.extras.front().quads;
+    Check(Close(faces[0].p[2].x, 16) && Close(faces[0].p[2].z, 8) &&
+              Close(faces[0].p[0].y - faces[1].p[0].y, 0.5f),
+          "texture-depth mode uses cubic voxels even with a non-square texture");
+
     Entity player;
     player.isPlayer = true;
     QueryContext c;
@@ -147,13 +184,15 @@ int main() {
     Check(Close(pose().at("rightarm").rotation.x, -46.65f), "reduce stride with a held item");
     c.limbAmount = 0;
     player.mainHand = "minecraft:wooden_spear";
-    const auto spearHold = bedrock::PlayerPose(c, 0, false, false, false, true);
-    const auto spearJab = bedrock::PlayerPose(c, 0.2f / 0.65f, true, false, false, true);
+    bedrock::SpearAttachmentMotion holdGrip, jabGrip;
+    const auto spearHold = bedrock::PlayerPose(c, 0, false, false, false, &holdGrip);
+    const auto spearJab = bedrock::PlayerPose(c, 0.2f / 0.65f, true, false, false, &jabGrip);
     Check(Close(spearHold.at("rightarm").rotation.x, -30) &&
               Close(spearHold.at("rightitem").position.z, -1.5f),
           "third-person ready grip aims the spear with the leading arm");
-    Check(spearJab.at("leftarm").rotation.x < -30 && spearJab.at("leftitem").position.z < -1.5f,
-          "third-person jab follows the left-handed leading arm and grip");
+    Check(spearJab.at("leftarm").rotation.x < -30 && Close(spearJab.at("leftitem").position.z, -1.5f) &&
+              jabGrip.reach < 0 && Close(holdGrip.reach, 0),
+          "third-person jab keeps the left-hand anchor and extends the spear from it");
     Check(!pose().contains("rightitem"), "spear pose requires Bedrock Animations");
     player.mainHand.clear();
     const auto attack = pose(0.25f);

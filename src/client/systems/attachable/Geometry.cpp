@@ -194,6 +194,8 @@ namespace perlin::attachable {
                         mesh.rotation = Vec3(m.Find("rotation"));
                         mesh.scale = Vec3(m.Find("scale"), glm::vec3(1.0f));
                         mesh.localPivot = Vec3(m.Find("local_pivot"));
+                        if (const Json* depth = m.Find("use_pixel_depth"))
+                            mesh.usePixelDepth = depth->BoolOr(true);
                         bone.meshes.push_back(std::move(mesh));
                     }
                 }
@@ -497,12 +499,15 @@ namespace perlin::attachable {
             if (tex.width <= 0 || tex.height <= 0)
                 return;
             const int w = tex.width, h = tex.height;
-            const float sx = 16.0f / static_cast<float>(w), sz = 16.0f / static_cast<float>(h);
+            const float voxel = 16.0f / static_cast<float>(std::max(w, h));
+            const float sx = tm.usePixelDepth ? 16.0f / static_cast<float>(w) : voxel;
+            const float sz = tm.usePixelDepth ? 16.0f / static_cast<float>(h) : voxel;
+            const float depth = tm.usePixelDepth ? 1.0f : voxel;
+            const glm::vec3 pivot = tm.usePixelDepth ? tm.localPivot : tm.localPivot * voxel;
             glm::mat4 m = boneM * glm::translate(glm::mat4(1.0f), tm.position) * EulerZYX(tm.rotation) *
-                          glm::scale(glm::mat4(1.0f), tm.scale) *
-                          glm::translate(glm::mat4(1.0f), -tm.localPivot);
+                          glm::scale(glm::mat4(1.0f), tm.scale) * glm::translate(glm::mat4(1.0f), -pivot);
             const auto P = [&](float px, float pz, float y) {
-                return glm::vec3(m * glm::vec4(px * sx, y, pz * sz, 1.0f));
+                return glm::vec3(m * glm::vec4(px * sx, y * depth, pz * sz, 1.0f));
             };
             const auto alpha = [&](int x, int y) {
                 return x < 0 || y < 0 || x >= w || y >= h

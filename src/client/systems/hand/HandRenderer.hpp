@@ -107,6 +107,7 @@ namespace perlin {
             bool skins3d = false;
             float hurt = 0.0f;
             float spearRecoil = 0.0f;
+            float breathingBob = 0.0f;
         };
         void Render(const FrameIn& in, const HandSettings& settings);
 
@@ -121,6 +122,8 @@ namespace perlin {
         void DrawHeldItem(const ui::HudItem& item, const glm::mat4& arm, bool left, const glm::vec3& light,
                           float bowUseTicks = -1.0f, bool raised = false, bool javaEdition = false,
                           bool bedrockAnimations = false);
+        bool DrawBedrockSpear(const ui::HudItem& item, const glm::mat4& model, const glm::vec3& light,
+                              bool thirdPerson);
         void SetWorldShadowOnly(bool on) {
             worldShadowOnly = on;
         }
@@ -195,6 +198,7 @@ namespace perlin {
         const Model& ItemModel(const ui::HudItem& item,
                                itemdisplay::Context context = itemdisplay::Context::Hand,
                                int crossbowFrame = -1);
+        const Model& BedrockSpearModel(const ui::HudItem& item);
         bool BuildSpecialModel(const ui::HudItem& item, const itemdisplay::Entry& display,
                                ui::UiAssets& assets, Model& out);
         void DrawItemModel(const Model& model, const glm::mat4& m, const glm::vec3& light, bool glint,

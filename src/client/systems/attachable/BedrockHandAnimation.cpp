@@ -1,5 +1,6 @@
 #include "client/systems/attachable/BedrockHandAnimation.hpp"
 #include "client/systems/attachable/Geometry.hpp"
+#include "client/systems/entity/EntityScale.hpp"
 #include "client/systems/model/EntityTracker.hpp"
 #include "world/movement/PerlinSineTable.hpp"
 #include <glm/gtc/matrix_transform.hpp>
@@ -179,6 +180,27 @@ namespace perlin::entity::bedrock {
         if (seconds < 0.2f)
             return std::lerp(7.5f, 6.0f, Phase(seconds, 0.1f, 0.2f)) / 16;
         return 6.0f / 16 * (1 - Phase(seconds, 0.2f, 0.5f));
+    }
+
+    glm::mat4 SpearAttachmentTransform(float roll, float reach, bool left) {
+        const glm::mat4 mirror = glm::scale(glm::mat4(1), glm::vec3(left ? -1 : 1, 1, 1));
+        return glm::translate(glm::mat4(1), glm::vec3(0, 0, -27 + reach)) *
+               attachable::EulerZYX({0, 0, roll}) * mirror;
+    }
+
+    glm::mat4 FirstPersonSpearTransform(const SpearMotion& motion, float equip, bool left, bool slim,
+                                        float recoil, float bob) {
+        const auto arm = FirstPersonArm(0, equip);
+        const glm::vec3 shoulder(-5, slim ? 21.5f : 22.0f, 0);
+        const glm::mat4 eye = glm::translate(glm::mat4(1), glm::vec3(0, -static_cast<float>(kPlayerEye), 0));
+        const glm::mat4 view =
+            glm::scale(eye, glm::vec3(left ? -1 : 1, 1, -1) * (kBedrockPlayerModelScale / 16.0f));
+        // The item bone follows the arm's resting pose during a spear jab.
+        const glm::vec3 wrist = glm::vec3(-2.5f, -5 + bob, 3.5f) + kSpearMotionScale * motion.firstPosition;
+        return glm::translate(view, arm.position + shoulder) * attachable::EulerZYX(arm.rotation) *
+               glm::translate(glm::mat4(1), wrist) *
+               attachable::EulerZYX(glm::vec3(45, 55, -12.5f) + motion.firstRotation) *
+               SpearAttachmentTransform(-20 + motion.firstRoll, recoil * 16, false);
     }
 
     glm::mat4 SpearItemTransform(const SpearMotion& motion, float equip, bool left, float recoil) {
