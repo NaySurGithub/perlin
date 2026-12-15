@@ -1,4 +1,5 @@
 #include "client/features/servers/ServerBrowser.hpp"
+#include "client/features/servers/ServerStatusProbe.hpp"
 #include "client/systems/resources/TextureLoader.hpp"
 #include "client/systems/sprites/UiAssets.hpp"
 #include "client/ui/ConnectionMessages.hpp"
@@ -204,7 +205,6 @@ namespace perlin::servers {
                 if (stop.stop_requested())
                     return;
                 ui::ServerEntry r;
-                std::string error;
                 const auto start = Clock::now();
                 if (java::IsTarget(address)) {
                     std::string host;
@@ -262,20 +262,35 @@ namespace perlin::servers {
                     finish(std::move(r));
                     return;
                 }
-                auto target = ParseServerTarget(address);
-                NetherNetServerInfo info;
-                const bool nether =
-                    target && NetherNet::Probe(target->host, target->signaling, info, error, 3);
-                r.pingMs = static_cast<int>(
-                    std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - start).count());
-                r.status = nether ? ui::ServerEntry::Status::Online : ui::ServerEntry::Status::Offline;
-                if (nether) {
-                    r.motd = str::StripFormatting(info.name);
-                    r.version = info.version;
-                    r.players = info.players;
-                    r.maxPlayers = info.maxPlayers;
+                const auto target = ParseServerTarget(address);
+                const auto probe = [&](SignalingRoute route) -> std::optional<NetherNetServerInfo> {
+                    NetherNetServerInfo info;
+                    std::string error;
+                    if (NetherNet::Probe(target->host, route, info, error, 3))
+                        return info;
+                    return std::nullopt;
+                };
+                const auto publish = [&](NetherNetServerInfo info, std::chrono::milliseconds elapsed) {
+                    ui::ServerEntry result;
+                    result.status = ui::ServerEntry::Status::Online;
+                    result.pingMs = static_cast<int>(elapsed.count());
+                    result.motd = str::StripFormatting(info.name);
+                    result.version = std::move(info.version);
+                    result.players = info.players;
+                    result.maxPlayers = info.maxPlayers;
+                    finish(std::move(result));
+                };
+                const auto cancelled = [&] {
+                    return stop.stop_requested();
+                };
+                const bool answered =
+                    target && ProbeServerStatus(target->signaling, probe, publish, cancelled);
+                if (!answered && !stop.stop_requested()) {
+                    r.status = ui::ServerEntry::Status::Offline;
+                    r.pingMs = static_cast<int>(
+                        std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - start).count());
+                    finish(std::move(r));
                 }
-                finish(std::move(r));
             });
             if (!accepted)
                 finish({});

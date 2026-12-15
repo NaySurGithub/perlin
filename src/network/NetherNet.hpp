@@ -45,19 +45,10 @@ namespace perlin {
         // ports. The route that answers is kept for the join.
         static bool Probe(const std::string& host, SignalingRoute& route, NetherNetServerInfo& info,
                           std::string& error, int timeoutSecs) {
-            std::vector<SignalingRoute> candidates{route};
-            if (route.fallbackPort)
-                candidates.push_back({route.fallbackPort, 0, route.https, false});
-            if (route.httpFallback && route.https) {
-                candidates.push_back({route.port, 0, false, false});
-                if (route.fallbackPort)
-                    candidates.push_back({80, 0, false, false});
-            }
+            const auto candidates = SignalingCandidates(route);
             std::string firstError;
             for (size_t i = 0; i < candidates.size(); ++i) {
-                SignalingRoute candidate = candidates[i];
-                candidate.fallbackPort = 0;
-                candidate.httpFallback = false;
+                const SignalingRoute candidate = candidates[i];
                 const bool last = i + 1 == candidates.size();
                 if (ProbeAt(host, candidate, info, error, last ? timeoutSecs : std::min(timeoutSecs, 3))) {
                     route = candidate;

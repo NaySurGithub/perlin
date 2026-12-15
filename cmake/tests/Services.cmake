@@ -2,6 +2,9 @@ perlin_selftest(nethernet_signal_selftest
     tests/nethernet_signal_selftest.cpp
     src/network/NetherNetSignal.cpp)
 
+perlin_selftest(server_status_probe_selftest tests/server_status_probe_selftest.cpp)
+target_link_libraries(server_status_probe_selftest PRIVATE Threads::Threads)
+
 perlin_selftest(lan_signaling_selftest
     tests/lan_signaling_selftest.cpp
     src/network/LanDiscoveryWire.cpp)

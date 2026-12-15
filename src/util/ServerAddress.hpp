@@ -6,6 +6,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace perlin {
     inline bool ParseServerAddress(std::string_view raw, std::string& host, uint16_t& port) {
@@ -48,6 +49,18 @@ namespace perlin {
         // HTTPS cannot reach the signaling server.
         bool httpFallback = false;
     };
+
+    inline std::vector<SignalingRoute> SignalingCandidates(SignalingRoute route) {
+        std::vector<SignalingRoute> candidates{{route.port, 0, route.https, false}};
+        if (route.fallbackPort)
+            candidates.push_back({route.fallbackPort, 0, route.https, false});
+        if (route.httpFallback && route.https) {
+            candidates.push_back({route.port, 0, false, false});
+            if (route.fallbackPort)
+                candidates.push_back({80, 0, false, false});
+        }
+        return candidates;
+    }
 
     struct ServerTarget {
         std::string host;
