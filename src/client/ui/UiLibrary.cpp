@@ -12,14 +12,14 @@ namespace perlin::ui {
                 {"redstone", 'm'},      {"copper", 'n'}, {"gold", 'p'},     {"emerald", 'q'},
                 {"diamond", 's'},       {"lapis", 't'},  {"amethyst", 'u'}, {"resin", 'v'}};
             const auto rgbOf = [](const json::Value& v, uint32_t& out) {
-                if (!v.IsArray() || v.array.size() < 3)
+                if (!v.IsArray() || v.ArrayOrEmpty().size() < 3)
                     return false;
                 float c[3];
                 bool bytes = false;
                 for (int i = 0; i < 3; i++) {
-                    if (!v.array[i].IsNumber())
+                    if (!v.ArrayOrEmpty()[i].IsNumber())
                         return false;
-                    c[i] = static_cast<float>(v.array[i].number);
+                    c[i] = static_cast<float>(v.ArrayOrEmpty()[i].NumberOr());
                     bytes = bytes || c[i] > 1.0f;
                 }
                 out = 0;

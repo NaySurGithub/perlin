@@ -806,7 +806,7 @@ namespace perlin {
                             !value.IsObject())
                             return stop(2, "Cannot read export settings: " + args.exportConfig + " " + error);
                         if (const auto* format = value.Find("container");
-                            format && (!format->IsString() || !replay::ffmpeg::FindContainer(format->string)))
+                            format && (!format->IsString() || !replay::ffmpeg::FindContainer(format->StringOrEmpty())))
                             return stop(2, "Unknown export container");
                         cfg = replay::ExportConfig::FromJson(text);
                     }

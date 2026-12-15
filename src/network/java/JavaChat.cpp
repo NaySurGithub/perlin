@@ -30,15 +30,15 @@ namespace perlin::java {
             }
         };
         if (v.IsString()) {
-            literal(v.string, inherited);
+            literal(v.StringOrEmpty(), inherited);
             return;
         }
         if (v.IsArray()) {
-            if (v.array.empty())
+            if (v.ArrayOrEmpty().empty())
                 return;
-            auto parent = Style(v.array.front(), inherited);
-            const auto parentAction = ClickAction(v.array.front(), action);
-            for (const auto& x : v.array)
+            auto parent = Style(v.ArrayOrEmpty().front(), inherited);
+            const auto parentAction = ClickAction(v.ArrayOrEmpty().front(), action);
+            for (const auto& x : v.ArrayOrEmpty())
                 AppendChat(x, parent, written, out, depth + 1, actions, parentAction);
             return;
         }
@@ -47,14 +47,14 @@ namespace perlin::java {
         const auto style = Style(v, inherited);
         action = ClickAction(v, std::move(action));
         if (auto* text = v.Find("text"); text && text->IsString())
-            literal(text->string, style);
+            literal(text->StringOrEmpty(), style);
         if (auto* translate = v.Find("translate"); translate && translate->IsString()) {
             const auto* args = v.Find("with");
             const auto arg = [&](size_t i) {
-                if (args && args->IsArray() && i < args->array.size())
-                    AppendChat(args->array[i], style, written, out, depth + 1, actions, action);
+                if (args && args->IsArray() && i < args->ArrayOrEmpty().size())
+                    AppendChat(args->ArrayOrEmpty()[i], style, written, out, depth + 1, actions, action);
             };
-            const auto key = std::string_view(translate->string);
+            const auto key = std::string_view(translate->StringOrEmpty());
             struct Template {
                 std::string_view key, pattern;
             };
@@ -111,7 +111,7 @@ namespace perlin::java {
             const auto* fallback = v.Find("fallback");
             if (entry != std::end(messages) || (fallback && fallback->IsString())) {
                 const std::string_view pattern =
-                    entry != std::end(messages) ? entry->pattern : fallback->string;
+                    entry != std::end(messages) ? entry->pattern : fallback->StringOrEmpty();
                 size_t start = 0, nextArg = 0;
                 for (size_t i = 0; i < pattern.size();) {
                     if (pattern[i] != '%') {
@@ -147,14 +147,14 @@ namespace perlin::java {
             } else {
                 literal(key, style);
                 if (args && args->IsArray())
-                    for (size_t i = 0; i < args->array.size(); i++) {
+                    for (size_t i = 0; i < args->ArrayOrEmpty().size(); i++) {
                         literal(" ", style);
                         arg(i);
                     }
             }
         }
         if (auto* extra = v.Find("extra"); extra && extra->IsArray())
-            for (const auto& x : extra->array)
+            for (const auto& x : extra->ArrayOrEmpty())
                 AppendChat(x, style, written, out, depth + 1, actions, action);
     }
 

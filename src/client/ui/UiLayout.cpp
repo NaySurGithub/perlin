@@ -15,7 +15,7 @@ namespace perlin::ui {
                 json::Value value;
                 const auto bound = [&](const char* name) -> std::optional<float> {
                     if (data.Global(name, value) && value.IsNumber())
-                        return static_cast<float>(value.number);
+                        return static_cast<float>(value.NumberOr());
                     return std::nullopt;
                 };
                 if (IsHudTextBackdrop(reference, path))

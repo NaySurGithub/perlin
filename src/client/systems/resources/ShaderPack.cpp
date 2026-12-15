@@ -320,14 +320,14 @@ namespace perlin {
         const auto values = [](const json::Value* obj, std::map<std::string, double>& into) {
             if (!obj || !obj->IsObject())
                 return;
-            for (const auto& [key, v] : obj->object) {
+            for (const auto& [key, v] : obj->ObjectOrEmpty()) {
                 if (v.IsNumber())
-                    into[key] = v.number;
+                    into[key] = v.NumberOr();
                 else if (v.IsBool())
-                    into[key] = v.boolean ? 1.0 : 0.0;
+                    into[key] = v.BoolOr() ? 1.0 : 0.0;
             }
         };
-        for (const json::Value& obj : list->array) {
+        for (const json::Value& obj : list->ArrayOrEmpty()) {
             if (!obj.IsObject() || out.size() >= 16)
                 continue;
             ShaderPreset p;

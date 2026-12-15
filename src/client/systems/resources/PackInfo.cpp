@@ -90,11 +90,11 @@ namespace perlin {
                 {"dark_gray", '8'}, {"blue", '9'},         {"green", 'a'},      {"aqua", 'b'},
                 {"red", 'c'},       {"light_purple", 'd'}, {"yellow", 'e'},     {"white", 'f'}};
             if (node.IsString()) {
-                out += node.string;
+                out += node.StringOrEmpty();
                 return;
             }
             if (node.IsArray()) {
-                for (const json::Value& item : node.array)
+                for (const json::Value& item : node.ArrayOrEmpty())
                     Flatten(item, out, inheritedCode);
                 return;
             }
@@ -109,7 +109,7 @@ namespace perlin {
             for (const auto& [key, letter] :
                  {std::pair<const char*, char>{"bold", 'l'}, {"italic", 'o'}, {"obfuscated", 'k'}})
                 if (const json::Value* flag = node.Find(key);
-                    flag && flag->type == json::Value::Type::Bool && flag->boolean)
+                    flag && flag->IsBool() && flag->BoolOr())
                     styles += std::string("\xC2\xA7") + letter;
             const bool formatted = !code.empty() || !styles.empty();
             if (formatted)
@@ -199,9 +199,9 @@ namespace perlin {
                         meta.description = d->StringOr("");
                     if (const json::Value* v = header->Find("version")) {
                         if (v->IsString())
-                            meta.version = v->string;
+                            meta.version = v->StringOrEmpty();
                         else if (v->IsArray()) {
-                            for (const auto& part : v->array) {
+                            for (const auto& part : v->ArrayOrEmpty()) {
                                 const double value = part.NumberOr(-1);
                                 if (!std::isfinite(value) || value < 0 || value > 2147483647 ||
                                     std::floor(value) != value) {

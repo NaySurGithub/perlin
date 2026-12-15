@@ -153,7 +153,7 @@ namespace perlin::ui {
             return set(B(false));
         if (name == "#editor_chat_offset") {
             json::Value zero = json::Value::MakeArray();
-            zero.array = {json::Value(0), json::Value(0)};
+            zero.As<json::Value::Array>() = {json::Value(0), json::Value(0)};
             return set(std::move(zero));
         }
         if (name == "#hud_alpha")

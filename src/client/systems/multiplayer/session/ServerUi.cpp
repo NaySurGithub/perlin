@@ -34,13 +34,13 @@ namespace perlin {
         p.variableName = ui::DduiState::VariableName(store, path);
         if (value.IsBool()) {
             p.value.dataType = DataStoreValueDataType::Bool;
-            p.value.data = value.boolean;
-        } else if (value.IsNumber() && std::isfinite(value.number)) {
+            p.value.data = value.BoolOr();
+        } else if (value.IsNumber() && std::isfinite(value.NumberOr())) {
             p.value.dataType = DataStoreValueDataType::Double;
-            p.value.data = value.number;
+            p.value.data = value.NumberOr();
         } else if (value.IsString()) {
             p.value.dataType = DataStoreValueDataType::String;
-            p.value.data = value.string;
+            p.value.data = value.StringOrEmpty();
         } else
             return false;
         {
@@ -116,8 +116,8 @@ namespace perlin {
             for (size_t i = 0; i < 4; i++) {
                 if (i > 0)
                     text += '\n';
-                if (i < answers.array.size() && answers.array[i].IsString())
-                    text += answers.array[i].string;
+                if (i < answers.ArrayOrEmpty().size() && answers.ArrayOrEmpty()[i].IsString())
+                    text += answers.ArrayOrEmpty()[i].StringOrEmpty();
             }
             return SendSignText(request.x, request.y, request.z, request.front, text);
         }

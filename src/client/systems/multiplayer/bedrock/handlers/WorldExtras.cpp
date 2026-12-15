@@ -22,19 +22,19 @@ namespace perlin {
         if (!type || !type->IsString() || !list || !list->IsArray())
             return;
         std::vector<PropertyDef> defs;
-        for (const json::Value& entry : list->array) {
+        for (const json::Value& entry : list->ArrayOrEmpty()) {
             PropertyDef d;
             if (const json::Value* n = entry.Find("name"))
                 d.name = n->StringOr("");
             if (const json::Value* t = entry.Find("type"))
                 d.type = static_cast<int>(t->NumberOr(0));
             if (const json::Value* v = entry.Find("enum"); v && v->IsArray())
-                for (const json::Value& item : v->array)
+                for (const json::Value& item : v->ArrayOrEmpty())
                     d.values.push_back(item.StringOr(""));
             defs.push_back(std::move(d));
         }
         std::lock_guard<std::mutex> lk(propertyMutex);
-        propertySchemas[type->string] = std::move(defs);
+        propertySchemas[type->StringOrEmpty()] = std::move(defs);
     }
 
     void bedrock::Session::ApplyEntityProperties(uint64_t rid, const std::string& type,

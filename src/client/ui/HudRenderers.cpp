@@ -312,11 +312,11 @@ namespace perlin::ui {
                 return;
             const json::Value* total = n.bag.Find("#progress_bar_total_amount");
             const json::Value* current = n.bag.Find("#progress_bar_current_amount");
-            if (!total || !current || total->number <= 0)
+            if (!total || !current || total->NumberOr() <= 0)
                 return;
             (void)s;
-            const double max = total->number;
-            const double damage = max - current->number;
+            const double max = total->NumberOr();
+            const double damage = max - current->NumberOr();
             const double ratio = std::max(0.0, (max - damage) / max);
             const int width = static_cast<int>(std::lround(13.0 - damage * 13.0 / max));
             const double h = ratio / 3.0 * 6.0;

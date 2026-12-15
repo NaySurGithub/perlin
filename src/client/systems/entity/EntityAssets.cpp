@@ -50,11 +50,11 @@ namespace perlin::entity {
 
         ExprPtr ParseValue(const Json& v) {
             if (v.IsString())
-                return Expr::Parse(v.string);
+                return Expr::Parse(v.StringOrEmpty());
             if (v.IsNumber())
-                return Expr::Constant(v.number);
+                return Expr::Constant(v.NumberOr());
             if (v.IsBool())
-                return Expr::Constant(v.boolean ? 1.0 : 0.0);
+                return Expr::Constant(v.BoolOr() ? 1.0 : 0.0);
             return nullptr;
         }
 
@@ -67,9 +67,9 @@ namespace perlin::entity {
             d.identifier = str::Lower(desc->Find("identifier")->StringOr(""));
             const auto readMap = [&](const char* key, std::map<std::string, std::string>& dest) {
                 if (const Json* m = desc->Find(key); m && m->IsObject())
-                    for (const auto& [k, v] : m->object)
+                    for (const auto& [k, v] : m->ObjectOrEmpty())
                         if (v.IsString())
-                            dest[str::Lower(k)] = v.string;
+                            dest[str::Lower(k)] = v.StringOrEmpty();
             };
             readMap("textures", d.textures);
             readMap("geometry", d.geometries);
@@ -82,24 +82,24 @@ namespace perlin::entity {
             if (const Json* scripts = desc->Find("scripts")) {
                 const auto readScripts = [&](const char* key, std::vector<ExprPtr>& dest) {
                     if (const Json* l = scripts->Find(key); l && l->IsArray())
-                        for (const Json& s : l->array)
+                        for (const Json& s : l->ArrayOrEmpty())
                             if (s.IsString())
-                                dest.push_back(Expr::Parse(s.string));
+                                dest.push_back(Expr::Parse(s.StringOrEmpty()));
                 };
                 readScripts("initialize", d.initialize);
                 if (const Json* l = scripts->Find("pre_animation"); l && l->IsArray()) {
                     std::string joined;
-                    for (const Json& s : l->array)
+                    for (const Json& s : l->ArrayOrEmpty())
                         if (s.IsString())
-                            joined += s.string + "\n";
+                            joined += s.StringOrEmpty() + "\n";
                     d.preAnimation.push_back(Expr::Parse(joined));
                 }
                 if (const Json* l = scripts->Find("animate"); l && l->IsArray())
-                    for (const Json& a : l->array) {
+                    for (const Json& a : l->ArrayOrEmpty()) {
                         if (a.IsString())
-                            d.animate.push_back({str::Lower(a.string), nullptr});
+                            d.animate.push_back({str::Lower(a.StringOrEmpty()), nullptr});
                         else if (a.IsObject())
-                            for (const auto& [target, cond] : a.object)
+                            for (const auto& [target, cond] : a.ObjectOrEmpty())
                                 d.animate.push_back({str::Lower(target), ParseValue(cond)});
                     }
                 if (const Json* s = scripts->Find("scale"))
@@ -111,20 +111,20 @@ namespace perlin::entity {
             }
             if (d.animate.empty())
                 if (const Json* acs = desc->Find("animation_controllers"); acs && acs->IsArray())
-                    for (const Json& a : acs->array)
+                    for (const Json& a : acs->ArrayOrEmpty())
                         if (a.IsObject())
-                            for (const auto& [shortName, id] : a.object)
+                            for (const auto& [shortName, id] : a.ObjectOrEmpty())
                                 if (id.IsString()) {
                                     const std::string key = str::Lower(shortName);
-                                    d.controllers[key] = id.string;
+                                    d.controllers[key] = id.StringOrEmpty();
                                     d.animate.push_back({"ctrl:" + key, nullptr});
                                 }
             if (const Json* rcs = desc->Find("render_controllers"); rcs && rcs->IsArray())
-                for (const Json& r : rcs->array) {
+                for (const Json& r : rcs->ArrayOrEmpty()) {
                     if (r.IsString())
-                        d.renderControllers.push_back({r.string, nullptr});
+                        d.renderControllers.push_back({r.StringOrEmpty(), nullptr});
                     else if (r.IsObject())
-                        for (const auto& [id, cond] : r.object)
+                        for (const auto& [id, cond] : r.ObjectOrEmpty())
                             d.renderControllers.push_back({id, ParseValue(cond)});
                 }
             d.ok = !d.geometries.empty() || !d.renderControllers.empty();
@@ -137,34 +137,34 @@ namespace perlin::entity {
             const Json* list = doc.Find("render_controllers");
             if (!list || !list->IsObject())
                 return;
-            for (const auto& [id, def] : list->object) {
+            for (const auto& [id, def] : list->ObjectOrEmpty()) {
                 RenderControllerDef rc;
                 if (const Json* g = def.Find("geometry"); g && g->IsString())
-                    rc.geometry = Expr::Parse(g->string);
+                    rc.geometry = Expr::Parse(g->StringOrEmpty());
                 if (const Json* t = def.Find("textures"); t && t->IsArray())
-                    for (const Json& e : t->array)
+                    for (const Json& e : t->ArrayOrEmpty())
                         if (e.IsString())
-                            rc.textures.push_back(Expr::Parse(e.string));
+                            rc.textures.push_back(Expr::Parse(e.StringOrEmpty()));
                 if (const Json* arrays = def.Find("arrays"); arrays && arrays->IsObject()) {
                     auto table = std::make_shared<molang::ArrayTable>();
-                    for (const auto& [kind, group] : arrays->object)
+                    for (const auto& [kind, group] : arrays->ObjectOrEmpty())
                         if (group.IsObject())
-                            for (const auto& [name, values] : group.object)
+                            for (const auto& [name, values] : group.ObjectOrEmpty())
                                 if (values.IsArray())
-                                    for (const Json& v : values.array)
+                                    for (const Json& v : values.ArrayOrEmpty())
                                         (*table)[str::Lower(name)].push_back(
                                             Value::Str(str::Lower(v.StringOr(""))));
                     rc.arrays = std::move(table);
                 }
                 if (const Json* parts = def.Find("part_visibility"); parts && parts->IsArray())
-                    for (const Json& entry : parts->array)
+                    for (const Json& entry : parts->ArrayOrEmpty())
                         if (entry.IsObject())
-                            for (const auto& [pattern, expr] : entry.object)
+                            for (const auto& [pattern, expr] : entry.ObjectOrEmpty())
                                 rc.parts.push_back({str::Lower(pattern), ParseValue(expr)});
                 if (const Json* il = def.Find("ignore_lighting"); il && il->IsBool())
-                    rc.ignoreLighting = il->boolean;
+                    rc.ignoreLighting = il->BoolOr();
                 if (const Json* lm = def.Find("light_color_multiplier"); lm && lm->IsNumber())
-                    rc.lightMultiplier = static_cast<float>(lm->number);
+                    rc.lightMultiplier = static_cast<float>(lm->NumberOr());
                 else if (lm && lm->IsString())
                     rc.lightMultiplierExpr = ParseValue(*lm);
                 const auto readRgba = [&](const char* key, ExprPtr* out, bool& has) {
@@ -183,8 +183,8 @@ namespace perlin::entity {
                 if (const Json* uv = def.Find("uv_anim"); uv && uv->IsObject()) {
                     const auto pair = [&](const char* key, ExprPtr* out) {
                         if (const Json* a = uv->Find(key); a && a->IsArray())
-                            for (size_t i = 0; i < 2 && i < a->array.size(); i++)
-                                out[i] = ParseValue(a->array[i]);
+                            for (size_t i = 0; i < 2 && i < a->ArrayOrEmpty().size(); i++)
+                                out[i] = ParseValue(a->ArrayOrEmpty()[i]);
                     };
                     pair("offset", rc.uvOffset);
                     pair("scale", rc.uvScale);
@@ -198,9 +198,9 @@ namespace perlin::entity {
                             rc.color[i] = ParseValue(*v);
                 }
                 if (const Json* m = def.Find("materials"); m && m->IsArray())
-                    for (const Json& e : m->array)
+                    for (const Json& e : m->ArrayOrEmpty())
                         if (e.IsObject())
-                            for (const auto& [k, v] : e.object) {
+                            for (const auto& [k, v] : e.ObjectOrEmpty()) {
                                 rc.materials.push_back({str::Lower(k), ParseValue(v)});
                                 const std::string mat = str::Lower(v.StringOr(""));
                                 if (mat.contains("alpha") || mat.contains("translucent") ||
@@ -522,7 +522,7 @@ namespace perlin::entity {
                 if (j.IsObject()) {
                     if (const Json* box = j.Find("minecraft:collision_box"); box && box->IsObject())
                         return box;
-                    for (const auto& [k, v] : j.object)
+                    for (const auto& [k, v] : j.ObjectOrEmpty())
                         if (const Json* r = findBox(v))
                             return r;
                 }
@@ -547,7 +547,7 @@ namespace perlin::entity {
                         if (j.IsObject()) {
                             if (const Json* r = j.Find("minecraft:rideable"); r && r->IsObject())
                                 return r;
-                            for (const auto& [k, v] : j.object)
+                            for (const auto& [k, v] : j.ObjectOrEmpty())
                                 if (const Json* r = findRide(v))
                                     return r;
                         }
@@ -556,20 +556,20 @@ namespace perlin::entity {
                     if (const Json* ride = findRide(*entity))
                         if (const Json* seat = ride->Find("seats")) {
                             const Json* first =
-                                seat->IsArray() && !seat->array.empty() ? &seat->array[0] : seat;
+                                seat->IsArray() && !seat->ArrayOrEmpty().empty() ? &seat->ArrayOrEmpty()[0] : seat;
                             if (const Json* pos = first->IsObject() ? first->Find("position") : nullptr)
-                                if (pos->IsArray() && pos->array.size() >= 3 && pos->array[0].IsNumber())
-                                    seats[id->string] = {static_cast<float>(pos->array[0].number),
-                                                         static_cast<float>(pos->array[1].number),
-                                                         static_cast<float>(pos->array[2].number)};
+                                if (pos->IsArray() && pos->ArrayOrEmpty().size() >= 3 && pos->ArrayOrEmpty()[0].IsNumber())
+                                    seats[id->StringOrEmpty()] = {static_cast<float>(pos->ArrayOrEmpty()[0].NumberOr()),
+                                                         static_cast<float>(pos->ArrayOrEmpty()[1].NumberOr()),
+                                                         static_cast<float>(pos->ArrayOrEmpty()[2].NumberOr())};
                         }
                 }
                 if (const Json* box = findBox(*entity)) {
                     const Json* w = box->Find("width");
                     const Json* hgt = box->Find("height");
                     if (w && hgt && w->IsNumber() && hgt->IsNumber())
-                        collisionBoxes[id->string] = {static_cast<float>(w->number),
-                                                      static_cast<float>(hgt->number)};
+                        collisionBoxes[id->StringOrEmpty()] = {static_cast<float>(w->NumberOr()),
+                                                      static_cast<float>(hgt->NumberOr())};
                 }
             }
         }

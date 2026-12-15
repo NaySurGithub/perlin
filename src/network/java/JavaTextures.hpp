@@ -134,7 +134,7 @@ namespace perlin::java {
             if (!entries || !entries->IsArray())
                 continue;
             size_t checked = 0;
-            for (const auto& entry : entries->array) {
+            for (const auto& entry : entries->ArrayOrEmpty()) {
                 if (++checked > 64)
                     break;
                 if (properties->IsArray()) {
@@ -146,7 +146,7 @@ namespace perlin::java {
                 if (!value)
                     value = entry.Find("value");
                 if (value && value->IsString()) {
-                    auto texture = ParseTextures(value->string, "").skin;
+                    auto texture = ParseTextures(value->StringOrEmpty(), "").skin;
                     if (!texture.empty())
                         return texture;
                 }

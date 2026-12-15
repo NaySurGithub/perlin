@@ -36,13 +36,13 @@ namespace perlin::audio {
         const auto valid = [](double n) {
             return std::isfinite(n) && n >= 0 && n <= 10000;
         };
-        if (value->IsNumber() && valid(value->number)) {
-            lo = hi = static_cast<float>(value->number);
-        } else if (value->IsArray() && value->array.size() >= 2 && value->array[0].IsNumber() &&
-                   value->array[1].IsNumber() && valid(value->array[0].number) &&
-                   valid(value->array[1].number)) {
-            lo = static_cast<float>(value->array[0].number);
-            hi = static_cast<float>(value->array[1].number);
+        if (value->IsNumber() && valid(value->NumberOr())) {
+            lo = hi = static_cast<float>(value->NumberOr());
+        } else if (value->IsArray() && value->ArrayOrEmpty().size() >= 2 && value->ArrayOrEmpty()[0].IsNumber() &&
+                   value->ArrayOrEmpty()[1].IsNumber() && valid(value->ArrayOrEmpty()[0].NumberOr()) &&
+                   valid(value->ArrayOrEmpty()[1].NumberOr())) {
+            lo = static_cast<float>(value->ArrayOrEmpty()[0].NumberOr());
+            hi = static_cast<float>(value->ArrayOrEmpty()[1].NumberOr());
             if (lo > hi)
                 std::swap(lo, hi);
         }
@@ -91,7 +91,7 @@ namespace perlin::audio {
                 value = choice;
             }
             if (value->IsString()) {
-                out.sound = value->string;
+                out.sound = value->StringOrEmpty();
                 return true; // Empty strings are intentional silence, not missing entries.
             }
             if (!value->IsObject())
@@ -99,7 +99,7 @@ namespace perlin::audio {
             const Json* sound = value->Find("sound");
             if (!sound || !sound->IsString())
                 return false;
-            out.sound = sound->string;
+            out.sound = sound->StringOrEmpty();
             ApplyDefaults(*value, out);
             return true;
         }
@@ -111,9 +111,9 @@ namespace perlin::audio {
             if (const auto* p = source.Find("pitch"))
                 target.pitch = *p;
             if (const auto* b = source.Find("base"); b && b->IsString())
-                target.base = b->string;
+                target.base = b->StringOrEmpty();
             if (const auto* events = source.Find("events"); events && events->IsObject())
-                for (const auto& [name, event] : events->object)
+                for (const auto& [name, event] : events->ObjectOrEmpty())
                     target.events[EventKey(name)] = {event, layer};
         }
         void MergeGroup(Group& target, const Json& source) {
@@ -121,7 +121,7 @@ namespace perlin::audio {
                 return;
             MergeFields(target, source);
             if (const auto* events = source.Find("events"); events && events->IsObject())
-                for (const auto& [name, event] : events->object) {
+                for (const auto& [name, event] : events->ObjectOrEmpty()) {
                     const auto key = EventKey(name);
                     // A higher layer's generic event also overrides a lower layer's variant.
                     for (auto& [_, variant] : target.variants)
@@ -129,13 +129,13 @@ namespace perlin::audio {
                 }
             if (const auto* variants = source.Find("variants"))
                 if (const auto* map = variants->Find("map"); map && map->IsObject())
-                    for (const auto& [name, variant] : map->object)
+                    for (const auto& [name, variant] : map->ObjectOrEmpty())
                         MergeFields(target.variants[name], variant);
         }
         void MergeGroups(Groups& dest, const Json* source, bool entity = false) {
             if (!source || !source->IsObject())
                 return;
-            for (const auto& [name, group] : source->object)
+            for (const auto& [name, group] : source->ObjectOrEmpty())
                 if (group.IsObject())
                     MergeGroup(dest[entity ? EntityKey(name) : name], group);
         }
@@ -197,7 +197,7 @@ namespace perlin::audio {
             if (!group)
                 return;
             if (const auto* list = group->Find(field); list && list->IsObject())
-                for (const auto& [name, event] : list->object) {
+                for (const auto& [name, event] : list->ObjectOrEmpty()) {
                     EventSound value;
                     ApplyDefaults(*group, value);
                     if (ParseEvent(event, value)) {

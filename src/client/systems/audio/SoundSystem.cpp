@@ -32,31 +32,31 @@ namespace perlin::audio {
             list = &doc; // Older Bedrock packs used the root directly.
         if (!list->IsObject())
             return;
-        for (const auto& [name, def] : list->object) {
+        for (const auto& [name, def] : list->ObjectOrEmpty()) {
             const Json* sounds = def.Find("sounds");
             if (!sounds || !sounds->IsArray())
                 continue;
             SoundDefinition d;
             if (const Json* c = def.Find("category"); c && c->IsString())
-                d.category = c->string;
+                d.category = c->StringOrEmpty();
             if (const Json* m = def.Find("min_distance"); m && m->IsNumber())
-                d.minDistance = static_cast<float>(m->number);
+                d.minDistance = static_cast<float>(m->NumberOr());
             if (const Json* m = def.Find("max_distance"); m && m->IsNumber())
-                d.maxDistance = static_cast<float>(m->number);
-            for (const Json& s : sounds->array) {
+                d.maxDistance = static_cast<float>(m->NumberOr());
+            for (const Json& s : sounds->ArrayOrEmpty()) {
                 SoundDefinition::Entry e;
                 if (s.IsString())
-                    e.file = s.string;
+                    e.file = s.StringOrEmpty();
                 else if (s.IsObject()) {
                     if (const Json* n = s.Find("name"); n && n->IsString())
-                        e.file = n->string;
+                        e.file = n->StringOrEmpty();
                     if (const Json* v = s.Find("volume"); v && v->IsNumber())
-                        e.volume = static_cast<float>(v->number);
+                        e.volume = static_cast<float>(v->NumberOr());
                     SoundRange(s.Find("pitch"), e.pitchLo, e.pitchHi);
                     if (const auto* spatial = s.Find("is3D"); spatial && spatial->IsBool())
-                        e.positional = spatial->boolean;
+                        e.positional = spatial->BoolOr();
                     if (const Json* w = s.Find("weight"); w && w->IsNumber())
-                        e.weight = std::max(1.0f, static_cast<float>(w->number));
+                        e.weight = std::max(1.0f, static_cast<float>(w->NumberOr()));
                 }
                 if (!e.file.empty() && std::isfinite(e.volume) && e.volume >= 0 && std::isfinite(e.weight))
                     d.entries.push_back(std::move(e));
@@ -77,7 +77,7 @@ namespace perlin::audio {
         std::string error;
         if (!Json::Parse(text, doc, error) || !doc.IsObject())
             return;
-        for (const auto& [name, value] : doc.object) {
+        for (const auto& [name, value] : doc.ObjectOrEmpty()) {
             const auto* sounds = value.Find("sounds");
             if (!sounds || !sounds->IsArray())
                 continue;
@@ -87,23 +87,23 @@ namespace perlin::audio {
             if (const auto* replace = value.Find("replace"); replace && replace->BoolOr(false))
                 def.entries.clear();
             if (const auto* category = value.Find("category"); category && category->IsString())
-                def.category = category->string;
-            for (const auto& sound : sounds->array) {
+                def.category = category->StringOrEmpty();
+            for (const auto& sound : sounds->ArrayOrEmpty()) {
                 SoundDefinition::Entry entry;
                 if (sound.IsString()) {
-                    entry.file = sound.string;
+                    entry.file = sound.StringOrEmpty();
                 } else if (sound.IsObject()) {
                     if (const auto* n = sound.Find("name"); n && n->IsString())
-                        entry.file = n->string;
+                        entry.file = n->StringOrEmpty();
                     if (const auto* v = sound.Find("volume"); v && v->IsNumber())
-                        entry.volume = static_cast<float>(v->number);
+                        entry.volume = static_cast<float>(v->NumberOr());
                     SoundRange(sound.Find("pitch"), entry.pitchLo, entry.pitchHi);
                     if (const auto* w = sound.Find("weight"); w && w->IsNumber())
-                        entry.weight = static_cast<float>(w->number);
+                        entry.weight = static_cast<float>(w->NumberOr());
                     if (const auto* t = sound.Find("type"); t && t->StringOr("") == "event")
                         entry.eventReference = true;
                     if (const auto* d = sound.Find("attenuation_distance"); d && d->IsNumber())
-                        entry.attenuationDistance = static_cast<float>(d->number);
+                        entry.attenuationDistance = static_cast<float>(d->NumberOr());
                 }
                 // The existing Java texture-pack loader mounts the minecraft namespace.
                 // Do not accidentally resolve a different namespace to a minecraft file.
@@ -125,10 +125,10 @@ namespace perlin::audio {
         std::string error;
         if (!Json::Parse(text, doc, error) || !doc.IsObject())
             return;
-        for (const auto& [name, def] : doc.object)
+        for (const auto& [name, def] : doc.ObjectOrEmpty())
             if (def.IsObject())
                 if (const Json* s = def.Find("sound"); s && s->IsString())
-                    blockSoundType[name] = s->string;
+                    blockSoundType[name] = s->StringOrEmpty();
     }
 
     void SoundSystem::Configure(const std::string& newRoot, const std::vector<std::string>& packs,

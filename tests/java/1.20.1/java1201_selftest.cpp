@@ -875,8 +875,8 @@ namespace {
         Check(v763::Sections(withSign, 1, sections, updates) && updates.size() == 1, "sign in chunk");
         const auto& sign = updates.front();
         Check(sign.x == 5 && sign.z == 12 && sign.y == -63, "local sign coordinates");
-        Check(sign.data.Find("FrontText")->Find("Text")->string == "North", "sign front");
-        Check(sign.data.Find("BackText")->Find("Text")->string == "South", "sign back");
+        Check(sign.data.Find("FrontText")->Find("Text")->StringOrEmpty() == "North", "sign front");
+        Check(sign.data.Find("BackText")->Find("Text")->StringOrEmpty() == "South", "sign back");
 
         Writer padded;
         padded.Raw(Bytes{10, 0, 0, 0});

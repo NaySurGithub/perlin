@@ -17,14 +17,14 @@ namespace perlin::java::v1122 {
         const auto* list = info->Find("modList");
         if (!list || !list->IsArray())
             return result;
-        for (const auto& entry : list->array) {
+        for (const auto& entry : list->ArrayOrEmpty()) {
             if (result.mods.size() == 4096)
                 break;
             const auto* id = entry.Find("modid");
             const auto* version = entry.Find("version");
-            if (id && id->IsString() && !id->string.empty() && id->string.size() <= 256 && version &&
-                version->IsString() && version->string.size() <= 256)
-                result.mods.emplace_back(id->string, version->string);
+            if (id && id->IsString() && !id->StringOrEmpty().empty() && id->StringOrEmpty().size() <= 256 && version &&
+                version->IsString() && version->StringOrEmpty().size() <= 256)
+                result.mods.emplace_back(id->StringOrEmpty(), version->StringOrEmpty());
         }
         return result;
     }

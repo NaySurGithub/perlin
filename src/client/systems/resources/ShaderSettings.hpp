@@ -21,13 +21,13 @@ namespace perlin {
             return out;
         std::string group;
         int nextSlot = 0;
-        for (const json::Value& obj : list->array) {
+        for (const json::Value& obj : list->ArrayOrEmpty()) {
             if (out.size() >= kShaderSettingSlots)
                 break;
             if (!obj.IsObject())
                 continue;
             if (const json::Value* g = obj.Find("group"); g && g->IsString())
-                group = g->string;
+                group = g->StringOrEmpty();
             ShaderSetting s;
             const json::Value* id = obj.Find("id");
             s.id = id ? id->StringOr("") : "";
@@ -42,7 +42,7 @@ namespace perlin {
                 if (!v)
                     return fallback;
                 if (v->IsBool())
-                    return v->boolean ? 1.0 : 0.0;
+                    return v->BoolOr() ? 1.0 : 0.0;
                 return v->NumberOr(fallback);
             };
             s.label = str("label");
@@ -62,7 +62,7 @@ namespace perlin {
             else
                 nextSlot = s.slot + 1;
             if (const json::Value* labels = obj.Find("labels"); labels && labels->IsArray())
-                for (const json::Value& l : labels->array)
+                for (const json::Value& l : labels->ArrayOrEmpty())
                     s.labels.push_back(l.StringOr(""));
             out.push_back(std::move(s));
         }

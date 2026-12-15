@@ -150,11 +150,11 @@ namespace perlin {
             std::string error;
             if (json::Value::Parse(be.nbt, nbt, error)) {
                 if (const auto* v = nbt.Find("Command"); v && v->IsString())
-                    e.command = v->string;
+                    e.command = v->StringOrEmpty();
                 if (const auto* v = nbt.Find("LastOutput"); v && v->IsString())
-                    e.lastOutput = java::ChatText(v->string);
+                    e.lastOutput = java::ChatText(v->StringOrEmpty());
                 if (const auto* v = nbt.Find("TrackOutput"); v && v->IsNumber())
-                    e.trackOutput = v->number != 0;
+                    e.trackOutput = v->NumberOr() != 0;
             }
         }
         ShowCommandBlock(std::move(e));
@@ -269,7 +269,7 @@ namespace perlin {
         const std::string key = LowerAscii(game.connectionState.serverAddress);
         const json::Value modes = LoadModes();
         const auto* mode = modes.Find(key);
-        const std::string m = mode && mode->IsString() ? mode->string : "prompt";
+        const std::string m = mode && mode->IsString() ? mode->StringOrEmpty() : "prompt";
         if (m == "enabled") {
             SendPackStatus(hash, PackStatus::Accepted);
             DownloadPack(url, hash);
@@ -469,11 +469,11 @@ namespace perlin {
         const bool answered = data && json::Value::Parse(*data, answer, error) && !answer.IsNull();
         switch (f.kind) {
         case LocalForm::Kind::Command: {
-            if (!answered || !answer.IsArray() || answer.array.size() < 3)
+            if (!answered || !answer.IsArray() || answer.ArrayOrEmpty().size() < 3)
                 return true; // Cancel
             const std::string command =
-                answer.array[0].IsString() ? answer.array[0].string : f.command.command;
-            const bool track = answer.array[2].IsBool() ? answer.array[2].boolean : f.command.trackOutput;
+                answer.ArrayOrEmpty()[0].IsString() ? answer.ArrayOrEmpty()[0].StringOrEmpty() : f.command.command;
+            const bool track = answer.ArrayOrEmpty()[2].IsBool() ? answer.ArrayOrEmpty()[2].BoolOr() : f.command.trackOutput;
             java::Writer p;
             p.String("MC|AdvCdm");
             p.Raw(java::CommandBlockPayload(f.command, command, track));
@@ -483,7 +483,7 @@ namespace perlin {
         case LocalForm::Kind::SpectatorRoot:
             if (!answered || !answer.IsNumber())
                 return true;
-            if (answer.number == 0)
+            if (answer.NumberOr() == 0)
                 SpectatorPlayers({});
             else
                 SpectatorTeams();
@@ -491,7 +491,7 @@ namespace perlin {
         case LocalForm::Kind::SpectatorTeams: {
             if (!answered || !answer.IsNumber())
                 return true;
-            const size_t pick = static_cast<size_t>(answer.number);
+            const size_t pick = static_cast<size_t>(answer.NumberOr());
             if (pick >= f.actions.size())
                 return true;
             std::vector<std::string> names;
@@ -507,7 +507,7 @@ namespace perlin {
         case LocalForm::Kind::SpectatorPlayers: {
             if (!answered || !answer.IsNumber())
                 return true;
-            const size_t pick = static_cast<size_t>(answer.number);
+            const size_t pick = static_cast<size_t>(answer.NumberOr());
             if (pick >= f.actions.size() || game.GameType() != 6)
                 return true;
             const auto [most, least] = UuidBits(f.actions[pick]);
@@ -523,7 +523,7 @@ namespace perlin {
             if (!game.javaPlay.modern && (!answered || !answer.IsBool()))
                 return true;
 
-            const bool accepted = answered && answer.IsBool() && answer.boolean;
+            const bool accepted = answered && answer.IsBool() && answer.BoolOr();
             const auto& url = f.actions[0];
             const auto& hash = f.actions[1];
             if (accepted || !f.required) {

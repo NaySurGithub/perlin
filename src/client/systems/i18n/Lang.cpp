@@ -109,10 +109,10 @@ namespace perlin::i18n {
             json::Value doc;
             std::string error;
             if (json::Value::Parse(text, doc, error) && doc.IsArray())
-                for (const json::Value& entry : doc.array)
-                    if (entry.IsArray() && entry.array.size() >= 2 && entry.array[0].IsString() &&
-                        entry.array[1].IsString())
-                        languages.push_back({entry.array[0].string, entry.array[1].string});
+                for (const json::Value& entry : doc.ArrayOrEmpty())
+                    if (entry.IsArray() && entry.ArrayOrEmpty().size() >= 2 && entry.ArrayOrEmpty()[0].IsString() &&
+                        entry.ArrayOrEmpty()[1].IsString())
+                        languages.push_back({entry.ArrayOrEmpty()[0].StringOrEmpty(), entry.ArrayOrEmpty()[1].StringOrEmpty()});
         }
         if (languages.empty())
             languages.push_back({"en_US", "English (United States)"});

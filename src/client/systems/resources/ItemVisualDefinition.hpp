@@ -12,7 +12,7 @@ namespace perlin::itemvisual {
         if (!icon || depth > 5)
             return {};
         if (icon->IsString())
-            return icon->string;
+            return icon->StringOrEmpty();
         if (!icon->IsObject())
             return {};
         for (const char* key : {"textures", "default", "texture", "value", "path"}) {
@@ -31,12 +31,12 @@ namespace perlin::itemvisual {
             return {};
         std::string result;
         if (block->IsString())
-            result = block->string;
+            result = block->StringOrEmpty();
         else if (block->IsObject()) {
             for (const char* key : {"name", "identifier"}) {
                 const auto* value = block->Find(key);
-                if (value && value->IsString() && !value->string.empty()) {
-                    result = value->string;
+                if (value && value->IsString() && !value->StringOrEmpty().empty()) {
+                    result = value->StringOrEmpty();
                     break;
                 }
             }

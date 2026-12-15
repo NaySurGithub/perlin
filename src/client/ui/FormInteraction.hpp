@@ -43,11 +43,11 @@ namespace perlin::ui {
         if (const auto* ignored = mapping.Find("ignored"); ignored && ignored->BoolOr(false))
             return false;
         if (const auto* from = mapping.Find("from_button_id");
-            from && from->IsString() && from->string.starts_with("button.controller_"))
+            from && from->IsString() && from->StringOrEmpty().starts_with("button.controller_"))
             return false;
         if (const auto* mode = mapping.Find("input_mode_condition");
             mode && mode->IsString() &&
-            (mode->string == "gamepad" || mode->string.starts_with("gamepad_and_")))
+            (mode->StringOrEmpty() == "gamepad" || mode->StringOrEmpty().starts_with("gamepad_and_")))
             return false;
         return true;
     }

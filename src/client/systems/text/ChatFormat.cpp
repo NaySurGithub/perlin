@@ -82,14 +82,14 @@ namespace perlin::ui {
 
         std::string RawArray(const json::Value& v) {
             std::string out;
-            for (const json::Value& e : v.array)
+            for (const json::Value& e : v.ArrayOrEmpty())
                 out += RawNode(e);
             return out;
         }
 
         std::string RawNode(const json::Value& v) {
             if (v.IsString())
-                return v.string;
+                return v.StringOrEmpty();
             if (v.IsArray())
                 return RawArray(v);
             if (!v.IsObject())
@@ -98,25 +98,25 @@ namespace perlin::ui {
             if (const json::Value* r = v.Find("rawtext"))
                 out += RawNode(*r);
             if (const json::Value* t = v.Find("text"); t && t->IsString())
-                out += t->string;
+                out += t->StringOrEmpty();
             if (const json::Value* t = v.Find("translate"); t && t->IsString()) {
                 std::vector<std::string> with;
                 if (const json::Value* w = v.Find("with")) {
                     if (w->IsArray()) {
-                        for (const json::Value& e : w->array)
+                        for (const json::Value& e : w->ArrayOrEmpty())
                             with.push_back(RawNode(e));
                     } else if (const json::Value* rt = w->Find("rawtext"); rt && rt->IsArray()) {
-                        for (const json::Value& e : rt->array)
+                        for (const json::Value& e : rt->ArrayOrEmpty())
                             with.push_back(RawNode(e));
                     }
                 }
-                out += Translate(t->string, with);
+                out += Translate(t->StringOrEmpty(), with);
             }
             if (const json::Value* s = v.Find("score"); s && s->IsObject())
                 if (const json::Value* n = s->Find("name"); n && n->IsString())
-                    out += n->string;
+                    out += n->StringOrEmpty();
             if (const json::Value* s = v.Find("selector"); s && s->IsString())
-                out += s->string;
+                out += s->StringOrEmpty();
             return out;
         }
     }

@@ -62,15 +62,15 @@ namespace perlin::ui {
             if (!v || depth > 16)
                 return {};
             if (v->IsString())
-                return v->string;
+                return v->StringOrEmpty();
             if (v->IsNumber()) {
                 char buf[32];
-                std::snprintf(buf, sizeof buf, "%g", v->number);
+                std::snprintf(buf, sizeof buf, "%g", v->NumberOr());
                 return buf;
             }
             if (v->IsArray()) {
                 std::string out;
-                for (const auto& item : v->array)
+                for (const auto& item : v->ArrayOrEmpty())
                     out += RawText(&item, depth + 1);
                 return out;
             }
@@ -85,10 +85,10 @@ namespace perlin::ui {
                 if (const auto* with = v->Find("with")) {
                     const json::Value* list = with->IsObject() ? with->Find("rawtext") : with;
                     if (list && list->IsArray())
-                        for (const auto& item : list->array)
+                        for (const auto& item : list->ArrayOrEmpty())
                             args.push_back(RawText(&item, depth + 1));
                 }
-                return i18n::Tr(key->string, args);
+                return i18n::Tr(key->StringOrEmpty(), args);
             }
             if (const auto* score = v->Find("score"))
                 return RawText(score->Find("value"), depth + 1);
@@ -248,7 +248,7 @@ namespace perlin::ui {
             out.submit = Str(root.Find("submit"));
             const json::Value* content = root.Find("content");
             if (content && content->IsArray()) {
-                for (const json::Value& e : content->array) {
+                for (const json::Value& e : content->ArrayOrEmpty()) {
                     if (!e.IsObject())
                         continue;
                     FormElement el;
@@ -282,7 +282,7 @@ namespace perlin::ui {
                             kind == "dropdown" ? FormElement::Kind::Dropdown : FormElement::Kind::StepSlider;
                         const json::Value* list = e.Find(kind == "dropdown" ? "options" : "steps");
                         if (list && list->IsArray())
-                            for (const json::Value& o : list->array)
+                            for (const json::Value& o : list->ArrayOrEmpty())
                                 el.options.push_back(Str(&o));
                         if (const json::Value* d = e.Find("default"))
                             el.index = static_cast<int>(d->NumberOr(0));
@@ -304,7 +304,7 @@ namespace perlin::ui {
         if (!buttons || !buttons->IsArray())
             buttons = root.Find("elements");
         if (buttons && buttons->IsArray())
-            for (const json::Value& b : buttons->array) {
+            for (const json::Value& b : buttons->ArrayOrEmpty()) {
                 FormButton fb;
                 fb.text = Str(b.Find("text"));
                 fb.kind = Str(b.Find("type"));
@@ -319,36 +319,36 @@ namespace perlin::ui {
 
     namespace {
         bool Flag(const json::Value* v, bool fallback = false) {
-            return v ? v->IsBool() ? v->boolean : v->IsNumber() ? v->number != 0 : fallback : fallback;
+            return v ? v->IsBool() ? v->BoolOr() : v->IsNumber() ? v->NumberOr() != 0 : fallback : fallback;
         }
         double Number(const json::Value* v, double fallback) {
-            return v && v->IsNumber() && std::isfinite(v->number) ? v->number : fallback;
+            return v && v->IsNumber() && std::isfinite(v->NumberOr()) ? v->NumberOr() : fallback;
         }
         std::string DduiText(const json::Value* v, unsigned depth = 0) {
             if (!v || depth > 16)
                 return {};
             if (v->IsString())
-                return v->string;
+                return v->StringOrEmpty();
             if (const auto* t = v->Find("text"))
                 return DduiText(t, depth + 1);
             if (const auto* t = v->Find("translate"); t && t->IsString()) {
                 std::vector<std::string> args;
                 if (const auto* with = v->Find("with")) {
-                    for (const auto& item : with->array)
+                    for (const auto& item : with->ArrayOrEmpty())
                         args.push_back(DduiText(&item, depth + 1));
-                    for (const auto& item : with->object)
+                    for (const auto& item : with->ObjectOrEmpty())
                         args.push_back(DduiText(&item.second, depth + 1));
                 }
-                return i18n::Tr(t->string, args);
+                return i18n::Tr(t->StringOrEmpty(), args);
             }
             const auto* parts = v->Find("rawtext");
             if (!parts)
                 parts = v;
             std::string result;
-            for (const auto& item : parts->array)
+            for (const auto& item : parts->ArrayOrEmpty())
                 result += DduiText(&item, depth + 1);
             if (parts != v)
-                for (const auto& item : parts->object)
+                for (const auto& item : parts->ObjectOrEmpty())
                     result += DduiText(&item.second, depth + 1);
             return result;
         }
@@ -391,8 +391,8 @@ namespace perlin::ui {
             const auto* layout = root.Find("layout");
             int count = static_cast<int>(
                 std::clamp(Number(root.Find("length"),
-                                  layout ? static_cast<double>(layout->IsArray() ? layout->array.size()
-                                                                                 : layout->object.size())
+                                  layout ? static_cast<double>(layout->IsArray() ? layout->ArrayOrEmpty().size()
+                                                                                 : layout->ObjectOrEmpty().size())
                                          : 0),
                            0.0, 2048.0));
             for (int i = 0; i < count; ++i) {

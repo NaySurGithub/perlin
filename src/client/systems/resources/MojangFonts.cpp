@@ -196,7 +196,7 @@ namespace perlin {
                 release = r->StringOr("");
         std::string versionUrl;
         if (const json::Value* versions = manifest.Find("versions"); versions && versions->IsArray())
-            for (const json::Value& v : versions->array) {
+            for (const json::Value& v : versions->ArrayOrEmpty()) {
                 const json::Value* id = v.Find("id");
                 const json::Value* url = v.Find("url");
                 if (id && url && id->StringOr("") == release) {
@@ -254,7 +254,7 @@ namespace perlin {
         }
         if (!ok && haveIndex) {
             if (const json::Value* objects = assets.Find("objects"); objects && objects->IsObject())
-                for (const auto& [key, value] : objects->object) {
+                for (const auto& [key, value] : objects->ObjectOrEmpty()) {
                     const bool zipped = key.size() > 4 && key.compare(key.size() - 4, 4, ".zip") == 0;
                     const bool raw = key.size() > 4 && key.compare(key.size() - 4, 4, ".hex") == 0;
                     if (!key.contains("unifont") || (key.contains("_pua") && !key.contains("no_pua")) ||

@@ -13,20 +13,20 @@ namespace perlin::ui {
                 error = std::string("glyph table '") + key + "' is missing";
                 return false;
             }
-            if (list->array.size() != expected) {
-                error = std::string("glyph table '") + key + "' has " + std::to_string(list->array.size()) +
+            if (list->ArrayOrEmpty().size() != expected) {
+                error = std::string("glyph table '") + key + "' has " + std::to_string(list->ArrayOrEmpty().size()) +
                         " entries, expected " + std::to_string(expected);
                 return false;
             }
             out.clear();
             out.reserve(expected);
-            for (const json::Value& v : list->array) {
-                if (!v.IsNumber() || v.number < 0 || v.number > 0x10FFFF ||
-                    v.number != static_cast<double>(static_cast<uint32_t>(v.number))) {
+            for (const json::Value& v : list->ArrayOrEmpty()) {
+                if (!v.IsNumber() || v.NumberOr() < 0 || v.NumberOr() > 0x10FFFF ||
+                    v.NumberOr() != static_cast<double>(static_cast<uint32_t>(v.NumberOr()))) {
                     error = std::string("glyph table '") + key + "' holds a value that is not a code point";
                     return false;
                 }
-                out.push_back(static_cast<uint32_t>(v.number));
+                out.push_back(static_cast<uint32_t>(v.NumberOr()));
             }
             return true;
         }

@@ -95,26 +95,26 @@ namespace perlin::ui {
                 return false;
             lines.push_back({"Minecraft: Java Edition", "head"});
             lines.push_back({"", ""});
-            for (const json::Value& section : root.array) {
+            for (const json::Value& section : root.ArrayOrEmpty()) {
                 if (const json::Value* name = section.Find("section"))
                     lines.push_back({name->StringOr(""), "head"});
                 lines.push_back({"", ""});
                 const json::Value* disciplines = section.Find("disciplines");
                 if (!disciplines || !disciplines->IsArray())
                     continue;
-                for (const json::Value& discipline : disciplines->array) {
+                for (const json::Value& discipline : disciplines->ArrayOrEmpty()) {
                     if (const json::Value* name = discipline.Find("discipline");
                         name && !name->StringOr("").empty())
                         lines.push_back({name->StringOr(""), "head"});
                     const json::Value* titles = discipline.Find("titles");
                     if (!titles || !titles->IsArray())
                         continue;
-                    for (const json::Value& title : titles->array) {
+                    for (const json::Value& title : titles->ArrayOrEmpty()) {
                         if (const json::Value* name = title.Find("title");
                             name && !name->StringOr("").empty())
                             lines.push_back({name->StringOr(""), "sub"});
                         if (const json::Value* names = title.Find("names"); names && names->IsArray())
-                            for (const json::Value& person : names->array)
+                            for (const json::Value& person : names->ArrayOrEmpty())
                                 lines.push_back({person.StringOr(""), "name"});
                         lines.push_back({"", ""});
                     }

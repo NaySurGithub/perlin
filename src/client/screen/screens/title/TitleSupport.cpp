@@ -37,7 +37,7 @@ namespace perlin::screen::title {
                         form.Find("elements") ? form.Find("elements") : form.Find("buttons");
                     int i = 0;
                     if (list && list->IsArray())
-                        for (const json::Value& e : list->array) {
+                        for (const json::Value& e : list->ArrayOrEmpty()) {
                             const json::Value* image = e.Find("image");
                             const json::Value* data = image ? image->Find("data") : nullptr;
                             d.Collection("form_buttons")
@@ -123,11 +123,11 @@ namespace perlin::screen::title {
         const json::Value* list = json.Find("servers");
         if (!list || !list->IsArray())
             return;
-        for (const json::Value& entry : list->array) {
+        for (const json::Value& entry : list->ArrayOrEmpty()) {
             const json::Value* name = entry.Find("name");
             const json::Value* ip = entry.Find("ip");
-            if (ip && ip->IsString() && !ip->string.empty())
-                out.push_back({.name = name ? name->StringOr("") : std::string(), .address = ip->string});
+            if (ip && ip->IsString() && !ip->StringOrEmpty().empty())
+                out.push_back({.name = name ? name->StringOr("") : std::string(), .address = ip->StringOrEmpty()});
         }
     }
     void LoadServers(std::vector<ui::ServerEntry>& out, const std::string& fallback) {

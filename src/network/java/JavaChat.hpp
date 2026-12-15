@@ -39,11 +39,11 @@ namespace perlin::java {
                 "black", "dark_blue",    "dark_green", "dark_aqua", "dark_red", "dark_purple",
                 "gold",  "gray",         "dark_gray",  "blue",      "green",    "aqua",
                 "red",   "light_purple", "yellow",     "white"};
-            if (c->string == "reset")
+            if (c->StringOrEmpty() == "reset")
                 s = {};
             else
                 for (size_t i = 0; i < std::size(colors); i++)
-                    if (c->string == colors[i])
+                    if (c->StringOrEmpty() == colors[i])
                         s.color = "0123456789abcdef"[i];
         }
         if (auto* p = v.Find("obfuscated"))
@@ -75,29 +75,29 @@ namespace perlin::java {
         const auto *kind = click->Find("action"), *value = click->Find("value");
         if (!kind || !value || !kind->IsString())
             return inherited;
-        if (kind->string == "change_page" && value->IsNumber()) {
-            const double n = value->number;
+        if (kind->StringOrEmpty() == "change_page" && value->IsNumber()) {
+            const double n = value->NumberOr();
             if (n >= 1 && n <= 2147483647 && n == static_cast<int>(n))
                 return "java:page:" + std::to_string(static_cast<int>(n));
             return {};
         }
         if (!value->IsString())
             return inherited;
-        const auto& s = value->string;
+        const auto& s = value->StringOrEmpty();
         if (s.empty() || s.size() > 4096 || std::ranges::any_of(s, [](unsigned char c) {
                 return c < 32 || c == 127;
             }))
             return {};
-        if (kind->string == "open_url" && (s.starts_with("https://") || s.starts_with("http://")) &&
+        if (kind->StringOrEmpty() == "open_url" && (s.starts_with("https://") || s.starts_with("http://")) &&
             !s.contains(' '))
             return "url:" + s;
         // GuiScreen.handleComponentClick: RUN_COMMAND sends the value as a chat message
         // (C01 keeps 100 characters), SUGGEST_COMMAND replaces the chat input.
-        if (kind->string == "run_command")
+        if (kind->StringOrEmpty() == "run_command")
             return "java:run:" + s;
-        if (kind->string == "suggest_command")
+        if (kind->StringOrEmpty() == "suggest_command")
             return "java:suggest:" + s;
-        if (kind->string == "change_page")
+        if (kind->StringOrEmpty() == "change_page")
             return "java:page:" + s;
         // Do not execute local file actions or unsupported component events.
         return {};

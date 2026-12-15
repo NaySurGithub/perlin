@@ -163,21 +163,21 @@ namespace perlin::attachable {
         const Json* list = doc.Find("render_controllers");
         if (!list || !list->IsObject())
             return;
-        for (const auto& [id, def] : list->object) {
+        for (const auto& [id, def] : list->ObjectOrEmpty()) {
             RenderController rc;
             if (const Json* g = def.Find("geometry"); g && g->IsString())
-                rc.geometry = Expr::Parse(g->string);
+                rc.geometry = Expr::Parse(g->StringOrEmpty());
             if (const Json* t = def.Find("textures"); t && t->IsArray())
-                for (const Json& e : t->array)
+                for (const Json& e : t->ArrayOrEmpty())
                     if (e.IsString())
-                        rc.textures.push_back(Expr::Parse(e.string));
+                        rc.textures.push_back(Expr::Parse(e.StringOrEmpty()));
             if (const Json* arrays = def.Find("arrays"); arrays && arrays->IsObject()) {
                 auto table = std::make_shared<molang::ArrayTable>();
-                for (const auto& [kind, group] : arrays->object)
+                for (const auto& [kind, group] : arrays->ObjectOrEmpty())
                     if (group.IsObject())
-                        for (const auto& [name, values] : group.object)
+                        for (const auto& [name, values] : group.ObjectOrEmpty())
                             if (values.IsArray())
-                                for (const Json& v : values.array)
+                                for (const Json& v : values.ArrayOrEmpty())
                                     (*table)[name].push_back(Value::Str(v.StringOr("")));
                 rc.arrays = std::move(table);
             }
@@ -212,7 +212,7 @@ namespace perlin::attachable {
                 const Json* desc = att ? att->Find("description") : nullptr;
                 const Json* id = desc ? desc->Find("identifier") : nullptr;
                 if (id && id->IsString())
-                    serverFiles.try_emplace(id->string, it->path().string());
+                    serverFiles.try_emplace(id->StringOrEmpty(), it->path().string());
             }
         }
     }
@@ -245,9 +245,9 @@ namespace perlin::attachable {
         e.name = name;
         const auto readMap = [&](const char* key, std::map<std::string, std::string>& dest) {
             if (const Json* m = desc->Find(key); m && m->IsObject())
-                for (const auto& [k, v] : m->object)
+                for (const auto& [k, v] : m->ObjectOrEmpty())
                     if (v.IsString())
-                        dest[k] = v.string;
+                        dest[k] = v.StringOrEmpty();
         };
         readMap("textures", e.textures);
         readMap("geometry", e.geometries);
@@ -255,29 +255,29 @@ namespace perlin::attachable {
         if (const Json* scripts = desc->Find("scripts")) {
             const auto readScripts = [&](const char* key, std::vector<std::shared_ptr<Expr>>& dest) {
                 if (const Json* l = scripts->Find(key); l && l->IsArray())
-                    for (const Json& s : l->array)
+                    for (const Json& s : l->ArrayOrEmpty())
                         if (s.IsString())
-                            dest.push_back(Expr::Parse(s.string));
+                            dest.push_back(Expr::Parse(s.StringOrEmpty()));
             };
             readScripts("initialize", e.initialize);
             readScripts("pre_animation", e.preAnimation);
             if (const Json* l = scripts->Find("animate"); l && l->IsArray())
-                for (const Json& a : l->array) {
+                for (const Json& a : l->ArrayOrEmpty()) {
                     if (a.IsString())
-                        e.animate.emplace_back(a.string, nullptr);
+                        e.animate.emplace_back(a.StringOrEmpty(), nullptr);
                     else if (a.IsObject())
-                        for (const auto& [target, cond] : a.object)
+                        for (const auto& [target, cond] : a.ObjectOrEmpty())
                             e.animate.emplace_back(
-                                target, cond.IsString() ? Expr::Parse(cond.string)
-                                                        : Expr::Constant(cond.IsNumber() ? cond.number : 1));
+                                target, cond.IsString() ? Expr::Parse(cond.StringOrEmpty())
+                                                        : Expr::Constant(cond.IsNumber() ? cond.NumberOr() : 1));
                 }
         }
         if (const Json* rcs = desc->Find("render_controllers"); rcs && rcs->IsArray())
-            for (const Json& r : rcs->array) {
+            for (const Json& r : rcs->ArrayOrEmpty()) {
                 if (r.IsString())
-                    e.renderControllers.push_back(r.string);
+                    e.renderControllers.push_back(r.StringOrEmpty());
                 else if (r.IsObject())
-                    for (const auto& [id, cond] : r.object) {
+                    for (const auto& [id, cond] : r.ObjectOrEmpty()) {
                         (void)cond;
                         e.renderControllers.push_back(id);
                     }

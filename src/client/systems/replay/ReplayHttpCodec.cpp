@@ -12,7 +12,7 @@ namespace perlin::replay::http {
             bool ok = true;
             template <class T> void Number(const char* key, T& out) {
                 if (const auto* v = j.Find(key)) {
-                    double n = v->number;
+                    double n = v->NumberOr();
                     if (!v->IsNumber() || !std::isfinite(n)) {
                         ok = false;
                         return;
@@ -37,10 +37,10 @@ namespace perlin::replay::http {
             }
             void String(const char* key, std::string& out) {
                 if (const auto* v = j.Find(key)) {
-                    if (!v->IsString() || v->string.find('\0') != std::string::npos)
+                    if (!v->IsString() || v->StringOrEmpty().find('\0') != std::string::npos)
                         ok = false;
                     else
-                        out = v->string;
+                        out = v->StringOrEmpty();
                 }
             }
             void Bool(const char* key, bool& out) {
@@ -48,7 +48,7 @@ namespace perlin::replay::http {
                     if (!v->IsBool())
                         ok = false;
                     else
-                        out = v->boolean;
+                        out = v->BoolOr();
                 }
             }
         };
@@ -57,9 +57,9 @@ namespace perlin::replay::http {
             auto* track = j.Find(name);
             if (!track)
                 return true;
-            if (!track->IsArray() || track->array.size() > 10000)
+            if (!track->IsArray() || track->ArrayOrEmpty().size() > 10000)
                 return false;
-            for (const auto& item : track->array) {
+            for (const auto& item : track->ArrayOrEmpty()) {
                 if (!item.IsObject())
                     return false;
                 Key k{};

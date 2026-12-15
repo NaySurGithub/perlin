@@ -7,9 +7,9 @@ namespace perlin {
     namespace {
         bool Enabled(const json::Value& value) {
             if (value.IsBool())
-                return value.boolean;
+                return value.BoolOr();
             if (value.IsNumber())
-                return std::isfinite(value.number) && value.number != 0;
+                return std::isfinite(value.NumberOr()) && value.NumberOr() != 0;
             return true;
         }
         bool Box(const json::Value& value, CollisionBox& out) {
@@ -24,9 +24,9 @@ namespace perlin {
             if (corners) {
                 for (int i = 0; i < 6; ++i) {
                     const auto* coordinate = value.Find(keys[i]);
-                    if (!coordinate || !coordinate->IsNumber() || !std::isfinite(coordinate->number))
+                    if (!coordinate || !coordinate->IsNumber() || !std::isfinite(coordinate->NumberOr()))
                         return false;
-                    out[i] = std::clamp(static_cast<float>(coordinate->number / 16.0), 0.0f, 1.0f);
+                    out[i] = std::clamp(static_cast<float>(coordinate->NumberOr() / 16.0), 0.0f, 1.0f);
                 }
             } else {
                 float origin[] = {-8, 0, -8}, size[] = {16, 16, 16};
@@ -34,13 +34,13 @@ namespace perlin {
                     const auto* array = value.Find(key);
                     if (!array)
                         return true;
-                    if (!array->IsArray() || array->array.size() != 3)
+                    if (!array->IsArray() || array->ArrayOrEmpty().size() != 3)
                         return false;
                     for (int i = 0; i < 3; ++i) {
-                        if (!array->array[i].IsNumber() || !std::isfinite(array->array[i].number) ||
-                            std::abs(array->array[i].number) > std::numeric_limits<float>::max())
+                        if (!array->ArrayOrEmpty()[i].IsNumber() || !std::isfinite(array->ArrayOrEmpty()[i].NumberOr()) ||
+                            std::abs(array->ArrayOrEmpty()[i].NumberOr()) > std::numeric_limits<float>::max())
                             return false;
-                        result[i] = static_cast<float>(array->array[i].number);
+                        result[i] = static_cast<float>(array->ArrayOrEmpty()[i].NumberOr());
                     }
                     return true;
                 };
@@ -69,15 +69,15 @@ namespace perlin {
             return value && value->IsArray();
         };
         const auto read = [](const json::Value* value, float& target, float multiplier = 1.0f) {
-            if (value && value->IsNumber() && std::isfinite(value->number) &&
-                std::abs(value->number) <= std::numeric_limits<float>::max() / multiplier)
-                target = static_cast<float>(value->number) * multiplier;
+            if (value && value->IsNumber() && std::isfinite(value->NumberOr()) &&
+                std::abs(value->NumberOr()) <= std::numeric_limits<float>::max() / multiplier)
+                target = static_cast<float>(value->NumberOr()) * multiplier;
         };
         if (array(rotation) || array(translation) || array(scale)) {
             const auto vector = [&](const json::Value* value, float (&out)[3]) {
                 if (array(value))
-                    for (size_t i = 0; i < std::min<size_t>(3, value->array.size()); ++i)
-                        read(&value->array[i], out[i]);
+                    for (size_t i = 0; i < std::min<size_t>(3, value->ArrayOrEmpty().size()); ++i)
+                        read(&value->ArrayOrEmpty()[i], out[i]);
             };
             vector(rotation, transform.rotation);
             vector(translation, transform.translation);
@@ -138,12 +138,12 @@ namespace perlin {
                 result.boxes.push_back(box);
         };
         if (component->IsArray()) {
-            for (const auto& value : component->array)
+            for (const auto& value : component->ArrayOrEmpty())
                 add(value);
         } else if (const auto* boxes = component->Find("boxes")) {
             if (!boxes->IsArray())
                 return result;
-            for (const auto& value : boxes->array)
+            for (const auto& value : boxes->ArrayOrEmpty())
                 add(value);
         } else
             add(*component);

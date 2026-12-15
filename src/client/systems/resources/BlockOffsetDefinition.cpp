@@ -22,10 +22,10 @@ namespace perlin {
                     if (!field)
                         return true;
                     constexpr double maximum = std::numeric_limits<float>::max();
-                    if (!field->IsNumber() || !std::isfinite(field->number) || field->number < -maximum ||
-                        field->number > maximum)
+                    if (!field->IsNumber() || !std::isfinite(field->NumberOr()) || field->NumberOr() < -maximum ||
+                        field->NumberOr() > maximum)
                         return false;
-                    out = static_cast<float>(field->number);
+                    out = static_cast<float>(field->NumberOr());
                     return std::isfinite(out);
                 };
                 if (!number(range->Find("min"), description[i].minimum) ||
@@ -34,11 +34,11 @@ namespace perlin {
                     return std::nullopt;
             }
             if (const auto* steps = axis->Find("steps")) {
-                if (!steps->IsNumber() || !std::isfinite(steps->number) || steps->number < 0 ||
-                    steps->number > std::numeric_limits<uint32_t>::max() ||
-                    std::floor(steps->number) != steps->number)
+                if (!steps->IsNumber() || !std::isfinite(steps->NumberOr()) || steps->NumberOr() < 0 ||
+                    steps->NumberOr() > std::numeric_limits<uint32_t>::max() ||
+                    std::floor(steps->NumberOr()) != steps->NumberOr())
                     return std::nullopt;
-                description[i].steps = static_cast<uint32_t>(steps->number);
+                description[i].steps = static_cast<uint32_t>(steps->NumberOr());
             }
         }
         return physics::bds::BlockOffsetFromDescription(description);

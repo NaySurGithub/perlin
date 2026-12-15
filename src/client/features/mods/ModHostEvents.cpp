@@ -301,10 +301,10 @@ namespace perlin {
             if (channel == "perlin:content") {
                 json::Value list;
                 std::string error;
-                if (!json::Value::Parse(m.data, list, error) || list.type != json::Value::Type::Array)
+                if (!json::Value::Parse(m.data, list, error) || !list.IsArray())
                     continue;
                 modContent.clear();
-                for (const json::Value& v : list.array) {
+                for (const json::Value& v : list.ArrayOrEmpty()) {
                     abi::ContentEntry e;
                     if (const json::Value* k = v.Find("kind"))
                         e.kind = k->StringOr("");

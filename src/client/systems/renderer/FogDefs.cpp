@@ -15,16 +15,16 @@ namespace perlin {
         bool ParseColor(const Json* j, glm::vec3& out) {
             if (!j)
                 return false;
-            if (j->IsArray() && j->array.size() >= 3) {
-                out = {static_cast<float>(j->array[0].NumberOr(0)),
-                       static_cast<float>(j->array[1].NumberOr(0)),
-                       static_cast<float>(j->array[2].NumberOr(0))};
+            if (j->IsArray() && j->ArrayOrEmpty().size() >= 3) {
+                out = {static_cast<float>(j->ArrayOrEmpty()[0].NumberOr(0)),
+                       static_cast<float>(j->ArrayOrEmpty()[1].NumberOr(0)),
+                       static_cast<float>(j->ArrayOrEmpty()[2].NumberOr(0))};
                 return true;
             }
-            if (j->IsString() && j->string.size() >= 7 && j->string[0] == '#') {
+            if (j->IsString() && j->StringOrEmpty().size() >= 7 && j->StringOrEmpty()[0] == '#') {
                 int rgb[3];
                 for (size_t i = 0; i < 3; i++)
-                    if (!str::Parse(std::string_view(j->string).substr(1 + i * 2, 2), rgb[i], 16))
+                    if (!str::Parse(std::string_view(j->StringOrEmpty()).substr(1 + i * 2, 2), rgb[i], 16))
                         return false;
                 out = {rgb[0] / 255.0f, rgb[1] / 255.0f, rgb[2] / 255.0f};
                 return true;
@@ -37,9 +37,9 @@ namespace perlin {
             if (!j || !j->IsObject())
                 return m;
             if (const Json* s = j->Find("fog_start"); s && s->IsNumber())
-                m.start = static_cast<float>(s->number);
+                m.start = static_cast<float>(s->NumberOr());
             if (const Json* e = j->Find("fog_end"); e && e->IsNumber())
-                m.end = static_cast<float>(e->number);
+                m.end = static_cast<float>(e->NumberOr());
             glm::vec3 c;
             if (ParseColor(j->Find("fog_color"), c))
                 m.color = c;
@@ -89,7 +89,7 @@ namespace perlin {
                     f.lavaResistance = ParseMedium(dist->Find("lava_resistance"));
                     f.weather = ParseMedium(dist->Find("weather"));
                 }
-                defs[id->string] = f;
+                defs[id->StringOrEmpty()] = f;
             }
         }
     }

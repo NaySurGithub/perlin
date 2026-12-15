@@ -418,7 +418,7 @@ namespace perlin::java::v763 {
         if (!entries->IsArray())
             return false;
 
-        for (const auto& entry : entries->array) {
+        for (const auto& entry : entries->ArrayOrEmpty()) {
             const auto* id = entry.Find("id");
             const auto* element = entry.Find("element");
             const auto* chat = element ? element->Find("chat") : nullptr;
@@ -433,13 +433,13 @@ namespace perlin::java::v763 {
                 return false;
 
             ChatType type;
-            type.translation = key->string;
-            for (const auto& parameter : parameters->array) {
-                if (parameter.string == "sender")
+            type.translation = key->StringOrEmpty();
+            for (const auto& parameter : parameters->ArrayOrEmpty()) {
+                if (parameter.StringOrEmpty() == "sender")
                     type.parameters.push_back(ChatParameter::Sender);
-                else if (parameter.string == "target")
+                else if (parameter.StringOrEmpty() == "target")
                     type.parameters.push_back(ChatParameter::Target);
-                else if (parameter.string == "content")
+                else if (parameter.StringOrEmpty() == "content")
                     type.parameters.push_back(ChatParameter::Content);
                 else
                     return false;
@@ -469,12 +469,12 @@ namespace perlin::java::v763 {
         if (!entries || !entries->IsArray())
             return;
 
-        for (const auto& entry : entries->array) {
+        for (const auto& entry : entries->ArrayOrEmpty()) {
             const auto* name = entry.Find("name");
             const auto* element = entry.Find("element");
             const auto* item = element ? element->Find(field) : nullptr;
             if (name && name->IsString() && item && item->IsString())
-                items.try_emplace(item->string, name->string);
+                items.try_emplace(item->StringOrEmpty(), name->StringOrEmpty());
         }
     }
 
@@ -493,7 +493,7 @@ namespace perlin::java::v763 {
         if (!types || !types->IsArray())
             return false;
 
-        for (const auto& entry : types->array) {
+        for (const auto& entry : types->ArrayOrEmpty()) {
             const auto* name = entry.Find("name");
             const auto* element = entry.Find("element");
             if (!name || !name->IsString() || !element)
@@ -521,7 +521,7 @@ namespace perlin::java::v763 {
             if (const auto* warm = element->Find("ultrawarm"))
                 dim.ultraWarm = warm->NumberOr(0) != 0;
 
-            if (!dimensions.emplace(name->string, dim).second)
+            if (!dimensions.emplace(name->StringOrEmpty(), dim).second)
                 return false;
         }
 
@@ -529,7 +529,7 @@ namespace perlin::java::v763 {
         if (!entries || !entries->IsArray())
             return false;
 
-        for (const auto& entry : entries->array) {
+        for (const auto& entry : entries->ArrayOrEmpty()) {
             const auto* name = entry.Find("name");
             const auto* id = entry.Find("id");
             if (!name || !name->IsString() || !id)
@@ -539,7 +539,7 @@ namespace perlin::java::v763 {
             if (value < 0 || value > UINT16_MAX || std::trunc(value) != value)
                 return false;
 
-            biomes.emplace(uint16_t(value), name->string);
+            biomes.emplace(uint16_t(value), name->StringOrEmpty());
         }
 
         if (dimensions.empty() || biomes.empty() || !ReadChatTypes(root, chatTypes))
@@ -560,11 +560,11 @@ namespace perlin::java::v763 {
 
         if (messages && messages->IsArray()) {
             std::string text;
-            for (size_t i = 0; i < std::min<size_t>(4, messages->array.size()); ++i) {
+            for (size_t i = 0; i < std::min<size_t>(4, messages->ArrayOrEmpty().size()); ++i) {
                 if (i)
                     text += '\n';
 
-                text += ChatText(messages->array[i].StringOr(""));
+                text += ChatText(messages->ArrayOrEmpty()[i].StringOr(""));
             }
 
             result.Set("Text", json::Value(std::move(text)));

@@ -39,9 +39,9 @@ namespace perlin::mods {
         std::string error;
         if (!json::Value::Parse(text, json, error) || !json.IsObject())
             return;
-        for (const auto& entry : json.object)
+        for (const auto& entry : json.ObjectOrEmpty())
             if (entry.second.IsString())
-                mod.savedKeys[entry.first] = entry.second.string;
+                mod.savedKeys[entry.first] = entry.second.StringOrEmpty();
     }
 
     void ModManager::SaveKeys(const Plugin& mod) const {
@@ -143,7 +143,7 @@ namespace perlin::mods {
 
     void ParseManifestSettings(const json::Value& list, std::vector<abi::SettingDef>& out) {
         int anonymous = 0;
-        for (const json::Value& item : list.array) {
+        for (const json::Value& item : list.ArrayOrEmpty()) {
             if (!item.IsObject() || out.size() >= 160)
                 continue;
             const auto text = [&](const char* key) {
@@ -181,11 +181,11 @@ namespace perlin::mods {
             def.unit = text("unit");
             if (const json::Value* icon = item.Find("icon")) {
                 if (icon->IsString()) {
-                    def.icon = icon->string;
+                    def.icon = icon->StringOrEmpty();
                 } else if (icon->IsObject()) {
                     for (const char* kind : {"item", "texture", "file"})
                         if (const json::Value* v = icon->Find(kind); v && v->IsString())
-                            def.icon = std::string(kind) + ":" + v->string;
+                            def.icon = std::string(kind) + ":" + v->StringOrEmpty();
                 }
             }
             def.min = item.Find("min") ? item.Find("min")->NumberOr(0) : 0;
@@ -194,17 +194,17 @@ namespace perlin::mods {
             if (const json::Value* r = item.Find("restart"))
                 def.restart = r->BoolOr(false);
             if (const json::Value* choices = item.Find("choices"); choices && choices->IsArray())
-                for (const json::Value& c : choices->array) {
+                for (const json::Value& c : choices->ArrayOrEmpty()) {
                     if (def.choices.size() >= 64)
                         break;
                     if (c.IsString()) {
-                        def.choices.push_back(c.string);
+                        def.choices.push_back(c.StringOrEmpty());
                         def.choiceLabels.push_back("");
                     } else if (c.IsObject()) {
                         const json::Value* value = c.Find("value");
                         const json::Value* label = c.Find("label");
                         if (value && value->IsString()) {
-                            def.choices.push_back(value->string);
+                            def.choices.push_back(value->StringOrEmpty());
                             def.choiceLabels.push_back(label ? label->StringOr("") : std::string());
                         }
                     }
@@ -214,11 +214,11 @@ namespace perlin::mods {
             std::string fallback;
             if (const json::Value* d = item.Find("default")) {
                 if (d->IsBool())
-                    fallback = d->boolean ? "true" : "false";
+                    fallback = d->BoolOr() ? "true" : "false";
                 else if (d->IsNumber())
-                    fallback = FormatNumber(d->number);
+                    fallback = FormatNumber(d->NumberOr());
                 else if (d->IsString())
-                    fallback = d->string;
+                    fallback = d->StringOrEmpty();
             }
             if (def.kind == abi::SettingKind::Choice && fallback.empty())
                 fallback = def.choices.front();
@@ -264,9 +264,9 @@ namespace perlin::mods {
         std::string error;
         if (!json::Value::Parse(text, json, error) || !json.IsObject())
             return;
-        for (const auto& entry : json.object)
+        for (const auto& entry : json.ObjectOrEmpty())
             if (entry.second.IsString())
-                mod.savedSettings[entry.first] = entry.second.string;
+                mod.savedSettings[entry.first] = entry.second.StringOrEmpty();
     }
 
     void ModManager::SaveSettings(Plugin& mod) {

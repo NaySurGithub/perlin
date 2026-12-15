@@ -348,10 +348,10 @@ int main() {
         return v;
     };
     auto frame0 = EvaluateTree(*animImage, data, svc, 320, 180);
-    CHECK(frame0->Get("uv") && frame0->Get("uv")->IsArray() && frame0->Get("uv")->array[1].NumberOr(0) == 32);
+    CHECK(frame0->Get("uv") && frame0->Get("uv")->IsArray() && frame0->Get("uv")->ArrayOrEmpty()[1].NumberOr(0) == 32);
     host.now = .31;
     auto frame1 = EvaluateTree(*animImage, data, svc, 320, 180);
-    CHECK(frame1->Get("uv")->array[0].NumberOr(0) == 16 && host.animating);
+    CHECK(frame1->Get("uv")->ArrayOrEmpty()[0].NumberOr(0) == 16 && host.animating);
     host = AnimHost{};
     svc.animDef = [](const std::string&, const std::string&) {
         json::Value v;
@@ -364,10 +364,10 @@ int main() {
     frame0 = EvaluateTree(*animImage, data, svc, 320, 180);
     host.now = .21;
     frame1 = EvaluateTree(*animImage, data, svc, 320, 180);
-    CHECK(frame1->Get("uv")->array[0].NumberOr(0) == 32 && host.animating);
+    CHECK(frame1->Get("uv")->ArrayOrEmpty()[0].NumberOr(0) == 32 && host.animating);
     host.now = 1;
     frame1 = EvaluateTree(*animImage, data, svc, 320, 180);
-    CHECK(frame1->Get("uv")->array[0].NumberOr(0) == 48);
+    CHECK(frame1->Get("uv")->ArrayOrEmpty()[0].NumberOr(0) == 48);
     // Forward references must resolve without changing draw order.
     auto forward = Make("forward", "screen", "{}");
     auto consumer = Make("consumer", "panel", "{}");

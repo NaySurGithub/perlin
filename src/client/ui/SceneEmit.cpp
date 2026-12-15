@@ -282,7 +282,7 @@ namespace perlin::ui {
                     {"grey", 0x808080},  {"gray", 0x808080},   {"orange", 0xFFA500}, {"purple", 0x800080},
                     {"pink", 0xFFC0CB},  {"brown", 0x8B4513},  {"nil", 0xFFFFFF}};
                 std::string name;
-                for (const char c : v->string)
+                for (const char c : v->StringOrEmpty())
                     name += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
                 uint32_t rgb = 0;
                 bool found = false;
@@ -303,13 +303,13 @@ namespace perlin::ui {
                 b = static_cast<float>(rgb & 0xFF) / 255.0f;
                 return true;
             }
-            if (!v || !v->IsArray() || v->array.size() < 3)
+            if (!v || !v->IsArray() || v->ArrayOrEmpty().size() < 3)
                 return false;
-            r = static_cast<float>(v->array[0].NumberOr(1));
-            g = static_cast<float>(v->array[1].NumberOr(1));
-            b = static_cast<float>(v->array[2].NumberOr(1));
-            if (a && v->array.size() >= 4)
-                *a = static_cast<float>(v->array[3].NumberOr(1));
+            r = static_cast<float>(v->ArrayOrEmpty()[0].NumberOr(1));
+            g = static_cast<float>(v->ArrayOrEmpty()[1].NumberOr(1));
+            b = static_cast<float>(v->ArrayOrEmpty()[2].NumberOr(1));
+            if (a && v->ArrayOrEmpty().size() >= 4)
+                *a = static_cast<float>(v->ArrayOrEmpty()[3].NumberOr(1));
             return true;
         }
     }
@@ -317,38 +317,38 @@ namespace perlin::ui {
     void SceneEmitter::EmitImage(const LNode& n, SceneWriter& out) {
         std::string texture = n.Str("texture");
         if (const json::Value* t = n.bag.Find("#texture"); t && t->IsString())
-            texture = t->string;
+            texture = t->StringOrEmpty();
         if (texture.empty() || texture == "loading" || texture[0] == '$' || texture[0] == '#')
             return;
         ImageStyle st;
-        if (const json::Value* uv = n.Get("uv"); uv && uv->IsArray() && uv->array.size() >= 2) {
-            st.u = static_cast<float>(uv->array[0].NumberOr(0));
-            st.v = static_cast<float>(uv->array[1].NumberOr(0));
+        if (const json::Value* uv = n.Get("uv"); uv && uv->IsArray() && uv->ArrayOrEmpty().size() >= 2) {
+            st.u = static_cast<float>(uv->ArrayOrEmpty()[0].NumberOr(0));
+            st.v = static_cast<float>(uv->ArrayOrEmpty()[1].NumberOr(0));
         }
-        if (const json::Value* uv = n.Get("uv_size"); uv && uv->IsArray() && uv->array.size() >= 2) {
-            st.uw = static_cast<float>(uv->array[0].NumberOr(-1));
-            st.vh = static_cast<float>(uv->array[1].NumberOr(-1));
+        if (const json::Value* uv = n.Get("uv_size"); uv && uv->IsArray() && uv->ArrayOrEmpty().size() >= 2) {
+            st.uw = static_cast<float>(uv->ArrayOrEmpty()[0].NumberOr(-1));
+            st.vh = static_cast<float>(uv->ArrayOrEmpty()[1].NumberOr(-1));
         }
         if (st.uw == 0 && st.vh == 0)
             st.uw = st.vh = -1;
         st.hasNine = ReadNineSlice(n.Get("nineslice_size"), st.nine);
-        if (const auto* base = n.Get("base_size"); base && base->IsArray() && base->array.size() == 2) {
-            st.baseW = static_cast<float>(base->array[0].NumberOr(0));
-            st.baseH = static_cast<float>(base->array[1].NumberOr(0));
+        if (const auto* base = n.Get("base_size"); base && base->IsArray() && base->ArrayOrEmpty().size() == 2) {
+            st.baseW = static_cast<float>(base->ArrayOrEmpty()[0].NumberOr(0));
+            st.baseH = static_cast<float>(base->ArrayOrEmpty()[1].NumberOr(0));
         }
         if (const json::Value* t = n.Get("tiled")) {
-            if (t->IsBool() && t->boolean)
+            if (t->IsBool() && t->BoolOr())
                 st.tiled = 1;
             else if (t->IsString())
-                st.tiled = t->string == "x" ? 2
-                           : t->string == "y"
+                st.tiled = t->StringOrEmpty() == "x" ? 2
+                           : t->StringOrEmpty() == "y"
                                ? 3
-                               : (t->string == "true" || t->string == "xy" || t->string == "yx" ? 1 : 0);
+                               : (t->StringOrEmpty() == "true" || t->StringOrEmpty() == "xy" || t->StringOrEmpty() == "yx" ? 1 : 0);
         }
         st.tileScale = static_cast<float>(n.Num("tiled_scale", 1.0));
-        if (const auto* tile = n.Get("tiled_scale"); tile && tile->IsArray() && tile->array.size() == 2) {
-            st.tileScale = static_cast<float>(tile->array[0].NumberOr(1));
-            st.tileScaleY = static_cast<float>(tile->array[1].NumberOr(1));
+        if (const auto* tile = n.Get("tiled_scale"); tile && tile->IsArray() && tile->ArrayOrEmpty().size() == 2) {
+            st.tileScale = static_cast<float>(tile->ArrayOrEmpty()[0].NumberOr(1));
+            st.tileScaleY = static_cast<float>(tile->ArrayOrEmpty()[1].NumberOr(1));
             st.separateTileScale = true;
         }
         st.clipDirection = n.Str("clip_direction", "none");
@@ -359,7 +359,7 @@ namespace perlin::ui {
         if (!clip)
             clip = n.Get("clip_ratio");
         if (clip && clip->IsNumber())
-            removed = static_cast<float>(clip->number);
+            removed = static_cast<float>(clip->NumberOr());
         st.clipRatio = 1.0f - std::clamp(removed, 0.0f, 1.0f);
         st.clipPixelPerfect = n.Bool("clip_pixelperfect", true);
         float colorAlpha = 1.0f;
@@ -412,13 +412,13 @@ namespace perlin::ui {
             const json::Value* maps = n.Get("button_mappings");
             if (!maps || !maps->IsArray())
                 return {};
-            for (const json::Value& m : maps->array) {
+            for (const json::Value& m : maps->ArrayOrEmpty()) {
                 if (!PointerButtonMapping(m))
                     continue;
                 const json::Value* to = m.Find("to_button_id");
                 if (!to || !to->IsString())
                     continue;
-                const std::string& id = to->string;
+                const std::string& id = to->StringOrEmpty();
                 if (id == "button.form_button_click")
                     return n.index >= 0 ? "fb:" + std::to_string(n.index) : std::string{};
                 if (id == "button.submit_custom_form")
@@ -441,12 +441,12 @@ namespace perlin::ui {
                     id.contains("close"))
                     return "close";
             }
-            for (const json::Value& m : maps->array) {
+            for (const json::Value& m : maps->ArrayOrEmpty()) {
                 const json::Value* to = PointerButtonMapping(m) ? m.Find("to_button_id") : nullptr;
                 if (!to || !to->IsString() || n.index < 0)
                     continue;
-                const bool autoPlace = to->string == "button.container_auto_place_one";
-                if (!autoPlace && to->string != "button.container_take_all_place_all")
+                const bool autoPlace = to->StringOrEmpty() == "button.container_auto_place_one";
+                if (!autoPlace && to->StringOrEmpty() != "button.container_take_all_place_all")
                     continue;
                 if (n.collection == "container_items" || n.collection == "virtual_container_items")
                     return (autoPlace ? "one:k" : "k") + std::to_string(n.index);
@@ -455,16 +455,16 @@ namespace perlin::ui {
                 if (n.collection == "hotbar_items")
                     return "s" + std::to_string(n.index);
             }
-            for (const json::Value& m : maps->array) {
+            for (const json::Value& m : maps->ArrayOrEmpty()) {
                 const json::Value* to = PointerButtonMapping(m) ? m.Find("to_button_id") : nullptr;
-                if (!to || !to->IsString() || to->string.empty() || to->string[0] == '$')
+                if (!to || !to->IsString() || to->StringOrEmpty().empty() || to->StringOrEmpty()[0] == '$')
                     continue;
                 const json::Value* from = m.Find("from_button_id");
                 const json::Value* type = m.Find("mapping_type");
-                if (type && type->IsString() && type->string == "focused" && from && from->IsString() &&
-                    from->string != "button.menu_select" && from->string != "button.menu_ok")
+                if (type && type->IsString() && type->StringOrEmpty() == "focused" && from && from->IsString() &&
+                    from->StringOrEmpty() != "button.menu_select" && from->StringOrEmpty() != "button.menu_ok")
                     continue;
-                return "jb:" + to->string + (n.index >= 0 ? ":" + std::to_string(n.index) : std::string());
+                return "jb:" + to->StringOrEmpty() + (n.index >= 0 ? ":" + std::to_string(n.index) : std::string());
             }
             return {};
         }
@@ -557,7 +557,7 @@ namespace perlin::ui {
             const json::Value* sn = n.Get("sound_name");
             if (!sn || !sn->IsString())
                 return sound;
-            sound.name = sn->string;
+            sound.name = sn->StringOrEmpty();
             sound.volume = Num(static_cast<float>(n.Num("sound_volume", 1.0)));
             sound.pitch = Num(static_cast<float>(n.Num("sound_pitch", 1.0)));
             return sound;
@@ -627,7 +627,7 @@ namespace perlin::ui {
     void SceneEmitter::VisitToggle(const LNode& n, SceneWriter& out) {
         bool on = n.Bool("toggle_default_state", false);
         if (const json::Value* st = n.bag.Find("#toggle_state"); st && st->IsBool())
-            on = st->boolean;
+            on = st->BoolOr();
         std::string rest = n.Str(on ? "checked_control" : "unchecked_control");
         if (!n.enabled) {
             const auto locked = n.Str(on ? "checked_locked_control" : "unchecked_locked_control");
@@ -676,9 +676,9 @@ namespace perlin::ui {
     void SceneEmitter::VisitSlider(const LNode& n, SceneWriter& out) {
         double steps = 1, value = 0;
         if (const json::Value* st = n.bag.Find("#slider_steps"); st && st->IsNumber())
-            steps = st->number;
+            steps = st->NumberOr();
         if (const json::Value* v = n.bag.Find("#slider_value"); v && v->IsNumber())
-            value = v->number;
+            value = v->NumberOr();
         const float f = static_cast<float>(std::clamp(steps > 1 ? value / (steps - 1) : value, 0.0, 1.0));
         const std::string boxName = n.Str("slider_box_control", "slider_box");
         const LNode* box = FindKid(n, boxName);

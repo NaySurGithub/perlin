@@ -65,10 +65,10 @@ namespace perlin::java::v763 {
 
         int Integer(const json::Value& tag, std::string_view key, int fallback = 0) {
             const auto* value = tag.Find(key);
-            if (!value || !value->IsNumber() || value->number < INT32_MIN || value->number > INT32_MAX)
+            if (!value || !value->IsNumber() || value->NumberOr() < INT32_MIN || value->NumberOr() > INT32_MAX)
                 return fallback;
 
-            return static_cast<int>(value->number);
+            return static_cast<int>(value->NumberOr());
         }
 
         struct Tool {
@@ -104,32 +104,32 @@ namespace perlin::java::v763 {
             return item;
 
         if (const auto* instrument = root.Find("instrument"); instrument && instrument->IsString())
-            item.instrument = instrument->string;
+            item.instrument = instrument->StringOrEmpty();
 
         item.damage = std::max(0, Integer(root, "Damage"));
         item.charged = Integer(root, "Charged") != 0;
         item.map = Integer(root, "map", -1);
-        item.tags = static_cast<int>(root.object.size());
+        item.tags = static_cast<int>(root.ObjectOrEmpty().size());
 
         auto& details = item.display;
         details.headTexture = HeadProfileTexture(root);
         if (const auto* display = root.Find("display")) {
             details.color = Integer(*display, "color", -1);
             if (const auto* name = display->Find("Name"); name && name->IsString())
-                details.name = ChatText(name->string);
+                details.name = ChatText(name->StringOrEmpty());
 
             if (const auto* lore = display->Find("Lore"); lore && lore->IsArray()) {
-                for (const auto& line : lore->array) {
+                for (const auto& line : lore->ArrayOrEmpty()) {
                     if (line.IsString() && details.lore.size() < 256)
-                        details.lore.push_back(ChatText(line.string));
+                        details.lore.push_back(ChatText(line.StringOrEmpty()));
                 }
             }
         }
 
         if (const auto* blocks = root.Find("CanDestroy"); blocks && blocks->IsArray()) {
-            for (const auto& block : blocks->array) {
+            for (const auto& block : blocks->ArrayOrEmpty()) {
                 if (block.IsString() && details.canDestroy.size() < 256)
-                    details.canDestroy.push_back(block.string);
+                    details.canDestroy.push_back(block.StringOrEmpty());
             }
         }
 
@@ -137,13 +137,13 @@ namespace perlin::java::v763 {
         if (!enchants || !enchants->IsArray())
             return item;
 
-        item.enchanted = !enchants->array.empty();
-        for (const auto& enchant : enchants->array) {
+        item.enchanted = !enchants->ArrayOrEmpty().empty();
+        for (const auto& enchant : enchants->ArrayOrEmpty()) {
             const auto* name = enchant.Find("id");
             if (!name || !name->IsString())
                 continue;
 
-            const int id = EnchantmentId(name->string);
+            const int id = EnchantmentId(name->StringOrEmpty());
             const int level = std::clamp(Integer(enchant, "lvl"), 0, 255);
             if (id >= 0 && level > 0 && details.enchants.size() < 256)
                 details.enchants.emplace_back(id, level);

@@ -41,13 +41,13 @@ namespace {
             const json::Value* ns = document.Find("namespace");
             if (!ns || !ns->IsString())
                 continue;
-            for (const auto& [key, value] : document.object) {
+            for (const auto& [key, value] : document.ObjectOrEmpty()) {
                 if (!value.IsObject())
                     continue;
 
                 const std::string name = key.substr(0, key.find('@'));
                 if (!name.contains('/') && name.ends_with("_screen"))
-                    out.push_back(ns->string + "." + name);
+                    out.push_back(ns->StringOrEmpty() + "." + name);
             }
         }
         std::sort(out.begin(), out.end());

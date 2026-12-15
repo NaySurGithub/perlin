@@ -198,7 +198,7 @@ namespace perlin::java::v763 {
             // The renderer's supported translations take at most three arguments.
             // Avoid copying repeated components beyond the last displayed placeholder.
             for (const auto parameter : type.parameters) {
-                if (args.array.size() == 3)
+                if (args.ArrayOrEmpty().size() == 3)
                     break;
 
                 switch (parameter) {
@@ -215,16 +215,16 @@ namespace perlin::java::v763 {
             }
 
             const bool outgoing = type.translation == "chat.type.team.sent";
-            if ((outgoing || type.translation == "chat.type.team.text") && args.array.size() == 3) {
+            if ((outgoing || type.translation == "chat.type.team.text") && args.ArrayOrEmpty().size() == 3) {
                 auto parts = json::Value::MakeArray();
                 if (outgoing)
                     parts.Push(json::Value("-> "));
 
-                parts.Push(std::move(args.array[0]));
+                parts.Push(std::move(args.As<json::Value::Array>()[0]));
                 parts.Push(json::Value(" <"));
-                parts.Push(std::move(args.array[1]));
+                parts.Push(std::move(args.As<json::Value::Array>()[1]));
                 parts.Push(json::Value("> "));
-                parts.Push(std::move(args.array[2]));
+                parts.Push(std::move(args.As<json::Value::Array>()[2]));
                 line.Set("extra", std::move(parts));
             } else {
                 line.Set("translate", json::Value(type.translation));
@@ -323,15 +323,16 @@ namespace perlin::java::v763 {
 
         const auto* publicKey = pair->Find("publicKey");
         auto* privateKey = response.Find("keyPair")->Find("privateKey");
-        if (!publicKey || !privateKey)
+        if (!publicKey || !privateKey || !privateKey->IsString())
             return false;
 
-        expires = ParseExpiry(expiry->string);
-        proof = Decode(signature->string);
-        encodedKey = Decode(publicKey->string);
+        expires = ParseExpiry(expiry->StringOrEmpty());
+        proof = Decode(signature->StringOrEmpty());
+        encodedKey = Decode(publicKey->StringOrEmpty());
         const auto published = PublicKey(encodedKey);
-        auto secret = Decode(privateKey->string);
-        OPENSSL_cleanse(privateKey->string.data(), privateKey->string.size());
+        auto secret = Decode(privateKey->StringOrEmpty());
+        auto& privateKeyText = privateKey->As<std::string>();
+        OPENSSL_cleanse(privateKeyText.data(), privateKeyText.size());
         if (!published || expires <= 0 || proof.empty() || proof.size() > 4096 || secret.empty()) {
             OPENSSL_cleanse(secret.data(), secret.size());
             return false;

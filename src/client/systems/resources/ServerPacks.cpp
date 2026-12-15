@@ -97,17 +97,17 @@ namespace perlin {
             if (!list || !list->IsArray())
                 return;
             int decrypted = 0;
-            for (const json::Value& entry : list->array) {
+            for (const json::Value& entry : list->ArrayOrEmpty()) {
                 const json::Value* path = entry.Find("path");
                 const json::Value* key = entry.Find("key");
-                if (!path || !path->IsString() || !key || !key->IsString() || key->string.empty() ||
-                    !SafeRel(path->string))
+                if (!path || !path->IsString() || !key || !key->IsString() || key->StringOrEmpty().empty() ||
+                    !SafeRel(path->StringOrEmpty()))
                     continue;
-                const fs::path file = dir / path->string;
+                const fs::path file = dir / path->StringOrEmpty();
                 std::vector<uint8_t> enc, dec;
                 if (!ReadFileBytes(file, enc) || enc.empty())
                     continue;
-                if (DecryptCfb8(key->string, enc.data(), enc.size(), dec) && WriteFileBytes(file, dec))
+                if (DecryptCfb8(key->StringOrEmpty(), enc.data(), enc.size(), dec) && WriteFileBytes(file, dec))
                     decrypted++;
             }
             Log("packs", "decrypted {} files in {}", decrypted, dir.filename().string());

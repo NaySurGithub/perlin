@@ -338,16 +338,16 @@ namespace perlin::update {
             const auto* commit = downloads.Find("commit");
             const auto* files = downloads.Find("files");
             const auto* release = downloads.Find("tag");
-            if (!commit || !commit->IsString() || !IsReleaseCommit(commit->string) || !files ||
-                !files->IsArray() || !release || !release->IsString() || !IsReleaseTag(release->string) ||
-                (release->string == "nightly") == kStable) {
+            if (!commit || !commit->IsString() || !IsReleaseCommit(commit->StringOrEmpty()) || !files ||
+                !files->IsArray() || !release || !release->IsString() || !IsReleaseTag(release->StringOrEmpty()) ||
+                (release->StringOrEmpty() == "nightly") == kStable) {
                 Set(State::Failed, "Release metadata is invalid");
                 return;
             }
-            const std::string& sha = commit->string;
+            const std::string& sha = commit->StringOrEmpty();
             const auto* run = downloads.Find("run");
             if (sha == kCommit ||
-                (PERLIN_UPDATE_RUN > 0 && run && run->IsNumber() && run->number <= PERLIN_UPDATE_RUN)) {
+                (PERLIN_UPDATE_RUN > 0 && run && run->IsNumber() && run->NumberOr() <= PERLIN_UPDATE_RUN)) {
                 Set(State::UpToDate, "Up to date");
                 return;
             }
@@ -355,24 +355,24 @@ namespace perlin::update {
                 Set(State::Failed, "Nightly release is still publishing");
                 return;
             }
-            const auto found = std::ranges::find_if(files->array, [&](const json::Value& file) {
+            const auto found = std::ranges::find_if(files->ArrayOrEmpty(), [&](const json::Value& file) {
                 const auto* name = file.Find("name");
-                return name && name->IsString() && name->string == asset;
+                return name && name->IsString() && name->StringOrEmpty() == asset;
             });
-            if (found == files->array.end()) {
+            if (found == files->ArrayOrEmpty().end()) {
                 Set(State::UpToDate, "No new package for this installation");
                 return;
             }
             const auto* digest = found->Find("sha256");
-            if (!digest || !digest->IsString() || digest->string.size() != 64) {
+            if (!digest || !digest->IsString() || digest->StringOrEmpty().size() != 64) {
                 Set(State::Failed, "Update checksum is missing");
                 return;
             }
             {
                 auto& shared = State_();
                 std::lock_guard lock(shared.mutex);
-                shared.releaseTag = release->string;
-                shared.digest = digest->string;
+                shared.releaseTag = release->StringOrEmpty();
+                shared.digest = digest->StringOrEmpty();
                 shared.status.latest = Short(sha);
             }
             if (package == Package::Ipa || package == Package::Xbox) {
@@ -390,13 +390,13 @@ namespace perlin::update {
                 Set(State::Available, "Update " + Short(sha) + " available (this folder is read-only)");
                 return;
             }
-            if (!VerifyPackage(archive, digest->string)) {
+            if (!VerifyPackage(archive, digest->StringOrEmpty())) {
                 fs::remove(archive, ec);
-                if (!FetchPackage(AssetUrl(release->string, asset), archive)) {
+                if (!FetchPackage(AssetUrl(release->StringOrEmpty(), asset), archive)) {
                     Set(State::Failed, "Update download failed");
                     return;
                 }
-                if (!VerifyPackage(archive, digest->string)) {
+                if (!VerifyPackage(archive, digest->StringOrEmpty())) {
                     fs::remove(archive, ec);
                     Set(State::Failed, "Update checksum mismatch");
                     return;

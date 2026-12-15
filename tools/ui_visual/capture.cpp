@@ -222,12 +222,12 @@ struct Data : UiData {
     }
     int CollectionSize(const std::string& key) const override {
         auto* v = collections.Find(key);
-        return v && v->IsArray() ? static_cast<int>(v->array.size()) : hudData.CollectionSize(key);
+        return v && v->IsArray() ? static_cast<int>(v->ArrayOrEmpty().size()) : hudData.CollectionSize(key);
     }
     bool CollectionValue(const std::string& key, int index, const std::string& binding,
                          json::Value& out) const override {
         auto* v = collections.Find(key);
-        if (!v || !v->IsArray() || index < 0 || static_cast<size_t>(index) >= v->array.size()) {
+        if (!v || !v->IsArray() || index < 0 || static_cast<size_t>(index) >= v->ArrayOrEmpty().size()) {
             if (key == "form_buttons" &&
                 (binding == "#form_button_text" || binding == "#form_button_texture" ||
                  binding == "#form_button_texture_file_system")) {
@@ -236,7 +236,7 @@ struct Data : UiData {
             }
             return hudData.CollectionValue(key, index, binding, out);
         }
-        if (auto* p = v->array[index].Find(binding)) {
+        if (auto* p = v->ArrayOrEmpty()[index].Find(binding)) {
             out = *p;
             return true;
         }
@@ -404,23 +404,23 @@ int main(int argc, char** argv) try {
         if (auto* v = state.Find("collections"))
             data.collections = *v;
         if (auto* v = state.Find("variables"); v && v->IsObject())
-            for (const auto& [k, val] : v->object)
+            for (const auto& [k, val] : v->ObjectOrEmpty())
                 vars[k] = val;
         if (auto* v = state.Find("hud_title"); v && v->IsString()) {
             data.hud.visible = true;
-            data.hud.title = v->string;
+            data.hud.title = v->StringOrEmpty();
             data.hud.titleAlpha = 1.0f;
             data.hud.titleSerial = 1;
         }
         if (auto* v = state.Find("hud_subtitle"); v && v->IsString())
-            data.hud.subtitle = v->string;
+            data.hud.subtitle = v->StringOrEmpty();
         if (auto* v = state.Find("chat_messages"); v && v->IsArray()) {
             data.hud.visible = true;
             uint64_t id = 1;
-            for (const auto& message : v->array)
+            for (const auto& message : v->ArrayOrEmpty())
                 if (message.IsString()) {
-                    data.hud.rawChat.push_back({message.string, id++, 0});
-                    McFont::Instance().Width(message.string);
+                    data.hud.rawChat.push_back({message.StringOrEmpty(), id++, 0});
+                    McFont::Instance().Width(message.StringOrEmpty());
                 }
         }
     }

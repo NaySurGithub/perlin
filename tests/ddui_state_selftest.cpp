@@ -28,8 +28,8 @@ int main() {
     CHECK(!state.Update(name, "modalForm", "layout[0].toggled", {4, 2}, json::Value("bad")));
     CHECK(!state.Update(name, "modalForm", "layout[0].unknown", {4, 1}, json::Value(true)));
     CHECK(state.Update(name, "modalForm", "layout[1].text", {4, 1}, json::Value("b")));
-    CHECK(DduiState::At(*state.Read(name, "modalForm"), "layout[1].text")->string == "b");
-    CHECK(DduiState::At(*state.Read(name, "modalForm"), "layout[0].toggled")->boolean);
+    CHECK(DduiState::At(*state.Read(name, "modalForm"), "layout[1].text")->StringOrEmpty() == "b");
+    CHECK(DduiState::At(*state.Read(name, "modalForm"), "layout[0].toggled")->BoolOr());
     auto next = state.Next(name, "modalForm", "layout[0].toggled");
     CHECK(next && next->property == 4 && next->path == 2);
     CHECK(state.Change(name, "modalForm", 5, form));
@@ -41,12 +41,12 @@ int main() {
     CHECK(json::Value::Parse(R"([{"label":"One","value":42},{"label":{"text":"Two"},"value":-7}])", options,
                              error));
     auto parsed = ReadDduiOptions(options);
-    CHECK(parsed.size() == 2 && parsed[0].label.string == "One" && parsed[0].value == 42);
-    CHECK(parsed[1].label.Find("text")->string == "Two" && parsed[1].value == -7);
+    CHECK(parsed.size() == 2 && parsed[0].label.StringOrEmpty() == "One" && parsed[0].value == 42);
+    CHECK(parsed[1].label.Find("text")->StringOrEmpty() == "Two" && parsed[1].value == -7);
     CHECK(DduiOptionIndex({42, -7}, -7) == 1 && DduiOptionIndex({42, -7}, 0) == -1);
     json::Value literals;
     CHECK(json::Value::Parse(R"({"a":{"b":{"c":1}},"a.b":{"c":2},"a.b.c":{"d":3}})", literals, error));
-    CHECK(DduiState::At(literals, "a.b.c.d")->number == 3);
+    CHECK(DduiState::At(literals, "a.b.c.d")->NumberOr() == 3);
     std::cout << "DDUI data-store lifecycle and counters passed\n";
     return 0;
 }

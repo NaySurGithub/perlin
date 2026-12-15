@@ -14,20 +14,20 @@ namespace perlin::entity {
             return false;
         }
         const json::Value* list = root.Find("minecraft:geometry");
-        if (!list || !list->IsArray() || list->array.empty()) {
+        if (!list || !list->IsArray() || list->ArrayOrEmpty().empty()) {
             error = "cape geometry has no minecraft:geometry array";
             return false;
         }
         bool found = false;
-        for (const json::Value& entry : list->array) {
+        for (const json::Value& entry : list->ArrayOrEmpty()) {
             const json::Value* description = entry.Find("description");
             const json::Value* id = description ? description->Find("identifier") : nullptr;
             const json::Value* bones = entry.Find("bones");
-            if (!id || !id->IsString() || !bones || !bones->IsArray() || bones->array.empty()) {
+            if (!id || !id->IsString() || !bones || !bones->IsArray() || bones->ArrayOrEmpty().empty()) {
                 error = "cape geometry entry lacks an identifier or bones";
                 return false;
             }
-            if (id->string == expectedId)
+            if (id->StringOrEmpty() == expectedId)
                 found = true;
         }
         if (!found) {

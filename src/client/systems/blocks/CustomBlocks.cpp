@@ -56,16 +56,16 @@ namespace perlin {
                 const json::Value* data = doc.Find("texture_data");
                 if (!data || !data->IsObject())
                     continue;
-                for (const auto& [key, value] : data->object) {
+                for (const auto& [key, value] : data->ObjectOrEmpty()) {
                     const json::Value* tex = value.Find("textures");
                     if (!tex)
                         continue;
-                    if (tex->IsArray() && !tex->array.empty())
-                        tex = &tex->array[0];
+                    if (tex->IsArray() && !tex->ArrayOrEmpty().empty())
+                        tex = &tex->ArrayOrEmpty()[0];
                     if (tex->IsObject())
                         tex = tex->Find("path");
                     if (tex && tex->IsString())
-                        pathByKey[key] = tex->string;
+                        pathByKey[key] = tex->StringOrEmpty();
                 }
             }
         }
@@ -99,7 +99,7 @@ namespace perlin {
                 std::string error;
                 if (!json::Value::Parse(contents, doc, error) || !doc.IsObject())
                     continue;
-                for (const auto& [blockName, entry] : doc.object) {
+                for (const auto& [blockName, entry] : doc.ObjectOrEmpty()) {
                     if (!entry.IsObject())
                         continue;
                     const json::Value* tex = entry.Find("textures");
@@ -110,11 +110,11 @@ namespace perlin {
                         key = "minecraft:" + key;
                     std::map<std::string, std::string> faces;
                     if (tex->IsString()) {
-                        faces["*"] = tex->string;
+                        faces["*"] = tex->StringOrEmpty();
                     } else if (tex->IsObject()) {
-                        for (const auto& [face, v] : tex->object)
+                        for (const auto& [face, v] : tex->ObjectOrEmpty())
                             if (v.IsString())
-                                faces[face] = v.string;
+                                faces[face] = v.StringOrEmpty();
                     }
                     if (!faces.empty())
                         legacyFaces[key] = std::move(faces);

@@ -80,7 +80,7 @@ namespace perlin::mods {
                         for (const char* key : {"main", "entry", "wasm"})
                             if (const json::Value* v = doc.Find(key); v && v->IsString()) {
                                 fs::path rel;
-                                if (SafeRelative(v->string, rel) && fs::is_regular_file(dir / rel, ec)) {
+                                if (SafeRelative(v->StringOrEmpty(), rel) && fs::is_regular_file(dir / rel, ec)) {
                                     wasm = dir / rel;
                                     break;
                                 }
@@ -569,7 +569,7 @@ namespace perlin::mods {
                 if (const json::Value* list = json.Find("settings"); list && list->IsArray())
                     ParseManifestSettings(*list, manifestSettings);
                 if (const json::Value* list = json.Find("permissions"); list && list->IsArray())
-                    for (const json::Value& item : list->array) {
+                    for (const json::Value& item : list->ArrayOrEmpty()) {
                         const std::string p = item.StringOr("");
                         for (const PermissionName& known : kPermissionNames)
                             if (p == known.name)

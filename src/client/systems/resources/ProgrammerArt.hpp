@@ -51,8 +51,8 @@ namespace perlin::programmerart {
         const auto* size = entry->Find("size");
         if (!hash || !hash->IsString() || !size || !size->IsNumber())
             return std::nullopt;
-        const auto& h = hash->string;
-        const double n = size->number;
+        const auto& h = hash->StringOrEmpty();
+        const double n = size->NumberOr();
         if (h.size() != 40 || h.find_first_not_of("0123456789abcdef") != std::string::npos ||
             !std::isfinite(n) || n < 22 || n > kMaxSize || std::floor(n) != n)
             return std::nullopt;

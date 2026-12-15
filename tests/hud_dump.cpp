@@ -134,16 +134,16 @@ int main(int argc, char** argv) {
         json::Value value;
         const auto initial = HudSignature(state);
         if (data.CollectionSize("boss_bars") != 0 || !data.Global("#boss_grid_dimension", value) ||
-            value.array.size() != 2 || value.array[1].number != 0)
+            value.ArrayOrEmpty().size() != 2 || value.ArrayOrEmpty()[1].NumberOr() != 0)
             return 1;
         state.bossBars.push_back({"native-title", 0.25f, 1, 0});
         if (data.CollectionSize("boss_bars") != 1 || HudSignature(state) == initial)
             return 1;
-        if (!data.CollectionValue("boss_bars", 0, "#bossName", value) || value.string != "native-title")
+        if (!data.CollectionValue("boss_bars", 0, "#bossName", value) || value.StringOrEmpty() != "native-title")
             return 1;
-        if (!data.CollectionValue("boss_bars", 0, "#progress_percentage", value) || value.number != 0.25)
+        if (!data.CollectionValue("boss_bars", 0, "#progress_percentage", value) || value.NumberOr() != 0.25)
             return 1;
-        if (!data.CollectionValue("boss_bars", 1, "#bar_visible", value) || value.boolean)
+        if (!data.CollectionValue("boss_bars", 1, "#bar_visible", value) || value.BoolOr())
             return 1;
         const auto beforeProgress = HudSignature(state);
         state.bossBars[0].progress = 0.75f;

@@ -22,10 +22,8 @@ namespace perlin {
             case 1: {
                 uint8_t v = 0;
                 s.u8(v);
-                out = json::Value(static_cast<bool>(v != 0));
-                out.number = static_cast<double>(v);
-                out.type = json::Value::Type::Bool;
-                out.boolean = v != 0;
+                // Retain boolean states without discarding non-boolean byte values.
+                out = v <= 1 ? json::Value(v != 0) : json::Value(v);
                 break;
             }
             case 2: {

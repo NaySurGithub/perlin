@@ -164,11 +164,11 @@ namespace perlin {
                 return false;
             const auto coord = [&](const char* name) -> std::optional<int> {
                 const auto* value = nbt.Find(name);
-                if (!value || !value->IsNumber() || !std::isfinite(value->number) ||
-                    value->number < INT32_MIN || value->number > INT32_MAX ||
-                    std::trunc(value->number) != value->number)
+                if (!value || !value->IsNumber() || !std::isfinite(value->NumberOr()) ||
+                    value->NumberOr() < INT32_MIN || value->NumberOr() > INT32_MAX ||
+                    std::trunc(value->NumberOr()) != value->NumberOr())
                     return std::nullopt;
-                return static_cast<int>(value->number);
+                return static_cast<int>(value->NumberOr());
             };
             auto x = coord("x"), y = coord("y"), z = coord("z");
             if (!x || !y || !z || *y < 0 || *y >= 256 || *x < column->x * 16 || *x >= column->x * 16 + 16 ||

@@ -14,22 +14,22 @@
 namespace perlin::attachable {
     namespace {
         glm::vec3 Vec3(const Json* v, glm::vec3 fallback = glm::vec3(0.0f)) {
-            if (!v || !v->IsArray() || v->array.size() < 3)
+            if (!v || !v->IsArray() || v->ArrayOrEmpty().size() < 3)
                 return fallback;
-            return {static_cast<float>(v->array[0].NumberOr(0)), static_cast<float>(v->array[1].NumberOr(0)),
-                    static_cast<float>(v->array[2].NumberOr(0))};
+            return {static_cast<float>(v->ArrayOrEmpty()[0].NumberOr(0)), static_cast<float>(v->ArrayOrEmpty()[1].NumberOr(0)),
+                    static_cast<float>(v->ArrayOrEmpty()[2].NumberOr(0))};
         }
 
         glm::vec2 Vec2(const Json* v) {
-            if (!v || !v->IsArray() || v->array.size() < 2)
+            if (!v || !v->IsArray() || v->ArrayOrEmpty().size() < 2)
                 return glm::vec2(0.0f);
-            return {static_cast<float>(v->array[0].NumberOr(0)), static_cast<float>(v->array[1].NumberOr(0))};
+            return {static_cast<float>(v->ArrayOrEmpty()[0].NumberOr(0)), static_cast<float>(v->ArrayOrEmpty()[1].NumberOr(0))};
         }
 
         void ParsePolyMesh(const Json& mesh, Bone& bone) {
             const auto list = [&](const char* key) -> const std::vector<Json>* {
                 const Json* v = mesh.Find(key);
-                return v && v->IsArray() ? &v->array : nullptr;
+                return v && v->IsArray() ? &v->ArrayOrEmpty() : nullptr;
             };
             const std::vector<Json>* positions = list("positions");
             const std::vector<Json>* normals = list("normals");
@@ -63,14 +63,14 @@ namespace perlin::attachable {
                 bone.polys.push_back(q);
             };
             if (polys->IsArray()) {
-                for (const Json& poly : polys->array) {
-                    if (!poly.IsArray() || poly.array.size() < 3 || poly.array.size() > 4)
+                for (const Json& poly : polys->ArrayOrEmpty()) {
+                    if (!poly.IsArray() || poly.ArrayOrEmpty().size() < 3 || poly.ArrayOrEmpty().size() > 4)
                         continue;
                     glm::vec3 p[4], n[4];
                     glm::vec2 uv[4];
                     int count = 0;
-                    for (const Json& corner : poly.array) {
-                        if (count == 4 || !corner.IsArray() || corner.array.size() < 3) {
+                    for (const Json& corner : poly.ArrayOrEmpty()) {
+                        if (count == 4 || !corner.IsArray() || corner.ArrayOrEmpty().size() < 3) {
                             count = 0;
                             break;
                         }
@@ -83,9 +83,9 @@ namespace perlin::attachable {
                                 return -1;
                             return static_cast<long>(n);
                         };
-                        const long pi = index(corner.array[0], positions);
-                        const long ni = index(corner.array[1], normals);
-                        const long ui = index(corner.array[2], uvs);
+                        const long pi = index(corner.ArrayOrEmpty()[0], positions);
+                        const long ni = index(corner.ArrayOrEmpty()[1], normals);
+                        const long ui = index(corner.ArrayOrEmpty()[2], uvs);
                         if (pi < 0 || (uvs && ui < 0)) {
                             count = 0;
                             break;
@@ -98,7 +98,7 @@ namespace perlin::attachable {
                     emit(p, n, uv, count);
                 }
             } else if (polys->IsString()) {
-                const int group = polys->string == "quad_list" ? 4 : polys->string == "tri_list" ? 3 : 0;
+                const int group = polys->StringOrEmpty() == "quad_list" ? 4 : polys->StringOrEmpty() == "tri_list" ? 3 : 0;
                 if (!group)
                     return;
                 for (size_t i = 0; i + group <= positions->size(); i += group) {
@@ -115,14 +115,14 @@ namespace perlin::attachable {
         }
 
         void ParseBones(const Json& bones, Geometry& g) {
-            for (const Json& b : bones.array) {
+            for (const Json& b : bones.ArrayOrEmpty()) {
                 if (!b.IsObject())
                     continue;
                 Bone bone;
                 bone.name = str::Lower(b.Find("name") ? b.Find("name")->StringOr("") : "");
 
                 if (const Json* locs = b.Find("locators"); locs && locs->IsObject())
-                    for (const auto& [name, at] : locs->object)
+                    for (const auto& [name, at] : locs->ObjectOrEmpty())
                         g.locators[str::Lower(name)] = at.IsObject() ? Vec3(at.Find("offset")) : Vec3(&at);
                 bone.pivot = Vec3(b.Find("pivot"));
                 bone.rotation = Vec3(b.Find("rotation"));
@@ -142,7 +142,7 @@ namespace perlin::attachable {
                     bone.hasInflate = true;
                 }
                 if (const Json* cubes = b.Find("cubes"); cubes && cubes->IsArray()) {
-                    for (const Json& c : cubes->array) {
+                    for (const Json& c : cubes->ArrayOrEmpty()) {
                         Cube cube;
                         cube.origin = Vec3(c.Find("origin"));
                         cube.size = Vec3(c.Find("size"));
@@ -187,7 +187,7 @@ namespace perlin::attachable {
                 if (const Json* mesh = b.Find("poly_mesh"); mesh && mesh->IsObject())
                     ParsePolyMesh(*mesh, bone);
                 if (const Json* meshes = b.Find("texture_meshes"); meshes && meshes->IsArray()) {
-                    for (const Json& m : meshes->array) {
+                    for (const Json& m : meshes->ArrayOrEmpty()) {
                         TextureMesh mesh;
                         mesh.texture = m.Find("texture") ? m.Find("texture")->StringOr("default") : "default";
                         mesh.position = Vec3(m.Find("position"));
@@ -225,7 +225,7 @@ namespace perlin::attachable {
         if (!Json::Parse(text, doc, error) || !doc.IsObject())
             return;
         if (const Json* list = doc.Find("minecraft:geometry"); list && list->IsArray()) {
-            for (const Json& entry : list->array) {
+            for (const Json& entry : list->ArrayOrEmpty()) {
                 Geometry g;
                 const Json* desc = entry.Find("description");
                 if (!desc || !desc->Find("identifier"))
@@ -254,7 +254,7 @@ namespace perlin::attachable {
                 geometries[g.id] = std::move(g);
             }
         }
-        for (const auto& [key, value] : doc.object) {
+        for (const auto& [key, value] : doc.ObjectOrEmpty()) {
             if (!key.starts_with("geometry.") || !value.IsObject())
                 continue;
             Geometry g;

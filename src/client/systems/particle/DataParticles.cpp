@@ -23,11 +23,11 @@ namespace perlin::particle {
             if (!j)
                 return nullptr;
             if (j->IsNumber())
-                return molang::Expr::Constant(j->number);
+                return molang::Expr::Constant(j->NumberOr());
             if (j->IsBool())
-                return molang::Expr::Constant(j->boolean ? 1.0 : 0.0);
+                return molang::Expr::Constant(j->BoolOr() ? 1.0 : 0.0);
             if (j->IsString())
-                return molang::Expr::Parse(j->string);
+                return molang::Expr::Parse(j->StringOrEmpty());
             return nullptr;
         }
 
@@ -38,8 +38,8 @@ namespace perlin::particle {
         void Vec(const Json* j, ExprPtr* out, int n) {
             if (!j || !j->IsArray())
                 return;
-            for (int i = 0; i < n && i < static_cast<int>(j->array.size()); i++)
-                out[i] = Ex(&j->array[static_cast<size_t>(i)]);
+            for (int i = 0; i < n && i < static_cast<int>(j->ArrayOrEmpty().size()); i++)
+                out[i] = Ex(&j->ArrayOrEmpty()[static_cast<size_t>(i)]);
         }
 
         std::string StripVariable(const std::string& name) {
@@ -134,7 +134,7 @@ namespace perlin::particle {
         if (!idj || !idj->IsString())
             return;
         Def d;
-        d.identifier = idj->string;
+        d.identifier = idj->StringOrEmpty();
         if (const Json* brp = desc->Find("basic_render_parameters")) {
             if (const Json* m = brp->Find("material")) {
                 const std::string material = m->StringOr("");
@@ -144,7 +144,7 @@ namespace perlin::particle {
                 d.texture = t->StringOr(d.texture);
         }
         if (const Json* curves = effect->Find("curves"); curves && curves->IsObject())
-            for (const auto& [name, c] : curves->object) {
+            for (const auto& [name, c] : curves->ObjectOrEmpty()) {
                 Curve curve;
                 curve.name = StripVariable(name);
                 if (const Json* t = c.Find("type"))
@@ -152,7 +152,7 @@ namespace perlin::particle {
                 curve.input = Ex(c.Find("input"));
                 curve.range = Ex(c.Find("horizontal_range"));
                 if (const Json* nodes = c.Find("nodes"); nodes && nodes->IsArray())
-                    for (const Json& n : nodes->array)
+                    for (const Json& n : nodes->ArrayOrEmpty())
                         curve.nodes.push_back(Ex(&n));
                 if (curve.input && curve.nodes.size() >= 2)
                     d.curves.push_back(std::move(curve));
@@ -206,7 +206,7 @@ namespace perlin::particle {
         const auto direction = [&](const Json* c) {
             if (const Json* dj = c->Find("direction")) {
                 if (dj->IsString()) {
-                    d.dirMode = dj->string == "inwards" ? 1 : 0;
+                    d.dirMode = dj->StringOrEmpty() == "inwards" ? 1 : 0;
                 } else if (dj->IsArray()) {
                     d.dirMode = 2;
                     Vec(dj, d.dir, 3);
@@ -268,7 +268,7 @@ namespace perlin::particle {
         }
         if (const Json* c = comp("particle_motion_collision")) {
             const Json* en = c->Find("enabled");
-            d.collide = !en || (en->IsBool() ? en->boolean : en->IsString() ? true : en->BoolOr(true));
+            d.collide = !en || (en->IsBool() ? en->BoolOr() : en->IsString() ? true : en->BoolOr(true));
             d.collideRadius = Ex(c->Find("collision_radius"));
             if (const Json* r = c->Find("coefficient_of_restitution"))
                 d.restitution = static_cast<float>(r->NumberOr(0));
@@ -299,9 +299,9 @@ namespace perlin::particle {
                     d.flipbook = true;
                     Vec(fb->Find("base_UV"), d.baseUv, 2);
                     Vec(fb->Find("size_UV"), d.sizeUv, 2);
-                    if (const Json* st = fb->Find("step_UV"); st && st->IsArray() && st->array.size() >= 2) {
-                        d.stepUv[0] = static_cast<float>(st->array[0].NumberOr(0));
-                        d.stepUv[1] = static_cast<float>(st->array[1].NumberOr(0));
+                    if (const Json* st = fb->Find("step_UV"); st && st->IsArray() && st->ArrayOrEmpty().size() >= 2) {
+                        d.stepUv[0] = static_cast<float>(st->ArrayOrEmpty()[0].NumberOr(0));
+                        d.stepUv[1] = static_cast<float>(st->ArrayOrEmpty()[1].NumberOr(0));
                     }
                     d.fps = Ex(fb->Find("frames_per_second"));
                     d.maxFrame = Ex(fb->Find("max_frame"));
@@ -321,20 +321,20 @@ namespace perlin::particle {
                     d.interpolant = Ex(col->Find("interpolant"));
                     if (const Json* g = col->Find("gradient")) {
                         if (g->IsObject()) {
-                            for (const auto& [stop, value] : g->object) {
+                            for (const auto& [stop, value] : g->ObjectOrEmpty()) {
                                 glm::vec4 rgba;
-                                if (value.IsString() && ParseHex(value.string, rgba)) {
+                                if (value.IsString() && ParseHex(value.StringOrEmpty(), rgba)) {
                                     if (const auto at = str::ParseDouble(stop, false))
                                         d.gradient.stops.emplace_back(static_cast<float>(*at), rgba);
                                 }
                             }
                         } else if (g->IsArray()) {
-                            for (size_t i = 0; i < g->array.size(); i++) {
+                            for (size_t i = 0; i < g->ArrayOrEmpty().size(); i++) {
                                 glm::vec4 rgba;
-                                if (g->array[i].IsString() && ParseHex(g->array[i].string, rgba))
+                                if (g->ArrayOrEmpty()[i].IsString() && ParseHex(g->ArrayOrEmpty()[i].StringOrEmpty(), rgba))
                                     d.gradient.stops.emplace_back(
-                                        g->array.size() > 1
-                                            ? static_cast<float>(i) / static_cast<float>(g->array.size() - 1)
+                                        g->ArrayOrEmpty().size() > 1
+                                            ? static_cast<float>(i) / static_cast<float>(g->ArrayOrEmpty().size() - 1)
                                             : 0.0f,
                                         rgba);
                             }
@@ -440,19 +440,19 @@ namespace perlin::particle {
             if (Json::Parse(molangVariables, vars, error)) {
                 const auto take = [&](const std::string& name, const Json& value) {
                     if (value.IsNumber())
-                        live.e.variables[StripVariable(name)] = molang::Value::Num(value.number);
+                        live.e.variables[StripVariable(name)] = molang::Value::Num(value.NumberOr());
                     else if (const Json* v = value.Find("value"); v && v->IsNumber())
-                        live.e.variables[StripVariable(name)] = molang::Value::Num(v->number);
+                        live.e.variables[StripVariable(name)] = molang::Value::Num(v->NumberOr());
                 };
                 if (vars.IsObject())
-                    for (const auto& [name, value] : vars.object)
+                    for (const auto& [name, value] : vars.ObjectOrEmpty())
                         take(name, value);
                 else if (vars.IsArray())
-                    for (const Json& item : vars.array) {
+                    for (const Json& item : vars.ArrayOrEmpty()) {
                         const Json* n = item.Find("name");
                         const Json* v = item.Find("value");
                         if (n && v && n->IsString())
-                            take(n->string, *v);
+                            take(n->StringOrEmpty(), *v);
                     }
             }
         }

@@ -50,7 +50,7 @@ namespace perlin {
         if (const json::Value* t = nbt.Find("Type"))
             be.bannerType = static_cast<int>(t->NumberOr(0));
         if (const json::Value* list = nbt.Find("Patterns"); list && list->IsArray())
-            for (const json::Value& p : list->array) {
+            for (const json::Value& p : list->ArrayOrEmpty()) {
                 if (!p.IsObject())
                     continue;
                 const json::Value* code = p.Find("Pattern");

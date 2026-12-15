@@ -47,13 +47,13 @@ namespace perlin::itemcooldown {
         const json::Value* category = component->Find("category");
         if (!category || !category->IsString())
             return std::nullopt;
-        Definition out{category->string};
+        Definition out{category->StringOrEmpty()};
         if (const json::Value* type = component->Find("type")) {
             if (!type->IsString())
                 return std::nullopt;
-            if (type->string == "attack")
+            if (type->StringOrEmpty() == "attack")
                 out.type = Type::Attack;
-            else if (type->string != "use")
+            else if (type->StringOrEmpty() != "use")
                 return std::nullopt;
         }
         if (const json::Value* duration = component->Find("duration"); duration && duration->IsNumber()) {

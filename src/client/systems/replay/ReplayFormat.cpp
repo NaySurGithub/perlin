@@ -226,7 +226,7 @@ namespace perlin::replay {
                            pn("yaw"), pn("pitch"), p->Find("known") && p->Find("known")->BoolOr(false)};
         }
         if (const json::Value* cs = j.Find("chunks"); cs && cs->IsArray())
-            for (const json::Value& c : cs->array) {
+            for (const json::Value& c : cs->ArrayOrEmpty()) {
                 ChunkInfo ci;
                 ci.file = c.Find("file") ? c.Find("file")->StringOr("") : "";
                 ci.startMs = c.Find("start") ? static_cast<uint32_t>(c.Find("start")->NumberOr(0)) : 0;
@@ -236,7 +236,7 @@ namespace perlin::replay {
                 m.chunks.push_back(std::move(ci));
             }
         if (const json::Value* ms = j.Find("markers"); ms && ms->IsArray())
-            for (const json::Value& c : ms->array) {
+            for (const json::Value& c : ms->ArrayOrEmpty()) {
                 Marker mk;
                 mk.timeMs = c.Find("time") ? static_cast<uint32_t>(c.Find("time")->NumberOr(0)) : 0;
                 mk.name = c.Find("name") ? c.Find("name")->StringOr("") : "";

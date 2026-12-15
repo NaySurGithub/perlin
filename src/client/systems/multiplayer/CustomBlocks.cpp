@@ -16,6 +16,7 @@
 #include <fstream>
 #include <cmath>
 #include <iostream>
+#include <limits>
 #include <map>
 
 namespace perlin {
@@ -52,7 +53,7 @@ namespace perlin {
 
             if (!n || !(n->IsNumber() || n->IsBool()))
                 return -1;
-            double d = n->IsBool() ? n->number : n->NumberOr(0);
+            double d = n->IsBool() ? (n->BoolOr() ? 1.0 : 0.0) : n->NumberOr(0);
             if (fraction && !n->IsBool() && d <= 1.0)
                 d *= 15.0;
             return std::clamp(static_cast<int>(std::lround(d)), 0, 15);
@@ -67,10 +68,10 @@ namespace perlin {
             State s;
             if (v.IsString()) {
                 s.kind = State::String;
-                s.s = v.string;
+                s.s = v.StringOrEmpty();
             } else if (v.IsBool()) {
                 s.kind = State::Bool;
-                s.i = v.boolean ? 1 : 0;
+                s.i = v.BoolOr() ? 1 : 0;
             } else {
                 s.kind = State::Int;
                 s.i = static_cast<int32_t>(v.NumberOr(0));
@@ -85,7 +86,7 @@ namespace perlin {
                 return nullptr;
             if (const json::Value* hit = node.Find(key))
                 return hit;
-            for (const auto& [k, v] : node.object)
+            for (const auto& [k, v] : node.ObjectOrEmpty())
                 if (const json::Value* hit = FindKey(v, key, depth + 1))
                     return hit;
             return nullptr;
@@ -121,13 +122,13 @@ namespace perlin {
                 def.blockIcon = itemvisual::BlockIcon(FindKey(nbt, "block_placer"));
             if (const json::Value* dn = FindKey(nbt, "minecraft:display_name")) {
                 if (dn->IsString())
-                    def.displayName = dn->string;
+                    def.displayName = dn->StringOrEmpty();
                 else if (const json::Value* v = dn->Find("value"); v && v->IsString())
-                    def.displayName = v->string;
+                    def.displayName = v->StringOrEmpty();
             }
             if (const json::Value* wearable = FindKey(nbt, "minecraft:wearable")) {
                 const json::Value* slot = wearable->IsObject() ? wearable->Find("slot") : nullptr;
-                const std::string where = slot && slot->IsString() ? slot->string : std::string();
+                const std::string where = slot && slot->IsString() ? slot->StringOrEmpty() : std::string();
                 static const char* const kSlots[] = {"slot.armor.head", "slot.armor.chest", "slot.armor.legs",
                                                      "slot.armor.feet"};
                 for (int i = 0; i < 4; i++)
@@ -193,26 +194,26 @@ namespace perlin {
                     std::string own = traitName;
                     if (own.empty())
                         if (const json::Value* n = trait.Find("name"); n && n->IsString())
-                            own = n->string;
+                            own = n->StringOrEmpty();
                     if (flags->IsNumber()) {
                         if (key(own) == "connection" && (static_cast<int64_t>(flags->NumberOr(0)) & 1))
                             enabled.push_back("cardinal_connections");
                     } else if (flags->IsArray()) {
-                        for (const json::Value& v : flags->array)
+                        for (const json::Value& v : flags->ArrayOrEmpty())
                             if (v.IsString())
-                                enabled.push_back(key(v.string));
+                                enabled.push_back(key(v.StringOrEmpty()));
                     } else if (flags->IsObject()) {
-                        for (const auto& [k, v] : flags->object)
-                            if ((v.IsNumber() && v.NumberOr(0) != 0) || (v.IsBool() && v.boolean))
+                        for (const auto& [k, v] : flags->ObjectOrEmpty())
+                            if ((v.IsNumber() && v.NumberOr(0) != 0) || (v.IsBool() && v.BoolOr()))
                                 enabled.push_back(key(k));
                     }
                 };
                 if (const json::Value* traits = nbt.Find("traits")) {
                     if (traits->IsArray())
-                        for (const json::Value& t : traits->array)
+                        for (const json::Value& t : traits->ArrayOrEmpty())
                             collect(std::string(), t);
                     else if (traits->IsObject())
-                        for (const auto& [k, t] : traits->object)
+                        for (const auto& [k, t] : traits->ObjectOrEmpty())
                             collect(k, t);
                 }
                 const auto has = [&](const std::string& n) {
@@ -245,14 +246,14 @@ namespace perlin {
                     }
             }
             if (const json::Value* props = nbt.Find("properties"); props && props->IsArray())
-                for (const json::Value& p : props->array) {
+                for (const json::Value& p : props->ArrayOrEmpty()) {
                     const json::Value* name = p.Find("name");
                     const json::Value* values = p.Find("enum");
-                    if (!name || !name->IsString() || !values || !values->IsArray() || values->array.empty())
+                    if (!name || !name->IsString() || !values || !values->IsArray() || values->ArrayOrEmpty().empty())
                         continue;
                     Prop prop;
-                    prop.name = name->string;
-                    for (const json::Value& v : values->array)
+                    prop.name = name->StringOrEmpty();
+                    for (const json::Value& v : values->ArrayOrEmpty())
                         prop.values.push_back(ToState(v));
                     axes.push_back(std::move(prop));
                 }
@@ -290,6 +291,13 @@ namespace perlin {
             int emission = -1, dampening = -1;
             if (const json::Value* components = nbt.Find("components");
                 components && components->IsObject()) {
+                if (const auto* mining = components->Find("minecraft:destructible_by_mining")) {
+                    if (const auto* value = mining->Find("value")) {
+                        const double hardness = value->NumberOr(0.0);
+                        if (std::abs(hardness) <= std::numeric_limits<float>::max())
+                            def.miningHardness = static_cast<float>(hardness);
+                    }
+                }
                 collision.base = ParseBlockBoxComponent(components->Find("minecraft:collision_box"));
                 collision.selection = ParseBlockBoxComponent(components->Find("minecraft:selection_box"));
                 collision.transform = ParseBlockTransform(components->Find("minecraft:transformation"));
@@ -298,7 +306,7 @@ namespace perlin {
                 if (const json::Value* f = components->Find("minecraft:friction")) {
                     const json::Value* v = f->IsObject() ? f->Find("value") : f;
                     if (v && v->IsNumber())
-                        collision.friction = std::clamp(1.0f - static_cast<float>(v->number), 0.1f, 1.0f);
+                        collision.friction = std::clamp(1.0f - static_cast<float>(v->NumberOr()), 0.1f, 1.0f);
                 }
                 int level = ParseLevel(components->Find("minecraft:light_emission"), "emission", false);
                 if (level < 0)
@@ -312,33 +320,33 @@ namespace perlin {
                     mi && mi->IsObject()) {
                     const json::Value* mats = mi->Find("materials");
                     const json::Value* map = mats && mats->IsObject() ? mats : mi;
-                    for (const auto& [face, v] : map->object) {
+                    for (const auto& [face, v] : map->ObjectOrEmpty()) {
                         if (!v.IsObject())
                             continue;
                         if (const json::Value* tex = v.Find("texture"); tex && tex->IsString())
-                            def.faceTexture[face] = tex->string;
+                            def.faceTexture[face] = tex->StringOrEmpty();
                         if (const json::Value* rm = v.Find("render_method");
-                            rm && rm->IsString() && rm->string != "opaque")
+                            rm && rm->IsString() && rm->StringOrEmpty() != "opaque")
                             def.cutout = true;
                     }
                 }
             }
             if (const json::Value* perms = nbt.Find("permutations"); perms && perms->IsArray())
-                for (const json::Value& perm : perms->array) {
+                for (const json::Value& perm : perms->ArrayOrEmpty()) {
                     const json::Value* cond = perm.Find("condition");
                     const json::Value* comps = perm.Find("components");
                     if (!cond || !cond->IsString() || !comps || !comps->IsObject())
                         continue;
                     CollisionSet set = ParseBlockBoxComponent(comps->Find("minecraft:collision_box"));
                     if (set.defined)
-                        collision.permutations.emplace_back(cond->string, std::move(set));
+                        collision.permutations.emplace_back(cond->StringOrEmpty(), std::move(set));
                     CollisionSet selection = ParseBlockBoxComponent(comps->Find("minecraft:selection_box"));
                     if (selection.defined)
-                        collision.selectionPermutations.emplace_back(cond->string, std::move(selection));
+                        collision.selectionPermutations.emplace_back(cond->StringOrEmpty(), std::move(selection));
                     if (auto transform = ParseBlockTransform(comps->Find("minecraft:transformation")))
-                        collision.transformPermutations.emplace_back(cond->string, *transform);
+                        collision.transformPermutations.emplace_back(cond->StringOrEmpty(), *transform);
                     if (auto offset = ParseBlockOffsetDefinition(comps->Find("minecraft:random_offset")))
-                        collision.randomOffsetPermutations.emplace_back(cond->string, *offset);
+                        collision.randomOffsetPermutations.emplace_back(cond->StringOrEmpty(), *offset);
                 }
             if (collision.base.defined || !collision.permutations.empty() || collision.selection.defined ||
                 !collision.selectionPermutations.empty() || collision.friction >= 0.0f ||

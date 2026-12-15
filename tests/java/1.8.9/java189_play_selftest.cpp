@@ -53,8 +53,8 @@ int main() {
     w.U8(0);
     Reader n{w.bytes};
     json::Value tag;
-    Check(ReadJavaNbt(n, tag) && !n.Remaining() && tag.Find("id")->string == "Banner", "NBT compound");
-    Check(tag.Find("Base")->number == 5 && tag.Find("Patterns")->array.at(0).Find("Color")->number == 3,
+    Check(ReadJavaNbt(n, tag) && !n.Remaining() && tag.Find("id")->StringOrEmpty() == "Banner", "NBT compound");
+    Check(tag.Find("Base")->NumberOr() == 5 && tag.Find("Patterns")->ArrayOrEmpty().at(0).Find("Color")->NumberOr() == 3,
           "nested list of compounds");
     BlockEntityStore store;
     store.Set(-2, 65, 3, tag);

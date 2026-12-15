@@ -48,7 +48,9 @@ namespace perlin::destroy {
         }
     }
 
-    BlockInfo Lookup(const std::string& blockName) {
+    BlockInfo Lookup(const std::string& blockName, std::optional<float> customHardness) {
+        if (customHardness)
+            return {.known = true, .hardness = *customHardness};
         std::string n = blockName;
         if (n.starts_with("minecraft:"))
             n.erase(0, 10);

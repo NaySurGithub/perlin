@@ -173,6 +173,8 @@ add_test(NAME game_performance_off_selftest COMMAND game_performance_selftest)
 set_tests_properties(game_performance_off_selftest PROPERTIES ENVIRONMENT "PERLIN_GAME_PERFORMANCE=off")
 
 perlin_selftest(util_selftest tests/util_selftest.cpp src/util/JsonValue.cpp)
+perlin_selftest(jsonui_value_integration_selftest tests/jsonui_value_integration_selftest.cpp
+    src/network/java/JavaChat.cpp src/client/systems/multiplayer/NbtJson.cpp)
 
 add_executable(task_group_selftest tests/task_group_selftest.cpp)
 target_include_directories(task_group_selftest PRIVATE src)

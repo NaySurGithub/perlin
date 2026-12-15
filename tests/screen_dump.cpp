@@ -33,12 +33,12 @@ namespace {
         if (!n.text.empty())
             extra += " text=" + n.text;
         if (const json::Value* t = n.Get("texture"); t && t->IsString())
-            extra += " tex=" + t->string;
+            extra += " tex=" + t->StringOrEmpty();
         if (const json::Value* maps = n.Get("button_mappings"); maps && maps->IsArray())
-            for (const json::Value& m : maps->array)
+            for (const json::Value& m : maps->ArrayOrEmpty())
                 if (const json::Value* to = m.IsObject() ? m.Find("to_button_id") : nullptr;
                     to && to->IsString())
-                    extra += " btn=" + to->string;
+                    extra += " btn=" + to->StringOrEmpty();
         if (n.index >= 0)
             extra += " idx=" + std::to_string(n.index);
         std::fprintf(stderr, "%*s%s [%s]%s  abs=(%.1f,%.1f) %.1fx%.1f L%d%s\n", depth * 2, "", n.id.c_str(),
@@ -75,14 +75,14 @@ namespace {
         }
         int CollectionSize(const std::string& c) const override {
             const json::Value* rows = collections.Find(c);
-            return rows && rows->IsArray() ? static_cast<int>(rows->array.size()) : 0;
+            return rows && rows->IsArray() ? static_cast<int>(rows->ArrayOrEmpty().size()) : 0;
         }
         bool CollectionValue(const std::string& c, int index, const std::string& binding,
                              json::Value& out) const override {
             const json::Value* rows = collections.Find(c);
-            if (!rows || !rows->IsArray() || index < 0 || index >= static_cast<int>(rows->array.size()))
+            if (!rows || !rows->IsArray() || index < 0 || index >= static_cast<int>(rows->ArrayOrEmpty().size()))
                 return false;
-            const json::Value* v = rows->array[static_cast<size_t>(index)].Find(binding);
+            const json::Value* v = rows->ArrayOrEmpty()[static_cast<size_t>(index)].Find(binding);
             if (!v)
                 return false;
             out = *v;
@@ -91,14 +91,14 @@ namespace {
         std::vector<FactoryItem> Factory(const std::string& name) const override {
             std::vector<FactoryItem> items;
             if (const json::Value* list = factories.Find(name); list && list->IsArray())
-                for (const json::Value& e : list->array) {
-                    if (!e.IsArray() || e.array.empty())
+                for (const json::Value& e : list->ArrayOrEmpty()) {
+                    if (!e.IsArray() || e.ArrayOrEmpty().empty())
                         continue;
                     FactoryItem item;
-                    item.id = e.array[0].StringOr("");
-                    if (e.array.size() > 2) {
-                        item.collection = e.array[1].StringOr("");
-                        item.index = static_cast<int>(e.array[2].number);
+                    item.id = e.ArrayOrEmpty()[0].StringOr("");
+                    if (e.ArrayOrEmpty().size() > 2) {
+                        item.collection = e.ArrayOrEmpty()[1].StringOr("");
+                        item.index = static_cast<int>(e.ArrayOrEmpty()[2].NumberOr());
                     }
                     items.push_back(item);
                 }

@@ -297,7 +297,7 @@ namespace perlin::replay {
             return f ? f->NumberOr(d) : d;
         };
         if (const json::Value* a = root.Find("camera"); a && a->IsArray())
-            for (const json::Value& o : a->array) {
+            for (const json::Value& o : a->ArrayOrEmpty()) {
                 CamKey k;
                 k.tMs = num(o, "t", 0);
                 k.x = num(o, "x", 0);
@@ -312,7 +312,7 @@ namespace perlin::replay {
             }
         const auto readVals = [&](const char* name, std::vector<ValueKey>& v) {
             if (const json::Value* a = root.Find(name); a && a->IsArray())
-                for (const json::Value& o : a->array) {
+                for (const json::Value& o : a->ArrayOrEmpty()) {
                     ValueKey k;
                     k.tMs = num(o, "t", 0);
                     k.value = static_cast<float>(num(o, "v", 1));
@@ -352,7 +352,7 @@ namespace perlin::replay {
             tl.scene.weather = static_cast<int>(bounded(*v, "weather", 0, 0, 3));
         }
         if (const auto* a = root.Find("media"); a && a->IsArray())
-            for (const auto& o : a->array) {
+            for (const auto& o : a->ArrayOrEmpty()) {
                 if (tl.media.size() >= 128)
                     break;
                 MediaClip c;

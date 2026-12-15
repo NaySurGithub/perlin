@@ -16,6 +16,14 @@ namespace perlin {
         all.push_back(std::move(def));
     }
 
+    std::optional<float> ServerBlocks::MiningHardness(const std::string& name) const {
+        std::lock_guard lock(mutex);
+        const auto it = index.find(name);
+        if (it == index.end())
+            return std::nullopt;
+        return all[it->second].miningHardness;
+    }
+
     void ServerBlocks::Want(const std::string& name, int chunkX, int chunkZ) {
         std::lock_guard lock(mutex);
         const auto it = index.find(name);

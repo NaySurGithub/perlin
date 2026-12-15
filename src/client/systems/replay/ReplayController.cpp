@@ -215,7 +215,7 @@ namespace perlin::replay {
         std::string err;
         if (text.empty() || !json::Value::Parse(text, j, err) || !j.IsArray())
             return out;
-        for (const json::Value& e : j.array) {
+        for (const json::Value& e : j.ArrayOrEmpty()) {
             StoredPack sp;
             const auto str = [&](const char* k) {
                 const json::Value* v = e.Find(k);

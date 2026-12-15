@@ -115,7 +115,7 @@ namespace {
         const perlin::json::Value* tree = json.Find("tree");
         if (!tree || !tree->IsArray())
             return false;
-        for (const perlin::json::Value& entry : tree->array) {
+        for (const perlin::json::Value& entry : tree->ArrayOrEmpty()) {
             const perlin::json::Value* path = entry.Find("path");
             const perlin::json::Value* type = entry.Find("type");
             if (!path || !type)

@@ -18,9 +18,9 @@ namespace {
     }
     int Number(const Value& v, std::string_view k, int d) {
         auto* p = v.Find(k);
-        if (!p || !p->IsNumber() || p->number < 0 || p->number > 86400)
+        if (!p || !p->IsNumber() || p->NumberOr() < 0 || p->NumberOr() > 86400)
             return d;
-        return static_cast<int>(p->number);
+        return static_cast<int>(p->NumberOr());
     }
     bool Parse(const Response& r, Value& out) {
         std::string why;
@@ -229,7 +229,7 @@ namespace perlin::services {
         auto claims = y.Find("DisplayClaims");
         auto users = claims ? claims->Find("xui") : nullptr;
         std::string uhs =
-            users && users->IsArray() && !users->array.empty() ? Get(users->array[0], "uhs") : "";
+            users && users->IsArray() && !users->ArrayOrEmpty().empty() ? Get(users->ArrayOrEmpty()[0], "uhs") : "";
         if (uhs.empty() || Get(y, "Token").empty())
             return fail("Xbox XSTS authorization");
         if (cancelled) {
@@ -256,7 +256,7 @@ namespace perlin::services {
         auto items = entitlements.Find("items");
         bool owned = false;
         if (items && items->IsArray())
-            for (auto& item : items->array) {
+            for (auto& item : items->ArrayOrEmpty()) {
                 auto name = Get(item, "name");
                 owned |= name == "game_minecraft" || name == "product_minecraft";
             }
@@ -279,7 +279,7 @@ namespace perlin::services {
             return fail("Minecraft Java profile");
         p.textures.slim = java::DefaultSlim(p.uuid);
         if (const auto* skins = pr.Find("skins"); skins && skins->IsArray())
-            for (const auto& skin : skins->array) {
+            for (const auto& skin : skins->ArrayOrEmpty()) {
                 if (Get(skin, "state") != "ACTIVE")
                     continue;
                 p.textures.skin = java::TexturePath(Get(skin, "url"));
@@ -288,7 +288,7 @@ namespace perlin::services {
                 break;
             }
         if (const auto* capes = pr.Find("capes"); capes && capes->IsArray())
-            for (const auto& cape : capes->array) {
+            for (const auto& cape : capes->ArrayOrEmpty()) {
                 if (Get(cape, "state") == "ACTIVE") {
                     p.textures.cape = java::TexturePath(Get(cape, "url"));
                     break;
@@ -330,7 +330,7 @@ namespace perlin::java {
             return false;
         }
         if (const auto* capes = v.Find("capes"); capes && capes->IsArray())
-            for (const auto& c : capes->array) {
+            for (const auto& c : capes->ArrayOrEmpty()) {
                 OwnedCape cape;
                 cape.id = Get(c, "id");
                 cape.alias = Get(c, "alias");

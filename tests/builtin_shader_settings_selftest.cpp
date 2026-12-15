@@ -33,10 +33,10 @@ int main() {
     std::string error;
     CHECK(json::Value::Parse(BundledPathTracingMeta(), root, error));
     const auto* presets = root.Find("presets");
-    CHECK(presets && presets->array.size() == 3);
+    CHECK(presets && presets->ArrayOrEmpty().size() == 3);
     const int expected[] = {0, 3, 2};
     for (size_t i = 0; i < 3; ++i) {
-        const auto* settings = presets->array[i].Find("settings");
+        const auto* settings = presets->ArrayOrEmpty()[i].Find("settings");
         CHECK(settings && settings->Find("rtRayBudget") && !settings->Find("rtShadowFilter"));
         CHECK(settings->Find("rtRayBudget")->NumberOr(-1) == expected[i]);
     }

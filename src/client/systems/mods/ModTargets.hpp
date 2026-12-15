@@ -12,11 +12,11 @@ namespace perlin::mods {
         const auto add = [&](const json::Value& v) {
             if (!v.IsString())
                 return;
-            out.client |= v.string == "client";
-            out.server |= v.string == "server";
+            out.client |= v.StringOrEmpty() == "client";
+            out.server |= v.StringOrEmpty() == "server";
         };
         if (target->IsArray())
-            for (const auto& v : target->array)
+            for (const auto& v : target->ArrayOrEmpty())
                 add(v);
         else
             add(*target);

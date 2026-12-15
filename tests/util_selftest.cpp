@@ -89,7 +89,7 @@ namespace {
         json::Value parsed;
         std::string error;
         Expect(json::Value::Parse(json::Quote(every), parsed, error) && parsed.IsString() &&
-                   parsed.string == every,
+                   parsed.StringOrEmpty() == every,
                "quote round trips through the parser");
     }
 

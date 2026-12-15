@@ -44,9 +44,9 @@ namespace perlin::ui {
                 if (node->IsArray()) {
                     size_t i = 0;
                     const auto r = std::from_chars(key.data(), key.data() + key.size(), i);
-                    if (r.ec != std::errc{} || r.ptr != key.data() + key.size() || i >= node->array.size())
+                    if (r.ec != std::errc{} || r.ptr != key.data() + key.size() || i >= node->ArrayOrEmpty().size())
                         return nullptr;
-                    node = &node->array[i];
+                    node = &node->template As<json::Value::Array>()[i];
                 } else
                     node = node->Find(key);
                 if (!node)
@@ -56,7 +56,7 @@ namespace perlin::ui {
             return node;
         }
         bool Scalar(const json::Value& v) {
-            return v.IsBool() || v.IsString() || (v.IsNumber() && std::isfinite(v.number));
+            return v.IsBool() || v.IsString() || (v.IsNumber() && std::isfinite(v.NumberOr()));
         }
         constexpr std::string_view kVariablePrefix = "minecraft.";
         constexpr std::string_view kObjectMarker = ".__is_object";
@@ -101,7 +101,7 @@ namespace perlin::ui {
                     *node = json::Value::MakeObject();
                 json::Value* next = node->Find(key);
                 if (!next) {
-                    if (node->object.size() >= 16384)
+                    if (node->ObjectOrEmpty().size() >= 16384)
                         return nullptr;
                     next = &node->Set(key, json::Value{});
                 }
@@ -136,7 +136,7 @@ namespace perlin::ui {
                 return;
             json::Value parsed;
             std::string error;
-            if (json::Value::Parse(leaf.string, parsed, error) && parsed.IsObject())
+            if (json::Value::Parse(leaf.StringOrEmpty(), parsed, error) && parsed.IsObject())
                 leaf = std::move(parsed);
         }
     }
@@ -145,17 +145,17 @@ namespace perlin::ui {
         auto add = [&](const json::Value& item) {
             const auto* label = item.Find("label");
             const auto* value = item.Find("value");
-            const auto number = value && value->IsNumber() && std::isfinite(value->number)
-                                    ? value->number
+            const auto number = value && value->IsNumber() && std::isfinite(value->NumberOr())
+                                    ? value->NumberOr()
                                     : static_cast<double>(out.size());
             if (out.size() < 16384)
                 out.push_back({label ? *label : item, number});
         };
-        for (const auto& item : items.array)
+        for (const auto& item : items.ArrayOrEmpty())
             add(item);
-        for (size_t i = 0; i < items.object.size(); ++i) {
+        for (size_t i = 0; i < items.ObjectOrEmpty().size(); ++i) {
             const auto* item = items.Find(std::to_string(i));
-            add(item ? *item : items.object[i].second);
+            add(item ? *item : items.ObjectOrEmpty()[i].second);
         }
         return out;
     }
@@ -195,7 +195,7 @@ namespace perlin::ui {
         if (seen != p.paths.end() && !Newer(version.path, seen->second))
             return false;
         auto* target = Locate(p.value, path);
-        if (!target || (!target->IsNull() && target->type != value.type))
+        if (!target || (!target->IsNull() && target->GetType() != value.GetType()))
             return false;
         if (seen == p.paths.end() && p.paths.size() >= 16384)
             return false;
@@ -251,7 +251,7 @@ namespace perlin::ui {
             return false;
         if (path.ends_with(kObjectMarker)) {
             const auto field = path.substr(0, path.size() - kObjectMarker.size());
-            const bool object = value.IsBool() && value.boolean;
+            const bool object = value.IsBool() && value.BoolOr();
             p.rawText[std::string(field)] = object;
             if (object)
                 if (auto* leaf = Locate(p.value, field))

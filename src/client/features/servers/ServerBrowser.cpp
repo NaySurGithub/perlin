@@ -82,7 +82,7 @@ namespace perlin::servers {
             const json::Value* servers = root.Find("servers");
             if (!servers || !servers->IsArray())
                 return false;
-            for (const json::Value& e : servers->array) {
+            for (const json::Value& e : servers->ArrayOrEmpty()) {
                 featured::Server f;
                 const auto str = [&](const char* key) {
                     const json::Value* v = e.Find(key);
@@ -93,11 +93,11 @@ namespace perlin::servers {
                 f.host = str("host");
                 f.logoUrl = str("logo");
                 if (const json::Value* v = e.Find("port"); v && v->IsNumber())
-                    f.port = static_cast<uint16_t>(v->number);
+                    f.port = static_cast<uint16_t>(v->NumberOr());
                 if (const json::Value* v = e.Find("ranked"))
                     f.ranked = v->BoolOr(false);
                 if (const json::Value* v = e.Find("rank"); v && v->IsNumber())
-                    f.rank = static_cast<int>(v->number);
+                    f.rank = static_cast<int>(v->NumberOr());
                 if (!f.host.empty())
                     out.push_back(std::move(f));
             }
@@ -245,7 +245,7 @@ namespace perlin::servers {
                                 }
                                 if (auto v = data.Find("description")) {
                                     if (v->IsString())
-                                        r.motd = v->string;
+                                        r.motd = v->StringOrEmpty();
                                     else if (auto n = v->Find("text"))
                                         r.motd = n->StringOr("");
                                 }
@@ -382,7 +382,7 @@ namespace perlin::servers {
                     std::string parseError;
                     if (discovery.status == 200 && json::Value::Parse(discovery.body, found, parseError) &&
                         found.IsArray()) {
-                        for (const auto& value : found.array) {
+                        for (const auto& value : found.ArrayOrEmpty()) {
                             auto host = value.StringOr("");
                             if (!host.empty() && host.size() <= 15 &&
                                 host.find_first_not_of("0123456789.") == std::string::npos &&

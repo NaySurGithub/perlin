@@ -275,8 +275,8 @@ namespace perlin {
             const json::Value* y = nbt.Find("y");
             const json::Value* z = nbt.Find("z");
             if (x && y && z && x->IsNumber() && y->IsNumber() && z->IsNumber()) {
-                const int bx = static_cast<int>(x->number), by = static_cast<int>(y->number),
-                          bz = static_cast<int>(z->number);
+                const int bx = static_cast<int>(x->NumberOr()), by = static_cast<int>(y->NumberOr()),
+                          bz = static_cast<int>(z->NumberOr());
                 if (!context || ((bx >> 4) == context->order.x && (bz >> 4) == context->order.z &&
                                  loadOrder.MayWriteSection(context->order, by >> 4) &&
                                  !HasNewerChunkBlockEntity(*context, bx, by, bz)))

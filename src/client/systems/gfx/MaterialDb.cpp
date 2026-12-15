@@ -130,9 +130,9 @@ namespace perlin::material {
         void StringList(const Json* arr, std::vector<std::string>& out) {
             if (!arr || !arr->IsArray())
                 return;
-            for (const Json& v : arr->array)
+            for (const Json& v : arr->ArrayOrEmpty())
                 if (v.IsString())
-                    out.push_back(v.string);
+                    out.push_back(v.StringOrEmpty());
         }
 
         void ApplyStencilFace(Stencil& st, const Json& face) {
@@ -188,7 +188,7 @@ namespace perlin::material {
         const auto readSamplers = [&](const Json* arr) {
             if (!arr || !arr->IsArray())
                 return;
-            for (const Json& s : arr->array) {
+            for (const Json& s : arr->ArrayOrEmpty()) {
                 if (!s.IsObject())
                     continue;
                 Sampler sampler;
@@ -228,7 +228,7 @@ namespace perlin::material {
             def.primitive = v->StringOr(def.primitive);
         if (const Json* v = json.Find("vertexFields"); v && v->IsArray()) {
             def.vertexFields.clear();
-            for (const Json& f : v->array)
+            for (const Json& f : v->ArrayOrEmpty())
                 if (const Json* name = f.Find("field"))
                     def.vertexFields.push_back(name->StringOr(""));
         }
@@ -279,7 +279,7 @@ namespace perlin::material {
             table = doc.get();
         if (!table->IsObject())
             return;
-        for (const auto& [key, value] : table->object) {
+        for (const auto& [key, value] : table->ObjectOrEmpty()) {
             if (key == "version" || !value.IsObject())
                 continue;
             Raw raw;
@@ -390,9 +390,9 @@ namespace perlin::material {
             const Json* variants = (*it)->json->Find("variants");
             if (!variants || !variants->IsArray())
                 continue;
-            for (const Json& entry : variants->array)
+            for (const Json& entry : variants->ArrayOrEmpty())
                 if (entry.IsObject())
-                    for (const auto& [vname, vjson] : entry.object)
+                    for (const auto& [vname, vjson] : entry.ObjectOrEmpty())
                         collected[vname] = &vjson;
         }
         for (const auto& [vname, vjson] : collected) {

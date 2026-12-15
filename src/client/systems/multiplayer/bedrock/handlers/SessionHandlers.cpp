@@ -364,12 +364,9 @@ namespace perlin {
                 world.name = p.worldName;
             }
             ParsePropertySchema(p.propertyData.bytes);
-            if (!p.blockProperties.empty()) {
-                const size_t n = RegisterCustomBlocks(p.blockProperties);
+            const size_t n = RegisterCustomBlocks(p.blockProperties);
+            if (!p.blockProperties.empty())
                 Log("blocks", "server defines {} custom blocks ({} states)", p.blockProperties.size(), n);
-            } else {
-                palette.TruncateSequence();
-            }
             const float x = p.playerPosition.x, y = p.playerPosition.y, z = p.playerPosition.z;
             motion.runtimeId = p.runtimeEntityId;
             motion.uniqueId = p.entityId;

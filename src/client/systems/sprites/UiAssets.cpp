@@ -403,20 +403,20 @@ namespace perlin::ui {
             const json::Value* data = json.Find("texture_data");
             if (!data || !data->IsObject())
                 continue;
-            for (const auto& entry : data->object) {
+            for (const auto& entry : data->ObjectOrEmpty()) {
                 const json::Value* textures = entry.second.Find("textures");
                 if (!textures)
                     continue;
                 std::vector<std::string> paths;
                 const auto add = [&](const json::Value& v) {
                     if (v.IsString())
-                        paths.push_back(v.string);
+                        paths.push_back(v.StringOrEmpty());
                     else if (v.IsObject())
                         if (const json::Value* p = v.Find("path"); p && p->IsString())
-                            paths.push_back(p->string);
+                            paths.push_back(p->StringOrEmpty());
                 };
                 if (textures->IsArray())
-                    for (const json::Value& v : textures->array)
+                    for (const json::Value& v : textures->ArrayOrEmpty())
                         add(v);
                 else
                     add(*textures);

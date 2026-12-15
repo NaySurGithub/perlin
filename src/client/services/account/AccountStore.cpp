@@ -26,7 +26,7 @@ namespace perlin::services {
             std::string error;
             if (json::Value::Parse(accountsText, root, error) && root.IsObject()) {
                 if (const json::Value* list = root.Find("accounts"); list && list->IsArray())
-                    for (const json::Value& a : list->array) {
+                    for (const json::Value& a : list->ArrayOrEmpty()) {
                         if (!a.IsObject())
                             continue;
                         AccountEntry e;

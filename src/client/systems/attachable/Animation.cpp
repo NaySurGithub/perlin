@@ -15,23 +15,23 @@ namespace perlin::attachable {
 
         std::shared_ptr<Expr> ParseValue(const Json& v) {
             if (v.IsNumber())
-                return Expr::Constant(v.number);
+                return Expr::Constant(v.NumberOr());
             if (v.IsString())
-                return Expr::Parse(v.string);
+                return Expr::Parse(v.StringOrEmpty());
             if (v.IsBool())
-                return Expr::Constant(v.boolean ? 1.0 : 0.0);
+                return Expr::Constant(v.BoolOr() ? 1.0 : 0.0);
             return Expr::Constant(0);
         }
 
         bool ParseVec3(const Json& v, Vec3Expr& out) {
-            if (v.IsArray() && v.array.size() >= 3) {
+            if (v.IsArray() && v.ArrayOrEmpty().size() >= 3) {
                 for (int i = 0; i < 3; i++)
-                    out.e[i] = ParseValue(v.array[static_cast<size_t>(i)]);
+                    out.e[i] = ParseValue(v.ArrayOrEmpty()[static_cast<size_t>(i)]);
                 out.present = true;
                 return true;
             }
-            if (v.IsNumber() || v.IsString() || (v.IsArray() && v.array.size() == 1)) {
-                auto e = ParseValue(v.IsArray() ? v.array[0] : v);
+            if (v.IsNumber() || v.IsString() || (v.IsArray() && v.ArrayOrEmpty().size() == 1)) {
+                auto e = ParseValue(v.IsArray() ? v.ArrayOrEmpty()[0] : v);
                 out.e[0] = out.e[1] = out.e[2] = e;
                 out.present = true;
                 return true;
@@ -49,12 +49,12 @@ namespace perlin::attachable {
                 if (const Json* l = o.Find("locator"))
                     cue.locator = l->StringOr("");
                 if (const Json* s = o.Find("pre_effect_script"); s && s->IsString())
-                    cue.preScript = s->string;
+                    cue.preScript = s->StringOrEmpty();
                 if (!cue.effect.empty())
                     out.push_back(std::move(cue));
             };
             if (v.IsArray())
-                for (const Json& item : v.array)
+                for (const Json& item : v.ArrayOrEmpty())
                     one(item);
             else
                 one(v);
@@ -67,7 +67,7 @@ namespace perlin::attachable {
             }
             if (!v.IsObject())
                 return;
-            for (const auto& [key, frame] : v.object) {
+            for (const auto& [key, frame] : v.ObjectOrEmpty()) {
                 Keyframe k;
                 k.time = static_cast<float>(std::atof(key.c_str()));
                 if (frame.IsObject()) {
@@ -149,14 +149,14 @@ namespace perlin::attachable {
         const Json* list = doc.Find("animations");
         if (!list || !list->IsObject())
             return;
-        for (const auto& [id, def] : list->object) {
+        for (const auto& [id, def] : list->ObjectOrEmpty()) {
             if (!def.IsObject())
                 continue;
             Animation a;
             if (const Json* loop = def.Find("loop")) {
-                if (loop->IsBool() && loop->boolean)
+                if (loop->IsBool() && loop->BoolOr())
                     a.loop = Animation::Loop::Yes;
-                else if (loop->IsString() && loop->string == "hold_on_last_frame")
+                else if (loop->IsString() && loop->StringOrEmpty() == "hold_on_last_frame")
                     a.loop = Animation::Loop::HoldOnLastFrame;
             }
             if (const Json* len = def.Find("animation_length"))
@@ -168,7 +168,7 @@ namespace perlin::attachable {
             if (const Json* w = def.Find("blend_weight"))
                 a.blendWeight = ParseValue(*w);
             if (const Json* bones = def.Find("bones"); bones && bones->IsObject()) {
-                for (const auto& [name, anim] : bones->object) {
+                for (const auto& [name, anim] : bones->ObjectOrEmpty()) {
                     BoneAnimation b;
                     if (const Json* r = anim.Find("rotation"))
                         ParseChannel(*r, b.rotation);
@@ -187,7 +187,7 @@ namespace perlin::attachable {
                 }
             }
             if (const Json* fx = def.Find("particle_effects"); fx && fx->IsObject()) {
-                for (const auto& [key, cues] : fx->object) {
+                for (const auto& [key, cues] : fx->ObjectOrEmpty()) {
                     std::vector<ParticleCue> list;
                     ParseCues(cues, list);
                     const float time = static_cast<float>(std::atof(key.c_str()));
@@ -231,25 +231,25 @@ namespace perlin::attachable {
         const Json* list = doc.Find("animation_controllers");
         if (!list || !list->IsObject())
             return;
-        for (const auto& [id, def] : list->object) {
+        for (const auto& [id, def] : list->ObjectOrEmpty()) {
             Controller c;
             if (const Json* init = def.Find("initial_state"))
                 c.initial = init->StringOr("default");
             if (const Json* states = def.Find("states"); states && states->IsObject()) {
-                for (const auto& [name, st] : states->object) {
+                for (const auto& [name, st] : states->ObjectOrEmpty()) {
                     State s;
                     if (const Json* shortest = st.Find("blend_via_shortest_path"))
                         s.shortestPath = shortest->BoolOr(false);
                     if (const Json* blend = st.Find("blend_transition")) {
                         if (blend->NumberOr(0) > 0) {
-                            s.blend.emplace(static_cast<float>(blend->number), 0.0f);
+                            s.blend.emplace(static_cast<float>(blend->NumberOr()), 0.0f);
                         } else if (blend->IsObject()) {
-                            for (const auto& [key, value] : blend->object) {
+                            for (const auto& [key, value] : blend->ObjectOrEmpty()) {
                                 char* end = nullptr;
                                 const float time = std::strtof(key.c_str(), &end);
                                 if (end != key.c_str() && *end == 0 && std::isfinite(time) && time >= 0 &&
                                     value.IsNumber())
-                                    s.blend[time] = static_cast<float>(value.number);
+                                    s.blend[time] = static_cast<float>(value.NumberOr());
                             }
                         }
                         if (!s.blend.empty())
@@ -261,11 +261,11 @@ namespace perlin::attachable {
                             const Json* arr = st.Find(key);
                             if (!arr || !arr->IsArray())
                                 return;
-                            for (const Json& item : arr->array) {
+                            for (const Json& item : arr->ArrayOrEmpty()) {
                                 if (item.IsString())
-                                    dest.emplace_back(item.string, nullptr);
+                                    dest.emplace_back(item.StringOrEmpty(), nullptr);
                                 else if (item.IsObject())
-                                    for (const auto& [target, cond] : item.object)
+                                    for (const auto& [target, cond] : item.ObjectOrEmpty())
                                         dest.emplace_back(target, ParseValue(cond));
                             }
                         };
@@ -278,10 +278,10 @@ namespace perlin::attachable {
                         const Json* arr = st.Find(key);
                         if (!arr || !arr->IsArray())
                             continue;
-                        for (const Json& item : arr->array)
+                        for (const Json& item : arr->ArrayOrEmpty())
                             if (item.IsString())
                                 (std::string(key) == "on_entry" ? s.onEntry : s.onExit)
-                                    .push_back(Expr::Parse(item.string));
+                                    .push_back(Expr::Parse(item.StringOrEmpty()));
                     }
                     if (const Json* fx = st.Find("particle_effects"))
                         ParseCues(*fx, s.particles);

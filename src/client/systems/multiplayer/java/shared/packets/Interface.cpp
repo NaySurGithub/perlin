@@ -471,21 +471,21 @@ namespace perlin {
                 if (text.size() <= 65536)
                     entities.SetPropertyText(eid, "java:nbt", text);
                 if (auto* name = nbt.Find("CustomName"); name && name->IsString())
-                    entities.SetNameTag(eid, name->string);
+                    entities.SetNameTag(eid, name->StringOrEmpty());
                 if (auto* health = nbt.Find("Health"); health && health->IsNumber() &&
-                                                       std::isfinite(health->number) && health->number >= 0 &&
-                                                       health->number <= 1e6) {
+                                                       std::isfinite(health->NumberOr()) && health->NumberOr() >= 0 &&
+                                                       health->NumberOr() <= 1e6) {
                     if (eid == motion.runtimeId) {
                         std::lock_guard lock(game.statusMutex);
-                        game.playerState.vitals.health = float(health->number);
+                        game.playerState.vitals.health = float(health->NumberOr());
                     } else
-                        entities.SetHealth(eid, float(health->number));
+                        entities.SetHealth(eid, float(health->NumberOr()));
                 }
                 if (auto* visible = nbt.Find("CustomNameVisible"); visible && visible->IsNumber())
-                    entities.SetAlwaysShowNameTag(eid, visible->number != 0);
+                    entities.SetAlwaysShowNameTag(eid, visible->NumberOr() != 0);
                 if (auto* fuse = nbt.Find("Fuse");
-                    fuse && fuse->IsNumber() && fuse->number >= 0 && fuse->number <= 32767)
-                    entities.SetFuseLength(eid, int(fuse->number));
+                    fuse && fuse->IsNumber() && fuse->NumberOr() >= 0 && fuse->NumberOr() <= 32767)
+                    entities.SetFuseLength(eid, int(fuse->NumberOr()));
             }
             return true;
         }

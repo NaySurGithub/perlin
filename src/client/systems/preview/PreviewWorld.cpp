@@ -188,7 +188,7 @@ namespace perlin {
                 std::cerr << "[preview] invalid box fixture: " << error << '\n';
                 return false;
             }
-            for (const auto& [name, components] : definitions.object) {
+            for (const auto& [name, components] : definitions.ObjectOrEmpty()) {
                 CustomBlockCollision collision;
                 collision.base = ParseBlockBoxComponent(components.Find("minecraft:collision_box"));
                 collision.selection = ParseBlockBoxComponent(components.Find("minecraft:selection_box"));
@@ -205,25 +205,25 @@ namespace perlin {
             if (!json::Value::Parse(text, scene, error) || !scene.IsArray())
                 return false;
             Ids ids;
-            for (const auto& box : scene.array) {
+            for (const auto& box : scene.ArrayOrEmpty()) {
                 const auto* name = box.Find("block");
                 const auto* from = box.Find("from");
                 const auto* to = box.Find("to");
-                if (!name || !name->IsString() || !from || !to || from->array.size() != 3 ||
-                    to->array.size() != 3)
+                if (!name || !name->IsString() || !from || !to || from->ArrayOrEmpty().size() != 3 ||
+                    to->ArrayOrEmpty().size() != 3)
                     return false;
-                const uint16_t id = name->string == "air" ? 0 : ids.Get(name->string);
-                for (int cz = static_cast<int>(std::floor(from->array[2].number / 16));
-                     cz <= static_cast<int>(std::floor(to->array[2].number / 16)); ++cz)
-                    for (int cx = static_cast<int>(std::floor(from->array[0].number / 16));
-                         cx <= static_cast<int>(std::floor(to->array[0].number / 16)); ++cx)
+                const uint16_t id = name->StringOrEmpty() == "air" ? 0 : ids.Get(name->StringOrEmpty());
+                for (int cz = static_cast<int>(std::floor(from->ArrayOrEmpty()[2].NumberOr() / 16));
+                     cz <= static_cast<int>(std::floor(to->ArrayOrEmpty()[2].NumberOr() / 16)); ++cz)
+                    for (int cx = static_cast<int>(std::floor(from->ArrayOrEmpty()[0].NumberOr() / 16));
+                         cx <= static_cast<int>(std::floor(to->ArrayOrEmpty()[0].NumberOr() / 16)); ++cx)
                         level.EnsureChunk(cx, cz);
-                for (int y = static_cast<int>(from->array[1].number);
-                     y <= static_cast<int>(to->array[1].number); ++y)
-                    for (int z = static_cast<int>(from->array[2].number);
-                         z <= static_cast<int>(to->array[2].number); ++z)
-                        for (int x = static_cast<int>(from->array[0].number);
-                             x <= static_cast<int>(to->array[0].number); ++x)
+                for (int y = static_cast<int>(from->ArrayOrEmpty()[1].NumberOr());
+                     y <= static_cast<int>(to->ArrayOrEmpty()[1].NumberOr()); ++y)
+                    for (int z = static_cast<int>(from->ArrayOrEmpty()[2].NumberOr());
+                         z <= static_cast<int>(to->ArrayOrEmpty()[2].NumberOr()); ++z)
+                        for (int x = static_cast<int>(from->ArrayOrEmpty()[0].NumberOr());
+                             x <= static_cast<int>(to->ArrayOrEmpty()[0].NumberOr()); ++x)
                             level.SetBlock(x, y, z, id);
             }
             return true;

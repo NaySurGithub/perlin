@@ -1,4 +1,5 @@
 #pragma once
+#include <optional>
 #include <string>
 
 namespace perlin::destroy {
@@ -8,7 +9,7 @@ namespace perlin::destroy {
         int tool = 0;
         int harvestLevel = 0;
     };
-    BlockInfo Lookup(const std::string& blockName);
+    BlockInfo Lookup(const std::string& blockName, std::optional<float> customHardness = std::nullopt);
 
     bool NeedsSupportBelow(const std::string& blockName);
     bool BreaksWholeStack(const std::string& blockName);

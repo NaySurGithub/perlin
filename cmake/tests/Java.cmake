@@ -19,6 +19,7 @@ add_library(java_inventory_test_support STATIC
     src/network/java/JavaInventoryClicks.cpp)
 target_include_directories(java_inventory_test_support PRIVATE src)
 target_compile_features(java_inventory_test_support PRIVATE cxx_std_23)
+target_link_libraries(java_inventory_test_support PUBLIC jsonui::jsonui)
 
 perlin_selftest(java1122_session_selftest
     tests/java/1.12.2/java1122_session_selftest.cpp

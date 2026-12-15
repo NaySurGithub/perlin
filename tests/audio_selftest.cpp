@@ -552,7 +552,7 @@ static void TestPackJson() {
         R"({/* pack metadata */"url":"https://example.test/a/*b*/","items":[1,2,],})",
         doc, error));
     const auto* url = doc.Find("url");
-    CHECK(url && url->string == "https://example.test/a/*b*/");
+    CHECK(url && url->StringOrEmpty() == "https://example.test/a/*b*/");
     for (const char* invalid : {R"({"a":1 "b":2})", "[1 2]", "[,1]", "1+2", "true false", "{} /*", "["})
         CHECK(!perlin::json::Value::Parse(invalid, doc, error) && !error.empty());
 }
