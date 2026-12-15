@@ -276,6 +276,10 @@ namespace perlin::screen {
         } else if (!session || (!sessionReady && session->GetState() != GameSession::State::Failed) ||
                    transferring) {
             show = true;
+            if (session && !session->IsJava()) {
+                if (LevelRenderer* levelRenderer = ports.Level())
+                    levelRenderer->SetFastBuild(true);
+            }
             if (transferring)
                 loading.done = false;
             const GameSession::State st = session ? session->GetState() : GameSession::State::Disconnected;

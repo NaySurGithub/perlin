@@ -366,8 +366,9 @@ namespace perlin {
 
             const bool hasServerPacks = serverPacks.HasServerPacks();
             assetJob = std::async(std::launch::async, [lib = stagedBlocks, tints = stagedTints, packDir,
-                                                       vanillaDir, hasServerPacks] {
-                LowerThreadPriority();
+                                                       vanillaDir, hasServerPacks, prioritize = fastBuild] {
+                if (!prioritize)
+                    LowerThreadPriority();
                 AssetLoad r;
                 const auto t0 = std::chrono::steady_clock::now();
                 r.blocksOk = lib->EnsureLoaded(packDir, vanillaDir);
