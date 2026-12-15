@@ -164,7 +164,7 @@ namespace perlin::ui {
 
             bool Global(const std::string& name, json::Value& out) const override {
                 if (name == "#form_button_length") {
-                    out = json::Value(static_cast<double>(items.size()));
+                    out = json::Value(static_cast<int64_t>(items.size()));
                     return true;
                 }
                 if (name == "#title_text") {

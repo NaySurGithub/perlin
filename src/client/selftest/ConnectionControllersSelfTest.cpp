@@ -1,6 +1,7 @@
 #include "client/screen/screens/connection/AssetDownloadController.hpp"
 #include "client/screen/screens/connection/DisconnectController.hpp"
 #include "client/screen/screens/connection/LoadingController.hpp"
+#include "client/screen/screens/forms/FormScreen.hpp"
 #include "client/selftest/Check.hpp"
 #include "client/selftest/SelfTestGlobals.hpp"
 #include "client/selftest/SelfTests.hpp"
@@ -9,6 +10,7 @@
 #include "client/systems/resources/TexturePack.hpp"
 
 #include <algorithm>
+#include <fstream>
 #include <memory>
 
 namespace {
@@ -125,6 +127,42 @@ namespace perlin::selftest {
         TempDataDir data;
 
         if (!preview) {
+            {
+                const auto pack = data.Path() / "form_pack";
+                std::filesystem::create_directories(pack / "ui");
+                std::ofstream(pack / "ui" / "_ui_defs.json")
+                    << R"({"ui_defs":["ui/server_form.json"]})";
+                std::ofstream(pack / "ui" / "server_form.json") << R"json({
+                    "namespace": "server_form",
+                    "third_party_server_screen": {
+                        "type": "panel",
+                        "controls": [{"server_form_factory": {
+                            "type": "factory",
+                            "control_ids": {"long_form": "@server_form.grid"}
+                        }}]
+                    },
+                    "grid": {"type":"grid", "size":[320,100], "collection_name":"form_buttons",
+                        "grid_rescaling_type":"horizontal", "grid_item_template":"form_row",
+                        "bindings":[{"binding_name":"(#form_button_length - 1)",
+                            "binding_name_override":"#maximum_grid_items"}]},
+                    "form_row": {"type":"label", "localize":false, "size":[100,12],
+                        "text":"#form_button_text", "bindings":[{"binding_type":"collection",
+                            "binding_collection_name":"form_buttons", "binding_name":"#form_button_text"}]}
+                })json";
+
+                ui::FormUi formUi;
+                formUi.Warm({pack.string()});
+                t.Check(formUi.WaitReady(2000), "server form pack compiles");
+
+                ui::FormModel model;
+                model.buttons = {{.text = "Visible row", .kind = "label"},
+                                 {.text = "Reserved row", .kind = "label"}};
+                ui::SceneDoc scene;
+                float contentHeight = 0, viewHeight = 0;
+                t.Check(formUi.Build(model, 320, 240, 0, scene, contentHeight, viewHeight) &&
+                            ui::SceneHasText(scene, "Visible row") && !ui::SceneHasText(scene, "Reserved row"),
+                        "the integer button count lets a pack reserve entries outside the grid");
+            }
             {
                 Rig r;
                 using State = BedrockSamples::RefreshState;
