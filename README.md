@@ -33,6 +33,8 @@ Perlin targets Windows, macOS, Linux, FreeBSD, Android, iOS, and the web. Xbox D
 
 Download the latest available build from [Releases](https://github.com/theperlinproject/perlin/releases), or [play in your browser](https://theperlinproject.github.io/perlin/).
 
+For 64-bit ARM Android phones and tablets, including the Galaxy S21 FE, download [the ARM64 APK (`Perlin.apk`)](https://github.com/theperlinproject/perlin/releases/download/nightly/Perlin.apk). The ARM32 and x86_64 APKs are for devices that need those architectures.
+
 ## The Perlin Project
 
 Perlin is part of a family of independently developed, open-source projects.
