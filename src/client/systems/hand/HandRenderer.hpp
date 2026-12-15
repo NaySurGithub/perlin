@@ -106,6 +106,7 @@ namespace perlin {
             uint64_t skinSerial = 0;
             bool skins3d = false;
             float hurt = 0.0f;
+            float spearRecoil = 0.0f;
         };
         void Render(const FrameIn& in, const HandSettings& settings);
 

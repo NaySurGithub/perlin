@@ -3,6 +3,7 @@
 #include "client/systems/attachable/AnimationStyle.hpp"
 #include "client/systems/diagnostics/FrameProfiler.hpp"
 #include "client/systems/entity/BlockEntityView.hpp"
+#include "client/systems/model/SpearTiming.hpp"
 #include "client/systems/particle/TerrainTile.hpp"
 #include "client/ui/HudFeed.hpp"
 
@@ -176,11 +177,14 @@ namespace perlin::worldview {
         self.moveSerial = 1;
         self.swingSerial = interaction.selfSwing;
         self.hurtSerial = live ? live->Player().HurtCount() : 0;
-        const auto& held = hudState.hotbar[std::clamp(hudState.selectedSlot, 0, 8)];
+        const int heldSlot = std::clamp(hudState.selectedSlot, 0, 8);
+        const auto& held = hudState.hotbar[heldSlot];
         self.mainHand = held.name;
         self.mainHandAux = held.aux;
         self.mainHandHeadTexture = held.headTexture;
         self.mainHandCrossbow = held.crossbow;
+        if (live && options.bedrockAnimations && bedrock::FindSpear(held.name))
+            self.spearRecoil = live->Entities().LocalSpearRecoil(held.name, heldSlot);
         for (int i = 0; i < 4; i++) {
             self.armor[i] = hudState.armorItems[i].name;
             self.armorEnchanted[i] = hudState.armorItems[i].enchanted;
@@ -745,7 +749,7 @@ namespace perlin::worldview {
             sprite.width = (burner.boxWidth > 0.0f ? burner.boxWidth : 0.6f * burner.scale);
             sprite.height = (burner.boxHeight > 0.0f ? burner.boxHeight : 1.8f * burner.scale);
             bool loaded = false;
-            const uint16_t below = live->NetLevel().GetBlock(
+            const uint16_t below = entityLevel.GetBlock(
                 static_cast<int>(std::floor(burner.pos.x)), static_cast<int>(std::floor(burner.pos.y - 0.5)),
                 static_cast<int>(std::floor(burner.pos.z)), loaded);
             if (loaded) {
@@ -755,8 +759,8 @@ namespace perlin::worldview {
             fireSprites.push_back(sprite);
         }
         ein.fire = &fireSprites;
-        const bool playerEffects = live->Camera().PlayerEffectsEnabled();
-        const bool detachedPlayerEffects = cameraDetached && live->Camera().PoseActive() && playerEffects;
+        const bool playerEffects = !live || live->Camera().PlayerEffectsEnabled();
+        const bool detachedPlayerEffects = cameraDetached && live && live->Camera().PoseActive() && playerEffects;
         ein.screenFire = hudState.burning && playerEffects && (ein.firstPerson || detachedPlayerEffects) &&
                          hudState.mode != ui::GameMode::Spectator;
         ein.particles = &particleQuads;
@@ -766,7 +770,7 @@ namespace perlin::worldview {
             return levelRenderer->Blocks().TilePixels(tile, rgba);
         };
         ein.worldMap = [live](int64_t id) -> std::optional<entity::EntityRenderer::FrameIn::MapView> {
-            if (id < std::numeric_limits<int32_t>::min() || id > std::numeric_limits<int32_t>::max())
+            if (!live || id < std::numeric_limits<int32_t>::min() || id > std::numeric_limits<int32_t>::max())
                 return std::nullopt;
             if (auto map = live->Map(static_cast<int32_t>(id))) {
                 entity::EntityRenderer::FrameIn::MapView out;

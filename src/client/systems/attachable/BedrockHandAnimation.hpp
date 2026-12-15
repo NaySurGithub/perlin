@@ -25,6 +25,7 @@ namespace perlin::entity::bedrock {
         float thirdReach = 0.0f;
     };
     SpearMotion SampleSpear(const perlin::bedrock::SpearTiming& timing, float attack, float useTicks);
-    glm::mat4 SpearItemTransform(const SpearMotion& motion, float equip, bool left);
+    float SpearRecoilOffset(float seconds);
+    glm::mat4 SpearItemTransform(const SpearMotion& motion, float equip, bool left, float recoil = 0.0f);
     glm::vec3 HandBob(float distance, float amount);
 }

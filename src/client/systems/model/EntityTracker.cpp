@@ -4,6 +4,7 @@
 #include <cmath>
 #include "client/systems/model/EntityTracker.hpp"
 #include "client/systems/model/ProjectileMotion.hpp"
+#include "client/systems/model/SpearTiming.hpp"
 #include "util/Angles.hpp"
 #include "util/SimClock.hpp"
 
@@ -26,6 +27,9 @@ namespace perlin::entity {
         deaths.clear();
         corpses.clear();
         localServerAnimations.clear();
+        localSpearRecoil = {};
+        localSpearItem = {};
+        localSpearSlot = -1;
         pickups.clear();
     }
 
@@ -471,6 +475,8 @@ namespace perlin::entity {
                                 const std::string& headTexture, CrossbowState crossbow) {
         std::lock_guard lock(mutex);
         if (auto* entity = FindLocked(rid)) {
+            if (entity->mainHand != item)
+                entity->spearRecoil = {};
             entity->mainHand = item;
             entity->mainHandAux = aux;
             entity->mainHandCrossbow = crossbow;
@@ -511,6 +517,30 @@ namespace perlin::entity {
         std::lock_guard lock(mutex);
         if (auto* entity = FindLocked(rid))
             entity->swingSerial++;
+    }
+
+    void EntityTracker::SpearHit(uint64_t rid) {
+        std::lock_guard lock(mutex);
+        if (auto* entity = FindLocked(rid); entity && perlin::bedrock::FindSpear(entity->mainHand))
+            entity->spearRecoil.Hit(SimClock::Now());
+    }
+
+    void EntityTracker::LocalSpearHit(std::string_view item, int slot) {
+        const auto* spear = perlin::bedrock::FindSpear(item);
+        if (!spear)
+            return;
+        std::lock_guard lock(mutex);
+        if (slot != localSpearSlot || spear->item != localSpearItem)
+            localSpearRecoil = {};
+        localSpearSlot = slot;
+        localSpearItem = spear->item;
+        localSpearRecoil.Hit(SimClock::Now());
+    }
+
+    perlin::bedrock::SpearRecoil EntityTracker::LocalSpearRecoil(std::string_view item, int slot) const {
+        std::lock_guard lock(mutex);
+        return slot == localSpearSlot && item == localSpearItem ? localSpearRecoil
+                                                                : perlin::bedrock::SpearRecoil{};
     }
 
     void EntityTracker::SetProperty(uint64_t rid, const std::string& key, float value) {
@@ -565,6 +595,9 @@ namespace perlin::entity {
         if (selfRuntime != rid) {
             if (const auto old = entities.find(selfRuntime); old != entities.end())
                 old->second.isSelf = false;
+            localSpearRecoil = {};
+            localSpearItem = {};
+            localSpearSlot = -1;
         }
         selfRuntime = rid;
         selfUuid = uuid;

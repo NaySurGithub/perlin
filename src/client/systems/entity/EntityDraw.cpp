@@ -16,6 +16,7 @@
 
 #include <cstdio>
 #include "util/Env.hpp"
+#include "util/SimClock.hpp"
 #include "client/systems/diagnostics/ProfileSettings.hpp"
 #include "util/Paths.hpp"
 #include "client/systems/entity/EntityQuery.hpp"
@@ -530,9 +531,10 @@ namespace perlin::entity {
                     const glm::vec3 handAxes(1, -1, 1);
                     const glm::mat4 toHand = glm::scale(glm::mat4(1), handAxes);
                     const glm::vec3 offset = spear.position * handAxes / 16.0f;
-                    grip = glm::translate(grip, offset + glm::vec3(0, 0.4375f, 0)) *
-                           toHand * attachable::EulerZYX(spear.rotation) * toHand *
-                           glm::translate(glm::mat4(1), glm::vec3(0, -0.4375f, 0));
+                    const float recoil = bedrock::SpearRecoilOffset(e.spearRecoil.Age(SimClock::Now()));
+                    grip = glm::translate(grip, offset + glm::vec3(0, 0.4375f, 0)) * toHand *
+                           attachable::EulerZYX(spear.rotation) * toHand *
+                           glm::translate(glm::mat4(1), glm::vec3(0, -0.4375f, recoil));
                 }
                 itemRenderer->DrawHeldItem(item, grip, left, light, bowTicks, raised, e.javaEdition,
                                            in.bedrockAnimations);

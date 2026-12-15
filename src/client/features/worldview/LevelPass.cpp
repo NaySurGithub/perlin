@@ -1,8 +1,10 @@
 #include "client/features/worldview/LevelPass.hpp"
+#include "client/systems/attachable/BedrockHandAnimation.hpp"
 #include "client/systems/diagnostics/FrameProfiler.hpp"
 #include "util/Clock.hpp"
 #include "util/Log.hpp"
 #include "util/Env.hpp"
+#include "util/SimClock.hpp"
 
 namespace perlin::worldview {
     using detail::Clock;
@@ -129,6 +131,9 @@ namespace perlin::worldview {
             HandRenderer::FrameIn handFrame;
             handFrame.javaEdition = live && live->IsJava();
             handFrame.bedrockAnimations = options.bedrockAnimations;
+            if (fpSelf && handFrame.bedrockAnimations)
+                handFrame.spearRecoil =
+                    entity::bedrock::SpearRecoilOffset(fpSelf->spearRecoil.Age(SimClock::Now()));
             handFrame.partial = partial;
             handFrame.yaw = camera.yaw - 90.0f;
             handFrame.pitch = -camera.pitch;

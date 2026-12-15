@@ -6,6 +6,7 @@
 #include "client/selftest/MovementProtocolFixtures.hpp"
 #include "network/bedrock/PacketHeader.hpp"
 #include "util/Json.hpp"
+#include "util/SimClock.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -61,6 +62,53 @@ namespace {
         Check(session.Entities().Find(8, arrow) && !arrow.arrowStopped && arrow.arrowShakeTicks == 0 &&
                   arrow.vel == glm::dvec3(-1, 0, 0),
               "a moving hint supersedes the impact");
+    }
+
+    void SpearImpactPackets() {
+        using namespace perlin;
+        using namespace proto;
+        constexpr int slot = 0;
+        constexpr auto spear = "minecraft:wooden_spear";
+        GameSession session;
+        session.BeginReplayMode("spear", 7, kBedrockProtocol);
+        session.Entities().AddPlayer(8, 28, "spear-player", "Spear", {0, 64, 0}, 0, 0, 0, 0, spear);
+        session.Entities().AddPlayer(9, 29, "other-player", "Other", {0, 64, 0}, 0, 0, 0, 0, spear);
+        EntityEventPacket hit;
+        hit.runtimeEntityId = 8;
+        hit.eventId = EntityEventPacketEventId::KineticDamageDealt;
+        Inject(session, hit);
+
+        entity::Entity actor;
+        Check(session.Entities().Find(8, actor) && actor.spearRecoil.Age(SimClock::Now()) >= 0,
+              "kinetic damage starts recoil on the packet's spear wielder");
+        Check(session.Entities().Find(9, actor) && actor.spearRecoil.Age(SimClock::Now()) < 0,
+              "kinetic damage leaves another spear wielder alone");
+        session.Entities().SetHeld(8, "minecraft:stick");
+        Check(session.Entities().Find(8, actor) && actor.spearRecoil.Age(SimClock::Now()) < 0,
+              "switching weapons clears a remote recoil");
+
+        ItemRegistryPacket registry;
+        ItemstatesEntry item;
+        item.name = spear;
+        item.runtimeId = 5;
+        registry.itemstates.push_back(item);
+        Inject(session, registry);
+        InventorySlotPacket held;
+        held.windowId = static_cast<WindowIDVarint>(WindowID::Inventory);
+        held.container = FullContainerName{};
+        held.container->containerId = ContainerSlotType::HotbarAndInventory;
+        held.slot = slot;
+        held.item.networkId = item.runtimeId;
+        held.item.count = 1;
+        held.item.hasStackId = true;
+        held.item.stackId = 29;
+        held.item.extra = ItemExtraDataWithoutBlockingTick{};
+        Inject(session, held);
+        hit.runtimeEntityId = 7;
+        Inject(session, hit);
+        Check(session.Entities().LocalSpearRecoil(spear, slot).Age(SimClock::Now()) >= 0 &&
+                  session.Entities().LocalSpearRecoil(spear, slot + 1).Age(SimClock::Now()) < 0,
+              "local kinetic damage applies only to the spear slot selected on impact");
     }
 
     struct InventoryRig {
@@ -146,6 +194,7 @@ namespace perlin::selftest {
     int HandlerDispatch() {
         handler::CheckLoginAndPlayer();
         ProjectilePackets();
+        SpearImpactPackets();
         for (int protocol : {944, 2193, kBedrockProtocol}) {
             using C = proto::ContainerSlotType;
             InventoryRig rig(protocol);

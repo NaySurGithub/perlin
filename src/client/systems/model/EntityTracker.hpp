@@ -14,6 +14,7 @@
 #include <string>
 #include <unordered_map>
 #include "client/systems/model/CrossbowState.hpp"
+#include "client/systems/model/SpearRecoil.hpp"
 #include "client/systems/model/LocalActor.hpp"
 #include "client/systems/model/ProjectileMotion.hpp"
 #include "network/java/JavaVersions.hpp"
@@ -184,6 +185,7 @@ namespace perlin::entity {
         uint32_t hurtSerial = 0;
         bool dying = false;
         uint32_t swingSerial = 0;
+        perlin::bedrock::SpearRecoil spearRecoil;
         ServerAnimations serverAnimations;
         bool isItem = false;
         glm::dvec3 vel{0.0};
@@ -381,6 +383,9 @@ namespace perlin::entity {
         void Hurt(uint64_t rid);
         void Die(uint64_t rid);
         void Swing(uint64_t rid);
+        void SpearHit(uint64_t rid);
+        void LocalSpearHit(std::string_view item, int slot);
+        perlin::bedrock::SpearRecoil LocalSpearRecoil(std::string_view item, int slot) const;
         void PlayServerAnimation(std::span<const uint64_t> targets, uint64_t localRuntimeId,
                                  const std::shared_ptr<const ServerAnimation>& animation);
         ServerAnimations LocalServerAnimations() const;
@@ -434,6 +439,9 @@ namespace perlin::entity {
         std::unordered_map<std::string, std::shared_ptr<const SkinData>> skins;
         std::string selfUuid;
         uint64_t selfRuntime = 0;
+        perlin::bedrock::SpearRecoil localSpearRecoil;
+        std::string_view localSpearItem;
+        int localSpearSlot = -1;
         ServerAnimations localServerAnimations;
     };
 
