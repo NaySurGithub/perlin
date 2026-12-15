@@ -379,7 +379,7 @@ namespace perlin::gpu {
         std::vector<std::string> features;
         if (api == conduit::api::vulkan || api == conduit::api::d3d12 || api == conduit::api::metal)
             features = {"CUSTOM_IMAGES", "COMPUTE_SHADERS", "SSBO"};
-        if ((api == conduit::api::vulkan || api == conduit::api::gles || api == conduit::api::d3d12 ||
+        if ((api == conduit::api::vulkan || (api == conduit::api::gles || api == conduit::api::opengl) || api == conduit::api::d3d12 ||
              api == conduit::api::d3d11) &&
             gpu.Caps().features.tessellation_shaders &&
             gpu.Caps().limits.max_patch_control_points >= 3 &&
@@ -406,7 +406,7 @@ namespace perlin::gpu {
 
         bool SupportedBackend(conduit::api api) {
             return api == conduit::api::vulkan || api == conduit::api::d3d12 || api == conduit::api::d3d11 ||
-                   api == conduit::api::metal || api == conduit::api::gles ||
+                   api == conduit::api::metal || (api == conduit::api::gles || api == conduit::api::opengl) ||
                    (api == conduit::api::webgpu && jshader::WebGpuTranslatorAvailable());
         }
 

@@ -481,7 +481,7 @@ namespace perlin::gpu {
             const bool exact = f == F::RGBA32F || f == F::R32F || f == F::RG32F ||
                                f == F::RGBA32I || f == F::RGBA16 || f == F::RGB16 ||
                                f == F::RG16 || f == F::R16;
-            if (gpu.Api() != conduit::api::gles && gpu.Api() != conduit::api::webgpu &&
+            if (gpu.Api() != conduit::api::gles && gpu.Api() != conduit::api::opengl && gpu.Api() != conduit::api::webgpu &&
                 use == conduit::format_use::none)
                 return true;
             if (exact) {
@@ -510,7 +510,7 @@ namespace perlin::gpu {
             // supply mipmaps on devices that lack blits for the packed format.
             const bool needsMipBlit = mipmap && f == F::R11F_G11F_B10F;
             const auto choice = ChoosePackTarget(use, gpu.Caps().format_support(conduit::format::rgba16_float),
-                                                 linear, gpu.Api() == conduit::api::gles ||
+                                                 linear, (gpu.Api() == conduit::api::gles || gpu.Api() == conduit::api::opengl) ||
                                                              gpu.Api() == conduit::api::webgpu,
                                                  needsMipBlit);
             if (!choice.valid) {

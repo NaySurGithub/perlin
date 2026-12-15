@@ -423,6 +423,9 @@ namespace perlin {
 #if !defined(_WIN32)
                              || stored.renderer == "gles"
 #endif
+#if !defined(__APPLE__) && !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
+                             || stored.renderer == "opengl" // desktop OpenGL 4.1+ core
+#endif
                          ? stored.renderer
                          : std::string("auto");
         if constexpr (platform::kAndroidArm32) {

@@ -61,7 +61,7 @@ namespace perlin::gpu {
             }
             int bw = cw, bh = ch;
 #ifdef CONDUIT_HAS_GLES
-            if (backend == api::gles) {
+            if ((backend == conduit::api::gles || backend == conduit::api::opengl)) {
                 const auto ctx = emscripten_webgl_get_current_context();
                 if (ctx <= 0 ||
                     emscripten_webgl_get_drawing_buffer_size(ctx, &bw, &bh) != EMSCRIPTEN_RESULT_SUCCESS)

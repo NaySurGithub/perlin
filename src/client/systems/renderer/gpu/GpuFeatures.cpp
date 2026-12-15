@@ -70,7 +70,7 @@ namespace perlin::gpu {
         default:
             break;
         }
-        return p.api == conduit::api::metal || p.api == conduit::api::gles;
+        return p.api == conduit::api::metal || (p.api == conduit::api::gles || p.api == conduit::api::opengl);
     }
 
     GpuFeatures::Level GpuFeatures::Choose(const Profile& p, std::array<bool, kFeatureCount>& out) {

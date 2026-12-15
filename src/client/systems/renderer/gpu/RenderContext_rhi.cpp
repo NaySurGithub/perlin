@@ -265,8 +265,6 @@ namespace perlin {
 #endif
         conduit::user_choice user;
         user.api = forced == "auto" || forced.empty() ? conduit::api::none : conduit::api_from_id(forced);
-        if (forced == "opengl" || forced == "gl")
-            user.api = conduit::api::none;
         // The API choice is a workload decision, not an OS-specific hard override.
         // In particular Android can have faster Vulkan or GLES drivers.
 #ifdef PERLIN_UWP

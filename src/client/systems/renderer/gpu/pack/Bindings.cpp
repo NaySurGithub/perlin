@@ -545,7 +545,7 @@ namespace perlin::gpu {
                     jshader::ImageFormatQualifier(images[static_cast<size_t>(slot)].info.internalFormat);
             }
             const conduit::api api = gpu.Api();
-            const jshader::RhiShaderKind kind = (api == conduit::api::vulkan || api == conduit::api::gles)
+            const jshader::RhiShaderKind kind = (api == conduit::api::vulkan || (api == conduit::api::gles || api == conduit::api::opengl))
                                                     ? jshader::RhiShaderKind::SpirV
                                                 : api == conduit::api::d3d12  ? jshader::RhiShaderKind::Dxbc
                                                 : api == conduit::api::webgpu ? jshader::RhiShaderKind::Wgsl

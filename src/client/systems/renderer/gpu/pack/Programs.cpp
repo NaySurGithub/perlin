@@ -300,7 +300,7 @@ namespace perlin::gpu {
         }
         const bool geometry = source && (!source->geometry.text.empty() || !source->geometry.ok);
         if (geometry && ((gpu.Api() != conduit::api::vulkan && gpu.Api() != conduit::api::d3d12 &&
-                          gpu.Api() != conduit::api::d3d11 && gpu.Api() != conduit::api::gles) ||
+                          gpu.Api() != conduit::api::d3d11 && gpu.Api() != conduit::api::gles && gpu.Api() != conduit::api::opengl) ||
                          !gpu.Caps().features.geometry_shaders ||
                          IsFullscreenPass(progName) || std::getenv("JSHADER_FORCE_HLSL") ||
                          std::getenv("JSHADER_VIA_HLSL"))) {
@@ -311,7 +311,7 @@ namespace perlin::gpu {
             return nullptr;
         }
         const bool tessellated = source && source->HasTessellation();
-        if (tessellated && ((gpu.Api() != conduit::api::vulkan && gpu.Api() != conduit::api::gles &&
+        if (tessellated && ((gpu.Api() != conduit::api::vulkan && gpu.Api() != conduit::api::gles && gpu.Api() != conduit::api::opengl &&
                              gpu.Api() != conduit::api::d3d12 && gpu.Api() != conduit::api::d3d11) ||
                             !gpu.Caps().features.tessellation_shaders ||
                             gpu.Caps().limits.max_patch_control_points < 3 || std::getenv("JSHADER_FORCE_HLSL") ||
@@ -378,7 +378,7 @@ namespace perlin::gpu {
                     jshader::ImageFormatQualifier(images[static_cast<size_t>(slot)].info.internalFormat);
             }
             const conduit::api api = gpu.Api();
-            const jshader::RhiShaderKind kind = (api == conduit::api::vulkan || api == conduit::api::gles)
+            const jshader::RhiShaderKind kind = (api == conduit::api::vulkan || (api == conduit::api::gles || api == conduit::api::opengl))
                                                     ? jshader::RhiShaderKind::SpirV
                                                 : api == conduit::api::d3d12  ? jshader::RhiShaderKind::Dxbc
                                                 : api == conduit::api::webgpu ? jshader::RhiShaderKind::Wgsl

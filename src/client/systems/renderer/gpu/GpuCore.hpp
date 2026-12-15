@@ -318,7 +318,7 @@ namespace perlin::gpu {
         RingSlice IndexRing(uint64_t bytes, uint64_t align);
         bool SeparateIndexBuffers() const {
 #ifdef __EMSCRIPTEN__
-            return settings.api == conduit::api::gles;
+            return (settings.api == conduit::api::gles || settings.api == conduit::api::opengl);
 #else
             return false;
 #endif
