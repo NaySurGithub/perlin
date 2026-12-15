@@ -10,7 +10,7 @@ Examples include `fix(singleplayer): skip Microsoft sign-in prompts` and `docs: 
 
 Start at [CMakePresets.json](CMakePresets.json) for the available configurations. The [source layout](docs/source-layout.md) explains the build modules and platform projects. See [platforms](docs/platforms.md) for what each platform ships.
 
-The Bedrock JSON UI engine is provided by `jsonui::jsonui`. CMake fetches `theperlinproject/jsonui` from `main` by default. Set `-DPERLIN_JSONUI_DIR=/path/to/jsonui` to develop both repositories together, or `-DPERLIN_JSONUI_REF=<commit>` to pin an upstream revision. Perlin retains its game-specific renderers and input integration.
+The Bedrock JSON UI engine is provided by `jsonui::jsonui`. CMake fetches a pinned revision of `theperlinproject/jsonui`. Set `-DPERLIN_JSONUI_DIR=/path/to/jsonui` to develop both repositories together, or `-DPERLIN_JSONUI_REF=<commit>` to select another upstream revision. Perlin retains its game-specific renderers and input integration.
 
 Tests are off by default:
 
