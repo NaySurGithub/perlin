@@ -383,7 +383,6 @@ namespace perlin::ui {
             return false;
         ChestData data(view, assets);
         services.scrollOffset = scroll;
-        emitter.SetScroll(scroll);
         const auto root =
             EvaluateTree(*tree, data, services, static_cast<float>(guiW), static_cast<float>(guiH));
         if (!root)

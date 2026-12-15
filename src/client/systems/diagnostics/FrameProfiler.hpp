@@ -28,6 +28,13 @@ namespace perlin::frame {
             Prep,
             Tick,
             Gpu,
+            FormLayout,
+            FormScene,
+            HudLayout,
+            HudScene,
+            UiGeometry,
+            UiUpload,
+            HudState,
             kStages
         };
 
@@ -111,7 +118,8 @@ namespace perlin::frame {
 
         static constexpr const char* kNames[kStages] = {
             "logic",     "level update", "level render", "entities", "hand", "hud",  "end frame", "frame",
-            "particles", "weather",      "input",        "session",  "prep", "tick", "gpu"};
+            "particles", "weather",      "input",        "session",  "prep", "tick", "gpu",
+            "form layout", "form scene", "hud layout", "hud scene", "ui geometry", "ui upload", "hud state"};
         bool enabled = diagnostics::Profile().enabled;
         double total[kStages] = {};
         double worst[kStages] = {};

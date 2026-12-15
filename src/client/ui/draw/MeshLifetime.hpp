@@ -48,8 +48,8 @@ namespace perlin::ui::draw {
     // A mesh owns geometry, not texture/scissor/layer state. First match stable
     // positions cheaply, then match moved batches (e.g. inserted hover artwork).
     // Each old handle is consumed once even if multiple batches share geometry.
-    template <class Release>
-    void ReconcileMeshes(std::vector<Batch>& previous, std::vector<Batch>& next, Release release) {
+    template <class Release, class Update>
+    void ReconcileMeshes(std::vector<Batch>& previous, std::vector<Batch>& next, Release release, Update update) {
         for (size_t i = 0; i < std::min(previous.size(), next.size()); ++i) {
             auto& a = previous[i];
             auto& b = next[i];
@@ -86,6 +86,23 @@ namespace perlin::ui::draw {
                     break;
             }
         }
+        // The remaining batches differ in geometry. Keep same-sized allocations
+        // for the active document; the renderer writes only the changed ranges.
+        for (size_t i = 0; i < std::min(previous.size(), next.size()); ++i) {
+            auto& a = previous[i];
+            auto& b = next[i];
+            if (a.mesh && !b.mesh && a.vertices.size() == b.vertices.size() &&
+                a.indices.size() == b.indices.size() && !b.vertices.empty() && !b.indices.empty() &&
+                update(a.mesh, b)) {
+                b.mesh = a.mesh;
+                a.mesh = 0;
+            }
+        }
         ReleaseMeshes(previous, release);
+    }
+
+    template <class Release>
+    void ReconcileMeshes(std::vector<Batch>& previous, std::vector<Batch>& next, Release release) {
+        ReconcileMeshes(previous, next, release, [](uint32_t, const Batch&) { return false; });
     }
 }

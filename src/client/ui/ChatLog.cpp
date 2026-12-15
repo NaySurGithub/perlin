@@ -786,15 +786,23 @@ namespace perlin::ui {
     void ChatLog::Fill(HudState& s, uint64_t tick, uint64_t nowMs, bool preview) const {
         s.chatOpen = open;
         s.chatLines.clear();
-        s.rawChat.clear();
-        for (auto it = messages.rbegin(); it != messages.rend() && s.rawChat.size() < 50; ++it) {
+        size_t rawCount = 0;
+        for (auto it = messages.rbegin(); it != messages.rend() && rawCount < 50; ++it) {
             if (it->added > tick)
                 continue; // restored history is not a new HUD notification
             const double age = static_cast<double>(tick - it->added) / 20.0;
             if (age > 60.0)
                 continue;
-            s.rawChat.push_back({it->raw, it->id, age});
+            if (rawCount == s.rawChat.size())
+                s.rawChat.emplace_back();
+            auto& row = s.rawChat[rawCount++];
+            if (row.id != it->id || row.text != it->raw) {
+                row.text = it->raw;
+                row.id = it->id;
+            }
+            row.age = age;
         }
+        s.rawChat.resize(rawCount);
         const int maxLines = open || preview ? PageLines() : std::max(1, layout.unfocusedLines);
         s.chatScale = layout.scale;
         s.chatWrapWidth = WrapWidth();

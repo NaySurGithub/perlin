@@ -137,9 +137,6 @@ namespace perlin::ui {
         void SetElements(std::unordered_map<std::string, std::string> map) {
             elements = std::move(map);
         }
-        void SetScroll(float value) {
-            scroll = value;
-        }
         float ContentHeight() const {
             return contentHeight;
         }
@@ -182,7 +179,7 @@ namespace perlin::ui {
         std::string progressName, progressHoverName;
         float progressWidth = -1, progressLeft = 0;
         std::string editTextName, editShown;
-        float scroll = 0, contentHeight = 0, viewportHeight = 0;
+        float contentHeight = 0, viewportHeight = 0;
         std::string viewportName, contentName;
         ScrollThumb thumb, fallbackThumb;
         std::function<std::string(const LNode&)> slotNamer;

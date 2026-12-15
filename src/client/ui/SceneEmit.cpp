@@ -794,29 +794,17 @@ namespace perlin::ui {
     }
 
     void SceneEmitter::VisitScroll(const LNode& n, SceneWriter& out) {
-        float content = 0;
-        bool named = false;
-        for (const auto& kid : n.kids) {
-            if (!kid->visible)
-                continue;
-            if (kid->id == contentName) {
-                if (!named)
-                    content = 0;
-                named = true;
-            } else if (named)
-                continue;
-            content = std::max(content, kid->ay + kid->h - n.ay);
-        }
-        if (content - n.h >= contentHeight - viewportHeight) {
+        // jsonui has already clamped the offset and placed the scroll content.
+        // Reapplying it here moves the content twice and undercounts its extent.
+        const float content = n.h + n.scrollRange;
+        if (n.scrollRange >= contentHeight - viewportHeight) {
             contentHeight = content;
             viewportHeight = n.h;
-            const auto bar =
-                MakeScrollbar(n.ax + std::max(0.0f, n.w - 6), n.ay, n.h, content, scroll, content - n.h);
+            const auto bar = MakeScrollbar(n.ax + std::max(0.0f, n.w - 6), n.ay, n.h, content,
+                                           n.scrollOffset, n.scrollRange);
             fallbackThumb = {bar.thumbY, bar.thumbH, bar.top, bar.h, bar.maxScroll, bar.x, bar.w};
         }
-        const float maxScroll = std::max(0.0f, content - n.h);
-        const float s = std::clamp(scroll, 0.0f, maxScroll);
-        out.BeginBox(n.ax, n.ay, n.w, n.h, TopLayer(n), "", "", true, s);
+        out.BeginBox(n.ax, n.ay, n.w, n.h, TopLayer(n), "", "", true);
         for (const auto& kid : n.kids)
             Visit(*kid, out);
         out.EndBox();

@@ -349,12 +349,12 @@ namespace perlin::ui {
         using Clock = std::chrono::steady_clock;
         static const auto start = Clock::now();
         anim.now = std::chrono::duration<double>(Clock::now() - start).count();
+        services.scrollOffset = scroll;
         services.contentGeneration = Generation() ^ (static_cast<uint64_t>(UiAssets::Instance().Generation()) << 40);
         const LNode* root =
             EvaluateTree(*tree, data, services, evalCache, static_cast<float>(guiW), static_cast<float>(guiH));
         if (!root)
             return false;
-        emitter.SetScroll(scroll);
         dollW = 0;
         if (std::getenv("PERLIN_TEST_TREE"))
             std::printf("[build] t=%.2f animating=%d rootAlpha=%.2f kids=%zu\n", anim.now,

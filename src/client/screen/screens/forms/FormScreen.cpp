@@ -299,7 +299,7 @@ namespace perlin::screen {
         scroll = std::clamp(scroll, 0.0f, std::max(0.0f, contentH - viewH));
         const std::string signature = str::Key(
             model.id, model.focus, model.openDropdown, ui::FormCustomResponse(model), ui::FormImageVersion(),
-            str::Cat(gui.w, "x", gui.h), static_cast<int>(scroll), engine ? "e" : "b");
+            str::Cat(gui.w, "x", gui.h), scroll, engine ? "e" : "b");
 
         // Native hit testing supplies the exact control instance, even for factory rows.
         // Rebuild on hover entry/exit as well as while an authored track is running.

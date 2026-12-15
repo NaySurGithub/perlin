@@ -2,6 +2,7 @@
 #include "client/systems/player/Interaction.hpp"
 #include <algorithm>
 #include "client/screen/screens/HudScreen.hpp"
+#include "client/systems/diagnostics/FrameProfiler.hpp"
 #include "client/ui/ItemTooltip.hpp"
 #include "client/systems/multiplayer/HudItemConvert.hpp"
 #include "client/systems/sprites/ItemData.hpp"
@@ -563,6 +564,7 @@ namespace perlin::screen {
     }
 
     void HudScreen::FillFrameHud(FrameContext& f) {
+        frame::ProfileScope profile(frame::Profiler::HudState);
         auto& live = f.live;
         auto& preview = loop->preview;
         if (hud)

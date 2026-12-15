@@ -26,45 +26,6 @@ namespace perlin {
                                         static_cast<uint32_t>(z));
         }
 
-        class JavaRandom {
-        public:
-            void SetSeed(int64_t seed) {
-                state = (static_cast<uint64_t>(seed) ^ 0x5DEECE66Dull) & ((1ull << 48) - 1);
-                haveGaussian = false;
-            }
-            float NextFloat() {
-                return static_cast<float>(Next(24)) / static_cast<float>(1 << 24);
-            }
-            double NextDouble() {
-                return static_cast<double>((static_cast<int64_t>(Next(26)) << 27) + Next(27)) *
-                       (1.0 / static_cast<double>(1ll << 53));
-            }
-            double NextGaussian() {
-                if (haveGaussian) {
-                    haveGaussian = false;
-                    return nextGaussian;
-                }
-                double v1, v2, sq;
-                do {
-                    v1 = 2.0 * NextDouble() - 1.0;
-                    v2 = 2.0 * NextDouble() - 1.0;
-                    sq = v1 * v1 + v2 * v2;
-                } while (sq >= 1.0 || sq == 0.0);
-                const double mul = std::sqrt(-2.0 * std::log(sq) / sq);
-                nextGaussian = v2 * mul;
-                haveGaussian = true;
-                return v1 * mul;
-            }
-
-        private:
-            int32_t Next(int bits) {
-                state = (state * 0x5DEECE66Dull + 0xBull) & ((1ull << 48) - 1);
-                return static_cast<int32_t>(static_cast<int64_t>(state) >> (48 - bits));
-            }
-            uint64_t state = 0;
-            bool haveGaussian = false;
-            double nextGaussian = 0.0;
-        };
 
         uint32_t Pack(glm::vec3 rgb, float alpha) {
             const auto q = [](float v) {
@@ -233,7 +194,10 @@ namespace perlin {
             }
             c.top = top;
             const auto climate = ResolveWeatherClimate(serverClimate, in.tints, biome, java);
-            c.kind = static_cast<int8_t>(BiomeWeatherKind(climate, std::max(top, camY), java));
+            const auto kind = static_cast<int8_t>(BiomeWeatherKind(climate, std::max(top, camY), java));
+            if (kind && kind != c.kind)
+                c.motion = weather_visuals::SampleMotion(x, z, kind == 2);
+            c.kind = kind;
             c.stamp = in.seconds;
         };
 
@@ -245,17 +209,26 @@ namespace perlin {
         snowI.clear();
         // Refresh the nearest columns first; the fixed work budget keeps
         // precipitation from causing a main-thread stall after teleportation.
-        for (int ring = 0; ring <= radius && budget > 0; ++ring)
-            for (int dz = -ring; dz <= ring && budget > 0; ++dz)
-                for (int dx = -ring; dx <= ring && budget > 0; ++dx) {
-                    if (std::max(std::abs(dx), std::abs(dz)) != ring || (!dx && !dz))
-                        continue;
-                    auto& c = columns[Key(cx + dx, cz + dz)];
-                    if (in.seconds - c.stamp > 1.2) {
-                        --budget;
-                        refresh(cx + dx, cz + dz, c);
-                    }
+        const auto refreshIfDue = [&](int dx, int dz) {
+            auto& c = columns[Key(cx + dx, cz + dz)];
+            if (in.seconds - c.stamp > 1.2) {
+                --budget;
+                refresh(cx + dx, cz + dz, c);
+            }
+        };
+        // Traverse only the perimeter of each ring, in the original row order.
+        for (int ring = 1; ring <= radius && budget > 0; ++ring) {
+            for (int dz = -ring; dz <= ring && budget > 0; ++dz) {
+                if (dz == -ring || dz == ring) {
+                    for (int dx = -ring; dx <= ring && budget > 0; ++dx)
+                        refreshIfDue(dx, dz);
+                } else {
+                    refreshIfDue(-ring, dz);
+                    if (budget > 0)
+                        refreshIfDue(ring, dz);
                 }
+            }
+        }
         const double ticks = in.ticks;
         const int64_t gameTime = static_cast<int64_t>(std::floor(ticks));
         const float partial = static_cast<float>(ticks - static_cast<double>(gameTime));
@@ -266,7 +239,7 @@ namespace perlin {
             }
             return glm::vec3(std::clamp(in.light, 0.0f, 1.0f));
         };
-        JavaRandom random;
+        const auto rainLight = light(false), snowLight = light(true);
         for (int dz = -radius; dz <= radius; dz++) {
             for (int dx = -radius; dx <= radius; dx++) {
                 if (dx == 0 && dz == 0)
@@ -281,7 +254,6 @@ namespace perlin {
                 const int yTop = std::max(camY + radius, c.top), yBottom = std::max(camY - radius, c.top);
                 if (yTop - yBottom == 0)
                     continue;
-                random.SetSeed(static_cast<int64_t>(static_cast<int32_t>(weather_visuals::ColumnSeed(x, z))));
                 const float px = static_cast<float>(x + 0.5 - in.camera.x),
                             pz = static_cast<float>(z + 0.5 - in.camera.z);
                 const float distSq = px * px + pz * pz;
@@ -291,18 +263,18 @@ namespace perlin {
                 const float len = std::sqrt(static_cast<float>(dx * dx + dz * dz));
                 const float ax = -static_cast<float>(dz) / len * 0.5f,
                             az = static_cast<float>(dx) / len * 0.5f;
-                const uint32_t color = Pack(light(c.kind == 2), alpha);
+                const uint32_t color = Pack(c.kind == 2 ? snowLight : rainLight, alpha);
                 const float x0 = static_cast<float>(x + 0.5) - ax, x1 = static_cast<float>(x + 0.5) + ax;
                 const float z0 = static_cast<float>(z + 0.5) - az, z1 = static_cast<float>(z + 0.5) + az;
                 const float y0 = static_cast<float>(yBottom), y1 = static_cast<float>(yTop);
                 const float time = static_cast<float>(gameTime & 131071) + partial;
                 float uOffset = 0.0f, vOffset = 0.0f;
                 if (c.kind == 1) {
-                    vOffset = weather_visuals::RainScroll(gameTime, partial, x, z, random.NextFloat());
+                    vOffset = weather_visuals::RainScroll(gameTime, partial, x, z, c.motion.rainSpeed);
                 } else {
-                    uOffset = static_cast<float>(random.NextDouble() + time * 0.01 * random.NextGaussian());
+                    uOffset = static_cast<float>(c.motion.u + time * 0.01 * c.motion.uDrift);
                     vOffset = -(static_cast<float>(gameTime & 511) + partial) / 512.0f +
-                              static_cast<float>(random.NextDouble() + time * 0.001 * random.NextGaussian());
+                              static_cast<float>(c.motion.v + time * 0.001 * c.motion.vDrift);
                 }
                 const float vTop = static_cast<float>(yBottom) * 0.25f + vOffset;
                 const float vBottom = static_cast<float>(yTop) * 0.25f + vOffset;

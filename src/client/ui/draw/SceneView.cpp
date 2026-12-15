@@ -5,15 +5,40 @@
 #include <cmath>
 #include <cstdlib>
 #include <sstream>
+#include <array>
+#include <cerrno>
 
 namespace perlin::ui::draw {
     namespace {
-        std::vector<float> Floats(const std::string& text) {
-            std::vector<float> out;
-            std::istringstream in(text);
-            float v;
-            while (in >> v)
-                out.push_back(v);
+        struct FloatList {
+            std::array<float, 4> values{};
+            size_t count = 0;
+            bool empty() const { return count == 0; }
+            size_t size() const { return count; }
+            float operator[](size_t i) const { return values[i]; }
+        };
+        FloatList Floats(const std::string& text) {
+            FloatList out;
+            const char* at = text.data();
+            const char* end = at + text.size();
+            while (at != end) {
+                while (at != end && (*at == ' ' || *at == '\t' || *at == '\r' || *at == '\n' ||
+                                     *at == '\v' || *at == '\f'))
+                    ++at;
+                if (at == end)
+                    break;
+                char* next = nullptr;
+                errno = 0;
+                const float v = std::strtof(at, &next);
+                if (next == at || errno == ERANGE || !std::isfinite(v))
+                    break;
+                if (out.count == out.values.size()) {
+                    ++out.count;
+                    break;
+                }
+                out.values[out.count++] = v;
+                at = next;
+            }
             return out;
         }
 

@@ -71,6 +71,40 @@ int main() {
     if (!alive.empty())
         return 6;
     std::cout << "100 shifted batches: only one new mesh uploaded; removal reused all 100 meshes\n";
+    // Geometry changes in stable batches must update rather than churn GPU handles.
+    std::vector<Batch> animated(31);
+    for (size_t i = 0; i < animated.size(); ++i) {
+        animated[i].vertices.push_back({float(i), 0, 0, 0xffffffff, 0, 0});
+        animated[i].indices = {0};
+    }
+    const size_t start = created;
+    upload(animated);
+    size_t updates = 0;
+    const auto update = [&](uint32_t h, const Batch&) {
+        if (!alive.contains(h)) std::abort();
+        ++updates;
+        return true;
+    };
+    for (int tick = 1; tick <= 10000; ++tick) {
+        auto next = animated;
+        for (auto& b : next) b.mesh = 0;
+        next[0].vertices[0].abgr = uint32_t(tick);
+        ReconcileMeshes(animated, next, release, update);
+        upload(next);
+        animated = std::move(next);
+        if (alive.size() != 31) return 7;
+    }
+    if (created - start != 31 || updates != 10000) return 8;
+    // Changing the size or a backend rejecting update still creates a fresh mesh.
+    auto resized = animated;
+    for (auto& b : resized) b.mesh = 0;
+    resized[0].vertices.push_back(resized[0].vertices.front());
+    ReconcileMeshes(animated, resized, release, update);
+    upload(resized);
+    if (created - start != 32 || updates != 10000) return 9;
+    ReleaseMeshes(resized, release);
+    if (!alive.empty()) return 10;
+    std::cout << "10,000 animated geometry changes: 31 initial allocations, 10,000 in-place updates\n";
     created = shiftedStart;
     std::cout << "10,000 scene replacements: max 31 active meshes, 0 after close, " << created
               << " uploads (vs 310,000)\n";

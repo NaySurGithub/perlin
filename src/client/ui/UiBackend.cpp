@@ -16,6 +16,7 @@
 #include "client/ui/draw/Text.hpp"
 #include "client/ui/draw/MeshLifetime.hpp"
 #include "util/Log.hpp"
+#include "client/systems/diagnostics/FrameProfiler.hpp"
 #include "util/Resources.hpp"
 
 #include <algorithm>
@@ -304,13 +305,17 @@ namespace perlin::ui {
         // Retain only the active scene's GPU allocations. Dynamic form/HUD updates
         // can reuse unchanged geometry rather than upload an entire screen again.
         void Rebuild(Doc& d) {
+            frame::ProfileScope profile(frame::Profiler::UiGeometry);
             d.hitValid = false;
             d.hoverValid = false;
             draw::Rendered next;
             draw::RenderScene(d.scene, d.hover, *this, guiW, guiH, next);
-            draw::ReconcileMeshes(d.rendered.batches, next.batches, [this](uint32_t id) {
-                renderer->UiDestroyMesh(id);
-            });
+            draw::ReconcileMeshes(d.rendered.batches, next.batches,
+                [this](uint32_t id) { renderer->UiDestroyMesh(id); },
+                [this](uint32_t id, const draw::Batch& b) {
+                    return renderer->UiUpdateMesh(id, b.vertices.data(), static_cast<uint32_t>(b.vertices.size()),
+                                                  b.indices.data(), static_cast<uint32_t>(b.indices.size()));
+                });
             d.rendered = std::move(next);
             d.upload = true;
         }
@@ -318,6 +323,7 @@ namespace perlin::ui {
         void UploadDoc(Doc& d) {
             if (!d.upload)
                 return;
+            frame::ProfileScope profile(frame::Profiler::UiUpload);
             bool pending = false;
             for (auto& b : d.rendered.batches) {
                 if (b.mesh || b.vertices.empty() || b.indices.empty())

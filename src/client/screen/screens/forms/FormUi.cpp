@@ -24,6 +24,7 @@
 #include "client/systems/sprites/UiAssets.hpp"
 #include "client/ui/TextEdit.hpp"
 #include "client/ui/AssetServices.hpp"
+#include "client/systems/diagnostics/FrameProfiler.hpp"
 #include "util/Paths.hpp"
 
 #include <algorithm>
@@ -410,6 +411,7 @@ namespace perlin::ui {
         state = 0;
         ++revision;
         key.clear();
+        evalCache.Reset();
         tree.reset();
         modalTree.reset();
         library = UiLibrary{};
@@ -436,6 +438,8 @@ namespace perlin::ui {
             return;
         if (worker.joinable())
             worker.join();
+        evalCache.Reset();
+        anim = AnimHost{};
         key = wanted;
         ++revision;
         state = 1;
@@ -517,8 +521,14 @@ namespace perlin::ui {
         }
         const Node& screen = wantModal ? *modalTree : *tree;
         services.scrollOffset = scroll;
-        const std::unique_ptr<LNode> root =
-            EvaluateTree(screen, data, services, static_cast<float>(guiW), static_cast<float>(guiH));
+        services.contentGeneration = (i18n::Lang::Get().Version() << 32) ^ UiAssets::Instance().Generation() ^
+                                     (uint64_t(McFont::Instance().Version()) + TenFont::Revision()) << 8;
+        const LNode* root;
+        {
+            frame::ProfileScope profile(frame::Profiler::FormLayout);
+            root = EvaluateTree(screen, data, services, evalCache, static_cast<float>(guiW),
+                                static_cast<float>(guiH));
+        }
         if (!root) {
             Log("form", "evaluate failed for '{}'", form.title);
             return false;
@@ -532,8 +542,10 @@ namespace perlin::ui {
                 focused = form.focus == n.index;
                 return true;
             });
-        emitter.SetScroll(scroll);
-        doc = emitter.Emit(*root, static_cast<float>(guiW), static_cast<float>(guiH), EmitLayout::Screen);
+        {
+            frame::ProfileScope profile(frame::Profiler::FormScene);
+            doc = emitter.Emit(*root, static_cast<float>(guiW), static_cast<float>(guiH), EmitLayout::Screen);
+        }
         contentHeight = emitter.ContentHeight();
         viewHeight = emitter.ViewportHeight();
         for (size_t i = 0; i < form.elements.size(); i++)

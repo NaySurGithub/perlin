@@ -122,6 +122,7 @@ namespace perlin::ui {
         }
         void BeginForm() {
             SetWidgetInput({}, false);
+            evalCache.Reset();
             anim = AnimHost{};
             buttonValidation = {};
             textValidation = {};
@@ -131,6 +132,7 @@ namespace perlin::ui {
     private:
         UiLibrary library;
         std::unique_ptr<Node> tree, modalTree;
+        EvaluationCache evalCache;
         SceneEmitter emitter;
         FormContentGate buttonValidation, textValidation;
         UiServices services;

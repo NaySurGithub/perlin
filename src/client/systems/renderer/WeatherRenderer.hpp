@@ -4,6 +4,7 @@
 #include <vector>
 
 #include <glm/glm.hpp>
+#include "client/systems/renderer/WeatherVisuals.hpp"
 
 namespace perlin {
     class Level;
@@ -37,6 +38,7 @@ namespace perlin {
             int top = 0;
             int8_t kind = 0;
             double stamp = -1000.0;
+            weather_visuals::ColumnMotion motion;
         };
         std::unordered_map<int64_t, Column> columns;
         uint32_t rainTexture = 0, snowTexture = 0;

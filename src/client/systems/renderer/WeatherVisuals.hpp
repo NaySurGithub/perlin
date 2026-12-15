@@ -47,6 +47,64 @@ namespace perlin::weather_visuals {
         const uint32_t a = static_cast<uint32_t>(x), b = static_cast<uint32_t>(z);
         return (a * a * 3121u + a * 45238971u) ^ (b * b * 418711u + b * 13761u);
     }
+    class JavaRandom {
+    public:
+        void SetSeed(int64_t seed) {
+            state = (static_cast<uint64_t>(seed) ^ 0x5DEECE66Dull) & ((1ull << 48) - 1);
+            haveGaussian = false;
+        }
+        float NextFloat() {
+            return static_cast<float>(Next(24)) / static_cast<float>(1 << 24);
+        }
+        double NextDouble() {
+            return static_cast<double>((static_cast<int64_t>(Next(26)) << 27) + Next(27)) *
+                   (1.0 / static_cast<double>(1ll << 53));
+        }
+        double NextGaussian() {
+            if (haveGaussian) {
+                haveGaussian = false;
+                return nextGaussian;
+            }
+            double v1, v2, sq;
+            do {
+                v1 = 2.0 * NextDouble() - 1.0;
+                v2 = 2.0 * NextDouble() - 1.0;
+                sq = v1 * v1 + v2 * v2;
+            } while (sq >= 1.0 || sq == 0.0);
+            const double mul = std::sqrt(-2.0 * std::log(sq) / sq);
+            nextGaussian = v2 * mul;
+            haveGaussian = true;
+            return v1 * mul;
+        }
+
+    private:
+        int32_t Next(int bits) {
+            state = (state * 0x5DEECE66Dull + 0xBull) & ((1ull << 48) - 1);
+            return static_cast<int32_t>(static_cast<int64_t>(state) >> (48 - bits));
+        }
+        uint64_t state = 0;
+        bool haveGaussian = false;
+        double nextGaussian = 0.0;
+    };
+
+    struct ColumnMotion {
+        float rainSpeed = 0.0f;
+        double u = 0.0, uDrift = 0.0, v = 0.0, vDrift = 0.0;
+    };
+    inline ColumnMotion SampleMotion(int x, int z, bool snow) {
+        JavaRandom random;
+        random.SetSeed(static_cast<int64_t>(static_cast<int32_t>(ColumnSeed(x, z))));
+        ColumnMotion motion;
+        if (snow) {
+            motion.u = random.NextDouble();
+            motion.uDrift = random.NextGaussian();
+            motion.v = random.NextDouble();
+            motion.vDrift = random.NextGaussian();
+        } else {
+            motion.rainSpeed = random.NextFloat();
+        }
+        return motion;
+    }
     inline float RainScroll(int64_t tick, float partial, int x, int z, float random) {
         const uint32_t a = static_cast<uint32_t>(x), b = static_cast<uint32_t>(z);
         const uint32_t phase = a * a * 3121u + a * 45238971u + b * b * 418711u + b * 13761u;

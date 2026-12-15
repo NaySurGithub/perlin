@@ -1,5 +1,6 @@
 #include "client/ui/AssetServices.hpp"
 #include "client/ui/Hud.hpp"
+#include "client/systems/diagnostics/FrameProfiler.hpp"
 #include "client/ui/GuiScale.hpp"
 #include "client/ui/TenFont.hpp"
 #include "client/ui/UiExpr.hpp"
@@ -439,11 +440,18 @@ namespace perlin::ui {
         // Language, fonts and UI assets are read outside HudData; a change rebuilds every control.
         services.contentGeneration = (i18n::Lang::Get().Version() << 32) ^ UiAssets::Instance().Generation() ^
                                      (fontVersion << 8) ^ filterVersion;
-        const LNode* evaluated = EvaluateTree(*tree, *data, services, evalCache, guiW, guiH);
+        const LNode* evaluated;
+        {
+            frame::ProfileScope profile(frame::Profiler::HudLayout);
+            evaluated = EvaluateTree(*tree, *data, services, evalCache, guiW, guiH);
+        }
         if (!evaluated)
             return scale;
-        lastDoc = emitter.Emit(*evaluated, guiW, guiH);
-        AppendScreenAnimation(state, lastDoc);
+        {
+            frame::ProfileScope profile(frame::Profiler::HudScene);
+            lastDoc = emitter.Emit(*evaluated, guiW, guiH);
+            AppendScreenAnimation(state, lastDoc);
+        }
         std::string error;
         if (!backend.SetDocument(lastDoc, error)) {
             Log("ui", "{}", error);
