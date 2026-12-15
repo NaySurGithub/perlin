@@ -138,9 +138,23 @@ namespace perlin::selftest {
                         "type": "panel",
                         "controls": [{"server_form_factory": {
                             "type": "factory",
-                            "control_ids": {"long_form": "@server_form.grid"}
+                            "control_ids": {"long_form": "@server_form.simple", "custom_form": "@server_form.custom"}
                         }}]
                     },
+                    "simple": {"type":"stack_panel", "controls":[
+                        {"title@form_label":{"text":"#title_text",
+                            "property_bag":{"#title_text":"uninitialized title"}}},
+                        {"body@form_label":{"text":"#form_text",
+                            "property_bag":{"#form_text":"uninitialized body"}}},
+                        {"grid@grid":{}}
+                    ]},
+                    "custom": {"type":"stack_panel", "controls":[
+                        {"title@form_label":{"text":"#title_text",
+                            "property_bag":{"#title_text":"uninitialized title"}}},
+                        {"submit@form_label":{"text":"#submit_text",
+                            "property_bag":{"#submit_text":"default submit"}}}
+                    ]},
+                    "form_label": {"type":"label", "localize":false},
                     "grid": {"type":"grid", "size":[320,100], "collection_name":"form_buttons",
                         "grid_rescaling_type":"horizontal", "grid_item_template":"form_row",
                         "bindings":[{"binding_name":"(#form_button_length - 1)",
@@ -155,6 +169,8 @@ namespace perlin::selftest {
                 t.Check(formUi.WaitReady(2000), "server form pack compiles");
 
                 ui::FormModel model;
+                model.title = "Server title";
+                model.content = "Server body";
                 model.buttons = {{.text = "Visible row", .kind = "label"},
                                  {.text = "Reserved row", .kind = "label"}};
                 ui::SceneDoc scene;
@@ -162,6 +178,14 @@ namespace perlin::selftest {
                 t.Check(formUi.Build(model, 320, 240, 0, scene, contentHeight, viewHeight) &&
                             ui::SceneHasText(scene, "Visible row") && !ui::SceneHasText(scene, "Reserved row"),
                         "the integer button count lets a pack reserve entries outside the grid");
+                t.Check(ui::SceneHasText(scene, "Server title") && ui::SceneHasText(scene, "Server body"),
+                        "simple form factory passes title and body to the pack's labels");
+                model.type = ui::FormModel::Type::Custom;
+                model.submit = "Send report";
+                formUi.BeginForm();
+                t.Check(formUi.Build(model, 320, 240, 0, scene, contentHeight, viewHeight) &&
+                            ui::SceneHasText(scene, "Server title") && ui::SceneHasText(scene, "Send report"),
+                        "custom form factory passes title and submit text to the pack's labels");
             }
             {
                 Rig r;
