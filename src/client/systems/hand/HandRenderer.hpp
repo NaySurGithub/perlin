@@ -125,8 +125,8 @@ namespace perlin {
                           bool bedrockAnimations = false);
         bool DrawBedrockSpear(const ui::HudItem& item, const glm::mat4& model, const glm::vec3& light,
                               bool thirdPerson);
-        bool DrawBedrockCrossbow(const ui::HudItem& item, const glm::mat4& model, const glm::vec3& light,
-                                 float usedTicks, bool thirdPerson);
+        bool DrawBedrockRanged(const ui::HudItem& item, const glm::mat4& model, const glm::vec3& light,
+                               float usedTicks, bool thirdPerson);
         void SetWorldShadowOnly(bool on) {
             worldShadowOnly = on;
         }

@@ -52,6 +52,19 @@ int main() {
     Check(Close(bedrock::CameraBob(0, 0.1f, 30)[3].z, -0.0525f), "camera offset follows pitch");
     Check(bedrock::CameraBob(70000.5f, 0.1f, 0) == cameraStep, "camera phase wraps before index overflow");
 
+    Check(bedrock::BowFrame(-1) == 0 && bedrock::BowFrame(0) == 1, "bow enters its first draw frame");
+    Check(bedrock::BowFrame(8.99f) == 1 && bedrock::BowFrame(9) == 2,
+          "bow second draw frame starts on tick nine");
+    Check(bedrock::BowFrame(14.99f) == 2 && bedrock::BowFrame(15) == 3 && bedrock::BowFrame(72000) == 3,
+          "bow third draw frame starts on tick fifteen and holds while charging");
+    const auto bowGrip = [](float ticks, bool left, double life) {
+        return bedrock::FirstPersonBowTransform(ticks, 0, 0, left, false, 0, life);
+    };
+    Check(bowGrip(-1, false, 0) != bowGrip(0, false, 0), "bow draw changes both the grip and texture");
+    Check(bowGrip(9, false, 0) == bowGrip(9, false, 1) && bowGrip(10, false, 0) != bowGrip(10, false, 1),
+          "bow starts its first-person hand shake after ten ticks");
+    Check(Close(bowGrip(6, false, 0)[3].x, -bowGrip(6, true, 0)[3].x), "bow grip mirrors around the camera");
+
     perlin::CrossbowState crossbow;
     Check(bedrock::CrossbowChargeTicks(0) == 25 && bedrock::CrossbowChargeTicks(3) == 10,
           "Quick Charge reduces the Bedrock draw duration by five ticks per level");
@@ -232,9 +245,14 @@ int main() {
     player.flags = 0;
     c.using_ = true;
     player.mainHand = "minecraft:bow";
+    c.maxUseTicks = 72000;
+    Check(!pose().contains("rightitem"), "bow only twists the wrist after the draw starts");
+    c.usedTicks = 1;
     const auto bow = pose();
     Check(Close(bow.at("leftarm").rotation.y, 37.5f) && Close(bow.at("rightarm").rotation.x, -90),
           "draw bow with both arms");
+    Check(Close(bow.at("rightitem").rotation.y, -10) && Close(pose(0, true).at("leftitem").rotation.y, 10),
+          "the drawing hand twists the held bow inward");
     player.mainHand = "minecraft:crossbow";
     c.usedTicks = 25;
     Check(Close(pose().at("leftarm").rotation.y, 30), "crossbow reaches full draw");

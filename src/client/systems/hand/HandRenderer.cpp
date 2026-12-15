@@ -675,12 +675,22 @@ namespace perlin {
             !bedrockCrossbow || (usedItemName == item.name && (useOffhandAnim || mainSlot == usedItemSlot));
         const bool useAnim = isMain && useHeld && !blocking && !loaded && displayedUseItem &&
                              (isBow || isTrident || isCrossbow);
+        if (isBow && in.bedrockAnimations && !in.javaEdition &&
+            !anim::ClassicFirstPerson(in.bedrockAnimations)) {
+            const bool drawingBow =
+                useAnim && usedItemName == item.name && (useOffhandAnim || mainSlot == usedItemSlot);
+            const float bowTicks = drawingBow ? RangedUseTicks(in.partial) : -1.0f;
+            const glm::mat4 grip = entity::bedrock::FirstPersonBowTransform(
+                bowTicks, swing, equip, !rightArm, in.slimArm, in.breathingBob, in.lifeSeconds);
+            if (DrawBedrockRanged(item, m * grip * S(s.scale), in.light, bowTicks, false))
+                return;
+        }
         const float crossbowUseTicks = bedrockCrossbow && useAnim ? RangedUseTicks(in.partial) : -1.0f;
         if (bedrockCrossbow) {
             const auto pose = entity::bedrock::FirstPersonCrossbowPose(item.crossbow, crossbowUseTicks, swing,
                                                                        equip, !rightArm, in.slimArm,
                                                                        in.breathingBob, in.lifeSeconds);
-            if (DrawBedrockCrossbow(item, m * pose.item * S(s.scale), in.light, crossbowUseTicks, false)) {
+            if (DrawBedrockRanged(item, m * pose.item * S(s.scale), in.light, crossbowUseTicks, false)) {
                 if (pose.supportArm) {
                     const glm::mat4 settings =
                         Custom(s.armX, s.armY, s.armZ, s.armRotX, s.armRotY, s.armRotZ, s.armScale, -side);

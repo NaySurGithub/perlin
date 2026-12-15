@@ -14,6 +14,10 @@ namespace perlin::entity::bedrock {
     attachable::BoneXform FirstPersonArm(float attack, float equip);
     glm::mat4 ArmTransform(float attack, float equip, bool left, bool slim);
     glm::mat4 ItemTransform(float attack, float equip, bool left);
+    int BowFrame(float usedTicks);
+    glm::mat4 FirstPersonBowTransform(float usedTicks, float attack, float equip, bool left, bool slim,
+                                      float bob, double life);
+    glm::mat4 BowAttachmentTransform(bool left);
     int CrossbowChargeTicks(int quickCharge);
     int CrossbowFrame(const CrossbowState& state, float usedTicks);
     struct CrossbowHandPose {

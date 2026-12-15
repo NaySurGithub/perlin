@@ -105,6 +105,42 @@ namespace perlin::entity::bedrock {
         return mirror * item * mirror;
     }
 
+    int BowFrame(float usedTicks) {
+        if (!(usedTicks >= 0.0f))
+            return 0;
+        const float draw = std::min(std::floor(usedTicks), 20.0f) / 20.0f;
+        const float eased = (draw * draw + 2.0f * draw) / 3.0f;
+        return 1 + static_cast<int>(eased * 0.99f * 3);
+    }
+
+    glm::mat4 FirstPersonBowTransform(float usedTicks, float attack, float equip, bool left, bool slim,
+                                      float bob, double life) {
+        const bool pulling = usedTicks >= 0;
+        const auto arm = FirstPersonArm(pulling ? 0.0f : attack, equip);
+        const glm::mat4 eye = glm::translate(glm::mat4(1), glm::vec3(0, -static_cast<float>(kPlayerEye), 0));
+        const glm::mat4 view =
+            glm::scale(eye, glm::vec3(left ? -1 : 1, 1, -1) * (kBedrockPlayerModelScale / 16.0f));
+        const glm::vec3 shoulder(-5, slim ? 21.5f : 22.0f, 0);
+        glm::vec3 grip(-6.5f, -10 + bob, -3);
+        glm::vec3 rotation(38, -120, -63);
+        if (pulling) {
+            grip += glm::vec3(-1.5f, 2.5f, -4.8f);
+            rotation += glm::vec3(-53, 8, 35);
+            if (usedTicks >= 10) {
+                const float phase = glm::radians(static_cast<float>(std::fmod(life, 72.0)));
+                grip.y += 0.1f * std::sin(1300 * phase) - 0.5f * std::sin(45 * phase);
+            }
+        }
+        const glm::mat4 lead =
+            glm::translate(view, arm.position + shoulder) * attachable::EulerZYX(arm.rotation);
+        return glm::translate(lead, grip) * attachable::EulerZYX(rotation);
+    }
+
+    glm::mat4 BowAttachmentTransform(bool left) {
+        const glm::mat4 mirror = glm::scale(glm::mat4(1), glm::vec3(left ? -1 : 1, 1, 1));
+        return mirror * glm::translate(glm::mat4(1), glm::vec3(0.5f, -2.5f, 1));
+    }
+
     int CrossbowChargeTicks(int quickCharge) {
         return std::max(1, 25 - 5 * std::clamp(quickCharge, 0, 5));
     }

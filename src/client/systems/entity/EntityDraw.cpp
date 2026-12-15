@@ -518,6 +518,15 @@ namespace perlin::entity {
                 const bool active = main != (!classic && e.isSelf && in.ownUseOffhand);
                 float bowTicks =
                     active && drawing ? static_cast<float>((v.now - v.usingSince) * 20.0) : -1.0f;
+                if (e.isPlayer && !e.javaEdition && in.bedrockAnimations && !classic &&
+                    name == "minecraft:bow" && (left ? v.hasItemL : v.hasItemR)) {
+                    const glm::mat4& itemBone = left ? v.itemL : v.itemR;
+                    const float useTicks = e.isSelf && active ? in.ownRangedUseTicks : bowTicks;
+                    if (itemRenderer->DrawBedrockRanged(
+                            item, model * itemBone * bedrock::BowAttachmentTransform(left), light, useTicks,
+                            true))
+                        return;
+                }
                 if (active && e.isSelf && name == "minecraft:crossbow" && in.bedrockAnimations && !classic)
                     bowTicks = in.ownRangedUseTicks;
                 // Only the hand that holds the raised shield uses shield_blocking; with a shield in
@@ -528,7 +537,7 @@ namespace perlin::entity {
                 if (e.isPlayer && !e.javaEdition && in.bedrockAnimations && !classic &&
                     name == "minecraft:crossbow" && (left ? v.hasItemL : v.hasItemR)) {
                     const glm::mat4& itemBone = left ? v.itemL : v.itemR;
-                    if (itemRenderer->DrawBedrockCrossbow(
+                    if (itemRenderer->DrawBedrockRanged(
                             item, model * itemBone * bedrock::CrossbowAttachmentTransform(left), light,
                             bowTicks, true))
                         return;
