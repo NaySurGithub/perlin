@@ -525,6 +525,14 @@ namespace perlin::entity {
                 const bool raised = v.blockingShield && name == "minecraft:shield" &&
                                     (main || e.mainHand != "minecraft:shield");
                 glm::mat4 grip = model * arm;
+                if (e.isPlayer && !e.javaEdition && in.bedrockAnimations && !classic &&
+                    name == "minecraft:crossbow" && (left ? v.hasItemL : v.hasItemR)) {
+                    const glm::mat4& itemBone = left ? v.itemL : v.itemR;
+                    if (itemRenderer->DrawBedrockCrossbow(
+                            item, model * itemBone * bedrock::CrossbowAttachmentTransform(left), light,
+                            bowTicks, true))
+                        return;
+                }
                 if (e.isPlayer && main && !e.javaEdition && in.bedrockAnimations && !classic &&
                     perlin::bedrock::FindSpear(name)) {
                     const auto& attachment = v.spearAttachment;

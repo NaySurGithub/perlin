@@ -83,6 +83,31 @@ namespace perlin::entity::bedrock {
                              : anim::ClassicThirdPerson(bedrockAnimations));
     }
 
+    void HoldCrossbow(attachable::Pose& pose, const QueryContext& c, bool leftHanded) {
+        const auto& e = *c.e;
+        const bool mainLoaded = e.mainHand == "minecraft:crossbow" &&
+                                e.mainHandCrossbow.projectile != CrossbowState::Projectile::None;
+        const bool offLoaded = e.offHand == "minecraft:crossbow" &&
+                               e.offHandCrossbow.projectile != CrossbowState::Projectile::None;
+        const bool offhand = c.using_ ? c.useOffhand : !mainLoaded;
+        if (!(offhand ? offLoaded : mainLoaded))
+            return;
+
+        const bool left = leftHanded != offhand;
+        const float side = left ? -1.0f : 1.0f;
+        const float yaw = side * math::WrapDegrees(c.headYaw - c.bodyYaw);
+        const bool sneaking = e.Has(flag::Sneaking);
+        auto& lead = pose[left ? "leftarm" : "rightarm"].rotation;
+        auto& support = pose[left ? "rightarm" : "leftarm"].rotation;
+        if (!e.Has(flag::Swimming)) {
+            lead.x = support.x = c.pitch - 93 - (sneaking ? 27 : 0);
+            lead.y = side * std::clamp(yaw, -60.0f, 45.0f);
+            support.y = side * (42 + std::clamp(yaw, -45.0f, 5.0f));
+        }
+        if (sneaking)
+            support.z -= 15 * side;
+    }
+
     attachable::Pose PlayerPose(const QueryContext& c, float attack, bool leftHanded, bool eating,
                                 bool offhandSwing, SpearAttachmentMotion* spearMotion) {
         const auto& e = *c.e;

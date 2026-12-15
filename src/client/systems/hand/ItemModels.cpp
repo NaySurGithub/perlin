@@ -477,6 +477,54 @@ namespace perlin {
         return true;
     }
 
+    bool HandRenderer::DrawBedrockCrossbow(const ui::HudItem& item, const glm::mat4& transform,
+                                           const glm::vec3& light, float usedTicks, bool thirdPerson) {
+        if (!renderer)
+            return false;
+        if (uiAssets.Generation() != itemGeneration)
+            UnloadLevelResources();
+        const int frame = std::max(0, entity::bedrock::CrossbowFrame(item.crossbow, usedTicks));
+        auto [it, inserted] = items.try_emplace("minecraft:crossbow|attachment-" + std::to_string(frame));
+        auto& model = it->second;
+        if (inserted) {
+            static constexpr const char* textures[] = {
+                "textures/items/crossbow_standby.png",   "textures/items/crossbow_pulling_0.png",
+                "textures/items/crossbow_pulling_1.png", "textures/items/crossbow_pulling_2.png",
+                "textures/items/crossbow_arrow.png",     "textures/items/crossbow_firework.png",
+            };
+            Texture texture;
+            if (uiAssets.Image(textures[frame], texture)) {
+                // Every vanilla crossbow frame uses the same item-bone mesh transform.
+                attachable::TextureMesh sprite;
+                sprite.position = {0, -5, -3};
+                sprite.rotation = {90, 0, -49};
+                attachable::Geometry geometry;
+                geometry.bones.emplace_back().meshes.push_back(sprite);
+                attachable::BuiltMesh mesh;
+                attachable::BuildMesh(
+                    geometry, {},
+                    [&](const std::string&) {
+                        return &texture;
+                    },
+                    mesh);
+                if (!mesh.extras.empty() && !mesh.extras.front().quads.empty()) {
+                    model.texture = renderer->UiCreateTexture(texture.width, texture.height,
+                                                              texture.pixels.data(), false);
+                    model.quads = std::move(mesh.extras.front().quads);
+                    model.valid = model.texture != 0;
+                }
+            }
+        }
+        if (!model.valid)
+            return false;
+        currentItem = item.name;
+        const bool previousWorldPass = worldPass;
+        worldPass = thirdPerson;
+        DrawItemModel(model, transform, light, item.enchanted);
+        worldPass = previousWorldPass;
+        return true;
+    }
+
     const HandRenderer::Model& HandRenderer::ItemModel(const ui::HudItem& item, itemdisplay::Context context,
                                                        int crossbowFrame) {
         auto& assets = ui::UiAssets::Instance();
@@ -531,9 +579,9 @@ namespace perlin {
         }
         ui::ItemSprite baked;
         const ui::ItemSprite* sprite = nullptr;
-        if (crossbowFrame >= 0) {
+        if (crossbowFrame > 0) {
             Texture frame;
-            if (assets.ItemTextureFrame("crossbow_pulling", static_cast<size_t>(crossbowFrame), frame)) {
+            if (assets.ItemTextureFrame("crossbow_pulling", static_cast<size_t>(crossbowFrame - 1), frame)) {
                 baked.ok = true;
                 baked.w = frame.width;
                 baked.h = frame.height;
@@ -541,8 +589,9 @@ namespace perlin {
                 sprite = &baked;
             } else {
                 const std::string fallbackName =
-                    crossbowFrame == 5 ? "minecraft:crossbow_firework"
-                                       : "minecraft:crossbow_pulling_" + std::to_string(crossbowFrame / 2);
+                    crossbowFrame == 5   ? "minecraft:crossbow_firework"
+                    : crossbowFrame == 4 ? "minecraft:crossbow_arrow"
+                                         : "minecraft:crossbow_pulling_" + std::to_string(crossbowFrame - 1);
                 const ui::ItemSprite* fallback = assets.Item(fallbackName);
                 if (fallback && !fallback->generic)
                     sprite = fallback;
