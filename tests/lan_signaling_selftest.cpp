@@ -1,6 +1,7 @@
 #include "network/LanDiscovery.hpp"
 #include "network/LanDiscoveryWire.hpp"
 
+#include <algorithm>
 #include <charconv>
 #include <cstdio>
 #include <string_view>
@@ -61,6 +62,17 @@ int main() {
     check(Decode(Encode({.kind = Message, .sender = 17, .recipient = 42, .text = longSdp}), decoded) &&
               decoded.kind == Message && decoded.text == longSdp,
           "retain the full SDP when the legacy length field is capped");
+    const auto reliableOffer = Encode({.kind = ReliableMessage,
+                                       .sender = 17,
+                                       .version = 1,
+                                       .recipient = 42,
+                                       .stream = 99,
+                                       .sequence = 10,
+                                       .text = longSdp});
+    const auto offerMac = Hex("e77dcced7b81ff705e1354fa01001ace631bebfff1901a0a4d8d6bc757dd8ed8");
+    check(Decode(reliableOffer, decoded) && decoded.text == longSdp &&
+              std::equal(offerMac.begin(), offerMac.end(), reliableOffer.begin()),
+          "cap the inner signal length while authenticating the entire reliable offer");
 
     // Discovery format 7 includes editor, hardcore, online and self-signed flags before the login nonce.
     const std::string_view advertisement =

@@ -285,6 +285,11 @@ namespace perlin::servers {
     void ServerBrowser::JoinServer(const std::string& address) {
         if (address.empty())
             return;
+        if (address.starts_with("lan:")) {
+            if (address.size() > 4 && CheckLanAccount())
+                JoinLan(address.substr(4), 0);
+            return;
+        }
         if (accountEditionError) {
             auto error = accountEditionError(java::IsTarget(address));
             if (!error.empty()) {
@@ -765,21 +770,8 @@ namespace perlin::servers {
     }
 
     void ServerBrowser::JoinLanGame(const ui::ServerEntry& entry) {
-        if (!CheckBedrockAccount())
+        if (!CheckLanAccount())
             return;
-        if (!activeIsMicrosoft()) {
-            SetJoinMessage("Sign in with a Microsoft account to join a LAN game");
-            return;
-        }
-        std::shared_ptr<lan::Session> session;
-        {
-            std::lock_guard lock(lanSessionMutex);
-            session = lanSession;
-        }
-        if (!session || !session->Alive()) {
-            SetJoinMessage("Refresh the LAN list first");
-            return;
-        }
         const std::string_view target(entry.xuid);
         uint64_t id = 0;
         if (target.starts_with("lan:")) {
@@ -788,28 +780,82 @@ namespace perlin::servers {
             if (parsed.ec != std::errc{} || parsed.ptr != number.data() + number.size())
                 id = 0;
         }
-        const auto host = session->FindHost(id);
-        if (!host) {
+        if (!id) {
             SetJoinMessage("That game is no longer visible on the network");
             return;
         }
+        JoinLan(entry.name, id);
+    }
+
+    bool ServerBrowser::CheckLanAccount() {
+        if (!CheckBedrockAccount())
+            return false;
+        if (!activeIsMicrosoft()) {
+            const std::string error = "Sign in with a Microsoft account to join a LAN game";
+            Log("lan", "{}", error);
+            SetJoinMessage(error);
+            return false;
+        }
+        return true;
+    }
+
+    void ServerBrowser::JoinLan(const std::string& name, uint64_t id) {
         if (friendJoinBusy.exchange(true))
             return;
-        BeginLeaseJoin("Joining " + entry.name + "...");
-        auto lease = std::make_shared<friendworld::Lease>();
-        lease->signaling = std::make_shared<SharedSignaling>(session);
-        lease->hostNetworkId = std::to_string(id);
-        lease->hostName = entry.name;
-        lease->worldName = host->level;
-        lease->version = host->version;
-        lease->protocol = host->protocol;
-        lease->nonce = host->nonce;
-        lease->localNetwork = true;
-        {
-            std::lock_guard lock(tabMutex);
-            friendLeaseReady = std::move(lease);
+        BeginLeaseJoin("Finding " + name + " on the local network...");
+        if (!tasks.Run([this, name, id] {
+                std::string error;
+                auto session = lan::Session::Open(error);
+                std::optional<lan::Host> host;
+                if (session) {
+                    if (id) {
+                        if (session->WaitFor(id, 5000))
+                            host = session->FindHost(id);
+                    } else {
+                        const std::string gamertag = str::Lower(name);
+                        for (int attempt = 0; attempt < 10 && !host; ++attempt) {
+                            session->Scan();
+                            std::this_thread::sleep_for(std::chrono::milliseconds(500));
+                            for (const lan::Host& candidate : session->Hosts()) {
+                                if (str::Lower(candidate.name) != gamertag)
+                                    continue;
+                                if (host) {
+                                    error = "More than one LAN game matched " + name;
+                                    host.reset();
+                                    break;
+                                }
+                                host = candidate;
+                            }
+                            if (!error.empty())
+                                break;
+                        }
+                    }
+                }
+                if (host) {
+                    Log("lan", "joining {}'s world {} at {}:{} (Bedrock {})", host->name, host->level,
+                        host->ip, host->port, host->version);
+                    auto lease = std::make_shared<friendworld::Lease>();
+                    lease->signaling = std::make_shared<SharedSignaling>(session);
+                    lease->hostNetworkId = std::to_string(host->networkId);
+                    lease->hostName = host->name;
+                    lease->worldName = host->level;
+                    lease->version = host->version;
+                    lease->protocol = host->protocol;
+                    lease->nonce = host->nonce;
+                    lease->localNetwork = true;
+                    std::lock_guard lock(tabMutex);
+                    friendLeaseReady = std::move(lease);
+                } else {
+                    if (error.empty())
+                        error = name + " is not advertising a world on the local network";
+                    Log("lan", "{}", error);
+                    FailLeaseJoin(error);
+                }
+                friendJoinBusy = false;
+            })) {
+            friendJoinBusy = false;
+            FailLeaseJoin("Could not start LAN discovery");
         }
-        friendJoinBusy = false;
     }
 
     void ServerBrowser::ReleaseFriendLease() {

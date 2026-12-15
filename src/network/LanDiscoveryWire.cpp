@@ -12,7 +12,7 @@ namespace perlin::lan::wire {
         constexpr size_t kHeaderSize = 20;
         constexpr size_t kMessageHeaderSize = 32;
         constexpr size_t kReliableHeaderSize = 44;
-        constexpr size_t kLegacyTextLimit = 1140;
+        constexpr size_t kDeclaredTextLimit = 1140;
 
         const uint8_t* Key() {
             static uint8_t key[32];
@@ -85,7 +85,7 @@ namespace perlin::lan::wire {
             const size_t size = message.size() - kMessageHeaderSize;
             const uint64_t declared = GetLe(message.data() + 28, 4);
             if (GetLe(message.data(), 2) != kMessageHeaderSize + declared ||
-                (declared != size && !(declared == kLegacyTextLimit && size > declared)))
+                (declared != size && !(declared == kDeclaredTextLimit && size > declared)))
                 return false;
             packet.recipient = recipient;
             packet.text.assign(message.begin() + kMessageHeaderSize, message.end());
@@ -108,9 +108,8 @@ namespace perlin::lan::wire {
             PutU64(plain, packet.sequence);
         }
         if (message) {
-            // Legacy Bedrock caps the declared length but still sends the entire message.
-            const size_t declared =
-                packet.version == 0 ? std::min(packet.text.size(), kLegacyTextLimit) : packet.text.size();
+            // Bedrock caps the inner length field and sends the entire signal, even inside a reliable envelope.
+            const size_t declared = std::min(packet.text.size(), kDeclaredTextLimit);
             PutHeader(plain, kMessageHeaderSize + declared, Message, packet);
             PutU64(plain, packet.recipient);
             PutU32(plain, static_cast<uint32_t>(declared));

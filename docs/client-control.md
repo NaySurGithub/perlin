@@ -7,6 +7,9 @@ build/Perlin --hidden --control-port 19180 --offline --name PhysicsLab \
   --join 127.0.0.1:19142 --nethernet
 ```
 
+To join a Bedrock LAN world advertised by a player's game, run
+`build/Perlin --hidden --join-lan <gamertag>` with a saved Microsoft account selected.
+
 `--hidden` does not show the SDL window or capture the desktop mouse. The normal
 client renderer, network session, input handling and player physics still run.
 The interface is disabled unless `--control-port` is supplied. Browser origins
