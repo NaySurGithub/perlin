@@ -20,9 +20,11 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include "util/Resources.hpp"
+#include "util/FileIo.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <filesystem>
 
 namespace perlin {
     using hand::ShortName;
@@ -413,6 +415,66 @@ namespace perlin {
         DrawModel(model.quads, model.texture, m, light * model.tint, 0.1f, glint, 0.0f, &model, whiteFlash);
         for (const Model& part : model.parts)
             DrawModel(part.quads, part.texture, m, light * part.tint, 0.1f, glint, 0.0f, &part, whiteFlash);
+    }
+
+    const HandRenderer::Model& HandRenderer::BedrockSpearModel(const ui::HudItem& item) {
+        if (uiAssets.Generation() != itemGeneration)
+            UnloadLevelResources();
+        auto [it, inserted] = items.try_emplace(item.name + "|bedrock-spear");
+        auto& model = it->second;
+        if (!inserted || uiAssets.VanillaRoot().empty())
+            return model;
+
+        std::string textureName = ShortName(item.name);
+        if (textureName == "wooden_spear")
+            textureName = "wood_spear";
+        else if (textureName == "golden_spear")
+            textureName = "gold_spear";
+        Texture texture;
+        if (!uiAssets.Image("textures/entity/spear/" + textureName + ".png", texture))
+            return model;
+
+        attachable::GeometryLibrary geometry;
+        geometry.Load(
+            file::Read(std::filesystem::path(uiAssets.VanillaRoot()) / "models/entity/spear.geo.json"));
+        const auto* spear = geometry.Find("geometry.spear");
+        if (!spear)
+            return model;
+
+        // The spear's attachment offset is in model pixels. Expand the mesher's
+        // 16-pixel plane to the spear's declared width, independently of texture resolution.
+        const glm::mat4 size = glm::scale(glm::mat4(1), glm::vec3(spear->textureWidth / 16.0f));
+        attachable::BuiltMesh mesh;
+        attachable::BuildMesh(
+            *spear, {},
+            [&](const std::string& name) -> const Texture* {
+                return name == "default" ? &texture : nullptr;
+            },
+            mesh, {}, &size);
+        if (mesh.extras.empty() || mesh.extras.front().quads.empty())
+            return model;
+        model.texture =
+            renderer->UiCreateTexture(texture.width, texture.height, texture.pixels.data(), false);
+        if (model.texture) {
+            model.quads = std::move(mesh.extras.front().quads);
+            model.valid = true;
+        }
+        return model;
+    }
+
+    bool HandRenderer::DrawBedrockSpear(const ui::HudItem& item, const glm::mat4& transform,
+                                        const glm::vec3& light, bool thirdPerson) {
+        if (!renderer)
+            return false;
+        const auto& model = BedrockSpearModel(item);
+        if (!model.valid)
+            return false;
+        currentItem = item.name;
+        const bool previousWorldPass = worldPass;
+        worldPass = thirdPerson;
+        DrawItemModel(model, transform, light, item.enchanted);
+        worldPass = previousWorldPass;
+        return true;
     }
 
     const HandRenderer::Model& HandRenderer::ItemModel(const ui::HudItem& item, itemdisplay::Context context,

@@ -38,6 +38,7 @@ namespace perlin::attachable {
     struct TextureMesh {
         std::string texture;
         glm::vec3 position{0.0f}, rotation{0.0f}, scale{1.0f}, localPivot{0.0f};
+        bool usePixelDepth = true;
     };
 
     struct Bone {

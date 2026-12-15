@@ -6,6 +6,8 @@
 #include "util/Env.hpp"
 #include "util/SimClock.hpp"
 
+#include <cmath>
+
 namespace perlin::worldview {
     using detail::Clock;
 
@@ -185,6 +187,9 @@ namespace perlin::worldview {
                 handFrame.rightSleeve = options.skinParts.rightSleeve;
             }
             const auto& settings = modHost.ModHand();
+            if (settings.viewBobbing && settings.bobHand)
+                handFrame.breathingBob =
+                    0.5f * std::sin(glm::radians(static_cast<float>(std::fmod(f.gameSeconds, 8.0)) * 45.0f));
             if (fpSelf && !fpSelf->serverAnimations.empty() &&
                 handRenderer.WantsRig(handFrame.bedrockAnimations, settings)) {
                 const HandRenderer::RigState rs = handRenderer.Rig(partial);

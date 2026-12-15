@@ -3,6 +3,8 @@
 #include <utility>
 
 namespace perlin::entity {
+    inline constexpr float kBedrockPlayerModelScale = 15.0f / 16.0f;
+
     inline float MetadataScale(const Entity& e) {
         return e.scale > 0.0f ? e.scale : 1.0f;
     }

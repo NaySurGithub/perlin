@@ -84,9 +84,9 @@ namespace perlin::entity::bedrock {
     }
 
     attachable::Pose PlayerPose(const QueryContext& c, float attack, bool leftHanded, bool eating,
-                                bool offhandSwing, bool spearAnimations) {
+                                bool offhandSwing, SpearAttachmentMotion* spearMotion) {
         const auto& e = *c.e;
-        const auto* spear = spearAnimations ? perlin::bedrock::FindSpear(e.mainHand) : nullptr;
+        const auto* spear = spearMotion ? perlin::bedrock::FindSpear(e.mainHand) : nullptr;
         attachable::Pose pose;
         const float yaw = math::WrapDegrees(c.headYaw - c.bodyYaw);
         const bool riding = e.Has(flag::Riding);
@@ -152,8 +152,9 @@ namespace perlin::entity::bedrock {
             arm.y = side * (std::clamp(side * yaw, -60.0f, 45.0f) + motion.armRotation.y) - twist;
             arm.z += side * motion.armRotation.z;
             auto& grip = pose[leftHanded ? "leftitem" : "rightitem"];
-            grip.position = {0, -1.5f, -1.5f + 40 * motion.thirdReach};
-            grip.rotation = {motion.thirdPitch, 0, side * motion.thirdRoll};
+            grip.position = {0, -1.5f, -1.5f};
+            grip.rotation.x = motion.thirdPitch;
+            *spearMotion = {kSpearMotionScale * motion.thirdReach, side * motion.thirdRoll};
         }
         if (c.using_)
             UseItem(pose, c, leftHanded != c.useOffhand, eating, yaw);

@@ -24,8 +24,16 @@ namespace perlin::entity::bedrock {
         float thirdRoll = 0.0f;
         float thirdReach = 0.0f;
     };
+    struct SpearAttachmentMotion {
+        float reach = 0.0f;
+        float roll = 0.0f;
+    };
+    constexpr float kSpearMotionScale = 40.0f;
     SpearMotion SampleSpear(const perlin::bedrock::SpearTiming& timing, float attack, float useTicks);
     float SpearRecoilOffset(float seconds);
+    glm::mat4 SpearAttachmentTransform(float roll, float reach, bool left);
+    glm::mat4 FirstPersonSpearTransform(const SpearMotion& motion, float equip, bool left, bool slim,
+                                        float recoil, float bob);
     glm::mat4 SpearItemTransform(const SpearMotion& motion, float equip, bool left, float recoil = 0.0f);
     glm::vec3 HandBob(float distance, float amount);
 }
