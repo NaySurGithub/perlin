@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <sstream>
+#include <string_view>
 #include <array>
 #include <cerrno>
 
@@ -56,7 +57,8 @@ namespace perlin::ui::draw {
         }
 
         struct Frag {
-            std::string text;
+            // Text borrows from the scene's runs or a string literal.
+            std::string_view text;
             float x = 0;
             const SceneRun* run = nullptr;
             float w = 0;
@@ -68,120 +70,73 @@ namespace perlin::ui::draw {
             float width = 0;
         };
 
-        struct Atom {
-            std::string text;
-            const SceneRun* run = nullptr;
-            bool space = false;
-            bool newline = false;
-            bool block = false;
-            float blockW = 0;
-        };
-
         Face RunFace(const Style& s, const SceneRun* run) {
             return FaceFromFamily(s.family, s.size, run && run->weight == "bold",
                                   run && run->style == "italic");
         }
 
-        void Atomize(const std::vector<SceneRun>& runs, const Style& s, std::vector<Atom>& atoms) {
-            for (const SceneRun& run : runs) {
-                if (run.display == "inline-block") {
-                    Atom a;
-                    a.text = run.text;
-                    a.run = &run;
-                    a.block = true;
-                    a.blockW = run.width == "auto" || run.width.empty()
-                                   ? -1.0f
-                                   : std::strtof(run.width.c_str(), nullptr);
-                    atoms.push_back(std::move(a));
-                    continue;
-                }
-                const std::string& t = run.text;
-                size_t i = 0;
-                while (i < t.size()) {
-                    if (t[i] == '\n') {
-                        Atom a;
-                        a.newline = true;
-                        a.run = &run;
-                        atoms.push_back(a);
-                        i++;
-                        continue;
-                    }
-                    if (t[i] == ' ' || t[i] == '\t') {
-                        size_t j = i;
-                        while (j < t.size() && (t[j] == ' ' || t[j] == '\t'))
-                            j++;
-                        Atom a;
-                        a.text = s.pre ? t.substr(i, j - i) : std::string(" ");
-                        a.run = &run;
-                        a.space = true;
-                        atoms.push_back(std::move(a));
-                        i = j;
-                        continue;
-                    }
-                    size_t j = i;
-                    while (j < t.size() && t[j] != ' ' && t[j] != '\t' && t[j] != '\n')
-                        j++;
-                    Atom a;
-                    a.text = t.substr(i, j - i);
-                    a.run = &run;
-                    atoms.push_back(std::move(a));
-                    i = j;
-                }
-            }
-        }
-
         std::vector<Line> Flow(const std::vector<SceneRun>& runs, const Style& s, float width) {
-            std::vector<Atom> atoms;
-            Atomize(runs, s, atoms);
             std::vector<Line> lines(1);
-            const auto push = [&](Line& line, const std::string& text, const SceneRun* run, bool block,
-                                  float boxW, float measured = -1.0f) {
-                float w = measured >= 0 ? measured : ExactStringWidth(RunFace(s, run), text);
-                if (block && boxW >= 0)
-                    w = boxW;
-                Frag f;
-                f.text = text;
-                f.x = line.width;
-                f.run = run;
-                f.w = w;
-                f.boxW = block ? boxW : -1;
-                line.frags.push_back(std::move(f));
-                line.width += w;
+            const auto trim = [](Line& line) {
+                while (!line.frags.empty() && line.frags.back().text == " ") {
+                    line.width -= line.frags.back().w;
+                    line.frags.pop_back();
+                }
+            };
+            const auto push = [](Line& line, std::string_view text, const SceneRun& run, float advance,
+                                 float boxW = -1.0f) {
+                line.frags.push_back({text, line.width, &run, advance, boxW});
+                line.width += advance;
             };
             const bool wrap = !s.nowrap && width > 0;
-            for (size_t i = 0; i < atoms.size(); i++) {
-                Atom& a = atoms[i];
-                Line& line = lines.back();
-                if (a.newline) {
-                    lines.emplace_back();
+            for (const SceneRun& run : runs) {
+                const std::string_view text = run.text;
+                if (text.empty() && run.display != "inline-block")
+                    continue;
+                const Face face = RunFace(s, &run);
+                if (run.display == "inline-block") {
+                    const float boxW = run.width.empty() || run.width == "auto"
+                                           ? -1.0f
+                                           : std::strtof(run.width.c_str(), nullptr);
+                    // Measurement can populate fallback glyphs before the line is painted.
+                    const float advance = ExactStringWidth(face, text);
+                    push(lines.back(), text, run, boxW >= 0 ? boxW : advance, boxW);
                     continue;
                 }
-                if (a.block) {
-                    push(line, a.text, a.run, true, a.blockW);
-                    continue;
-                }
-                if (a.space) {
-                    if (!s.pre && (line.frags.empty() || line.frags.back().text == " "))
+
+                size_t start = 0;
+                while (start < text.size()) {
+                    if (text[start] == '\n') {
+                        lines.emplace_back();
+                        ++start;
                         continue;
-                    push(line, a.text, a.run, false, -1);
-                    continue;
-                }
-                const float w = ExactStringWidth(RunFace(s, a.run), a.text);
-                if (wrap && !line.frags.empty() && line.width + w > width + 1.5f) {
-                    while (!line.frags.empty() && line.frags.back().text == " " && !s.pre) {
-                        line.width -= line.frags.back().w;
-                        line.frags.pop_back();
                     }
-                    lines.emplace_back();
+                    const bool space = text[start] == ' ' || text[start] == '\t';
+                    size_t end = start + 1;
+                    while (end < text.size() && text[end] != '\n' &&
+                           (text[end] == ' ' || text[end] == '\t') == space)
+                        ++end;
+                    auto fragment = text.substr(start, end - start);
+                    start = end;
+
+                    Line& line = lines.back();
+                    if (space && !s.pre) {
+                        if (line.frags.empty() || line.frags.back().text == " ")
+                            continue;
+                        fragment = " ";
+                    }
+                    const float advance = ExactStringWidth(face, fragment);
+                    if (!space && wrap && !line.frags.empty() && line.width + advance > width + 1.5f) {
+                        if (!s.pre)
+                            trim(line);
+                        lines.emplace_back();
+                    }
+                    push(lines.back(), fragment, run, advance);
                 }
-                push(lines.back(), a.text, a.run, false, -1, w);
             }
             if (!s.pre)
                 for (Line& line : lines)
-                    while (!line.frags.empty() && line.frags.back().text == " ") {
-                        line.width -= line.frags.back().w;
-                        line.frags.pop_back();
-                    }
+                    trim(line);
             return lines;
         }
 
@@ -619,7 +574,7 @@ namespace perlin::ui::draw {
                                 else
                                     hi = mid - 1;
                             }
-                            tail.text.resize(boundaries[lo]);
+                            tail.text = tail.text.substr(0, boundaries[lo]);
                             tail.w = ExactStringWidth(RunFace(s, tail.run), tail.text);
                             line.width = tail.x + tail.w;
                             if (tail.text.empty())
@@ -670,7 +625,7 @@ namespace perlin::ui::draw {
                         canvas.Text(face, f.text, fx, baseline, color);
                         if (run && (run->strike || run->underline) && !f.text.empty()) {
                             const float pixel = face.size / 8.0f;
-                            const float advance = ExactStringWidth(face, f.text);
+                            const float advance = f.boxW >= 0 ? ExactStringWidth(face, f.text) : f.w;
                             const auto decorate = [&](float y) {
                                 if (face.shadow) {
                                     Color shadow{static_cast<uint8_t>(color.r / 4),

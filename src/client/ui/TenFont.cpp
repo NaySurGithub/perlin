@@ -103,7 +103,7 @@ namespace perlin::ui {
             return out;
         }
 
-        uint32_t NextCodepoint(const std::string& s, size_t& i) {
+        uint32_t NextCodepoint(std::string_view s, size_t& i) {
             uint32_t cp = 0;
             if (!McFont::Next(s, i, cp))
                 return 0;
@@ -245,7 +245,7 @@ namespace perlin::ui {
         return impl->advances[cp] * Em(scale);
     }
 
-    float TenFont::Width(const std::string& utf8, float scale) const {
+    float TenFont::Width(std::string_view utf8, float scale) const {
         float width = 0.0f;
         size_t i = 0;
         bool skip = false;

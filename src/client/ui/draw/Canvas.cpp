@@ -102,7 +102,7 @@ namespace perlin::ui::draw {
             batch.indices.push_back(base + i);
     }
 
-    float Canvas::Text(const Face& face, const std::string& text, float x, float baseline, Color color) {
+    float Canvas::Text(const Face& face, std::string_view text, float x, float baseline, Color color) {
         if (color.a == 0)
             return 0;
         return EmitText(face, text, x, baseline, color, *this);

@@ -5,6 +5,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -42,7 +43,7 @@ namespace perlin::ui {
         // the font's ascent and descent (rasterized into 63 of 64 texel rows).
         float CellHeight(float scale) const;
         float Advance(uint32_t cp, float scale) const;
-        float Width(const std::string& utf8, float scale) const;
+        float Width(std::string_view utf8, float scale) const;
 
         struct Glyph {
             float u0 = 0, v0 = 0, u1 = 0, v1 = 0;

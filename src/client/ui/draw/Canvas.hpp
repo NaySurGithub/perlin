@@ -8,6 +8,7 @@
 #include <array>
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace perlin::ui::draw {
@@ -80,7 +81,7 @@ namespace perlin::ui::draw {
         void Gradient(float x, float y, float w, float h, bool vertical, Color a, Color b);
         void Image(const ImageSpec& spec);
         void Item(const std::string& key, float x, float y, float w, float h, float alpha, bool glint);
-        float Text(const Face& face, const std::string& text, float x, float baseline, Color color);
+        float Text(const Face& face, std::string_view text, float x, float baseline, Color color);
 
         void PushClip(float x0, float y0, float x1, float y1);
         void PopClip();

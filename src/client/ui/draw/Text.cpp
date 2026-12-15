@@ -49,7 +49,7 @@ namespace perlin::ui::draw {
         return m;
     }
 
-    float ExactStringWidth(const Face& face, const std::string& text) {
+    float ExactStringWidth(const Face& face, std::string_view text) {
         if (face.font != FontKind::Bitmap) {
             TenFont& ten = TenFont::Instance(face.font);
             ten.EnsureLoaded();
@@ -93,7 +93,7 @@ namespace perlin::ui::draw {
             return (a << 24) | (v << 16) | (v << 8) | v;
         }
 
-        float EmitBitmap(const Face& f, const std::string& text, float x, float baseline, uint32_t main,
+        float EmitBitmap(const Face& f, std::string_view text, float x, float baseline, uint32_t main,
                          TextSink& sink) {
             const float s = f.size / 8.0f;
             const McFont& font = McFont::Instance();
@@ -158,7 +158,7 @@ namespace perlin::ui::draw {
             return quads(0, 0, main, Pass::Main);
         }
 
-        float EmitTen(const Face& f, const std::string& text, float x, float baseline, uint32_t main,
+        float EmitTen(const Face& f, std::string_view text, float x, float baseline, uint32_t main,
                       TextSink& sink) {
             TenFont& ten = TenFont::Instance(f.font);
             ten.EnsureLoaded();
@@ -225,7 +225,7 @@ namespace perlin::ui::draw {
         }
     }
 
-    float EmitText(const Face& face, const std::string& text, float x, float baseline, Color color,
+    float EmitText(const Face& face, std::string_view text, float x, float baseline, Color color,
                    TextSink& sink) {
         if (text.empty())
             return 0;
