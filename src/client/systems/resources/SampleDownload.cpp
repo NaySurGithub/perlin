@@ -92,7 +92,7 @@ namespace {
         perlin::http::Response res;
         for (int attempt = 0; attempt < 3; attempt++) {
             if (cancel && *cancel) return false;
-            res = perlin::http::GetUrl(url, {{"Accept", "application/vnd.github+json"}}, cancel ? 6 : 60);
+            res = perlin::http::GetUrl(url, {{"Accept", "application/vnd.github+json"}}, 60);
             if (res.status == 200)
                 break;
             std::this_thread::sleep_for(std::chrono::milliseconds(500 * (attempt + 1)));
@@ -149,8 +149,7 @@ namespace {
     }
 
     bool FetchAll(const std::string& prefix, const std::vector<std::string>& files, const fs::path& repo,
-                  const char* label, perlin::assets::Job& job = perlin::assets::Samples(),
-                  bool optional = false) {
+                  const char* label, perlin::assets::Job& job = perlin::assets::Samples()) {
         std::atomic<size_t> next{0}, done{0}, failed{0};
         const size_t total = files.size();
         job.filesTotal = total;
@@ -159,8 +158,8 @@ namespace {
 #if !defined(__ANDROID__)
             httplib::SSLClient cli("raw.githubusercontent.com", 443);
             perlin::http::UseSystemCa(cli);
-            cli.set_connection_timeout(optional ? 6 : 20);
-            cli.set_read_timeout(optional ? 6 : 60);
+            cli.set_connection_timeout(20);
+            cli.set_read_timeout(60);
             cli.set_keep_alive(true);
             cli.set_follow_location(true);
 #endif
@@ -184,7 +183,7 @@ namespace {
                                                    ? std::string()
                                                    : std::string("https://raw.githubusercontent.com");
                     perlin::http::Response res =
-                        perlin::http::GetUrl(origin + prefix + Encode(files[i]), {}, optional ? 6 : 60);
+                        perlin::http::GetUrl(origin + prefix + Encode(files[i]), {}, 60);
                     if (res.status != 200) {
                         std::this_thread::sleep_for(std::chrono::milliseconds(300 * (attempt + 1)));
                         continue;
@@ -220,7 +219,7 @@ namespace {
         };
         std::vector<std::thread> threads;
         threads.reserve(12);
-        for (int i = 0; i < (optional ? 2 : 12); i++)
+        for (int i = 0; i < 12; i++)
             threads.emplace_back(worker);
         for (std::thread& t : threads)
             t.join();
@@ -243,7 +242,7 @@ namespace {
     }
 
     bool ExtractSamplesZip(const fs::path& zipPath, const fs::path& repo,
-                           perlin::assets::Job& job = perlin::assets::Samples(), bool optional = false) {
+                           perlin::assets::Job& job = perlin::assets::Samples()) {
         if (job.bytes.cancel) return false;
         mz_zip_archive zip{};
         if (!mz_zip_reader_init_file(&zip, zipPath.string().c_str(), 0)) {
@@ -310,7 +309,7 @@ namespace {
             }
             mz_zip_reader_end(&z);
         };
-        const unsigned threads = optional ? 1u : std::clamp(std::thread::hardware_concurrency(), 2u, 6u);
+        const unsigned threads = std::clamp(std::thread::hardware_concurrency(), 2u, 6u);
         std::vector<std::thread> pool;
         for (unsigned i = 0; i < threads; i++)
             pool.emplace_back(work);
@@ -385,11 +384,28 @@ namespace perlin {
                                            {{"Accept", "application/vnd.github+json"}}, 6);
         json::Value value;
         std::string error;
-        if (response.status != 200 || !json::Value::Parse(response.body, value, error))
+        if (response.status == 200 && json::Value::Parse(response.body, value, error)) {
+            const auto* sha = value.Find("sha");
+            if (const std::string revision = sha ? sha->StringOr("") : std::string{}; samples::ValidRevision(revision))
+                return revision;
+        }
+        // The REST API allows 60 unauthenticated requests an hour. Git's own ref advertisement has no
+        // such limit: each line is "<4 hex length><40 hex sha> <ref>".
+        const auto refs = http::GetUrl(std::string("https://github.com/") + kRepository +
+                                           ".git/info/refs?service=git-upload-pack",
+                                       {}, 6);
+        if (refs.status != 200)
             return {};
-        const auto* sha = value.Find("sha");
-        const std::string revision = sha ? sha->StringOr("") : std::string{};
-        return samples::ValidRevision(revision) ? revision : std::string{};
+        const std::string wanted = std::string(" refs/heads/") + kBranch;
+        for (std::size_t at = refs.body.find(wanted); at != std::string::npos; at = refs.body.find(wanted, at + 1)) {
+            const auto end = at + wanted.size();
+            if (at < 40 || (end < refs.body.size() && refs.body[end] != '\n' && refs.body[end] != '\0'))
+                continue;
+            const std::string revision = refs.body.substr(at - 40, 40);
+            if (samples::ValidRevision(revision))
+                return revision;
+        }
+        return {};
     }
 
     bool DownloadPinnedSamples(const std::string& targetDir, const std::string& revision,
@@ -406,13 +422,14 @@ namespace perlin {
         fs::remove(archive, ec);
         job.stage = assets::Stage::Downloading;
         download::Options options;
-        options.connections = optional ? 2 : 12;
-        options.timeoutSecs = optional ? 6 : 30;
+        // Updates download at full speed too; `optional` only keeps them out of the active cache.
+        options.connections = 12;
+        options.timeoutSecs = 30;
         options.chunkBytes = 4ull << 20;
         const bool downloaded = download::Fetch(std::string("https://codeload.github.com/") +
                                                     kRepository + "/zip/" + revision,
                                                 archive, &job.bytes, options);
-        if (downloaded && ExtractSamplesZip(archive, repo, job, optional)) {
+        if (downloaded && ExtractSamplesZip(archive, repo, job)) {
             fs::remove(archive, ec);
             return true;
         }
@@ -431,7 +448,7 @@ namespace perlin {
             return false;
         for (const auto& dir : Directories())
             if (!CollectDirectory(dir, files, revision, optional ? &job.bytes.cancel : nullptr)) return false;
-        return !files.empty() && FetchAll(std::string("/") + kRepository + "/" + revision + "/", files, repo, "snapshot", job, optional);
+        return !files.empty() && FetchAll(std::string("/") + kRepository + "/" + revision + "/", files, repo, "snapshot", job);
     }
 
     bool DownloadSamples(const std::string& targetDir) {

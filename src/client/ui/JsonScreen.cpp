@@ -193,6 +193,7 @@ namespace perlin::ui {
         std::lock_guard lock(mutex);
         state = 0;
         key.clear();
+        evalCache.Reset();
         trees.clear();
         failed.clear();
         overriddenNs.clear();
@@ -259,6 +260,7 @@ namespace perlin::ui {
         worker = std::thread([this, roots]() {
             std::lock_guard lock(mutex);
             library.SetRoots(roots);
+            evalCache.Reset();
             trees.clear();
             failed.clear();
             animCache.clear();
@@ -302,8 +304,10 @@ namespace perlin::ui {
             return it->second.get();
         if (failed.contains(key))
             return nullptr;
-        if (trees.size() > 64)
+        if (trees.size() > 64) {
+            evalCache.Reset();
             trees.clear();
+        }
         BuildReport report;
         auto built = BuildTree(library, reference, vars, report, true);
         if (!built) {
@@ -345,8 +349,9 @@ namespace perlin::ui {
         using Clock = std::chrono::steady_clock;
         static const auto start = Clock::now();
         anim.now = std::chrono::duration<double>(Clock::now() - start).count();
-        const auto root =
-            EvaluateTree(*tree, data, services, static_cast<float>(guiW), static_cast<float>(guiH));
+        services.contentGeneration = Generation() ^ (static_cast<uint64_t>(UiAssets::Instance().Generation()) << 40);
+        const LNode* root =
+            EvaluateTree(*tree, data, services, evalCache, static_cast<float>(guiW), static_cast<float>(guiH));
         if (!root)
             return false;
         emitter.SetScroll(scroll);

@@ -111,6 +111,8 @@ namespace perlin::ui {
         std::vector<std::string> builtPackDirs;
         bool builtPackDirsKnown = false;
         std::unique_ptr<Node> tree;
+        // The previous HUD evaluation; unchanged controls are reused instead of rebuilt each tick.
+        EvaluationCache evalCache;
         SceneEmitter emitter;
         std::unique_ptr<Node> crosshairTree;
         SceneEmitter cursorEmitter;

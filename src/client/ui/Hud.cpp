@@ -6,6 +6,7 @@
 
 #include "client/ui/HudRenderers.hpp"
 #include "client/systems/text/McFont.hpp"
+#include "client/systems/i18n/Lang.hpp"
 #include "client/systems/sprites/UiAssets.hpp"
 #include "util/ResourcePaths.hpp"
 #include "util/Resources.hpp"
@@ -150,6 +151,7 @@ namespace perlin::ui {
             probeLaunched = false;
         }
         backend.UnloadDocuments();
+        evalCache.Reset();
         tree.reset();
         crosshairTree.reset();
         library = std::make_unique<UiLibrary>();
@@ -165,6 +167,7 @@ namespace perlin::ui {
 
     void Hud::Shutdown() {
         backend.Shutdown();
+        evalCache.Reset();
         tree.reset();
     }
 
@@ -270,6 +273,7 @@ namespace perlin::ui {
     bool Hud::Publish(std::unique_ptr<Prepared> ready) {
         if (!ready || !ready->tree)
             return false;
+        evalCache.Reset();
         tree = std::move(ready->tree);
         crosshairTree = std::move(ready->crosshair);
         library = std::move(ready->library);
@@ -432,7 +436,12 @@ namespace perlin::ui {
         fontVersion = uint64_t(McFont::Instance().Version()) + TenFont::Revision();
         filterVersion = HudFilterVersion();
 
-        auto evaluated = EvaluateTree(*tree, *data, services, guiW, guiH);
+        // Language, fonts and UI assets are read outside HudData; a change rebuilds every control.
+        services.contentGeneration = (i18n::Lang::Get().Version() << 32) ^ UiAssets::Instance().Generation() ^
+                                     (fontVersion << 8) ^ filterVersion;
+        const LNode* evaluated = EvaluateTree(*tree, *data, services, evalCache, guiW, guiH);
+        if (!evaluated)
+            return scale;
         lastDoc = emitter.Emit(*evaluated, guiW, guiH);
         AppendScreenAnimation(state, lastDoc);
         std::string error;

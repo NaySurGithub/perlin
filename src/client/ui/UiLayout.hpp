@@ -10,8 +10,15 @@ namespace perlin::ui {
     using jsonui::engine::AnimHost;
     using jsonui::engine::LNode;
 
+    using jsonui::engine::EvaluationCache;
+
     struct UiServices : jsonui::engine::UiServices {};
 
     std::unique_ptr<LNode> EvaluateTree(const Node& root, const UiData& data, const UiServices& services,
                                         float guiW, float guiH);
+
+    // Incremental evaluation: reuses every control of the previous result whose bindings did not
+    // change. The result belongs to `cache`; call cache.Reset() when the compiled tree is rebuilt.
+    const LNode* EvaluateTree(const Node& root, const UiData& data, const UiServices& services,
+                              EvaluationCache& cache, float guiW, float guiH);
 }

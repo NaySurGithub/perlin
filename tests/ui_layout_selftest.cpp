@@ -217,9 +217,9 @@ int main() {
             "root":{"type":"panel","factory":{"name":"titles","control_ids":{"title":"routes.content"}}},
             "content":{"type":"panel","controls":[
                 {"queue":{"type":"label","ignored":"(($title_text - 'show_top') = $title_text)",
-                    "variables":[{"requires":"(($title_text - 'show_top') != $title_text)","$caption":"queue"}],"text":"$caption"}},
+                    "variables":[{"requires":"(not (($title_text - 'show_top') = $title_text))","$caption":"queue"}],"text":"$caption"}},
                 {"boxing":{"type":"label","ignored":"(($title_text - '&boxing') = $title_text)","text":"boxing"}},
-                {"normal":{"type":"label","ignored":"(($title_text - 'show_top') != $title_text or ($title_text - '&boxing') != $title_text)","text":"$title_text"}}
+                {"normal":{"type":"label","ignored":"(not (($title_text - 'show_top') = $title_text) or not (($title_text - '&boxing') = $title_text))","text":"$title_text"}}
             ]}})UI";
         UiLibrary lib;
         lib.SetRoots({dir.string()});

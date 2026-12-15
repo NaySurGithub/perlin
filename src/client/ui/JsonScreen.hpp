@@ -126,6 +126,8 @@ namespace perlin::ui {
 
         UiLibrary library;
         std::unordered_map<std::string, std::unique_ptr<Node>> trees;
+        // The previous evaluation of the screen on display; must not outlive `trees` or `anim`.
+        EvaluationCache evalCache;
         std::unordered_set<std::string> failed;
         std::unordered_set<std::string> overriddenNs;
         SceneEmitter emitter;

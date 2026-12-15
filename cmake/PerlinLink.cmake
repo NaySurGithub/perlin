@@ -45,6 +45,10 @@ target_link_libraries(Perlin PRIVATE
     perlin_gpu
 )
 add_dependencies(Perlin perlin_shader_pack)
+if(PERLIN_MIMALLOC)
+    target_link_libraries(Perlin PRIVATE mimalloc-static)
+    target_compile_definitions(Perlin PRIVATE PERLIN_MIMALLOC=1)
+endif()
 if(NOT EMSCRIPTEN)
     target_link_libraries(Perlin PRIVATE datachannel-static OpenSSL::SSL)
 endif()

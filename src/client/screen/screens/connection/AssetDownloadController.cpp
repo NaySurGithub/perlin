@@ -23,15 +23,7 @@ namespace perlin::screen {
         screens.Close(asset);
         asset.signature.clear();
         hud.Overlay().ClearOverlay();
-        if (asset.refreshMode) {
-            // Restore the same menu page without carrying a release/drag into it.
-            titleScreen.signature.clear();
-            titleScreen.leftDown = false;
-            titleScreen.openedAt = Clock::now();
-        } else {
-            screens.Close(titleScreen);
-        }
-        asset.refreshMode = false;
+        screens.Close(titleScreen);
     }
 
     bool AssetDownloadController::Update(ui::Hud& hud, int fbW, int fbH) {
@@ -44,26 +36,17 @@ namespace perlin::screen {
         }
         if (failed && PERLIN_ENV("PERLIN_PREVIEW_TITLE"))
             asset.skip = true;
+        // Only the first install blocks the menus. Updates to an existing install download in the
+        // background and take effect on the next launch, so they never show this screen.
         const bool required = !asset.skip && (busy || failed || preview);
-        using RefreshState = BedrockSamples::RefreshState;
-        const auto refreshState = ports.SamplesRefreshState();
-        const bool refreshFinished = refreshState == RefreshState::Staged || refreshState == RefreshState::Failed;
-        const bool refresh = !required && !asset.refreshAcknowledged && titleScreen.active &&
-                             !titleScreen.options && !ports.Session() && !ports.ReplayPlaying() &&
-                             (refreshState == RefreshState::Downloading || refreshFinished);
-        if (!required && !refresh) {
+        if (!required) {
             Dismiss(hud);
             return false;
         }
-        if (asset.IsOpen() && asset.refreshMode != refresh)
-            Dismiss(hud);
-        const int jobCount = refresh ? 1 : 2;
-        if (refresh)
-            jobs[0] = &ports.SamplesRefreshJob();
+        constexpr int jobCount = 2;
         const auto now = Clock::now();
         if (!asset.IsOpen()) {
             screens.Open(asset);
-            asset.refreshMode = refresh;
             asset.openedAt = now;
             asset.sampleAt = now;
             asset.leftDown = true;
@@ -91,8 +74,7 @@ namespace perlin::screen {
         };
         ui::DownloadScreenText t;
         t.title = "Downloading game assets";
-        t.subtitle = refresh ? "Updating Minecraft resources."
-                             : "This only happens the first time Perlin starts.";
+        t.subtitle = "This only happens the first time Perlin starts.";
         const char* labels[2] = {"Minecraft resources", "Fonts and menu art"};
         int indeterminate = 0;
         for (int i = 0; i < jobCount; i++) {
@@ -101,9 +83,7 @@ namespace perlin::screen {
             row.label = labels[i];
             char buf[128];
             const uint64_t total = j.bytes.total.load(), done = j.bytes.done.load();
-            auto stage = preview ? assets::Stage::Downloading : j.stage.load();
-            if (refresh && refreshFinished)
-                stage = refreshState == RefreshState::Staged ? assets::Stage::Done : assets::Stage::Failed;
+            const auto stage = preview ? assets::Stage::Downloading : j.stage.load();
             switch (stage) {
             case assets::Stage::Idle:
             case assets::Stage::Checking:
@@ -157,12 +137,7 @@ namespace perlin::screen {
             }
             t.rows.push_back(row);
         }
-        if (refresh && refreshFinished) {
-            t.title = refreshState == RefreshState::Staged ? "Game assets downloaded" : "Asset update failed";
-            t.subtitle = refreshState == RefreshState::Staged ? "Restart Perlin to use the updated assets."
-                                                              : "The existing assets are still available.";
-            t.skip = "Continue";
-        } else if (!refresh && failed && !busy) {
+        if (failed && !busy) {
             t.subtitle = "Some downloads failed. Check your internet connection.";
             t.retry = "Retry";
             t.skip = "Continue anyway";
@@ -196,10 +171,7 @@ namespace perlin::screen {
                 Log("ui", "download screen: retry");
                 ports.StartAssetDownloads();
             } else if (hover == ui::kDownloadSkipId) {
-                if (refresh)
-                    asset.refreshAcknowledged = true;
-                else
-                    asset.skip = true;
+                asset.skip = true;
             }
         }
         asset.leftDown = down;

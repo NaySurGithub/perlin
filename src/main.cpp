@@ -9,6 +9,12 @@
 
 #include <SDL3/SDL_main.h>
 
+#if defined(PERLIN_MIMALLOC)
+// Routes every C++ new/delete in the process through mimalloc. This header defines the replacement
+// operators, so it is included in exactly one translation unit.
+#include <mimalloc-new-delete.h>
+#endif
+
 #include <cstdio>
 #include <cstdlib>
 #include <memory>

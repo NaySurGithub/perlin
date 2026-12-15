@@ -18,6 +18,9 @@ namespace fs = std::filesystem;
 namespace perlin {
     namespace {
         constexpr const char* kMarker = ".ready4";
+        // Markers written by older builds. A complete tree they marked is still valid: a new build
+        // must not download every resource again just because the marker name changed.
+        constexpr const char* kLegacyMarkers[] = {".ready3", ".ready2", ".ready"};
         using RefreshState = BedrockSamples::RefreshState;
         std::atomic<RefreshState> refreshState{RefreshState::Idle};
         // Published before the release-store of Pending and then immutable.
@@ -38,8 +41,16 @@ namespace perlin {
             return Complete(root / "repo");
 #else
             std::error_code ec;
-            return Complete(root / "repo") &&
-                   (fs::is_regular_file(root / kMarker, ec) || !samples::ReadRevision(root / "repo").empty());
+            if (!Complete(root / "repo"))
+                return false;
+            if (fs::is_regular_file(root / kMarker, ec) || !samples::ReadRevision(root / "repo").empty())
+                return true;
+            for (const char* marker : kLegacyMarkers)
+                if (fs::is_regular_file(root / marker, ec)) {
+                    std::ofstream(root / kMarker).close();
+                    return true;
+                }
+            return false;
 #endif
         }
 
@@ -136,11 +147,16 @@ namespace perlin {
                 return true;
             }
         }
-        // Legacy fallback when a commit cannot be obtained or fetched.
+        // Legacy fallback when a commit cannot be obtained or fetched. It downloads the branch head,
+        // so record that revision when it is known; an unrecorded cache would be downloaded again
+        // on every launch.
         for (int attempt = 0; attempt < 3; ++attempt) {
             if (DownloadSamples(targetDir) && Complete(root / "repo")) {
                 std::error_code ec;
-                fs::remove(root / "repo" / ".upstream-revision", ec);
+                if (samples::ValidRevision(upstream))
+                    samples::WriteRevision(root / "repo", upstream);
+                else
+                    fs::remove(root / "repo" / ".upstream-revision", ec);
                 std::ofstream(root / kMarker).close();
                 job.stage = assets::Stage::Done;
                 return true;
@@ -174,7 +190,7 @@ namespace perlin {
             return;
         }
         refreshRevision = upstream;
-        Log("samples", "upstream revision {} available; will stage it at the main menu", upstream);
+        Log("samples", "upstream revision {} available; downloading it in the background", upstream);
         refreshState = RefreshState::Pending;
 #endif
     }
@@ -190,10 +206,9 @@ namespace perlin {
 
     void BedrockSamples::TickRefresh(const std::string& targetDir, bool menu, ThreadPool& workers) {
 #ifndef __EMSCRIPTEN__
-        if (!menu) {
-            CancelRefresh();
-            return;
-        }
+        // The download runs on its own low-priority lane and never touches the active cache, so it
+        // starts as soon as an update is found and keeps going in or out of the menus.
+        (void)menu;
         auto expected = RefreshState::Pending;
         if (refreshState.load() != expected) return;
         auto& job = assets::SamplesRefresh();
@@ -207,7 +222,7 @@ namespace perlin {
         if (!workers.TrySubmit([targetDir] {
             const fs::path root(targetDir);
             auto& job = assets::SamplesRefresh();
-            Log("samples", "staging revision {} in the menu", refreshRevision);
+            Log("samples", "downloading samples revision {}", refreshRevision);
             // Clean an old rollback tree only here, never on the render/startup thread.
             const bool staged = RemoveRefreshTree(root / ".previous-repo", job.bytes.cancel) &&
                                 StageSnapshot(root, refreshRevision, job, true);
@@ -217,10 +232,10 @@ namespace perlin {
                 Log("samples", "samples {} staged; will activate on next launch", refreshRevision);
                 refreshState = RefreshState::Staged;
             } else {
-                // Retry a cancelled update when the user returns to the menu. A network
-                // failure waits until the next launch instead of looping every frame.
+                // A cancelled download (shutdown) resumes on the next tick. A network failure
+                // waits until the next launch instead of looping every frame.
                 if (cancelled)
-                    Log("samples", "refresh interrupted; will retry in the menu");
+                    Log("samples", "refresh interrupted; will retry");
                 else
                     Log("samples", "refresh failed; keeping the existing cache and retrying next launch");
                 refreshState = cancelled ? RefreshState::Pending : RefreshState::Failed;

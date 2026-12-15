@@ -12,7 +12,7 @@ namespace perlin {
             return std::chrono::duration<double, std::milli>(Clock::now() - a).count();
         };
         rounds = std::max(1, rounds);
-        double scanMs = 0, buildMs = 0, layoutMs = 0;
+        double scanMs = 0, buildMs = 0, layoutMs = 0, cachedMs = 0;
         constexpr int frames = 120;
         size_t nodes = 0, files = 0;
         for (int r = 0; r < rounds; r++) {
@@ -55,11 +55,22 @@ namespace perlin {
                 if (!evaluated) return 1;
             }
             layoutMs += ms(t);
+            // The same frames through the incremental evaluator the HUD uses in game.
+            ui::EvaluationCache cache;
+            ui::EvaluateTree(*tree, data, services, cache, hud.guiW, hud.guiH);
+            t = Clock::now();
+            for (int frame = 0; frame < frames; ++frame) {
+                hud.tick = frame;
+                hud.xpProgress = static_cast<float>(frame % 20) / 20.f;
+                if (!ui::EvaluateTree(*tree, data, services, cache, hud.guiW, hud.guiH))
+                    return 1;
+            }
+            cachedMs += ms(t);
         }
         std::printf("[uibench] %zu files, %zu controls: scan %.1f ms, build %.1f ms\n", files, nodes,
                     scanMs / rounds, buildMs / rounds);
-        std::printf("RESULT ui_scan=%.2f ui_build=%.2f ui_layout_ms=%.3f\n", scanMs / rounds,
-                    buildMs / rounds, layoutMs / (rounds * frames));
+        std::printf("RESULT ui_scan=%.2f ui_build=%.2f ui_layout_ms=%.3f ui_layout_incremental_ms=%.3f\n",
+                    scanMs / rounds, buildMs / rounds, layoutMs / (rounds * frames), cachedMs / (rounds * frames));
         return 0;
     }
 }

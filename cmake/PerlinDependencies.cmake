@@ -34,6 +34,26 @@ endif()
 if(PERLIN_BUILD_APP)
     CPMAddPackage(NAME miniz GITHUB_REPOSITORY richgel999/miniz GIT_TAG 3.0.2)
 
+    # mimalloc replaces the global C++ allocator (see src/main.cpp). UI evaluation, JSON, networking
+    # and meshing allocate heavily; on desktop this cuts JSON UI layout time by about a third.
+    # Mobile, web and UWP keep their platform allocators.
+    if(EMSCRIPTEN OR ANDROID OR PERLIN_IOS OR PERLIN_UWP)
+        set(_perlin_mimalloc_default OFF)
+    else()
+        set(_perlin_mimalloc_default ON)
+    endif()
+    option(PERLIN_MIMALLOC "Use mimalloc for C++ allocations" ${_perlin_mimalloc_default})
+    unset(_perlin_mimalloc_default)
+    if(PERLIN_MIMALLOC)
+        CPMAddPackage(
+            NAME mimalloc
+            GITHUB_REPOSITORY microsoft/mimalloc
+            GIT_TAG v2.2.4
+            EXCLUDE_FROM_ALL YES
+            OPTIONS "MI_BUILD_SHARED OFF" "MI_BUILD_OBJECT OFF" "MI_BUILD_TESTS OFF" "MI_OVERRIDE OFF"
+                    "MI_INSTALL_TOPLEVEL OFF")
+    endif()
+
     if(EMSCRIPTEN)
         set(SDL_PTHREADS ON CACHE BOOL "" FORCE)
     endif()
