@@ -2,6 +2,10 @@
 #include "client/systems/input/Input.hpp"
 #include "client/systems/input/InputManager.hpp"
 
+#include "util/EnvVar.hpp"
+#include "util/Paths.hpp"
+#include <chrono>
+#include <filesystem>
 #include <cstdio>
 
 using namespace perlin;
@@ -30,6 +34,49 @@ namespace {
 }
 
 int main() {
+#ifndef PERLIN_UWP
+    {
+        namespace fs = std::filesystem;
+        const auto root = fs::temp_directory_path() /
+                          ("perlin-emote-settings-" +
+                           std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        if (!fs::create_directory(root) || !env::Set("PERLIN_DATA_DIR", root.string()) ||
+            fs::path(paths::DataDir()) != root)
+            return 1;
+        auto options = Options::Load();
+        CHECK(options.emoteSlots[0] == emotes::Id::Wave);
+        options.emoteSlots = {};
+        options.emoteSlots[7] = emotes::Id::Wave;
+        options.Save();
+        CHECK(Options::Load().emoteSlots == options.emoteSlots);
+        options.emoteSlots = {};
+        options.Save();
+        CHECK(Options::Load().emoteSlots == options.emoteSlots);
+        fs::remove_all(root);
+    }
+#endif
+    {
+        Input input;
+        Options options;
+        InputManager manager(input, options);
+        input.OnKeyDown('B');
+        manager.Poll();
+        CHECK(manager.Pressed(Action::Emotes));
+        input.SetTextMode(true);
+        input.OnKeyRepeat('B');
+        input.OnKeyUp('B');
+        input.OnKeyDown('1');
+        input.OnKeyUp('1');
+        manager.Poll();
+        CHECK(!manager.Pressed(Action::Emotes) && !manager.Pressed(Action::Hotbar1));
+        const auto typed = manager.TakeTyped();
+        CHECK(typed.size() == 2 && typed[0].repeat && !typed[1].repeat && typed[1].key == '1');
+        input.SetTextMode(false);
+        options.SetKey(Action::Emotes, Binding::KeyboardKey('G'));
+        input.OnKeyDown('G');
+        manager.Poll();
+        CHECK(manager.Pressed(Action::Emotes));
+    }
     {
         Input input;
         Options options;

@@ -755,11 +755,11 @@ namespace perlin {
             (game.On<T>([](const T&) {}), ...);
         };
         accept.template
-        operator()<EmotePacket, HurtArmorPacket, LevelEventGenericPacket, ServerPostMovePacket,
-                   SetLastHurtByPacket, SimulationTypePacket, SpawnExperienceOrbPacket,
-                   UpdateBlockPropertiesPacket, UpdateEquipmentPacket, ClientboundTextureShiftPacket,
-                   SetMovementAuthorityPacket, GraphicsOverrideParameterPacket, DebugRendererPacket,
-                   ServerScriptDebugDrawerPacket, ClientboundAttributeLayerSyncPacket, CameraAimAssistPacket,
-                   CameraAimAssistPresetsPacket, CameraAimAssistActorPriorityPacket>();
+        operator()<HurtArmorPacket, LevelEventGenericPacket, ServerPostMovePacket, SetLastHurtByPacket,
+                   SimulationTypePacket, SpawnExperienceOrbPacket, UpdateBlockPropertiesPacket,
+                   UpdateEquipmentPacket, ClientboundTextureShiftPacket, SetMovementAuthorityPacket,
+                   GraphicsOverrideParameterPacket, DebugRendererPacket, ServerScriptDebugDrawerPacket,
+                   ClientboundAttributeLayerSyncPacket, CameraAimAssistPacket, CameraAimAssistPresetsPacket,
+                   CameraAimAssistActorPriorityPacket>();
     }
 }

@@ -1,4 +1,5 @@
 #include "util/Log.hpp"
+#include "client/systems/multiplayer/bedrock/Emote.hpp"
 #include "client/systems/multiplayer/bedrock/handlers/HandlerSupport.hpp"
 #include "client/systems/attachable/Molang.hpp"
 #include "util/Strings.hpp"
@@ -110,6 +111,12 @@ namespace perlin {
                 animation->stop = std::move(expression);
             }
             game.entities.PlayServerAnimation(p.runtimeEntityIds, game.motionState.runtimeId, animation);
+        });
+
+        game.On<EmotePacket>([&game](const EmotePacket& p) {
+            const auto id = bedrock::RemoteEmote(p, game.motionState.runtimeId);
+            if (id != emotes::Id::None)
+                game.entities.StartRemoteEmote(p.entityId, id);
         });
 
         game.On<AnimatePacket>([&game](const AnimatePacket& p) {

@@ -179,6 +179,7 @@ namespace perlin {
             display::FullscreenMode fullscreenMode{};
             bool bedrockAnimations = false;
             std::string attackIndicator = "crosshair";
+            std::vector<std::string> emoteSlots{"wave"};
         };
     }
 
@@ -364,6 +365,7 @@ namespace perlin {
         o.betterGrass = stored.betterGrass;
         o.cullInnerLeaves = stored.cullInnerLeaves;
         o.skins3d = stored.skins3d;
+        o.emoteSlots = emotes::LoadSlots(stored.emoteSlots);
         o.paperDoll = stored.paperDoll;
         o.paperDollAlways = stored.paperDollAlways;
         o.upscalerUserSelected = stored.upscalerUserSelected;
@@ -662,6 +664,7 @@ namespace perlin {
         stored.perlinBadges = perlinBadges;
         stored.joinOlderServers = joinOlderServers;
         stored.backgroundFps = backgroundFps;
+        stored.emoteSlots = emotes::SaveSlots(emoteSlots);
         stored.paperDollScale = paperDollScale;
         stored.glintSpeed = glintSpeed;
         stored.glintStrength = glintStrength;

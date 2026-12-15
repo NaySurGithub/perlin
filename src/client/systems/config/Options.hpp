@@ -1,5 +1,6 @@
 #pragma once
 #include "client/systems/bindings/KeyMapping.hpp"
+#include "client/systems/model/EmoteCatalog.hpp"
 #include "client/systems/config/FullscreenResolution.hpp"
 #include "client/systems/bindings/TouchState.hpp"
 #include "util/Platform.hpp"
@@ -165,6 +166,7 @@ namespace perlin {
         int upscaleTargetFps = 0;
         std::string frameGen = "off";
         bool skins3d = false;
+        emotes::Slots emoteSlots{emotes::Id::Wave};
         bool paperDoll = false;
         bool paperDollAlways = false;
         // Size of the HUD paper doll, 0.5x to 2.5x.

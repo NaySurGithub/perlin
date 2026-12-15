@@ -15,6 +15,7 @@
 #include <unordered_map>
 #include "client/systems/model/CrossbowState.hpp"
 #include "client/systems/model/SpearRecoil.hpp"
+#include "client/systems/model/Emote.hpp"
 #include "client/systems/model/LocalActor.hpp"
 #include "client/systems/model/ProjectileMotion.hpp"
 #include "network/java/JavaVersions.hpp"
@@ -187,6 +188,7 @@ namespace perlin::entity {
         uint32_t swingSerial = 0;
         perlin::bedrock::SpearRecoil spearRecoil;
         ServerAnimations serverAnimations;
+        emotes::Playback emote;
         bool isItem = false;
         glm::dvec3 vel{0.0};
         bool itemPending = false;
@@ -389,6 +391,9 @@ namespace perlin::entity {
         void PlayServerAnimation(std::span<const uint64_t> targets, uint64_t localRuntimeId,
                                  const std::shared_ptr<const ServerAnimation>& animation);
         ServerAnimations LocalServerAnimations() const;
+        void CopyLocalAnimations(Entity& self) const;
+        bool StartLocalEmote(emotes::Id id);
+        bool StartRemoteEmote(uint64_t rid, emotes::Id id);
         void ClearServerAnimations();
         void SetProperty(uint64_t rid, const std::string& key, float value);
         void SetPropertyText(uint64_t rid, const std::string& key, const std::string& text);
@@ -443,6 +448,7 @@ namespace perlin::entity {
         std::string_view localSpearItem;
         int localSpearSlot = -1;
         ServerAnimations localServerAnimations;
+        emotes::Playback localEmote;
     };
 
     inline constexpr double kPlayerEye = 1.62001;

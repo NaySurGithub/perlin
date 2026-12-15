@@ -156,7 +156,7 @@ namespace perlin::worldview {
             self.spectator = ui::GameModeFromProtocol(live->GameType()) == ui::GameMode::Spectator;
             self.onGround = player.State().onGround;
             self.nameTag = live->Player().NameTag();
-            self.serverAnimations = live->Entities().LocalServerAnimations();
+            live->Entities().CopyLocalAnimations(self);
         }
         glm::vec3 selfEye(camera.x, camera.y, camera.z);
         float selfYaw = camera.yaw, selfPitch = camera.pitch;

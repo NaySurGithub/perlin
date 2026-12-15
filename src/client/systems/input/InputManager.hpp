@@ -96,6 +96,7 @@ namespace perlin {
             bool ctrl = false;
             bool shift = false;
             int mouse = -1;
+            bool repeat = false;
         };
         std::vector<Typed> TakeTyped() {
             return std::move(typed);

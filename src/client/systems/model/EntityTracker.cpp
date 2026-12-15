@@ -30,6 +30,7 @@ namespace perlin::entity {
         localSpearRecoil = {};
         localSpearItem = {};
         localSpearSlot = -1;
+        localEmote = {};
         pickups.clear();
     }
 
@@ -59,11 +60,36 @@ namespace perlin::entity {
         return localServerAnimations;
     }
 
+    void EntityTracker::CopyLocalAnimations(Entity& self) const {
+        std::lock_guard lock(mutex);
+        self.serverAnimations = localServerAnimations;
+        self.emote = localEmote;
+    }
+
+    bool EntityTracker::StartLocalEmote(emotes::Id id) {
+        std::lock_guard lock(mutex);
+        return localEmote.Start(id, SimClock::Now());
+    }
+
+    bool EntityTracker::StartRemoteEmote(uint64_t rid, emotes::Id id) {
+        std::lock_guard lock(mutex);
+        const auto it = entities.find(rid);
+        if (!rid || rid == selfRuntime || it == entities.end())
+            return false;
+        Entity& actor = it->second;
+        if (!actor.isPlayer || actor.javaEdition || actor.isSelf || actor.dying || actor.localOnly)
+            return false;
+        return actor.emote.Start(id, SimClock::Now());
+    }
+
     void EntityTracker::ClearServerAnimations() {
         std::lock_guard lock(mutex);
         localServerAnimations.clear();
-        for (auto& [id, actor] : entities)
+        localEmote = {};
+        for (auto& [id, actor] : entities) {
             actor.serverAnimations.clear();
+            actor.emote = {};
+        }
     }
 
     void EntityTracker::AttachSkinLocked(Entity& e) {
@@ -593,6 +619,7 @@ namespace perlin::entity {
     void EntityTracker::SetSelf(uint64_t rid, const std::string& uuid) {
         std::lock_guard lock(mutex);
         if (selfRuntime != rid) {
+            localEmote = {};
             if (const auto old = entities.find(selfRuntime); old != entities.end())
                 old->second.isSelf = false;
             localSpearRecoil = {};

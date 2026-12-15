@@ -11,6 +11,15 @@
 namespace perlin {
     using namespace proto;
 
+    bool GameSession::CanPlayEmotes() const {
+        return !IsJava() && GetState() == State::InGame && !IsReplay() && !Transferring();
+    }
+
+    void GameSession::PlayEmote(emotes::Id id) {
+        if (CanPlayEmotes() && entities.StartLocalEmote(id))
+            bedrockPlayer.SendEmote(id);
+    }
+
     void GameSession::ResetPlayerState() {
         ResetLocalPlayer();
         connectionState.shieldItemId = -1;

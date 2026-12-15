@@ -18,13 +18,14 @@ namespace perlin::screen {
         Bed,
         Chat,
         Asset,
+        Emotes,
     };
 
-    inline constexpr std::size_t kScreenCount = static_cast<std::size_t>(Id::Asset) + 1;
+    inline constexpr std::size_t kScreenCount = static_cast<std::size_t>(Id::Emotes) + 1;
 
     inline constexpr std::array<Id, kScreenCount> kUpdateOrder = {
-        Id::Title, Id::Disconnect, Id::Loading, Id::Replay, Id::Credits, Id::Death,
-        Id::Form,  Id::Inventory,  Id::Pause,   Id::Bed,    Id::Chat,    Id::Asset,
+        Id::Title,     Id::Disconnect, Id::Loading, Id::Replay, Id::Credits, Id::Death,  Id::Form,
+        Id::Inventory, Id::Pause,      Id::Bed,     Id::Chat,   Id::Asset,   Id::Emotes,
     };
 
     constexpr bool UpdateOrderIsPermutation() {

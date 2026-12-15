@@ -61,8 +61,8 @@ namespace {
 int main() {
     {
         const std::array<Id, kScreenCount> expected = {
-            Id::Title, Id::Disconnect, Id::Loading, Id::Replay, Id::Credits, Id::Death,
-            Id::Form,  Id::Inventory,  Id::Pause,   Id::Bed,    Id::Chat,    Id::Asset};
+            Id::Title,     Id::Disconnect, Id::Loading, Id::Replay, Id::Credits, Id::Death, Id::Form,
+            Id::Inventory, Id::Pause,      Id::Bed,     Id::Chat,   Id::Asset,   Id::Emotes};
         CHECK(kUpdateOrder == expected);
         for (std::size_t i = 0; i < kUpdateOrder.size(); i++)
             CHECK(static_cast<std::size_t>(kUpdateOrder[i]) == i);
@@ -195,7 +195,7 @@ int main() {
         for (std::size_t i = 0; i + 1 < std::size(order); ++i)
             CHECK(static_cast<int>(order[i]) + 1 == static_cast<int>(order[i + 1]));
         CHECK(static_cast<int>(Id::Title) == 0);
-        CHECK(static_cast<std::size_t>(Id::Asset) + 1 == kScreenCount);
+        CHECK(static_cast<std::size_t>(Id::Emotes) + 1 == kScreenCount);
     }
 
     {

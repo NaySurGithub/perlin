@@ -185,3 +185,11 @@ set_tests_properties(ui_deferred_text PROPERTIES ENVIRONMENT "SCREEN_TREE=1"
     PASS_REGULAR_EXPRESSION "text=deferred-label-correct")
 
 perlin_selftest(sign_placement_selftest tests/sign_placement_selftest.cpp)
+
+add_executable(emote_selftest tests/emote_selftest.cpp
+    src/client/screen/screens/EmoteWheel.cpp
+    src/client/ui/Scene.cpp src/client/ui/SceneKit.cpp src/client/systems/text/FormatCodes.cpp
+    ${PERLIN_ENTITY_TRACKER_SOURCES})
+target_include_directories(emote_selftest PRIVATE src "${glm_SOURCE_DIR}")
+target_link_libraries(emote_selftest PRIVATE perlin_protocol)
+add_test(NAME emote_selftest COMMAND emote_selftest)

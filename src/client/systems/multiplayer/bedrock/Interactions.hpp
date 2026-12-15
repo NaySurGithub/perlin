@@ -1,4 +1,5 @@
 #pragma once
+#include "client/systems/model/Emote.hpp"
 #include "client/systems/multiplayer/session/PlayerActions.hpp"
 #include "client/systems/multiplayer/session/Views.hpp"
 
@@ -23,6 +24,7 @@ namespace perlin::bedrock {
 
         bool SendMove(const movement::MoveInput& input) override;
         bool SendSwingArm(const char* source) override;
+        void SendEmote(emotes::Id id);
         bool SendBreakAction(uint32_t action, int bx, int by, int bz, int face) override;
         bool RequestRespawn() override;
         bool StopSleeping() override;

@@ -459,7 +459,7 @@ namespace perlin::screen {
             screenAnimation = {};
         applyModSlotOverlays(s);
         s.visible = options.showHud && (live || preview) && !(replayHidesHud()) && !form.IsOpen() &&
-                    !inventory.IsOpen() && !worldCovered();
+                    !inventory.IsOpen() && !screens.IsOpen(Id::Emotes) && !worldCovered();
         s.tick = preview ? static_cast<uint64_t>(
                                std::chrono::duration<double>(Clock::now().time_since_epoch()).count() * 20.0)
                          : hudAnim.ticks;
@@ -669,8 +669,13 @@ namespace perlin::screen {
     }
 
     void HudScreen::DrawPaperDoll(FrameContext& f, int fbW, int fbH) {
-        if (!hudState.paperDoll || !hudState.visible || !dollSelf || !hud || screens.AnyCoveringOpen() ||
-            pause.IsOpen() || hudState.mode == ui::GameMode::Spectator)
+        if (!hudState.visible || !dollSelf || !hud || screens.AnyCoveringOpen() || pause.IsOpen() ||
+            hudState.mode == ui::GameMode::Spectator)
+            return;
+        // Show the wave in first person without changing the player's camera or settings.
+        const bool waving = camera.mode == PerspectiveMode::FirstPerson &&
+                            dollSelf->emote.id != emotes::Id::None && dollSelf->emote.Active(SimClock::Now());
+        if (!hudState.paperDoll && !waving)
             return;
         const auto [scale, guiW, guiH] = ui::OverlayViewport(*hud, fbW, fbH);
         // The vanilla HUD control animates its position. Keep the actual doll anchored
@@ -678,7 +683,8 @@ namespace perlin::screen {
         const float requested = 22.f * std::clamp(options.paperDollScale, .5f, 2.5f);
         const float block =
             std::min({requested, std::max(1.f, (guiW - 4.f) / 1.2f), std::max(1.f, (guiH - 4.f) / 2.05f)});
-        const float cx = 3.f + block * .55f, feetY = 3.f + block * 2.05f;
+        // Leave space on the left for the hand as the arm passes horizontal.
+        const float cx = 3.f + block * (waving ? 1.1f : .55f), feetY = 3.f + block * 2.05f;
         entity::Entity doll = *dollSelf;
         doll.runtimeId = 0xFFFFFFFFFFFF0004ull;
         doll.isSelf = true;

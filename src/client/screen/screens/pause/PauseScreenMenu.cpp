@@ -582,6 +582,7 @@ namespace perlin::screen {
                                     {"Multiplayer",
                                      {{Action::PlayerList, "List Players"},
                                       {Action::Chat, "Open Chat"},
+                                      {Action::Emotes, "Emotes (Bedrock)"},
                                       {Action::Command, "Open Command"}}},
                                     {"Miscellaneous",
                                      {{Action::DebugScreen, "Debug Screen"},

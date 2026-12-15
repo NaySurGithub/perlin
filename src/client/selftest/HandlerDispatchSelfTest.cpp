@@ -1,4 +1,5 @@
 #include "client/systems/multiplayer/GameSession.hpp"
+#include "client/systems/multiplayer/bedrock/Emote.hpp"
 #include "client/systems/multiplayer/bedrock/handlers/HandlerSupport.hpp"
 #include "network/Stream.hpp"
 #include "client/selftest/SelfTests.hpp"
@@ -440,6 +441,40 @@ namespace perlin::selftest {
             again.difficulty = 0;
             Inject(session, again);
             Check(session.World().Settings().difficulty == 0, "later packet supersedes earlier state");
+        }
+        {
+            using namespace perlin;
+            GameSession session;
+            session.BeginReplayMode("emotes", 7, kBedrockProtocol);
+            Check(!session.CanPlayEmotes(), "replays cannot initiate emotes");
+            MovementProtocolTestAccess::ReplayTransport(session, false);
+            Check(session.CanPlayEmotes(), "Bedrock gameplay enables the emote picker");
+            MovementProtocolTestAccess::ReplayTransport(session, true);
+            session.Entities().AddPlayer(8, 80, "remote", "Player", {}, 0, 0, 0, 0, "");
+            entity::Entity actor;
+            auto packet = bedrock::WavePacket(8);
+            packet.emoteId = "unknown";
+            Inject(session, packet);
+            Check(session.Entities().Find(8, actor) && actor.emote.id == emotes::Id::None,
+                  "unknown emote IDs are ignored");
+            Inject(session, bedrock::WavePacket(8));
+            Check(session.Entities().Find(8, actor) && actor.emote.id == emotes::Id::Wave,
+                  "emote reaches the tracked player by runtime ID");
+            Inject(session, bedrock::WavePacket(7));
+            session.Entities().CopyLocalAnimations(actor);
+            Check(actor.emote.id == emotes::Id::None, "server echo cannot start a local emote");
+        }
+        for (const auto version : {java::Version::Release189, java::Version::Release1122,
+                                   java::Version::Release1201}) {
+            GameSession session;
+            session.SelectJavaVersion(version);
+            session.BeginReplayMode("java", 7, kBedrockProtocol);
+            MovementProtocolTestAccess::ReplayTransport(session, false);
+            Check(session.IsJava() && !session.CanPlayEmotes(), "Java gameplay disables the emote picker");
+            session.PlayEmote(emotes::Id::Wave);
+            entity::Entity self;
+            session.Entities().CopyLocalAnimations(self);
+            Check(self.emote.id == emotes::Id::None, "Java cannot start local emotes");
         }
         {
             using namespace perlin;

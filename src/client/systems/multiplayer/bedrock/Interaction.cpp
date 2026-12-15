@@ -1,4 +1,5 @@
 #include <utility>
+#include "client/systems/multiplayer/bedrock/Emote.hpp"
 #include "client/systems/multiplayer/GameSession.hpp"
 
 #include <algorithm>
@@ -38,6 +39,12 @@ namespace perlin {
                     return next;
             }
         }
+    }
+
+    void bedrock::Interactions::SendEmote(emotes::Id id) {
+        const uint64_t runtimeId = game.motionState.runtimeId;
+        if (runtimeId && id == emotes::Id::Wave)
+            game.Send(WavePacket(runtimeId));
     }
 
     bool bedrock::Interactions::SendSwingArm(const char* source) {

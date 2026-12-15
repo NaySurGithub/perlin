@@ -1,4 +1,5 @@
 #include "client/systems/entity/JavaAnimation.hpp"
+#include "client/systems/model/Emote.hpp"
 #include "util/Angles.hpp"
 #include <glm/gtc/matrix_transform.hpp>
 #include <iostream>
@@ -409,6 +410,25 @@ int main(int argc, char** argv) {
       {"name":"leftleg","parent":"root","pivot":[1.9,12,0]}]}]})");
     const auto* baseGeometry = lib.Find("geometry.test");
     CHECK(baseGeometry);
+    {
+        const emotes::Playback wave{emotes::Id::Wave, {}};
+        const auto sample = emotes::Sample(wave, wave.started + std::chrono::milliseconds(610));
+        PlayerPose waving{};
+        sample.Blend(waving.rightArm.rotation, waving.head.rotation, glm::radians(1.f));
+        attachable::Pose classic, native;
+        CHECK(ApplyPlayerPose(waving, baseGeometry, classic));
+        sample.Blend(native["rightarm"].rotation, native["head"].rotation);
+        for (const auto* pose : {&classic, &native}) {
+            glm::mat4 arm, sleeve;
+            glm::vec3 shoulder, unused;
+            CHECK(attachable::BoneWorld(*baseGeometry, *pose, "rightarm", arm, shoulder));
+            CHECK(attachable::BoneWorld(*baseGeometry, *pose, "rightsleeve", sleeve, unused));
+            const glm::vec4 restHand(-6, 12, 0, 1);
+            const auto hand = arm * restHand;
+            CHECK(hand.y > shoulder.y && hand.x < shoulder.x);
+            CHECK(glm::length(hand - sleeve * restHand) < .001f);
+        }
+    }
     for (bool armor : {false, true}) {
         attachable::Geometry geometry = *baseGeometry;
         if (armor) {

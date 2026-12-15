@@ -122,6 +122,8 @@ namespace perlin {
         const session::LoadingProgress& Loading() const;
 
         session::PlayerActions& Actions();
+        void PlayEmote(emotes::Id id);
+        bool CanPlayEmotes() const;
         session::InventoryActions& Inventory();
 
         bedrock::ChunkPipeline chunkPipeline{*this};

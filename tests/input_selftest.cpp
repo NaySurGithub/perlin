@@ -30,6 +30,8 @@ int main() {
     CHECK(MouseFromName(MouseName(Mouse::Right)) == Mouse::Right);
 
     const KeyBindings defaults = DefaultBindings();
+    CHECK(defaults[static_cast<size_t>(Action::Emotes)] == Binding::KeyboardKey('B'));
+    CHECK(std::string(ActionId(Action::Emotes)) == "key.emotes");
     for (size_t i = 0; i < kActionCount; i++) {
         const Binding& b = defaults[i];
         CHECK(b.device != Binding::Device::None);

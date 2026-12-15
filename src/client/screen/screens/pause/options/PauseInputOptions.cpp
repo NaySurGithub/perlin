@@ -424,6 +424,7 @@ namespace perlin::screen {
                                                                 {Action::Hotbar8, "Hotbar 8"},
                                                                 {Action::Hotbar9, "Hotbar 9"},
                                                                 {Action::Chat, "Chat"},
+                                                                {Action::Emotes, "Emotes (Bedrock)"},
                                                                 {Action::Command, "Command"},
                                                                 {Action::PlayerList, "Player List"},
                                                                 {Action::Screenshot, "Screenshot"},

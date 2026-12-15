@@ -417,6 +417,10 @@ namespace perlin::entity {
             for (const auto& [bn, xf] : pose)
                 Log("pose", "{} {} rot {},{},{} pos {},{},{}", e.type, bn, xf.rotation.x, xf.rotation.y,
                     xf.rotation.z, xf.position.x, xf.position.y, xf.position.z);
+        emotes::Pose wave;
+        if (!v.fp && e.isPlayer && e.emote.id != emotes::Id::None && !e.dying && !e.sleeping)
+            wave = emotes::Sample(e.emote, SimClock::Now());
+
         bool classicPosed = false;
         const bool javaPose =
             !serverPosed && classicRig && !v.fp && anim::ClassicThirdPerson(in.bedrockAnimations);
@@ -520,8 +524,10 @@ namespace perlin::entity {
             if (e.AimingBow() && javaProtocol == 0)
                 (leftMain ? ps.left : ps.right) = java::ArmPose::Bow;
             // 1.8.9 and 1.12.2 share ModelBiped; 1.20.1 uses HumanoidModel.
-            const java::PlayerPose jp =
+            java::PlayerPose jp =
                 javaProtocol == 763 ? java::AnimatePlayer(ps) : java::AnimatePlayerClassic(ps);
+            if (wave.weight > 0)
+                wave.Blend(jp.rightArm.rotation, jp.head.rotation, glm::radians(1.f));
             v.classicLimbs = jp;
             const attachable::BoneXform root = pose.count("root") ? pose["root"] : attachable::BoneXform{};
             attachable::Pose posed = pose;
@@ -594,6 +600,8 @@ namespace perlin::entity {
             pose["shoulders"].rotation = glm::vec3(
                 0.0f, std::clamp(v.limbAmount, 0.0f, 1.0f) * turned * turned * turned * 60.0f, 0.0f);
         }
+        if (!classicPosed && wave.weight > 0)
+            wave.Blend(pose["rightarm"].rotation, pose["head"].rotation);
         if (in.modBones && !v.fp) {
             const auto found = in.modBones->find(e.isSelf ? 0 : e.runtimeId);
             if (found != in.modBones->end())

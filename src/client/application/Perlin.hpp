@@ -62,6 +62,7 @@
 #include "client/systems/resources/PackInfo.hpp"
 #include "client/ui/ChatLog.hpp"
 #include "client/screen/screens/BedScreen.hpp"
+#include "client/screen/screens/EmoteScreen.hpp"
 #include "client/screen/screens/CreditsScreen.hpp"
 #include "client/screen/screens/DeathScreen.hpp"
 #include "client/screen/screens/connection/DisconnectScreen.hpp"
@@ -456,6 +457,10 @@ namespace perlin {
                                          form.engine = form.engineFailed = false;
                                          form.signature.clear();
                                      }}};
+        screen::EmoteScreen& emoteScreen =
+            screens.Emplace<screen::EmoteScreen>(screenHost, options.emoteSlots, [this] {
+                options.Save();
+            });
         screen::BedScreen& bed =
             screens.Emplace<screen::BedScreen>(screen::Id::Bed, screen::Traits{false}, screenHost);
         GameSession::ScreenAnimation screenAnimation;
@@ -810,7 +815,7 @@ namespace perlin {
                 StartAssetDownloads();
             },
             [this] {
-                screens.CloseAll({&pause, &inventory, &death});
+                screens.CloseAll({&pause, &inventory, &death, &emoteScreen});
                 pause.signature.clear();
                 death.signature.clear();
             },

@@ -30,6 +30,9 @@ namespace perlin {
                 UpdateServerLayer(*hud, live, fbW, fbH);
                 screen::Frame frame{*hud, live, fbW, fbH};
                 screens.Update(frame, [&](screen::Id id) {
+                    // Native-only screens have no corresponding plugin route.
+                    if (id == screen::Id::Emotes)
+                        return false;
                     if (!modHost.ReplaceScreen(static_cast<abi::ScreenRoute>(id),
                                                static_cast<int>(hud->GuiWidth()),
                                                static_cast<int>(hud->GuiHeight())))
@@ -39,6 +42,8 @@ namespace perlin {
                     replaced = true;
                     return true;
                 });
+                if (emoteScreen.IsOpen() && !screens.TookFrame(screen::Id::Emotes))
+                    screens.Close(emoteScreen);
                 modHost.UpdateModLayer(*hud, replaced);
             }
             const bool titleUp = !pause.optionsUi.touchEditing && !asset.IsOpen() &&
@@ -88,6 +93,10 @@ namespace perlin {
                 uiClickWasDown = pressed;
             }
             hudScreen.Present(f, fbW, fbH);
+            if (emoteScreen.IsOpen() && dollSelf)
+                emoteScreen.DrawPreview(entityRenderer, *dollSelf,
+                                        std::chrono::duration<double>(f.frameStart - loop->startedAt).count(),
+                                        f.dt);
         }
         if (!replayCtl.Playing() && !replayStudio.EditorVisible() && !replayStudio.Exporting()) {
             const bool gameplay = live && !WorldCovered() && !screens.AnyCoveringOpen() && !chat.IsOpen() &&
@@ -165,7 +174,7 @@ namespace perlin {
             previewControls.Draw(*renderer, true);
         } else if (pause.optionsUi.touchEditing ||
                    (live && hud && !asset.IsOpen() && !death.IsOpen() && !pause.IsOpen() &&
-                    !inventory.IsOpen() && !WorldCovered())) {
+                    !inventory.IsOpen() && !emoteScreen.IsOpen() && !WorldCovered())) {
             platform->DrawTouchOverlay(*renderer);
         }
         platform->DrawPointerOverlay(*renderer);

@@ -343,14 +343,8 @@ namespace perlin::ui {
             std::vector<FactoryItem> Factory(const std::string& name) const override {
                 std::vector<FactoryItem> result;
                 if (name == "server_form_factory") {
-                    const bool custom = form.type == FormModel::Type::Custom;
-                    FactoryItem& item = result.emplace_back();
-                    item.id = custom ? "custom_form" : "long_form";
-                    item.properties.emplace("#title_text", json::Value(form.title));
-                    if (!custom)
-                        item.properties.emplace("#form_text", json::Value(form.content));
-                    else if (!form.submit.empty())
-                        item.properties.emplace("#submit_text", json::Value(form.submit));
+                    result.push_back(
+                        {form.type == FormModel::Type::Custom ? "custom_form" : "long_form", {}, {}, -1});
                 } else if (name == "buttons" && form.type == FormModel::Type::Custom) {
                     for (size_t i = 0; i < form.elements.size(); i++)
                         result.push_back({ElementFactoryId(form.elements[i].kind),

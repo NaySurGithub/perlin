@@ -41,6 +41,7 @@ namespace perlin {
         Fullscreen,
         SwapOffhand,
         MenuBack,
+        Emotes,
         Count
     };
 

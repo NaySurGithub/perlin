@@ -140,6 +140,8 @@ namespace perlin {
             return "key.fullscreen";
         case Action::SwapOffhand:
             return "key.swapOffhand";
+        case Action::Emotes:
+            return "key.emotes";
         case Action::MenuBack:
             return "key.menuBack";
         default:
@@ -184,6 +186,7 @@ namespace perlin {
         set(Action::Fullscreen, Binding::KeyboardKey(Key::F1 + 10));
         set(Action::SwapOffhand, Binding::KeyboardKey('F'));
         set(Action::MenuBack, Binding::MouseButton(Mouse::Back));
+        set(Action::Emotes, Binding::KeyboardKey('B'));
         return b;
     }
 
