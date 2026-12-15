@@ -47,12 +47,8 @@ namespace perlin {
             std::lock_guard lock(serverUi.mutex);
             if (!serverUi.openDdui.contains(screen.formId))
                 return false;
-            const auto next = serverUi.dduiState.NextVariable(store, path);
+            const auto next = serverUi.dduiState.NextVariable(store, path, value);
             if (!next)
-                return false;
-            const auto* root = serverUi.dduiState.Read(store, ui::DduiState::kVariableProperty);
-            const auto* previous = root ? ui::DduiState::At(*root, path) : nullptr;
-            if (!previous || previous->type != value.type)
                 return false;
             p.updateCount = *next;
         }

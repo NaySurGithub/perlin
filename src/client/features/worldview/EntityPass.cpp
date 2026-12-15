@@ -192,21 +192,21 @@ namespace perlin::worldview {
         {
             const HandRenderer::RigState rig = handRenderer.Rig(0.0f);
             if (rig.blocking)
-                self.flags |= entity::flag::Blocking;
+                self.SetFlag(entity::flag::Blocking);
             if (rig.using_ || rig.blocking || rig.swordBlocking || handRenderer.EatTicks() > 0)
-                self.flags |= entity::flag::UsingItem;
+                self.SetFlag(entity::flag::UsingItem);
         }
         if (player.Sneaking() && !player.Crawling())
-            self.flags |= entity::flag::Sneaking;
+            self.SetFlag(entity::flag::Sneaking);
         self.crawling = player.Crawling() || (self.flagsExtended & proto::FlagsMetadataFlags2::Crawling) != 0;
         player.SetElytra(hudState.armorItems[1].name == "minecraft:elytra" &&
                          hudState.armorItems[1].aux < 431);
         if (player.Gliding())
-            self.flags |= entity::flag::Gliding;
+            self.SetFlag(entity::flag::Gliding);
         if (player.Swimming())
-            self.flags |= entity::flag::Swimming;
+            self.SetFlag(entity::flag::Swimming);
         if (player.Sprinting())
-            self.flags |= entity::flag::Sprinting;
+            self.SetFlag(entity::flag::Sprinting);
         if (live && !replayCtl.Playing()) {
             const LoadedSkin& ls = live->Skin();
             const std::string key = ls.skinId + (ls.slimArms ? "/slim" : "/classic") + "/" + ls.capeId;
@@ -238,7 +238,7 @@ namespace perlin::worldview {
         fpSelf = self;
         if (live && live->Movement().RidingUid() != 0) {
             self.vehicleUid = live->Movement().RidingUid();
-            self.flags |= entity::flag::Riding;
+            self.SetFlag(entity::flag::Riding);
         }
         dollSelf = self;
         if (live) {

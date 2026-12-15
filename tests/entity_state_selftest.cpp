@@ -57,11 +57,11 @@ int main() {
     entity::Entity entity;
     CHECK(tracker.Find(17, entity));
     CHECK(entity.Has(flag::Swimming) && entity.Has(flag::Sneaking) && entity.Has(flag::UsingItem));
-    CHECK(entity.Has(flag::Eating) && entity.LayingDown() && entity.sleeping && entity.crawling &&
-          entity.Blocking());
+    CHECK(entity.Has(flag::Eating) && entity.Has(flag::LayingDown) && entity.sleeping && entity.crawling &&
+          entity.Has(flag::Blocking));
     tracker.SetFlagsExtended(17, FlagsMetadataFlags2::BlockedUsingDamagedShield);
     CHECK(tracker.Find(17, entity));
-    CHECK(!entity.sleeping && !entity.crawling && !entity.Blocking() && !entity.LayingDown());
+    CHECK(!entity.sleeping && !entity.crawling && !entity.Has(flag::Blocking) && !entity.Has(flag::LayingDown));
     tracker.SetSleeping(17, true, true);
     tracker.SetFlagsExtended(17, 0);
     CHECK(tracker.Find(17, entity));

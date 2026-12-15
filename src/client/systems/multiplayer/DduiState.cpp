@@ -294,12 +294,13 @@ namespace perlin::ui {
         ++revision;
         return true;
     }
-    std::optional<uint32_t> DduiState::NextVariable(std::string_view store, std::string_view path) const {
+    std::optional<uint32_t> DduiState::NextVariable(std::string_view store, std::string_view path,
+                                                  const json::Value& value) const {
         auto it = properties.find({std::string(store), std::string(kVariableProperty)});
-        if (it == properties.end())
+        if (it == properties.end() || !Scalar(value))
             return std::nullopt;
         const auto* target = Locate(it->second.value, path);
-        if (!target || !Scalar(*target))
+        if (!target || !Scalar(*target) || target->GetType() != value.GetType())
             return std::nullopt;
         const auto count = it->second.paths.find(CanonicalPath(path));
         return count == it->second.paths.end() ? 1u : count->second + 1u;

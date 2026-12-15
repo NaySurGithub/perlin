@@ -255,6 +255,12 @@ namespace perlin::entity {
             float min = 0, value = 0, max = 0;
         };
         std::map<std::string, Attribute> attributes;
+        void SetFlag(uint64_t f) {
+            flags |= f;
+        }
+        void SetFlag(flag::Extended f) {
+            flagsExtended |= f.bit;
+        }
         bool Has(uint64_t f) const {
             return (flags & f) != 0 || (crawling && (f & flag::Swimming) != 0);
         }

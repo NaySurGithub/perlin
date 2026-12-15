@@ -272,6 +272,17 @@ int main() {
     Check(!remoteBow.AimingBow(), "sword use must not activate the bow pose");
     entity::Entity self;
     self.isSelf = self.isPlayer = true;
+    self.flags = entity::flag::Sneaking;
+    self.flagsExtended = entity::flag::LayingDown.bit;
+    self.SetFlag(entity::flag::Blocking);
+    Check(self.Has(entity::flag::Blocking) && self.Has(entity::flag::LayingDown) &&
+              self.flags == entity::flag::Sneaking && !self.Has(entity::flag::Saddled),
+          "blocking must set the extended word without setting the lower saddle bit");
+    self.SetFlag(entity::flag::UsingItem);
+    Check(self.Has(entity::flag::UsingItem) && self.Has(entity::flag::Sneaking) &&
+              self.flagsExtended == (entity::flag::LayingDown.bit | entity::flag::Blocking.bit),
+          "setting a lower-word flag must preserve the extended word");
+    self.flags = self.flagsExtended = 0;
     context.e = &self;
     Check(!query("is_spectator") && !query("is_sleeping"), "normal local player has the wrong render state");
     self.flags = entity::flag::Invisible | entity::flag::Gliding | entity::flag::Sneaking;
