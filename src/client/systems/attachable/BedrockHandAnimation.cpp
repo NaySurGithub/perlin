@@ -115,6 +115,24 @@ namespace perlin::entity::bedrock {
         return mirror * item * mirror;
     }
 
+    glm::mat4 FirstPersonConsumeTransform(float usedTicks, float duration, float equip, float aspect,
+                                          bool left) {
+        const float remaining = std::clamp(duration - usedTicks, 0.0f, duration);
+        const float fraction = remaining / duration;
+        const float ease = 1.0f - std::pow(fraction, 27.0f);
+        const float bob = fraction < 0.8f ? 0.1f * std::abs(std::cos(remaining * pi / 4)) : 0.0f;
+        const float wideScreen = 1.0f + 0.2f * std::max(aspect / (16.0f / 9.0f) - 1.0f, 0.0f);
+        // Perlin applies the held sprite's display transform after this motion.
+        const glm::vec3 framing = ease * glm::vec3(0.13f, -0.07f, 0);
+        const glm::mat4 side = glm::scale(glm::mat4(1), glm::vec3(left ? -1.0f : 1.0f, 1, 1));
+        glm::mat4 m =
+            glm::translate(side, framing + glm::vec3(0.55f * ease, bob - 0.5f * ease * wideScreen, 0));
+        m = glm::rotate(m, glm::radians(90.0f * ease), glm::vec3(0, 1, 0));
+        m = glm::rotate(m, glm::radians(10.0f * ease), glm::vec3(1, 0, 0));
+        m = glm::rotate(m, glm::radians(30.0f * ease), glm::vec3(0, 0, 1));
+        return glm::translate(m, glm::vec3(0.56f, -0.52f - 0.6f * equip, -0.72f));
+    }
+
     glm::mat4 FirstPersonGoatHornTransform(float equip, bool left) {
         const float side = left ? -1.0f : 1.0f;
         // The horn rises across the crosshair for the duration of the hold.

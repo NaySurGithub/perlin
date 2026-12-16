@@ -141,9 +141,9 @@ namespace perlin::blockuse {
         }
 
         static const std::unordered_map<std::string_view, int> kVanilla = {
-            {"bow", 72000},      {"crossbow", 25},     {"trident", 72000},
-            {"spyglass", 1200},  {"goat_horn", 140},   {"potion", 32},
-            {"milk_bucket", 32}, {"honey_bottle", 40}, {"ominous_bottle", 32},
+            {"bow", 72000},         {"crossbow", 25},   {"trident", 72000},  {"spyglass", 1200},
+            {"goat_horn", 140},     {"potion", 32},     {"milk_bucket", 32}, {"honey_bottle", 40},
+            {"ominous_bottle", 32}, {"dried_kelp", 16},
         };
         if (const auto it = kVanilla.find(Bare(itemName)); it != kVanilla.end())
             return it->second;

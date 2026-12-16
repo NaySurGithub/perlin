@@ -1,5 +1,6 @@
 #include "client/systems/hand/ItemNames.hpp"
 #include "client/systems/attachable/BedrockHandAnimation.hpp"
+#include "client/systems/blocks/BlockUse.hpp"
 #include "client/systems/hand/JumpTilt.hpp"
 #include "client/systems/model/ProjectileMotion.hpp"
 #include "client/systems/attachable/AnimationStyle.hpp"
@@ -791,8 +792,17 @@ namespace perlin {
                 glm::scale(glm::mat4(1.0f), glm::vec3(1.0f, 1.0f, 1.0f + f9 * 0.2f)) * Ry(side * -45.0f);
         }
         const float sq = std::sqrt(swing);
+        const bool consumable = !spear && !useAnim && ui::IsFood(item.name);
+        const bool nativeConsume = consumable && in.bedrockAnimations && !in.javaEdition &&
+                                   !anim::ClassicFirstPerson(in.bedrockAnimations);
+        const bool consuming = nativeConsume && activeHand && consumeTicks >= 0 &&
+                               usedItemName == item.name && (useOffhandAnim || mainSlot == usedItemSlot);
         if (!spear && !useAnim) {
-            if (eatTicks > 0 && activeHand && ui::IsFood(item.name)) {
+            if (consuming) {
+                const float duration = static_cast<float>(blockuse::VanillaUseTicks(item.name, true));
+                m = m * entity::bedrock::FirstPersonConsumeTransform(ConsumeTicks(in.partial), duration,
+                                                                     equip, in.aspect, !rightArm);
+            } else if (!nativeConsume && eatTicks > 0 && activeHand && consumable) {
                 const float remaining = 32.0f - (static_cast<float>(eatTicks) + in.partial) + 1.0f;
                 const float f0 = remaining / 32.0f;
                 if (f0 < 0.8f)
@@ -803,6 +813,8 @@ namespace perlin {
                 m = m * T(side * 0.56f, -0.52f + equip * -0.6f, -0.72f);
             } else if (!anim::ClassicFirstPerson(in.bedrockAnimations)) {
                 m = m * entity::bedrock::ItemTransform(swing, equip, !rightArm);
+                if (nativeConsume && !rightArm)
+                    m = m * kMirrorX;
             } else {
                 m = m * T(side * (-0.4f * std::sin(sq * kPi)), 0.2f * std::sin(sq * kPi * 2.0f),
                           -0.2f * std::sin(swing * kPi));
@@ -840,19 +852,19 @@ namespace perlin {
         if (!model.valid)
             return;
         const itemdisplay::Entry& display = itemdisplay::Lookup(item.name, item.aux, context);
+        const bool leftHand = !rightArm && !nativeConsume;
         if (display.found) {
             // ItemTransform.apply for the first-person context, exactly: an item without one (NO_TRANSFORM)
             // is only recentred. The user's hand scale sits between the transform and the recentring.
-            const bool leftHand = !rightArm;
             m = m * itemdisplay::Apply(display.FirstPerson(leftHand), leftHand) * S(s.scale) *
                 T(-0.5f, -0.5f, -0.5f);
             if (display.hasLocal && !model.special)
                 m = m * display.local;
         } else if (model.block) {
-            m = m * Ry(rightArm ? 45.0f : -45.0f) * S(0.4f) * S(s.scale) * T(-0.5f, -0.5f, -0.5f);
+            m = m * Ry(leftHand ? -45.0f : 45.0f) * S(0.4f) * S(s.scale) * T(-0.5f, -0.5f, -0.5f);
         } else {
-            m = m * T(side * (1.13f / 16.0f), 3.2f / 16.0f, 1.13f / 16.0f) * (Ry(-90.0f) * Rz(25.0f)) *
-                S(0.68f) * S(s.scale) * T(-0.5f, -0.5f, -0.5f);
+            m = m * T((leftHand ? -1.0f : 1.0f) * (1.13f / 16.0f), 3.2f / 16.0f, 1.13f / 16.0f) *
+                (Ry(-90.0f) * Rz(25.0f)) * S(0.68f) * S(s.scale) * T(-0.5f, -0.5f, -0.5f);
         }
         DrawItemModel(model, m, in.light, item.enchanted);
     }
@@ -917,6 +929,10 @@ namespace perlin {
 
     float HandRenderer::RangedUseTicks(float partial) const {
         return useHeld ? static_cast<float>(std::max(0, usedTicks - 1)) + partial : -1.0f;
+    }
+
+    float HandRenderer::ConsumeTicks(float partial) const {
+        return consumeTicks >= 0 ? static_cast<float>(consumeTicks) + partial : -1.0f;
     }
 
     bool HandRenderer::WantsRig(bool bedrockAnimations, const HandSettings& settings) const {

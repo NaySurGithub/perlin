@@ -143,6 +143,7 @@ namespace perlin::worldview {
                     entity::bedrock::SpearRecoilOffset(fpSelf->offhandSpearRecoil.Age(now));
             }
             handFrame.partial = partial;
+            handFrame.aspect = camera.aspect;
             handFrame.yaw = camera.yaw - 90.0f;
             handFrame.pitch = -camera.pitch;
             {

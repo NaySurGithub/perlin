@@ -109,6 +109,7 @@ namespace perlin::interaction {
         // Java sessions: the click handling of Minecraft.runTick, run before each player tick.
         void TickJavaInput(GameSession& live);
         void UpdateEatingAndDrinking(FrameContext& f, GameSession& live);
+        int HeldItemUseTicks() const;
         void StopBreaking(GameSession* live);
         void SwingHand();
         void DropSelected(GameSession& live, bool wholeStack);

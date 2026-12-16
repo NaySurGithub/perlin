@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace perlin::interaction {
     void Player::UpdateBlockUse(FrameContext& f, const ui::HudItem& held, bool creative) {
@@ -473,6 +474,14 @@ namespace perlin::interaction {
         UpdateHeldItemMovement(use && usingItem, name, live);
     }
 
+    int Player::HeldItemUseTicks() const {
+        if (!usingItem)
+            return -1;
+        const uint64_t now = player.TickCount();
+        const uint64_t elapsed = now - std::min(now, useStartTick);
+        return static_cast<int>(std::min(elapsed, uint64_t{std::numeric_limits<int>::max()}));
+    }
+
     void Player::UpdateHeldItemMovement(bool active, const std::string& name, GameSession& live) {
         if (live.IsJava() && live.ServerProtocol() == 763) {
             player.SetFovItemUse(active && name == "minecraft:bow", active && name == "minecraft:spyglass");
@@ -518,8 +527,6 @@ namespace perlin::interaction {
         CustomItemDef custom;
         if (serverBlocks.Item(held.name, custom) && custom.useTicks > 0)
             return custom.useTicks;
-        if (held.name == "minecraft:dried_kelp")
-            return 16;
         return blockuse::VanillaUseTicks(held.name, ui::IsFood(held.name));
     }
 

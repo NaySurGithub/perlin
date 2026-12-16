@@ -35,6 +35,8 @@ int main() {
               -2147483618);
         CHECK(blockuse::VanillaUseTicks("minecraft:bow", false, 3) == 72000);
         CHECK(blockuse::VanillaUseTicks("minecraft:apple", true, 3) == 32);
+        CHECK(blockuse::VanillaUseTicks("minecraft:dried_kelp", true) == 16);
+        CHECK(blockuse::VanillaUseTicks("minecraft:honey_bottle", true) == 40);
     }
     {
         constexpr int64_t ms = 1000000;

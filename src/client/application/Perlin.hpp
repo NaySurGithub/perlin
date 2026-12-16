@@ -846,7 +846,7 @@ namespace perlin {
                 hudScreen.TickHud();
             },
             [this] {
-                return interaction.usingItem;
+                return interaction.HeldItemUseTicks();
             }}};
         screen::HudScreen hudScreen{screen::HudScreen::Deps{uiAssets,
                                                             view.headUnderwater,

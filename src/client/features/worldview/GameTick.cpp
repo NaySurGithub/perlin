@@ -22,7 +22,7 @@ namespace perlin::worldview {
           blockLight(d.blockLight), tickDebt(d.tickDebt), rainLevel(d.rainLevel),
           previousRainLevel(d.previousRainLevel), thunderLevel(d.thunderLevel),
           previousThunderLevel(d.previousThunderLevel), loop(d.loop), tickHud(std::move(d.tickHud)),
-          heldItemActive(std::move(d.heldItemActive)) {}
+          heldItemTicks(std::move(d.heldItemTicks)) {}
 
     void GameTick::TickGame(FrameContext& f) {
         auto& dt = f.dt;
@@ -120,12 +120,14 @@ namespace perlin::worldview {
                     bedrock::FindSpear(userItem.name);
                 const bool rawUse = input.Captured() && inputManager.IsDown(Action::Use);
                 const bool previewUse = PERLIN_ENV("PERLIN_PREVIEW_USE") != nullptr;
+                const int acceptedUse = live && heldItemTicks ? heldItemTicks() : -1;
                 handIn.useHeld =
-                    live && !handIn.javaEdition && trackedUse && heldItemActive && !previewUse
-                        ? rawUse && heldItemActive()
+                    live && !handIn.javaEdition && trackedUse && heldItemTicks && !previewUse
+                        ? rawUse && acceptedUse >= 0
                         : (rawUse || previewUse) && detail::HasAmmo(hudState, live, userItem.name);
-                if ((handIn.java1122 || (handIn.offhandParity && userItem.name == "minecraft:shield")) && !previewUse)
-                    handIn.useHeld = heldItemActive && heldItemActive();
+                if ((handIn.java1122 || (handIn.offhandParity && userItem.name == "minecraft:shield")) &&
+                    !previewUse)
+                    handIn.useHeld = acceptedUse >= 0;
                 {
                     const std::string& mn = userItem.name;
                     const bool drink = mn == "minecraft:potion" || mn == "minecraft:milk_bucket" ||
@@ -133,8 +135,12 @@ namespace perlin::worldview {
                     const bool always =
                         mn == "minecraft:golden_apple" || mn == "minecraft:enchanted_golden_apple" ||
                         mn == "minecraft:chorus_fruit" || drink || mn == "minecraft:suspicious_stew";
-                    handIn.eating = handIn.survival && handIn.useHeld && ui::IsFood(mn) &&
-                                    (always || ui::CanEatNow(mn, hudState.food));
+                    const bool consumable = ui::IsFood(mn);
+                    handIn.eating =
+                        consumable && (previewUse || (handIn.survival && handIn.useHeld &&
+                                                      (always || ui::CanEatNow(mn, hudState.food))));
+                    if (!handIn.javaEdition && consumable)
+                        handIn.consumeTicks = previewUse ? handRenderer.EatTicks() : acceptedUse;
                 }
                 handRenderer.Tick(handIn, modHost.ModHand());
                 {
