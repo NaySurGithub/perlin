@@ -227,8 +227,12 @@ namespace perlin::entity {
         }
         const bool remotePlayer = e.isPlayer && !e.isSelf;
         const bool newSwing = e.swingSerial != v.swingSerial;
-        if (remotePlayer && newSwing)
-            v.remotePlayerSwing.Start();
+        if (remotePlayer && newSwing) {
+            const bool offSpear = in.bedrockAnimations && !e.javaEdition && in.bedrockOffhandParity &&
+                                  (e.mainHand.empty() || e.mainHand == "minecraft:air") &&
+                                  perlin::bedrock::FindSpear(e.offHand);
+            v.remotePlayerSwing.Start(offSpear);
+        }
         {
             if (!v.limbInit) {
                 v.limbInit = true;
@@ -242,7 +246,8 @@ namespace perlin::entity {
                 ticks++;
                 if (remotePlayer)
                     v.remotePlayerSwing.Tick(in.bedrockAnimations && !e.javaEdition
-                                                 ? perlin::bedrock::BaseSwingTicks(e.mainHand)
+                                                 ? perlin::bedrock::BaseSwingTicks(
+                                                       v.remotePlayerSwing.offhand ? e.offHand : e.mainHand)
                                                  : 6);
                 v.tickPosPrev = v.tickPos;
                 v.tickPos = v.pos;

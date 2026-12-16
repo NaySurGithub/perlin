@@ -186,7 +186,7 @@ namespace perlin::entity {
         uint32_t hurtSerial = 0;
         bool dying = false;
         uint32_t swingSerial = 0;
-        perlin::bedrock::SpearRecoil spearRecoil;
+        perlin::bedrock::SpearRecoil spearRecoil, offhandSpearRecoil;
         ServerAnimations serverAnimations;
         emotes::Playback emote;
         bool isItem = false;

@@ -2,6 +2,7 @@
 #include "client/systems/multiplayer/bedrock/Emote.hpp"
 #include "client/systems/multiplayer/bedrock/handlers/HandlerSupport.hpp"
 #include "client/systems/attachable/Molang.hpp"
+#include "client/systems/multiplayer/InventorySlots.hpp"
 #include "util/Strings.hpp"
 
 #include <cmath>
@@ -149,10 +150,13 @@ namespace perlin {
             if (p.eventId == EntityEventPacketEventId::KineticDamageDealt) {
                 if (!self) {
                     entities.SpearHit(p.runtimeEntityId);
-                } else if (!game.UsingOffhand()) {
+                } else {
                     const auto equipment = game.GetEquipment();
                     const int slot = std::clamp(equipment.selected, 0, 8);
-                    entities.LocalSpearHit(equipment.hotbar[slot].name, slot);
+                    if (game.UsingOffhand())
+                        entities.LocalSpearHit(equipment.offhand.name, inventory::kOffhand);
+                    else
+                        entities.LocalSpearHit(equipment.hotbar[slot].name, slot);
                 }
             }
             if (p.eventId == EntityEventPacketEventId::HurtAnimation && !self)

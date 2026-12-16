@@ -661,19 +661,20 @@ namespace perlin {
         const float side = rightArm ? 1.0f : -1.0f;
         glm::mat4 m = in.viewEffect;
         m = m * Custom(s.itemX, s.itemY, s.itemZ, s.itemRotX, s.itemRotY, s.itemRotZ, s.itemScale, side);
-        const bool isMain = (&item == &mainShown) != useOffhandAnim;
+        const bool mainHand = &item == &mainShown;
+        const bool activeHand = mainHand != useOffhandAnim;
         const bool isBow = item.name == "minecraft:bow", isTrident = item.name == "minecraft:trident",
                    isCrossbow = item.name == "minecraft:crossbow";
-        const auto* spear = in.bedrockAnimations && !in.javaEdition && &item == &mainShown &&
-                                    !anim::ClassicFirstPerson(in.bedrockAnimations)
-                                ? bedrock::FindSpear(item.name)
-                                : nullptr;
+        const auto* spear =
+            in.bedrockAnimations && !in.javaEdition && !anim::ClassicFirstPerson(in.bedrockAnimations)
+                ? bedrock::FindSpear(item.name)
+                : nullptr;
         const bool bedrockCrossbow = isCrossbow && in.bedrockAnimations && !in.javaEdition &&
                                      !anim::ClassicFirstPerson(in.bedrockAnimations);
         const bool loaded = bedrockCrossbow && item.crossbow.projectile != CrossbowState::Projectile::None;
         const bool displayedUseItem =
             !bedrockCrossbow || (usedItemName == item.name && (useOffhandAnim || mainSlot == usedItemSlot));
-        const bool useAnim = isMain && useHeld && !blocking && !loaded && displayedUseItem &&
+        const bool useAnim = activeHand && useHeld && !blocking && !loaded && displayedUseItem &&
                              (isBow || isTrident || isCrossbow);
         if (isBow && in.bedrockAnimations && !in.javaEdition &&
             !anim::ClassicFirstPerson(in.bedrockAnimations)) {
@@ -711,7 +712,6 @@ namespace perlin {
         }
         if (item.name == "minecraft:shield" && in.bedrockAnimations && !in.javaEdition &&
             !anim::ClassicFirstPerson(in.bedrockAnimations)) {
-            const bool mainHand = rightArm == !s.leftHanded;
             const bool raised =
                 blocking && entity::bedrock::ShieldBlocksInHand(mainShown.name, offShown.name, mainHand,
                                                                 bedrockOffhandParity && !useOffhandAnim);
@@ -735,10 +735,11 @@ namespace perlin {
                 return;
         }
         if (spear) {
-            const bool usingSpear = isMain && item.name == usedItemName && mainSlot == usedItemSlot;
+            const bool usingSpear =
+                activeHand && item.name == usedItemName && (!mainHand || mainSlot == usedItemSlot);
             const auto motion =
                 entity::bedrock::SampleSpear(*spear, swing, usingSpear ? RangedUseTicks(in.partial) : -1.0f);
-            const float recoil = mainSlot == usedItemSlot ? in.spearRecoil : 0.0f;
+            const float recoil = usingSpear ? (mainHand ? in.spearRecoil : in.offhandSpearRecoil) : 0.0f;
             const glm::mat4 grip = entity::bedrock::FirstPersonSpearTransform(
                 motion, equip, !rightArm, in.slimArm, recoil, in.breathingBob);
             if (DrawBedrockHeld(item, m * grip * S(s.scale), in.light, false))
@@ -773,7 +774,7 @@ namespace perlin {
         }
         const float sq = std::sqrt(swing);
         if (!spear && !useAnim) {
-            if (eatTicks > 0 && isMain && ui::IsFood(item.name)) {
+            if (eatTicks > 0 && activeHand && ui::IsFood(item.name)) {
                 const float remaining = 32.0f - (static_cast<float>(eatTicks) + in.partial) + 1.0f;
                 const float f0 = remaining / 32.0f;
                 if (f0 < 0.8f)

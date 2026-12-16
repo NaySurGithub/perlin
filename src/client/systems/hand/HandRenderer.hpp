@@ -108,6 +108,7 @@ namespace perlin {
             bool skins3d = false;
             float hurt = 0.0f;
             float spearRecoil = 0.0f;
+            float offhandSpearRecoil = 0.0f;
             float breathingBob = 0.0f;
             double lifeSeconds = 0;
         };

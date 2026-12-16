@@ -1,5 +1,6 @@
 #include "world/movement/java/1.20.1/Physics.hpp"
 #include "client/systems/entity/EntityView.hpp"
+#include "client/systems/player/OffhandRules.hpp"
 #include "client/systems/entity/EntityHost.hpp"
 #include "client/systems/entity/BedrockAnimation.hpp"
 #include "client/systems/model/ProjectileMotion.hpp"
@@ -213,7 +214,11 @@ namespace perlin::entity {
         host.firstPerson = v.fp;
         host.offhandParity = in.bedrockOffhandParity;
         {
-            host.useOffhand = e.isSelf && in.ownUseOffhand && !e.offHand.empty();
+            host.useOffhand = e.isSelf
+                                  ? in.ownUseOffhand && !e.offHand.empty()
+                                  : e.isPlayer && in.bedrockAnimations && !host.classic && !e.javaEdition &&
+                                        host.offhandParity && perlin::bedrock::FindSpear(e.offHand) &&
+                                        offhand::MainIdle(e.mainHand);
             const std::string& usedItem = host.useOffhand ? e.offHand : e.mainHand;
             float maxUse = usedItem.empty() || usedItem == "minecraft:air" ? 0.0f : 72000.0f;
             if (usedItem == "minecraft:crossbow")
@@ -387,7 +392,6 @@ namespace perlin::entity {
         const bool nativePlayer =
             e.isPlayer && bedrock::UsePlayerPose(classicRig, v.fp, in.bedrockAnimations);
         const bool builtinPlayer = nativePlayer && in.bedrockAnimations;
-        v.spearGrip = {};
         v.spearAttachment = {};
         if (nativePlayer) {
             if (v.fp && fp) {
@@ -395,14 +399,11 @@ namespace perlin::entity {
             } else {
                 const bool eating = host.using_ && ui::IsFood(host.useOffhand ? e.offHand : e.mainHand);
                 const bool left = e.isSelf && in.ownLeftHanded;
-                const bool nativeSpear =
-                    builtinPlayer && !e.javaEdition && perlin::bedrock::FindSpear(e.mainHand);
-                pose = bedrock::PlayerPose(host, v.attackTime, left, eating, e.isSelf && in.ownAttackOffhand,
-                                           nativeSpear ? &v.spearAttachment : nullptr);
+                const bool offhandSwing = e.isSelf ? in.ownAttackOffhand : v.remotePlayerSwing.offhand;
+                pose = bedrock::PlayerPose(host, v.attackTime, left, eating, offhandSwing,
+                                           builtinPlayer && !e.javaEdition ? &v.spearAttachment : nullptr);
                 if (builtinPlayer && !e.javaEdition)
                     bedrock::HoldCrossbow(pose, host, left);
-                if (nativeSpear)
-                    v.spearGrip = pose.at(left ? "leftitem" : "rightitem");
             }
         }
         const bool serverPosed = RunAnimations(e, v, *def, pose, in, bindGeometry, nativePlayer);

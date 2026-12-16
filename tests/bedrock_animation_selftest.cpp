@@ -275,16 +275,43 @@ int main() {
     Check(Close(pose().at("rightarm").rotation.x, -46.65f), "reduce stride with a held item");
     c.limbAmount = 0;
     player.mainHand = "minecraft:wooden_spear";
-    bedrock::SpearAttachmentMotion holdGrip, jabGrip;
+    std::array<bedrock::SpearAttachmentMotion, 2> holdGrip, jabGrip;
     const auto spearHold = bedrock::PlayerPose(c, 0, false, false, false, &holdGrip);
     const auto spearJab = bedrock::PlayerPose(c, 0.2f / 0.65f, true, false, false, &jabGrip);
     Check(Close(spearHold.at("rightarm").rotation.x, -30) &&
               Close(spearHold.at("rightitem").position.z, -1.5f),
           "third-person ready grip aims the spear with the leading arm");
     Check(spearJab.at("leftarm").rotation.x < -30 && Close(spearJab.at("leftitem").position.z, -1.5f) &&
-              jabGrip.reach < 0 && Close(holdGrip.reach, 0),
+              jabGrip[true].reach < 0 && Close(holdGrip[false].reach, 0),
           "third-person jab keeps the left-hand anchor and extends the spear from it");
     Check(!pose().contains("rightitem"), "spear pose requires Bedrock Animations");
+    player.offHand = player.mainHand;
+    const auto bothSpears = bedrock::PlayerPose(c, 0, false, false, false, &holdGrip);
+    const auto mainJab = bedrock::PlayerPose(c, 0.2f / 0.65f, false, false, false, &jabGrip);
+    Check(mainJab.at("leftarm").rotation == bothSpears.at("leftarm").rotation &&
+              Close(jabGrip[true].reach, 0) && jabGrip[false].reach < 0,
+          "the offhand spear keeps its resting pose through a main-hand jab");
+    const auto offJab = bedrock::PlayerPose(c, 0.2f / 0.65f, false, false, true, &jabGrip);
+    Check(offJab.at("rightarm").rotation == bothSpears.at("rightarm").rotation &&
+              Close(jabGrip[false].reach, 0) && jabGrip[true].reach < 0,
+          "the offhand jabs with its own spear");
+    c.using_ = c.useOffhand = true;
+    c.usedTicks = 10;
+    const auto offCharge = bedrock::PlayerPose(c, 0, false, false, false, &holdGrip);
+    Check(offCharge.at("leftarm").rotation != bothSpears.at("leftarm").rotation &&
+              offCharge.at("rightarm").rotation == bothSpears.at("rightarm").rotation &&
+              holdGrip[true].roll != 0 && Close(holdGrip[false].roll, 0),
+          "the arm and item rotation charge on the active hand alone");
+    c.swimAmount = 1;
+    const auto swimming = bedrock::PlayerPose(c, 0, false, false, false, &holdGrip);
+    const auto swimmingLeft = bedrock::PlayerPose(c, 0, true, false, false, &holdGrip);
+    Check(Close(swimming.at("leftarm").rotation.x, swimmingLeft.at("rightarm").rotation.x) &&
+              Close(swimming.at("leftitem").rotation.x, swimmingLeft.at("rightitem").rotation.x),
+          "during swimming the offhand spear mirrors the pitch for either handedness");
+    c.swimAmount = 0;
+    c.using_ = c.useOffhand = false;
+    c.usedTicks = 0;
+    player.offHand.clear();
     player.mainHand.clear();
     const auto attack = pose(0.25f);
     const auto mirrored = pose(0.25f, true);
