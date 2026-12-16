@@ -88,6 +88,26 @@ namespace perlin::handlers {
         return std::nullopt;
     }
 
+    bool MetaRiderRotation(const MetadataDictionaryEntry& m, entity::BedrockRiderRotation& rotation) {
+        if (m.key == MetadataDictionaryEntryKey::RiderRotationLocked) {
+            int64_t value = 0;
+            if (m.type == MetadataDictionaryEntryType::Byte && MetaInt(m, value))
+                rotation.locked = value != 0;
+            return true;
+        }
+        const auto key = m.key;
+        if (key != MetadataDictionaryEntryKey::RiderMaxRotation &&
+            key != MetadataDictionaryEntryKey::RiderSeatRotationOffset)
+            return false;
+        double value = 0;
+        if (m.type == MetadataDictionaryEntryType::Float && MetaNumber(m, value) && std::isfinite(value)) {
+            auto& field = key == MetadataDictionaryEntryKey::RiderMaxRotation ? rotation.maxAngle
+                                                                              : rotation.seatYawOffset;
+            field = static_cast<float>(value);
+        }
+        return true;
+    }
+
     bool MetaInt(const MetadataDictionaryEntry& m, int64_t& out) {
         const auto take = [&](const auto& v) {
             out = static_cast<int64_t>(v);
@@ -119,7 +139,10 @@ namespace perlin::handlers {
         std::optional<int> variant, mark, color;
         float boxWidth = -1.0f, boxHeight = -1.0f;
         static const bool debugTags = std::getenv("PERLIN_DEBUG_NAMETAGS") != nullptr;
+        entity::BedrockRiderRotation ridingRotation;
         for (const MetadataDictionaryEntry& m : metadata) {
+            if (MetaRiderRotation(m, ridingRotation))
+                continue;
             if (const auto seat = MetaRiderSeat(m)) {
                 tracker.SetRiderSeatOffset(rid, *seat);
                 continue;
@@ -228,6 +251,8 @@ namespace perlin::handlers {
         const auto clamp = [](std::optional<int> v) {
             return v ? std::optional<int>(std::max(*v, 0)) : v;
         };
+        if (ridingRotation.locked || ridingRotation.maxAngle || ridingRotation.seatYawOffset)
+            tracker.ApplyRiderRotation(rid, ridingRotation);
         if (variant || mark || color)
             tracker.SetVariant(rid, clamp(variant), clamp(mark), clamp(color));
 

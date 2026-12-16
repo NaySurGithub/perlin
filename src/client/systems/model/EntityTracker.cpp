@@ -415,6 +415,12 @@ namespace perlin::entity {
             e->riderSeatOffset = offset;
     }
 
+    void EntityTracker::ApplyRiderRotation(uint64_t rid, const BedrockRiderRotation& rotation) {
+        std::lock_guard lock(mutex);
+        if (auto* e = FindLocked(rid); e && e->isPlayer)
+            e->riderRotation.Merge(rotation);
+    }
+
     Entity* EntityTracker::FindLocked(uint64_t rid) {
         const auto it = entities.find(rid);
         if (it == entities.end())

@@ -266,6 +266,7 @@ namespace perlin {
         void ArmPredictionSync();
         void SetPredictedVehicle(uint64_t runtime);
         std::optional<std::array<float, 3>> OwnSeatOffset() const;
+        entity::BedrockRiderRotation OwnRiderRotation() const;
         bool TakeVehicleCorrection(VehicleCorrection& out);
 
         // Inventory and equipment

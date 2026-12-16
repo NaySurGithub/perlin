@@ -107,6 +107,7 @@ namespace perlin::entity {
                 continue;
             const Entity& v = entities[it->second];
             const bool rails = v.type.contains("boat") || v.type.contains("minecart");
+            const bool nativeRider = nativePlayers && e.isPlayer && !e.javaEdition;
 
             float turn = 0;
             if (e.javaSeat && (v.type == "minecraft:boat" || v.type == "minecraft:chest_boat")) {
@@ -130,8 +131,10 @@ namespace perlin::entity {
                 const double height = rider.shulker && v.type == "minecraft:minecart" ? 0.1875 : rider.offset;
                 e.pos = v.pos + glm::dvec3(0, height, 0);
                 e.prevPos = v.prevPos + glm::dvec3(0, height, 0);
-            } else if (nativePlayers && e.isPlayer && !e.javaEdition) {
+            } else if (nativeRider) {
                 e.riderRootYOffset = bedrock::RiderRootYOffset(v.type);
+                e.yaw = e.riderRotation.BodyYaw(v.yaw, e.headYaw);
+                e.prevYaw = e.riderRotation.BodyYaw(v.prevYaw, e.prevHeadYaw);
                 if (e.riderSeatOffset) {
                     e.pos = motion::BedrockPlayerSeat(v.pos, v.yaw, *e.riderSeatOffset);
                     e.prevPos = motion::BedrockPlayerSeat(v.prevPos, v.prevYaw, *e.riderSeatOffset);
@@ -143,7 +146,7 @@ namespace perlin::entity {
 
             e.flags |= flag::Riding;
             e.onGround = true;
-            if (rails) {
+            if (rails && !nativeRider) {
                 e.yaw = v.yaw + turn;
                 e.prevYaw = v.prevYaw + turn;
             }

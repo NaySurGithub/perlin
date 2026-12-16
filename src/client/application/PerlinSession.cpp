@@ -105,6 +105,7 @@ namespace perlin {
         std::vector<physics::Box> solid;
         entity::Entity seatVehicle;
         bool seated = false;
+        bool lockView = false;
         if (rideUid != 0 && live.Entities().FindUnique(rideUid, seatVehicle)) {
             glm::dvec3 seat;
             if (options.bedrockAnimations && !live.IsJava()) {
@@ -114,12 +115,22 @@ namespace perlin {
                     const auto& feet = player.State();
                     seat = {feet.x, feet.y, feet.z};
                 }
+                const auto rotation = live.OwnRiderRotation();
+                lockView = rotation.locked.value_or(false) && !replayCtl.Playing();
+                if (lockView) {
+                    const auto& lastSeat = frameLocals.lastSeat;
+                    const float turn = frameLocals.rideViewLocked && lastSeat.uniqueId == rideUid
+                                           ? math::WrapDegrees(seatVehicle.yaw - lastSeat.yaw)
+                                           : 0.0f;
+                    camera.yaw = rotation.ViewYaw(seatVehicle.yaw, camera.yaw - 90.0f, turn) + 90.0f;
+                }
             } else {
                 seat = entityRenderer.SeatPosition(seatVehicle);
             }
             player.SetRidePosition(true, seat.x, seat.y, seat.z);
             seated = true;
         }
+        frameLocals.rideViewLocked = lockView;
         {
             bool& wasSeated = frameLocals.wasSeated;
             entity::Entity& lastSeat = frameLocals.lastSeat;

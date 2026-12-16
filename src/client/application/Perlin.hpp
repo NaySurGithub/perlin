@@ -685,6 +685,7 @@ namespace perlin {
             int anyShotFrames = 0;
             float glideLostFor = 0.0f;
             bool wasSeated = false;
+            bool rideViewLocked = false;
             entity::Entity lastSeat;
             std::vector<entity::CollisionActor> collisionActors;
             Clock::time_point lastTrim = Clock::now();

@@ -56,6 +56,7 @@ namespace {
         rider.uniqueId = 29;
         rider.username = "Passenger";
         rider.position = {12, 64, 20};
+        rider.headYaw = 40;
         Inject(session, rider);
         entity::Entity actor, boat;
         Check(session.Entities().Find(9, actor) && actor.vehicleUid == 28 && !actor.riderSeatOffset,
@@ -67,7 +68,7 @@ namespace {
         entity::EntityRenderer renderer;
         renderer.ResolveSeats(actors, true);
         Check(actors[1].pos == actor.pos && actors[1].riderRootYOffset == -3 &&
-                  actors[1].Has(entity::flag::Riding),
+                  actors[1].Has(entity::flag::Riding) && actors[1].yaw == actor.headYaw,
               "without seat metadata, the native pose preserves the player's server position");
 
         SetEntityDataPacket data;
@@ -93,6 +94,38 @@ namespace {
         Inject(session, data);
         Check(session.OwnSeatOffset() == std::array{0.25f, 1.5f, 0.75f},
               "the local player decodes the same seat metadata");
+
+        SetEntityDataPacket rotation;
+        rotation.runtimeEntityId = 9;
+        auto& lock = rotation.metadata.emplace_back();
+        lock.key = MetadataDictionaryEntryKey::RiderRotationLocked;
+        lock.type = MetadataDictionaryEntryType::Byte;
+        lock.value.emplace<4>().emplace<1>(1);
+        Inject(session, rotation);
+        rotation.runtimeEntityId = 7;
+        Inject(session, rotation);
+        rotation.metadata.clear();
+        for (const auto& [key, angle] :
+             {std::pair{MetadataDictionaryEntryKey::RiderSeatRotationOffset, -90.0f},
+              std::pair{MetadataDictionaryEntryKey::RiderMaxRotation, 50.0f}}) {
+            auto& field = rotation.metadata.emplace_back();
+            field.key = key;
+            field.type = MetadataDictionaryEntryType::Float;
+            field.value.emplace<4>().emplace<float>(angle);
+        }
+        Inject(session, rotation);
+        Check(session.OwnRiderRotation().ViewYaw(90, 90, 0) == 50,
+              "local camera clamp uses the seat offset and limit across partial metadata updates");
+        rotation.runtimeEntityId = 9;
+        Inject(session, rotation);
+        Check(session.Entities().Find(9, actor), "the remote rider receives the rotation update");
+        actors = {boat, actor};
+        renderer.ResolveSeats(actors, true);
+        Check(actors[1].yaw == 0 && actors[1].prevYaw == -90 && actors[1].headYaw == actor.headYaw,
+              "a locked remote rider follows the offset seat heading and keeps the transmitted head pose");
+        actors = {boat, actor};
+        renderer.ResolveSeats(actors, false);
+        Check(actors[1].yaw == boat.yaw, "the classic boat pose uses the existing heading");
 
         SetEntityLinkPacket dismount;
         dismount.link = link;

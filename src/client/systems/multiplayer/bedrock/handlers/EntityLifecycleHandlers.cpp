@@ -252,6 +252,8 @@ namespace perlin {
             if (motion.runtimeId != 0 && p.runtimeEntityId == motion.runtimeId) {
                 std::lock_guard lk(player.attrMutex);
                 for (const MetadataDictionaryEntry& m : p.metadata) {
+                    if (MetaRiderRotation(m, motion.ownRiderRotation))
+                        continue;
                     int64_t integer = 0;
                     if (m.key == MetadataDictionaryEntryKey::Flags ||
                         m.key == MetadataDictionaryEntryKey::FlagsExtended) {

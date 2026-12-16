@@ -1,4 +1,6 @@
 #pragma once
+
+#include "client/systems/model/BedrockRiderRotation.hpp"
 #include <algorithm>
 #include <optional>
 #include <atomic>
@@ -256,6 +258,7 @@ namespace perlin::entity {
         int64_t ownerUid = 0;
         int64_t vehicleUid = 0;
         std::optional<std::array<float, 3>> riderSeatOffset;
+        BedrockRiderRotation riderRotation;
         float riderRootYOffset = 0;
         std::optional<JavaPassengerSeat> javaSeat;
         std::array<float, 2> javaRowing{};
@@ -398,6 +401,7 @@ namespace perlin::entity {
                         std::optional<JavaPassengerSeat> seat = std::nullopt);
         void SetBedrockVehicle(int64_t riderUid, int64_t vehicleUid);
         void SetRiderSeatOffset(uint64_t rid, const std::array<float, 3>& offset);
+        void ApplyRiderRotation(uint64_t rid, const BedrockRiderRotation& rotation);
         void Hurt(uint64_t rid);
         void Jump(uint64_t rid);
         void Die(uint64_t rid);

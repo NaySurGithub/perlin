@@ -257,8 +257,10 @@ namespace perlin::worldview {
             if (!self.javaEdition &&
                 entity::bedrock::UsePlayerPose(false, false, options.bedrockAnimations)) {
                 entity::Entity mount;
-                if (live->Entities().FindUnique(self.vehicleUid, mount))
+                if (live->Entities().FindUnique(self.vehicleUid, mount)) {
                     self.riderRootYOffset = entity::bedrock::RiderRootYOffset(mount.type);
+                    self.yaw = live->OwnRiderRotation().BodyYaw(mount.yaw, self.headYaw);
+                }
             }
         }
         dollSelf = self;

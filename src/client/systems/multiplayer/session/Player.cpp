@@ -386,6 +386,7 @@ namespace perlin {
             std::lock_guard lock(playerState.attrMutex);
             playerState.ResetAttributesLocked();
             motionState.ownSeatOffset.reset();
+            motionState.ownRiderRotation = {};
         }
         playerState.chargedItemUseReset = false;
         playerState.serverUsingItem = false;
