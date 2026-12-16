@@ -3,6 +3,7 @@
 #include "client/systems/model/DialFrames.hpp"
 #include "client/systems/model/EffectData.hpp"
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -24,6 +25,7 @@ namespace perlin::ui {
         std::vector<std::string> canDestroy;
         std::string headTexture;
         CrossbowState crossbow;
+        std::optional<int64_t> mapId;
         bool Empty() const {
             return name.empty() || count <= 0;
         }
@@ -44,7 +46,7 @@ namespace perlin::ui {
                    maxDamage == o.maxDamage && enchanted == o.enchanted && customName == o.customName &&
                    hasColor == o.hasColor && color == o.color && nbtTags == o.nbtTags &&
                    enchants == o.enchants && lore == o.lore && canDestroy == o.canDestroy &&
-                   headTexture == o.headTexture && crossbow == o.crossbow;
+                   headTexture == o.headTexture && crossbow == o.crossbow && mapId == o.mapId;
         }
     };
 

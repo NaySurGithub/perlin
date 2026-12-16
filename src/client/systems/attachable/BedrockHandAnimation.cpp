@@ -115,6 +115,50 @@ namespace perlin::entity::bedrock {
         return mirror * item * mirror;
     }
 
+    MapPose FirstPersonMapPose(float pitch, float attack, float equip, bool twoHanded, bool left, bool slim) {
+        const float side = left ? -1.0f : 1.0f;
+        const float t = std::clamp(attack, 0.0f, 1.0f);
+        const float swing = std::sqrt(t) * pi;
+        const float mapAngle = std::clamp(1.0f - pitch / 45.0f + 0.1f, 0.0f, 1.0f);
+        const float tilt = twoHanded ? (1.0f - std::cos(mapAngle * pi)) * 0.5f : 0.0f;
+        const glm::vec3 travel(-side * 0.4f * std::sin(swing), 0.2f * std::sin(swing * 2) - 1.2f * equip,
+                               -0.2f * std::sin(t * pi));
+        const glm::vec3 center =
+            twoHanded ? glm::vec3(0, 0.04f - 0.5f * tilt, -0.72f) : glm::vec3(side * 0.59f, -0.20f, -0.81f);
+        const glm::mat4 paper = glm::translate(glm::mat4(1), center + travel) *
+                                attachable::EulerZYX({85 * tilt, 0, 0}) *
+                                glm::scale(glm::mat4(1), glm::vec3(twoHanded ? 0.76f : 0.44f));
+
+        const float armAngle = twoHanded ? std::clamp(1.0f - pitch / 45.1f, 0.0f, 1.0f) : 0.0f;
+        const float envelope = std::sin((1.0f - t) * pi);
+        const auto arm = [&](bool armLeft) {
+            const bool opposite = twoHanded ? armLeft != left : armLeft;
+            if (twoHanded) {
+                glm::vec3 rotation = opposite ? glm::vec3(40, -20, -155) : glm::vec3(77.5f, 7.5f, 160);
+                rotation.x += 90 * armAngle;
+                if (opposite)
+                    rotation.y += 15 * std::sin(glm::radians(100 * envelope * (1 - t)));
+                const float scale = (opposite ? 1.15f : 1.0f) * kBedrockPlayerModelScale / 16.0f;
+                glm::mat4 pose = glm::scale(glm::mat4(1), glm::vec3(side, 1, -1) * scale) *
+                                 attachable::EulerZYX(rotation) *
+                                 glm::scale(glm::mat4(1), glm::vec3(side, -1, 1));
+                // Place the wrist behind the paper so the camera-space arm follows its pitch and equip motion.
+                const float gripSide = armLeft ? -1.0f : 1.0f;
+                const glm::vec4 grip = paper * glm::vec4(gripSide * 0.44f, -0.44f, -0.20f, 1);
+                const glm::vec4 wrist(gripSide * (slim ? -0.5f : -1.0f), 10, 0, 1);
+                pose[3] += grip - pose * wrist;
+                return pose;
+            }
+            const glm::vec3 position(armLeft ? -9.5f : 9.5f, slim ? 12.75f : 13.75f, slim ? 12.0f : 11.5f);
+            const glm::mat4 eye = glm::translate(glm::mat4(1), travel - glm::vec3(0, kPlayerEye, 0));
+            const glm::mat4 view = glm::scale(eye, glm::vec3(1, 1, -1) * (kBedrockPlayerModelScale / 16.0f));
+            return glm::translate(view, position) *
+                   attachable::EulerZYX({195, 182.5f, armLeft ? 2.5f : -5.0f}) *
+                   glm::scale(glm::mat4(1), glm::vec3(0.75f, -0.75f, 0.75f));
+        };
+        return {paper, arm(false), arm(true)};
+    }
+
     glm::mat4 FirstPersonConsumeTransform(float usedTicks, float duration, float equip, float aspect,
                                           bool left) {
         const float remaining = std::clamp(duration - usedTicks, 0.0f, duration);

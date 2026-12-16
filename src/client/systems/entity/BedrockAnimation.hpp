@@ -6,6 +6,7 @@
 
 namespace perlin::entity::bedrock {
     bool UsePlayerPose(bool standardRig, bool firstPerson, bool bedrockAnimations);
+    float CapeFlapAmount(glm::vec3 lag, float bodyYaw);
     struct FlightRotation {
         float pitch = 0;
         float bank = 0;

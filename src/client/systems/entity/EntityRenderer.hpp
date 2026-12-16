@@ -190,6 +190,8 @@ namespace perlin::entity {
         };
         void Render(const std::vector<Entity>& entities, const FrameIn& in);
         void RenderBlockEntities(const std::vector<BlockEntityDraw>& draws, const FrameIn& in);
+        uint32_t MapTexture(int64_t id, int width, int height, const std::vector<uint32_t>& pixels,
+                            uint64_t revision);
 
         struct FpState {
             float attackTime = 0, armHeight = 1, offArmHeight = 1;

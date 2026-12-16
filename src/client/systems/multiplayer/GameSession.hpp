@@ -379,6 +379,7 @@ namespace perlin {
         bool TakeToast(ServerToast& out);
         bool TakePickItemNotice(GuiDataState::Notice& out);
         std::optional<MapView> Map(int64_t id) const;
+        void RequestMapIfMissing(int64_t id);
         int OwnPermission() const;
 
         // Local actors

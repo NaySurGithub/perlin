@@ -318,37 +318,11 @@ namespace perlin::entity {
         bool frontUsesMap = false;
         if (e.mainHand == "minecraft:filled_map" && in.worldMap) {
             if (auto map = in.worldMap(e.mainHandAux)) {
-                auto& cache = mapTextures[e.mainHandAux];
-                const size_t pixelCount =
-                    static_cast<size_t>(std::max(0, map->width)) * std::max(0, map->height);
-                if (pixelCount == map->pixels.size()) {
-                    if (cache.revision != map->revision || cache.width != map->width ||
-                        cache.height != map->height || !cache.texture) {
-                        std::vector<uint8_t> rgba(pixelCount * 4);
-                        for (size_t i = 0; i < pixelCount; ++i) {
-                            const uint32_t argb = map->pixels[i];
-                            rgba[i * 4 + 0] = static_cast<uint8_t>((argb >> 16) & 0xff);
-                            rgba[i * 4 + 1] = static_cast<uint8_t>((argb >> 8) & 0xff);
-                            rgba[i * 4 + 2] = static_cast<uint8_t>(argb & 0xff);
-                            rgba[i * 4 + 3] = static_cast<uint8_t>((argb >> 24) & 0xff);
-                        }
-                        if (!cache.texture)
-                            cache.texture =
-                                renderer->UiCreateTexture(map->width, map->height, rgba.data(), false);
-                        else if (!renderer->UiUpdateTexture(cache.texture, 0, 0, map->width, map->height,
-                                                            rgba.data(), map->width * 4)) {
-                            renderer->UiDestroyTexture(cache.texture);
-                            cache.texture =
-                                renderer->UiCreateTexture(map->width, map->height, rgba.data(), false);
-                        }
-                        cache.revision = map->revision;
-                        cache.width = map->width;
-                        cache.height = map->height;
-                    }
-                    if (cache.texture) {
-                        frontTexture = cache.texture;
-                        frontUsesMap = true;
-                    }
+                const uint32_t texture =
+                    MapTexture(e.mainHandAux, map->width, map->height, map->pixels, map->revision);
+                if (texture) {
+                    frontTexture = texture;
+                    frontUsesMap = true;
                 }
             }
         }
@@ -373,6 +347,35 @@ namespace perlin::entity {
 
         submit(front, frontTexture, 0.005f);
         drawn++;
+    }
+
+    uint32_t EntityRenderer::MapTexture(int64_t id, int width, int height,
+                                        const std::vector<uint32_t>& pixels, uint64_t revision) {
+        if (!renderer || width <= 0 || height <= 0 || static_cast<size_t>(width) * height != pixels.size())
+            return 0;
+        auto& cache = mapTextures[id];
+        const bool sameSize = cache.width == width && cache.height == height;
+        if (cache.texture && sameSize && cache.revision == revision)
+            return cache.texture;
+        std::vector<uint8_t> rgba(pixels.size() * 4);
+        for (size_t i = 0; i < pixels.size(); ++i) {
+            const uint32_t argb = pixels[i];
+            rgba[i * 4 + 0] = static_cast<uint8_t>(argb >> 16);
+            rgba[i * 4 + 1] = static_cast<uint8_t>(argb >> 8);
+            rgba[i * 4 + 2] = static_cast<uint8_t>(argb);
+            rgba[i * 4 + 3] = static_cast<uint8_t>(argb >> 24);
+        }
+        if (cache.texture && (!sameSize || !renderer->UiUpdateTexture(cache.texture, 0, 0, width, height,
+                                                                      rgba.data(), width * 4))) {
+            renderer->UiDestroyTexture(cache.texture);
+            cache.texture = 0;
+        }
+        if (!cache.texture)
+            cache.texture = renderer->UiCreateTexture(width, height, rgba.data(), false);
+        cache.revision = revision;
+        cache.width = width;
+        cache.height = height;
+        return cache.texture;
     }
 
     void EntityRenderer::RenderBlockEntities(const std::vector<BlockEntityDraw>& draws, const FrameIn& in) {

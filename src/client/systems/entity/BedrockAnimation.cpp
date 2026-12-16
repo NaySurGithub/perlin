@@ -96,6 +96,22 @@ namespace perlin::entity::bedrock {
                              : anim::ClassicThirdPerson(bedrockAnimations));
     }
 
+    float CapeFlapAmount(glm::vec3 lag, float bodyYaw) {
+        const float vertical = std::clamp((lag.y * 40.0f + 6.0f) / 126.0f, 0.0f, 1.0f);
+        const float distance = glm::length(glm::vec2(lag.x, lag.z));
+        if (distance < 0.0001f)
+            return vertical;
+
+        using physics::bds::CurrentSineEntry;
+        using physics::bds::SineIndex;
+        const float phase = (-glm::radians(bodyYaw) - pi) * 10430.378f;
+        const glm::vec2 behind(CurrentSineEntry(SineIndex(phase)),
+                               CurrentSineEntry(SineIndex(phase + 16384.0f)));
+        const float alignment = std::clamp(glm::dot(glm::vec2(lag.x, lag.z) / distance, behind), 0.0f, 1.0f);
+        const float horizontal = std::min((std::abs(lag.x) + std::abs(lag.z)) * alignment * 50.0f, 90.0f);
+        return std::min(vertical + horizontal / 126.0f, 1.0f);
+    }
+
     FlightRotation GlidingRotation(float seconds, float pitch, float yaw, glm::vec2 velocity) {
         const float ticks = seconds * 20.0f;
         FlightRotation rotation{(-90.0f - pitch) * std::clamp(ticks * ticks / 100.0f, 0.0f, 1.0f)};

@@ -79,6 +79,19 @@ int main() {
     Check(sleepingWing.position == glm::vec3(5, 4, -2) && sleepingWing.rotation == glm::vec3(0, 0, -15),
           "a sleeping player's elytra lie flat against the back");
 
+    Check(Close(bedrock::CapeFlapAmount({}, 0), 6.0f / 126), "an idle cape keeps its resting tilt");
+    Check(Close(bedrock::CapeFlapAmount({0, 0, -0.5f}, 0), 31.0f / 126) &&
+              Close(bedrock::CapeFlapAmount({0, 0, -0.5f}, 180), 6.0f / 126) &&
+              Close(bedrock::CapeFlapAmount({-0.5f, 0, 0}, 0), 6.0f / 126),
+          "the cape lifts when its lag trails behind the body");
+    Check(Close(bedrock::CapeFlapAmount({0.4f, 0, -0.4f}, 45), 46.0f / 126),
+          "diagonal cape lag uses both horizontal axes");
+    Check(bedrock::CapeFlapAmount({0, -1, 0}, 0) == 0 &&
+              Close(bedrock::CapeFlapAmount({0, 0.25f, 0}, 0), 16.0f / 126) &&
+              Close(bedrock::CapeFlapAmount({0, 0, -8}, 0), 96.0f / 126) &&
+              bedrock::CapeFlapAmount({0, 2, -8}, 0) == 1,
+          "vertical cape lift and the horizontal and combined caps follow Bedrock");
+
     Check(Close(bedrock::WalkStep(2, true, false) * bedrock::kWalkDistanceScale, 1.2f), "grounded distance");
     Check(bedrock::WalkStep(2, false, false) == 0 && bedrock::WalkStep(2, true, true) == 0 &&
               bedrock::WalkStep(9, true, false) == 0,
@@ -94,6 +107,22 @@ int main() {
           "camera lateral step and roll");
     Check(Close(bedrock::CameraBob(0, 0.1f, 30)[3].z, -0.0525f), "camera offset follows pitch");
     Check(bedrock::CameraBob(70000.5f, 0.1f, 0) == cameraStep, "camera phase wraps before index overflow");
+
+    const auto fullMap = bedrock::FirstPersonMapPose(65, 0, 0, true, false, false);
+    const auto loweredMap = bedrock::FirstPersonMapPose(0, 0, 0, true, false, false);
+    const auto sideMap = bedrock::FirstPersonMapPose(65, 0, 0, false, false, false);
+    const auto otherMap = bedrock::FirstPersonMapPose(65, 0, 0, false, true, false);
+    Check(Close(fullMap.paper[3].x, 0) && fullMap.paper[3].y > loweredMap.paper[3].y &&
+              Close(fullMap.paper[1].z, 0) && loweredMap.paper[1].z < -0.5f,
+          "looking down lifts and straightens the two-handed map");
+    Check(glm::length(glm::vec3(fullMap.paper[0])) > glm::length(glm::vec3(sideMap.paper[0])) &&
+              Close(sideMap.paper[3].x, -otherMap.paper[3].x) && sideMap.paper[0] == otherMap.paper[0],
+          "one-handed maps shrink and move to either side without reversing the terrain");
+    const auto swingingMap = bedrock::FirstPersonMapPose(65, 0.25f, 0, true, false, false);
+    const auto swappingMap = bedrock::FirstPersonMapPose(65, 0, 1, true, false, false);
+    Check(swingingMap.paper[3].x < fullMap.paper[3].x && swingingMap.rightArm != fullMap.rightArm &&
+              swappingMap.paper[3].y < fullMap.paper[3].y && swappingMap.leftArm[3].y < fullMap.leftArm[3].y,
+          "the map and hands follow attacks and equipment changes");
 
     constexpr float aspect = 16.0f / 9.0f;
     const auto consume = [](float elapsed, float duration, bool left = false, float width = aspect) {

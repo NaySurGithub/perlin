@@ -3,6 +3,7 @@
 #include "client/systems/model/CrossbowState.hpp"
 #include "client/systems/multiplayer/BookDocument.hpp"
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -17,6 +18,7 @@ namespace perlin {
         bool lockedInSlot = false;
         bool hasColor = false;
         int32_t color = 0;
+        std::optional<int64_t> mapId;
         std::string customName;
         std::string chargedItemName;
         int chargedItemCount = 0;
