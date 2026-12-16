@@ -92,7 +92,6 @@ def trace_bricks(p, d, limit, grid, occupied_bricks):
     next_t = [abs(c + (a > 0) - x) * dt if abs(v) >= 1e-7 else 1e8
               for c, a, x, dt, v in zip(cell, step, p, delta, d)]
     t, reads, naive = 0., 0, 0
-    empty_brick = None
     for _ in range(96):
         if not all(0 <= x < 64 for x in cell):
             return (-1, None), reads, naive
@@ -100,27 +99,36 @@ def trace_bricks(p, d, limit, grid, occupied_bricks):
         if end > t and t < limit:
             naive += 1
             brick = tuple(c//4 for c in cell)
-            if brick != empty_brick:
-                reads += 1
-                if brick not in occupied_bricks:
-                    empty_brick = brick
-                kind = grid.get(tuple(cell), 0)
-                if kind == 127:
-                    return (-1, None), reads, naive
-                if kind in (160, 192, 255):
-                    enter, leave = t, min(end, limit)
-                    if kind != 255:
-                        lo = cell[1] + (0.5 if kind == 192 else 0.)
-                        hi = lo + 0.5
-                        if abs(d[1]) < 1e-7:
-                            if not lo <= p[1] < hi:
-                                leave = enter
-                        else:
-                            a, b = (lo-p[1])/d[1], (hi-p[1])/d[1]
-                            enter = max(enter, min(a,b))
-                            leave = min(leave, max(a,b))
-                    if leave > enter:
-                        return ((-1, None) if enter <= 0 else (1, tuple(cell))), reads, naive
+            reads += 1
+            if brick not in occupied_bricks:
+                more = [3-c%4 if a > 0 else c%4 for c,a in zip(cell,step)]
+                jump = min(v+dt*r for v,dt,r in zip(next_t,delta,more))
+                crosses = [sum(v+k*dt <= min(jump,limit) for k in range(4))
+                           for v,dt in zip(next_t,delta)]
+                naive += max(0, sum(crosses) - (jump < limit))
+                if jump >= limit:
+                    return (0,None), reads, naive
+                cell = [c+n*a for c,n,a in zip(cell,crosses,step)]
+                next_t = [v+n*dt for v,n,dt in zip(next_t,crosses,delta)]
+                t = jump
+                continue
+            kind = grid.get(tuple(cell), 0)
+            if kind == 127:
+                return (-1, None), reads, naive
+            if kind in (160, 192, 255):
+                enter, leave = t, min(end, limit)
+                if kind != 255:
+                    lo = cell[1] + (0.5 if kind == 192 else 0.)
+                    hi = lo + 0.5
+                    if abs(d[1]) < 1e-7:
+                        if not lo <= p[1] < hi:
+                            leave = enter
+                    else:
+                        a, b = (lo-p[1])/d[1], (hi-p[1])/d[1]
+                        enter = max(enter, min(a,b))
+                        leave = min(leave, max(a,b))
+                if leave > enter:
+                    return ((-1, None) if enter <= 0 else (1, tuple(cell))), reads, naive
         if end >= limit:
             return (0, None), reads, naive
         axis = next_t.index(end)
@@ -147,7 +155,7 @@ def box_hit(p, d, cell, kind):
             enter, leave = max(enter, min(t0,t1)), min(leave, max(t0,t1))
     return enter if leave > enter else math.inf
 
-assert 'clearBrick' in SOURCE and 'kind == 160' in SOURCE
+assert 'cell += steps * advance' in SOURCE and 'kind == 192' in SOURCE
 reads = naive = 0
 for _ in range(20000):
     p = tuple(rng.uniform(8.01, 55.99) for _ in range(3))
@@ -173,3 +181,13 @@ for _ in range(20000):
 assert trace_bricks((1.5,1.75,1.5), (1,0,0), 4, {(3,1,1):160}, {(0,0,0)})[0] == (0,None)
 assert trace_bricks((1.5,1.25,1.5), (1,0,0), 4, {(3,1,1):160}, {(0,0,0)})[0] == (1,(3,1,1))
 print(f"20,000 hierarchical/slab oracle comparisons passed: {naive} -> {reads} modeled texel reads ({100*(1-reads/naive):.1f}% fewer)")
+
+
+# Empty-brick exits on an edge must not pick a graze-only blocker.
+for signs in [(1,1,1),(-1,-1,-1),(1,-1,1),(1,1,0),(1,0,0)]:
+    d = normalize(signs)
+    p = (31.5,31.5,31.5)
+    for axis in range(3):
+        cell = tuple(31+s*8+(i==axis) for i,s in enumerate(signs))
+        grid = {cell:255}
+        assert trace_bricks(p,d,30,grid,{tuple(c//4 for c in cell)})[0] == trace(p,d,30,grid)

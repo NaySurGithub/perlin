@@ -73,8 +73,8 @@ namespace perlin::gpu {
             }
         };
         struct Visible {
-            float distance;
             const Chunk* chunk;
+            float distance;
             uint8_t planeMask;
             bool whole = false;
             uint32_t secBegin = 0, secEnd = 0;

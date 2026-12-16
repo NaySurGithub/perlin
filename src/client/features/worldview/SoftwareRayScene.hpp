@@ -97,13 +97,24 @@ namespace perlin::worldview {
                     for (int cx = 0; cx < 4; ++cx) {
                         if (!dirty[cz * 4 + cx])
                             continue;
-                        changed = true;
+                        // Only a changed ray-visible cell requires an upload. Chunk versions
+                        // also advance for unrelated metadata and lighting changes.
+                        bool columnChanged = replace;
+                        for (int by = 0; by < 16; ++by)
+                            for (int bz = cz * 4; bz < cz * 4 + 4; ++bz)
+                                std::fill_n(sources.data() + LightIndex(cx * 4, by, bz), 4, Cell{});
                         for (int sy = 0; sy < 4; ++sy) {
                             const bool loaded = present[(sy * 4 + cz) * 4 + cx];
                             for (int dy = 0; dy < 16; ++dy)
                                 for (int dz = 0; dz < 16; ++dz) {
                                     const size_t row = Index(cx * 16, sy * 16 + dy, cz * 16 + dz);
                                     if (!loaded) {
+                                        if (!columnChanged)
+                                            columnChanged =
+                                                std::any_of(pixels.data() + row, pixels.data() + row + 16,
+                                                            [&](const Cell& c) {
+                                                                return c != unknown;
+                                                            });
                                         std::fill_n(pixels.data() + row, 16, unknown);
                                         continue;
                                     }
@@ -112,14 +123,24 @@ namespace perlin::worldview {
                                         Cell& cached = materials[id];
                                         if (cached[3] == 1)
                                             cached = Classify(id, blocks, pixels.data() + MaterialIndex(id));
+                                        if (cached[2])
+                                            ConsiderLight(sources, cx * 16 + static_cast<int>(dx),
+                                                          sy * 16 + dy, cz * 16 + dz, cached);
+                                        const auto previous = pixels[row + dx];
+                                        if (!columnChanged && previous != cached &&
+                                            !(previous[3] == 16 && cached[3] == 0))
+                                            columnChanged = true;
                                         pixels[row + dx] = cached;
                                     }
                                 }
                         }
                         MarkEmptyBricks(pixels.data(), cx * 16, cz * 16);
+                        changed |= columnChanged;
                     }
-                if (changed)
+                if (changed) {
+                    BuildLightGrid(sources, pixels.data() + kLightStart);
                     ++revision;
+                }
                 valid = true;
                 owner = &level;
                 lastClear = clear;
@@ -149,7 +170,10 @@ namespace perlin::worldview {
                 return Encode(CellKind::Transmissive);
             const auto& app = blocks.Look(id);
             const auto props = lights.Resolve(id);
-            if (app.side < 0 || app.side >= 8192 || app.cutout)
+            const bool leaves =
+                app.shape == BlockAppearance::Shape::Cube &&
+                (name.ends_with("_leaves") || name == "minecraft:leaves" || name == "minecraft:leaves2");
+            if (app.side < 0 || app.side >= 8192 || (app.cutout && !leaves))
                 return Encode(CellKind::Unknown);
             const auto tile = [&](int value) -> unsigned {
                 return static_cast<unsigned>(value >= 0 && value < 8192 ? value : app.side);
@@ -166,14 +190,37 @@ namespace perlin::worldview {
                            static_cast<uint8_t>((app.tintTop ? 1 : 0) | (app.tintSide ? 2 : 0) |
                                                 (app.tintBottom ? 4 : 0)),
                            0, 0};
+            if (leaves)
+                return Encode(CellKind::Foliage, id, props.emission);
+            // Encode only exact half-cell stair geometry. Other shapes keep the
+            // unknown marker so a ray cannot turn them into invented full blocks.
+            if (name.starts_with("minecraft:") && name.ends_with("_stairs")) {
+                const auto& shape = LevelCollision::ShapeOf(id);
+                unsigned mask = 0;
+                if (shape.randomOffset || shape.fluid)
+                    return Encode(CellKind::Unknown);
+                for (const auto& b : shape.boxes) {
+                    const auto half = [](double a) {
+                        return a == 0 || a == 0.5 || a == 1;
+                    };
+                    if (!half(b.x0) || !half(b.y0) || !half(b.z0) || !half(b.x1) || !half(b.y1) ||
+                        !half(b.z1))
+                        return Encode(CellKind::Unknown);
+                    for (int iy = int(2 * b.y0); iy < 2 * b.y1; ++iy)
+                        for (int iz = int(2 * b.z0); iz < 2 * b.z1; ++iz)
+                            for (int ix = int(2 * b.x0); ix < 2 * b.x1; ++ix)
+                                mask |= 1u << (ix + 2 * iz + 4 * iy);
+                }
+                if (!mask || mask == 255)
+                    return Encode(CellKind::Unknown);
+                material[2][2] = static_cast<uint8_t>(mask);
+                return Encode(CellKind::Steps, id, props.emission);
+            }
             bool full = app.shape == BlockAppearance::Shape::Cube && props.opacity == 15;
             if (full)
                 if (const auto* mask = lights.Occlusion(id))
                     for (int face = 0; face < 6; ++face)
                         full = full && mask->Full(face);
-            // Only explicitly named, axis-aligned half slabs are represented
-            // by collision geometry. Do not invent full cubes for stairs,
-            // foliage, glass or custom geometry; let raster effects handle them.
             if (name.starts_with("minecraft:") && name.ends_with("_slab")) {
                 const auto& shape = LevelCollision::ShapeOf(id);
                 if (shape.boxes.size() == 1 && !shape.randomOffset && !shape.fluid) {
@@ -204,6 +251,7 @@ namespace perlin::worldview {
         uint64_t lastClear = 0, lastChange = 0, lastMaterial = 0, lastLight = 0, revision = 0;
         std::array<int, 3> origin{};
         std::chrono::steady_clock::time_point lastRefresh{};
+        rayvolume::LightGrid sources{};
         std::vector<uint16_t> raw;
         std::vector<rayvolume::Cell> pixels;
         std::vector<rayvolume::Cell> materials;

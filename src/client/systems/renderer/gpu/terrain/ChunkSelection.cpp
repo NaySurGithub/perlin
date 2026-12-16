@@ -115,7 +115,7 @@ namespace perlin::gpu {
             if (mask == kFrustumOutside)
                 return;
             const float dx = x0 + 8.0f - camX, dz = z0 + 8.0f - camZ;
-            visible.push_back({dx * dx + dz * dz, &g, mask && g.size != 16 ? kAllFrustumPlanes : mask});
+            visible.push_back({&g, dx * dx + dz * dz, mask && g.size != 16 ? kAllFrustumPlanes : mask});
         };
         if (translucentOnly) {
             for (const Chunk* chunk : blended)
@@ -146,7 +146,7 @@ namespace perlin::gpu {
                         continue;
                 }
                 const float dx = x0 + s * 0.5f - camX, dz = z0 + s * 0.5f - camZ;
-                visible.push_back({dx * dx + dz * dz, g, mask});
+                visible.push_back({g, dx * dx + dz * dz, mask});
             }
         }
         std::sort(visible.begin() + static_cast<std::ptrdiff_t>(realCount), visible.end(),

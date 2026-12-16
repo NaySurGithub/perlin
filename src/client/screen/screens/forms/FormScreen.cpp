@@ -309,7 +309,7 @@ namespace perlin::screen {
         const std::string signature = str::Key(
             model.id, model.focus, model.openDropdown, ui::FormImageVersion(), i18n::Lang::Get().Version(),
             ui::UiAssets::Instance().Generation(), ui::McFont::Instance().Version(), ui::TenFont::Revision(),
-            str::Cat(gui.w, "x", gui.h), scroll, engine ? "e" : "b");
+            gui.w, gui.h, engine ? "e" : "b");
 
         // Native hit testing supplies the exact control instance, even for factory rows.
         // Rebuild on hover entry/exit as well as while an authored track is running.
@@ -324,13 +324,19 @@ namespace perlin::screen {
             this->signature.clear();
             lastAnim = now;
         }
-        if (signature != this->signature || !hud.Overlay().HasOverlay()) {
+        const bool same = signature == this->signature && hud.Overlay().HasOverlay();
+        if (!same || scroll != presentedScroll) {
+            presentedScroll = scroll;
             this->signature = signature;
             ui::SceneDoc doc;
             std::string error;
             float contentH = 0.0f, viewH = 0.0f;
             const auto buildStart = std::chrono::steady_clock::now();
-            if (engine && !ui.Build(model, gui.w, gui.h, scroll, doc, contentH, viewH, true)) {
+            const bool projected = engine && same && ui.ScrollOnly(model, gui.w, gui.h, scroll, doc);
+            if (projected) {
+                contentH = this->contentH;
+                viewH = this->viewH;
+            } else if (engine && !ui.Build(model, gui.w, gui.h, scroll, doc, contentH, viewH, true)) {
                 Log("form", "json ui build failed: {}, using the built-in layout", ui.Problem());
                 engine = false;
                 engineFailed = true;

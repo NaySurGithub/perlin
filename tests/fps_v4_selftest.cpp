@@ -50,6 +50,37 @@ struct Object {
     }
 };
 int main() {
+    // Waiting for a neighbor should neither duplicate lookups on every frame
+    // nor let a partial column skip its own grace period.
+    {
+        std::mt19937 generator(901);
+        for (int run = 0; run < 20000; run++) {
+            MeshRequest request;
+            const uint64_t now = 10000 + generator() % 3500;
+            const bool selfStreaming = generator() % 4 == 0;
+            bool ready = true;
+            uint64_t key = 1469598103934665603ull;
+            for (int i = 0; i < 9; i++) {
+                uint64_t version = generator();
+                const uint64_t firstSeen = 9000 + generator() % 1001;
+                if (i == 4)
+                    request.Include(version);
+                else if (generator() % 4 == 0) {
+                    version = 0;
+                    request.Missing(10000);
+                    ready &= now - 10000 >= 80;
+                } else {
+                    const bool streaming = generator() % 2;
+                    request.Neighbor(version - 1, streaming, firstSeen);
+                    ready &= !streaming || now - firstSeen >= 400;
+                }
+                key = (key ^ version) * 1099511628211ull;
+            }
+            request.Finish(selfStreaming, 10000);
+            assert(request.key == key);
+            assert(request.Ready(now) == (selfStreaming ? now - 10000 > 3000 : ready));
+        }
+    }
     std::mt19937 rng(20261202);
     for (int i = 0; i < 1600; ++i) {
         MeshDemandView a{int(rng() % 201) - 100, int(rng() % 201) - 100, int(rng() % 129)};

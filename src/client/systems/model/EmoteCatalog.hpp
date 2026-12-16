@@ -182,6 +182,9 @@ namespace perlin::emotes {
 
     const Clip* Find(Id id);
     const Clip* FindPacket(std::string_view packetId);
+    inline constexpr std::string_view kController = "controller.animation.perlin.emote";
+    inline constexpr std::string_view kAnimationPrefix = "animation.perlin.emote.";
+    const Clip* FindAnimation(std::string_view animation, std::string_view controller);
 
     // A flat list keeps the original eight saved keys on the first wheel. A favorite
     // can appear on several wheels, but can only occupy one slot per wheel.

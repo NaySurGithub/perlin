@@ -36,10 +36,11 @@ namespace perlin::worldview {
             std::chrono::duration<double, std::milli>(Clock::now() - frameStart).count());
         renderer->BeginFrame(params);
         const auto updateRayVolume = [&](const Level& level) {
-            if (renderer->WantsRayVolume() && levelRenderer->Blocks().Complete())
+            if (renderer->WantsRayVolume() && levelRenderer->Blocks().Complete()) {
+                frame::ProfileScope p(frame::Profiler::RayVolume);
                 rayScene.Update(*renderer, level, levelRenderer->Blocks(), params.cameraPosition[0],
                                 params.cameraPosition[1], params.cameraPosition[2]);
-            else
+            } else
                 rayScene.Reset();
         };
         if (!live && !previewLevel)

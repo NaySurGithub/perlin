@@ -104,6 +104,17 @@ namespace perlin {
                 p.runtimeEntityIds.empty())
                 return;
 
+            // Participating servers can send an animation event for viewers
+            // using the companion resource pack. Prefer the local clip on Perlin.
+            // Playback::Start ignores duplicates from a parallel emote relay.
+            if (const auto* clip = emotes::FindAnimation(p.animation, p.controller)) {
+                const auto self = game.motionState.runtimeId;
+                if (self)
+                    for (const auto id : p.runtimeEntityIds)
+                        if (id && id != self)
+                            game.entities.StartRemoteEmote(id, clip->id);
+                return;
+            }
             auto animation = std::make_shared<entity::ServerAnimation>();
             animation->animation = str::Lower(p.animation);
             animation->controller = str::Lower(p.controller);

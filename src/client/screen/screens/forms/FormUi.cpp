@@ -417,6 +417,7 @@ namespace perlin::ui {
         state = 0;
         ++revision;
         key.clear();
+        emitter.ClearScrollIndex();
         evalCache.Reset();
         lastBuildDigest = 0;
         tree.reset();
@@ -445,6 +446,7 @@ namespace perlin::ui {
             return;
         if (worker.joinable())
             worker.join();
+        emitter.ClearScrollIndex();
         evalCache.Reset();
         lastBuildDigest = 0;
         anim = AnimHost{};
@@ -514,6 +516,20 @@ namespace perlin::ui {
         return Ready();
     }
 
+    bool FormUi::ScrollOnly(const FormModel& form, int guiW, int guiH, float scroll, SceneDoc& doc) {
+        if (form.type != FormModel::Type::Simple || !buttonValidation.validated ||
+            (!ServerStyled() && !textValidation.validated) || anim.animating || anim.replayNeeded ||
+            !evalCache.Tree() || !emitter.ProjectScroll(scroll))
+            return false;
+        // The source tree stays in its original coordinates. Only paint and hit geometry move.
+        frame::ProfileScope profile(frame::Profiler::FormScroll);
+        emitter.SetCullScrolledText(true);
+        doc = emitter.Emit(*evalCache.Tree(), float(guiW), float(guiH), EmitLayout::Screen);
+        lastBuildUnchanged = false;
+        lastBuildDigest = 0;
+        return true;
+    }
+
     bool FormUi::Build(const FormModel& form, int guiW, int guiH, float scroll, SceneDoc& doc,
                        float& contentHeight, float& viewHeight, bool reuseUnchanged) {
         lastBuildUnchanged = false;
@@ -532,6 +548,7 @@ namespace perlin::ui {
         services.scrollOffset = scroll;
         services.contentGeneration = (i18n::Lang::Get().Version() << 32) ^ UiAssets::Instance().Generation() ^
                                      (uint64_t(McFont::Instance().Version()) + TenFont::Revision()) << 8;
+        emitter.ClearScrollIndex();
         const LNode* root;
         {
             frame::ProfileScope profile(frame::Profiler::FormLayout);
@@ -541,6 +558,11 @@ namespace perlin::ui {
         if (!root) {
             Log("form", "evaluate failed for '{}'", form.title);
             return false;
+        }
+        if (reuseUnchanged && form.type == FormModel::Type::Simple && !anim.animating && !anim.replayNeeded &&
+            !anim.events.contains("screen.exit_pop")) {
+            frame::ProfileScope profile(frame::Profiler::FormLayout);
+            emitter.IndexScroll(*root);
         }
         // Same layout and same edit fields (which the emitter reads from the model): the scene
         // last emitted is still exact, so skip emitting it and re-uploading its draw data.
@@ -575,13 +597,16 @@ namespace perlin::ui {
                 focused = form.focus == n.index;
                 return true;
             });
-        {
+        // Usually the first viewport already contains the required actions and text.
+        // Only expand the entire form for validation if a required row is below the fold.
+        const bool styled = ServerStyled();
+        bool partial = emitter.HasScrollIndex();
+        const auto paint = [&](bool cull) {
             frame::ProfileScope profile(frame::Profiler::FormScene);
-            // Initial validation can inspect text on every row, including rows below the fold.
-            emitter.SetCullScrolledText(ServerStyled() ? buttonValidation.validated
-                                                       : textValidation.validated);
+            emitter.SetCullScrolledText(cull);
             doc = emitter.Emit(*root, static_cast<float>(guiW), static_cast<float>(guiH), EmitLayout::Screen);
-        }
+        };
+        paint(partial || (styled ? buttonValidation.validated : textValidation.validated));
         contentHeight = emitter.ContentHeight();
         viewHeight = emitter.ViewportHeight();
         for (size_t i = 0; i < form.elements.size(); i++)
@@ -591,7 +616,7 @@ namespace perlin::ui {
                 form.elements[i].trackW = track->second.second;
             }
 
-        if (!ServerStyled() && !textValidation.validated && !anim.events.contains("screen.exit_pop")) {
+        if (!styled && !textValidation.validated && !anim.events.contains("screen.exit_pop")) {
             std::vector<std::string> samples;
             if (form.type == FormModel::Type::Modal) {
                 samples.push_back(form.button1);
@@ -623,13 +648,20 @@ namespace perlin::ui {
                 if (!word.empty())
                     break;
             }
-            if (!textValidation.Accept(CheckFormText(*root, doc, anim, word))) {
+            auto textState = CheckFormText(*root, doc, anim, word);
+            if (partial && textState != FormContentState::Present) {
+                partial = false;
+                paint(false);
+                textState = CheckFormText(*root, doc, anim, word);
+            }
+            if (!textValidation.Accept(textState)) {
                 problem = "the ui files drew none of the form's text";
                 return false;
             }
         }
         // Labels, headers and dividers are not expected to produce a button action.
-        const size_t buttons = form.type == FormModel::Type::Modal ? 2
+        const size_t buttons = buttonValidation.validated            ? 0
+                               : form.type == FormModel::Type::Modal ? 2
                                : form.type == FormModel::Type::Custom
                                    ? 0
                                    : std::ranges::count_if(form.buttons, [](const FormButton& b) {
@@ -638,9 +670,13 @@ namespace perlin::ui {
 
         if (buttons > 0 && !buttonValidation.validated && !anim.events.contains("screen.exit_pop")) {
             auto buttonState = CheckFormButtons(*root, doc, anim);
+            if (partial && buttonState != FormContentState::Present) {
+                paint(false);
+                buttonState = CheckFormButtons(*root, doc, anim);
+            }
             // Some pack-authored simple forms present the button rows as read-only cards.
-            if (buttonState == FormContentState::Missing && ServerStyled() &&
-                form.type == FormModel::Type::Simple && FormRowsAreInformational(doc, form.buttons))
+            if (buttonState == FormContentState::Missing && styled && form.type == FormModel::Type::Simple &&
+                FormRowsAreInformational(doc, form.buttons))
                 buttonState = FormContentState::Present;
             if (buttonValidation.Accept(buttonState)) {
                 lastBuildDigest = pendingDigest;

@@ -44,10 +44,13 @@ vec3 ptDisplay(vec3 radiance) {
     x /= max(1.0, max(x.r, max(x.g, x.b)));
     return clamp(ptEncode(x), 0.0, 1.0);
 }
+vec3 ptSunGlow(vec3 dir) {
+    float s = clamp(dot(dir,ptSunDirection()),0.0,1.0);
+    float disk = smoothstep(0.99983,0.99994,s);
+    float dusk = 1.0-smoothstep(0.02,0.34,abs(u_sunDir.y));
+    float halo = pow(s,64.0)*0.16 + dusk*pow(s,8.0)*0.30;
+    return ptSunIrradiance() * (disk*9.0 + halo);
+}
 vec3 ptSkyDisplay(vec3 dir) {
-    vec3 radiance = ptEnvironment(dir);
-    float s = max(dot(dir, ptSunDirection()), 0.0);
-    float sunDisk = smoothstep(0.99983, 0.99994, s);
-    radiance += ptSunIrradiance() * (sunDisk * 9.0 + pow(s, 64.0) * 0.13);
-    return ptDisplay(radiance);
+    return ptDisplay(ptEnvironment(dir)+ptSunGlow(dir));
 }

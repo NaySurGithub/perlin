@@ -68,6 +68,10 @@ namespace perlin::ui {
                       const std::string& id, bool clip, float scroll = 0.0f, const BoxSound& sound = {},
                       bool inheritedClip = false, std::string_view animatedWidgetPath = {});
         void EndBox();
+        void Append(const std::vector<SceneNode>& nodes);
+        void TranslateY(float delta) {
+            oy -= delta;
+        }
         // A zero-size box at the origin whose subtree draws to the named UI layer ("debug"); close with EndBox.
         void BeginLayer(int z, const std::string& layer);
 
@@ -128,6 +132,13 @@ namespace perlin::ui {
             renderers[name] = std::move(renderer);
         }
         SceneDoc Emit(const LNode& root, float guiW, float guiH, EmitLayout layout = EmitLayout::Hud);
+        // Borrow the evaluated nodes only until the next evaluation.
+        void IndexScroll(const LNode& root);
+        void ClearScrollIndex();
+        bool HasScrollIndex() const {
+            return projection.root != nullptr;
+        }
+        bool ProjectScroll(float request);
         void SetCullScrolledText(bool enabled) {
             cullScrolledText = enabled;
         }
@@ -194,6 +205,24 @@ namespace perlin::ui {
         float scrollSpeed = 16;
         const LNode* scrollClip = nullptr;
         bool cullScrolledText = true;
+        struct RowIndex {
+            std::vector<float> prefixBottom, suffixTop;
+        };
+        struct ScrollLayout {
+            const LNode* root = nullptr;
+            const LNode* port = nullptr;
+            const LNode* box = nullptr;
+            float offset = 0, translation = 0, thumbDelta = 0;
+            std::unordered_map<const LNode*, RowIndex> rows;
+            std::unordered_map<const LNode*, int> layers;
+            std::unordered_map<const LNode*, std::vector<SceneNode>> painted;
+            size_t cachedNodes = 0;
+        } projection;
+        float contentDelta = 0;
+        bool paintingRow = false;
+        void VisitChildren(const LNode& n, SceneWriter& out);
+        void VisitPlaced(const LNode& n, SceneWriter& out);
+        int PanelLayer(const LNode& n) const;
         std::string viewportName;
         ScrollThumb thumb, fallbackThumb;
         std::function<std::string(const LNode&)> slotNamer;

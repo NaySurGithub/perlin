@@ -79,6 +79,7 @@ namespace perlin::ui {
         bool LastBuildUnchanged() const {
             return lastBuildUnchanged;
         }
+        bool ScrollOnly(const FormModel& form, int guiW, int guiH, float scroll, SceneDoc& doc);
         bool Build(const FormModel& form, int guiW, int guiH, float scroll, SceneDoc& doc,
                    float& contentHeight, float& viewHeight, bool reuseUnchanged = false);
         const std::string& Problem() const {
@@ -129,6 +130,8 @@ namespace perlin::ui {
             return emitter.Thumb();
         }
         void BeginForm() {
+            lastBuildDigest = 0;
+            emitter.ClearScrollIndex();
             SetWidgetInput({}, false);
             evalCache.Reset();
             anim = AnimHost{};
@@ -186,6 +189,7 @@ namespace perlin::screen {
         ui::FormUi ui;
         bool engine = false, engineFailed = false;
         uint64_t uiRevision = 0;
+        float presentedScroll = 0;
         float scroll = 0.0f, contentH = 0.0f, viewH = 0.0f;
         int dragSlider = -1;
         ui::JsonScrollDrag scrollDrag;

@@ -34,6 +34,20 @@ int main(int argc, char**) {
     CHECK(MarkEmptyBricks(grid.data(), 0, 0) == 254);
     CHECK(grid[Index(3, 3, 3)][3] == 0 && grid[Index(7, 3, 3)][3] == 0);
     CHECK(grid[Index(8, 0, 0)][3] == 16 && grid[Index(16, 0, 0)][3] == 0);
+    static_assert(kLightStart == 458752 && kTextureHeight == 904);
+    LightGrid sources{}, selected{};
+    ConsiderLight(sources, 0, 0, 0, Encode(CellKind::Solid, 1, 13));
+    ConsiderLight(sources, 1, 0, 1, Encode(CellKind::Solid, 2, 15));
+    ConsiderLight(sources, 63, 63, 63, Encode(CellKind::Solid, 3, 12));
+    BuildLightGrid(sources, selected.data());
+    CHECK((selected[LightIndex(1, 1, 1)] == Cell{1, 0, 1, 15}));
+    CHECK((selected[LightIndex(15, 15, 15)] == Cell{63, 63, 63, 12}));
+    CHECK(selected[LightIndex(8, 8, 8)][3] == 0);
+    sources = {};
+    BuildLightGrid(sources, selected.data());
+    CHECK(std::all_of(selected.begin(), selected.end(), [](const Cell& c) {
+        return c == Cell{};
+    }));
     AdaptiveQuality quality;
     for (int i = 0; i < 44; ++i) CHECK(quality.Select(3, 5) == 0);
     CHECK(quality.Select(3, 5) == 1);

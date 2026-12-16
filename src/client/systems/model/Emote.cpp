@@ -617,7 +617,22 @@ namespace perlin::emotes {
     const Clip* FindPacket(std::string_view packetId) {
         if (packetId.size() != kWave.packetId.size())
             return nullptr;
-        const auto it = std::ranges::find(kCatalog, packetId, &Clip::packetId);
+        // UUIDs can be normalized to upper case by the server.
+        std::array<char, kWave.packetId.size()> canonical{};
+        for (size_t i = 0; i < canonical.size(); ++i) {
+            const char c = packetId[i];
+            canonical[i] = c >= 'A' && c <= 'F' ? static_cast<char>(c - 'A' + 'a') : c;
+        }
+        const auto it = std::ranges::find(kCatalog, std::string_view(canonical.data(), canonical.size()),
+                                          &Clip::packetId);
+        return it == kCatalog.end() ? nullptr : &*it;
+    }
+
+    const Clip* FindAnimation(std::string_view animation, std::string_view controller) {
+        if (controller != kController || !animation.starts_with(kAnimationPrefix))
+            return nullptr;
+        animation.remove_prefix(kAnimationPrefix.size());
+        const auto it = std::ranges::find(kCatalog, animation, &Clip::key);
         return it == kCatalog.end() ? nullptr : &*it;
     }
 

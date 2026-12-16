@@ -166,6 +166,15 @@ namespace {
             Check(menu.Index() >= 0, "display name can be searched");
             previous = name;
             Check(keys.insert(clip.key).second && packets.insert(clip.packetId).second, "unique stable keys");
+            auto upper = std::string(clip.packetId);
+            for (auto& c : upper)
+                if (c >= 'a' && c <= 'f')
+                    c = static_cast<char>(c - 'a' + 'A');
+            Check(FindPacket(upper) == &clip, "case insensitive relayed UUID");
+            auto event = std::string(kAnimationPrefix) + std::string(clip.key);
+            Check(FindAnimation(event, kController) == &clip && !FindAnimation(event, "other") &&
+                      !FindAnimation(event + ".unknown", kController),
+                  "exact animation bridge namespace");
             Check(Find(clip.id) == &clip && FindPacket(clip.packetId) == &clip, "catalog lookup");
             Check(LoadSlots(SaveSlots({clip.id}))[0] == clip.id, "slot round trip");
             const auto packet = bedrock::EmotePacketFor(8, clip);

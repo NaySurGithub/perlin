@@ -43,20 +43,23 @@ namespace perlin::gpu {
         jshader::UniformTable::Context ctx;
         ctx.frame = &frameState;
         ctx.draw = &draw;
-        float natural[96];
+        // Declared arrays can span the full 256-register program limit.
+        float natural[256 * 4];
         for (UniformSlot& s : perDrawOnly ? p.drawSlots : p.frameSlots) {
-            std::memset(natural, 0, sizeof(natural));
+            // Unknown slots are zeroed at program creation. Only clear the portion
+            // the declaration may consume, including array and matrix padding.
+            if (!s.known || s.decl.regs <= 0 || s.decl.regs > 256)
+                continue;
+            std::fill_n(natural, s.decl.regs * 4, 0.0f);
             int comps = 0;
-            if (s.known) {
-                if (!s.resolved) {
-                    s.entry = table.Lookup(s.decl.name);
-                    s.resolved = true;
-                }
-                if (s.entry)
-                    comps = jshader::UniformTable::EvaluateLookup(s.entry, ctx, natural);
-                else
-                    table.Evaluate(s.decl.name, ctx, natural, comps);
+            if (!s.resolved) {
+                s.entry = table.Lookup(s.decl.name);
+                s.resolved = true;
             }
+            if (s.entry)
+                comps = jshader::UniformTable::EvaluateLookup(s.entry, ctx, natural);
+            else
+                table.Evaluate(s.decl.name, ctx, natural, comps);
             float* dst = (perDrawOnly ? p.drawRegs : p.frameRegs).data() + s.decl.reg * 4;
             jshader::PackUniform(s.decl, natural, dst);
         }
@@ -92,7 +95,8 @@ namespace perlin::gpu {
         // uniform bytes from this GPU frame, never a previous ring lifetime.
         const auto gpuFrame = gpu.FrameNumber();
         Program::UniformLocation cached{};
-        if (p.anyPerDraw && p.uniformReuse.get(gpuFrame, p.drawRegs, cached)) {
+        const auto drawKey = p.dynamicRegisters.key(p.drawRegs);
+        if (p.anyPerDraw && p.uniformReuse.get(gpuFrame, drawKey, cached)) {
             p.uniformFrame = gpuFrame;
             p.uniformChunk = cached.chunk;
             p.uniformOffset = cached.offset;
@@ -116,7 +120,7 @@ namespace perlin::gpu {
         p.uniformOffset = offset;
         p.uniformReady = true;
         if (p.anyPerDraw)
-            p.uniformReuse.put(gpuFrame, p.drawRegs, {slice.chunk, offset});
+            p.uniformReuse.put(gpuFrame, drawKey, {slice.chunk, offset});
         if (bind)
             list.set_bind_group(0, gpu.UniformGroup(slice.chunk), std::span<const uint32_t>(&offset, 1));
         return true;

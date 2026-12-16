@@ -743,6 +743,14 @@ namespace perlin::selftest {
             Inject(session, bedrock::EmotePacketFor(8, emotes::kWave));
             Check(session.Entities().Find(8, actor) && actor.emote.id == emotes::Id::Wave,
                   "emote reaches the tracked player by runtime ID");
+            session.Entities().AddPlayer(9, 90, "viewer", "Player", {}, 0, 0, 0, 0, "");
+            proto::AnimateEntityPacket bridge{};
+            bridge.animation = "animation.perlin.emote.wave";
+            bridge.controller = emotes::kController;
+            bridge.runtimeEntityIds = {7, 9};
+            Inject(session, bridge);
+            Check(session.Entities().Find(9, actor) && actor.emote.id == emotes::Id::Wave,
+                  "bridge animation resolves a catalog clip for remote players");
             Inject(session, bedrock::EmotePacketFor(7, emotes::kWave));
             session.Entities().CopyLocalAnimations(actor);
             Check(actor.emote.id == emotes::Id::None, "server echo cannot start a local emote");

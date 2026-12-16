@@ -115,7 +115,8 @@ namespace perlin {
         // Modulo keeps the procedural sample hash precise at large coordinates.
         uni.Vec4("u_raySeed", static_cast<float>((origin[0] % 4096 + 4096) % 4096),
                  static_cast<float>((origin[1] % 4096 + 4096) % 4096),
-                 static_cast<float>((origin[2] % 4096 + 4096) % 4096), 0.0f);
+                 static_cast<float>((origin[2] % 4096 + 4096) % 4096),
+                 plan.temporal ? static_cast<float>(post.frameIndex % 16u + 1u) : 0.0f);
     }
 
     void RenderContext_rhi::UnloadLevelResources() {

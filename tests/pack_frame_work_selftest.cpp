@@ -21,6 +21,20 @@ int main() {
     assert(!flippedBefore[0] && flippedBefore[1] && flippedBefore[2] && !flippedBefore[3] &&
            flippedBefore[4]);
     assert(std::count(flippedBefore.begin(), flippedBefore.end(), true) == 3);
+    PackDrawRegisters window;
+    std::array<float, 1024> block{};
+    window.include(176, 4);
+    window.include(165, 1);
+    window.include(177, 1);
+    assert(window.key(block).size() == 60 && window.key(block).data() == block.data() + 660);
+    PackUniformReuse<unsigned> uniforms;
+    unsigned location = 0;
+    uniforms.put(11, window.key(block), 13);
+    block[660] = -0.f;
+    assert(!uniforms.get(11, window.key(block), location));
+    block[660] = 0.f;
+    assert(uniforms.get(11, window.key(block), location) && location == 13);
+    assert(!uniforms.get(12, window.key(block), location));
     struct Draw {
         unsigned kind, count;
     };

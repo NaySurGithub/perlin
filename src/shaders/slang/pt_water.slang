@@ -32,13 +32,17 @@ vec4 ptWater(PtVarying v) {
     vec2 seed=ptSeed(v.rel);
     float reflDistance, transDistance; bool reflectedHit, transmittedHit;
     vec3 reflection=ptEnvironment(reflectedDirection)*sky;
-    if (u_packSettings[2].x>0.5 && u_rayGrid.w>0.5 && dot(v.rel,v.rel)<1000.0)
-        reflection=ptTraceRadiance(v.rel+geometric*0.035,reflectedDirection,seed,sky,ptBounces(),reflDistance,reflectedHit);
+    float edge = 1.0-smoothstep(24.0,36.0,length(v.rel));
+    reflectedHit=false;
+    if (u_packSettings[2].x>0.5 && u_rayGrid.w>0.5 && edge>0.0 && dot(reflectedDirection,geometric)>0.0) {
+        vec3 traced=ptTraceRadiance(v.rel+geometric*0.012,reflectedDirection,seed,sky,ptBounces(),true,-1,reflDistance,reflectedHit);
+        reflection=mix(reflection,traced,edge);
+    }
     vec3 transmitted=vec3_splat(0.0);
     transDistance=16.0;
     transmittedHit=false;
     if (dot(refractedDirection,refractedDirection)>0.5 && !underwater && u_rayGrid.w>0.5 && dot(v.rel,v.rel)<1000.0)
-        transmitted=ptTraceRadiance(v.rel-geometric*0.035,refractedDirection,fract(seed+0.37),sky,ptBounces(),transDistance,transmittedHit);
+        transmitted=ptTraceRadiance(v.rel-geometric*0.012,refractedDirection,fract(seed+0.37),sky,min(ptBounces(),2),false,-1,transDistance,transmittedHit);
     // Raster scene copy is only a fallback for unavailable refracted geometry;
     // reflections themselves are never screen-space.
     if (!transmittedHit && u_sceneInfo.x>0.5) {
@@ -53,7 +57,10 @@ vec4 ptWater(PtVarying v) {
     vec3 body=transmitted*absorption+scatter*(vec3_splat(1.0)-absorption);
     if (dot(refractedDirection,refractedDirection)<0.5) fresnel=1.0;
     vec3 L=ptSunDirection();
-    float sparkle=pow(max(dot(reflectedDirection,L),0.0),180.0)*ptVisibility(v.rel,geometric,L,true);
+    float sparkle=0.0;
+    float alignment=dot(reflectedDirection,L);
+    if (alignment>0.945 && sky>0.001 && !reflectedHit)
+        sparkle=pow(min(alignment,1.0),180.0)*ptVisibility(v.rel,geometric,L,true);
     vec3 radiance=mix(body,reflection,fresnel)+ptSunIrradiance()*sparkle*0.12*sky;
     return vec4(ptAerial(ptDisplay(radiance),v.rel),1.0);
 }
