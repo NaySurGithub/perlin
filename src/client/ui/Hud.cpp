@@ -23,6 +23,8 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <iterator>
+#include <string_view>
 #include "util/Log.hpp"
 #include "util/FileIo.hpp"
 
@@ -30,6 +32,35 @@ namespace fs = std::filesystem;
 
 namespace perlin::ui {
     namespace {
+        // Whether any JSON UI file under these roots defines the hud_title_text control (as a key
+        // "hud_title_text" or "hud_title_text@base").
+        bool DefinesTitleText(const std::vector<std::string>& roots) {
+            static constexpr std::string_view kKey = "\"hud_title_text";
+            for (const auto& root : roots) {
+                std::error_code ec;
+                if (!fs::is_directory(root, ec))
+                    continue;
+                for (fs::recursive_directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec)) {
+                    if (!it->is_regular_file(ec) || it->path().extension() != ".json")
+                        continue;
+                    std::ifstream in(it->path(), std::ios::binary);
+                    const std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+                    for (size_t at = text.find(kKey); at != std::string::npos; at = text.find(kKey, at + 1)) {
+                        const size_t next = at + kKey.size();
+                        if (next >= text.size() || (text[next] != '"' && text[next] != '@'))
+                            continue;
+                        size_t colon = text.find('"', next);
+                        if (colon == std::string::npos)
+                            break;
+                        colon = text.find_first_not_of(" \t\r\n", colon + 1);
+                        if (colon != std::string::npos && text[colon] == ':')
+                            return true;
+                    }
+                }
+            }
+            return false;
+        }
+
         double Now() {
             using Clock = std::chrono::steady_clock;
             static const auto start = Clock::now();
@@ -228,6 +259,8 @@ namespace perlin::ui {
         roots.push_back(data + "/ui");
         roots.push_back(data + "/ui_defaults");
         roots.push_back(vanilla + "/ui");
+        // Roots ahead of Perlin's defaults: server packs, the active resource pack, the data folder.
+        const std::vector<std::string> packRoots(roots.begin(), roots.end() - 2);
         auto& library = *ready->library;
         library.DeferFormatColors();
         library.SetRoots(std::move(roots));
@@ -235,9 +268,10 @@ namespace perlin::ui {
             Log("ui", "no ui folder found under {}/ui (waiting for the Bedrock samples)", vanilla);
             return ready;
         }
-        library.PreservePackHud(
-            !ready->server.empty() ||
-            (library.RootCount() > 3 && library.DefinedBefore("hud", library.RootCount() - 3)));
+        // Keep a pack's own title layout only when a pack actually defines hud_title_text; otherwise
+        // the Java title placement applies even with server packs loaded (falling back to vanilla's
+        // Bedrock placement put Java-style titles far from where Java draws them).
+        library.PreservePackHud(DefinesTitleText(packRoots));
         const auto collectRules = [&](const auto& self, const Node& node) -> void {
             auto rules = ChatVisibilityRules(node.bindings);
             ready->rules.insert(ready->rules.end(), rules.begin(), rules.end());

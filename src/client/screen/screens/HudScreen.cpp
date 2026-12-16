@@ -459,7 +459,7 @@ namespace perlin::screen {
             screenAnimation = {};
         applyModSlotOverlays(s);
         s.visible = options.showHud && (live || preview) && !(replayHidesHud()) && !form.IsOpen() &&
-                    !inventory.IsOpen() && !screens.IsOpen(Id::Emotes) && !worldCovered();
+                    !inventory.IsOpen() && !worldCovered(); // the emote wheel shows the HUD, as chat does
         s.tick = preview ? static_cast<uint64_t>(
                                std::chrono::duration<double>(Clock::now().time_since_epoch()).count() * 20.0)
                          : hudAnim.ticks;

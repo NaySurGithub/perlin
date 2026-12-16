@@ -66,25 +66,31 @@ namespace perlin::ui {
 
     EmoteWheel::EmoteWheel(int w, int h) : width(w), height(h), cx(w / 2), cy(h / 2) {
         const int extent = std::min(w, h);
-        // The wheel is about 60% smaller than its fit-the-screen size, still centred. Slots stay at
-        // least 40 gui px so the centre (page arrows, "Browse") still fits between them.
+        // Half its fit-the-screen size (slots at least 40 gui px), centred on the screen, with the
+        // browse row under it: [<] [Browse Emotes] [>], together as wide as the wheel.
         const int fit = std::max(0, std::min(extent / 4, (extent - 24) * 2 / 7));
-        side = std::min(fit, std::max(40, fit * 2 / 5));
-        Tiles(slots, cx, cy, side, side + side / 4);
-        // Centre row: [<] [Browse] [>] as game buttons (20 px tall, like every vanilla button),
-        // inside the gap between the left and right slots.
-        // On the smallest screens (slots under 40 px) there is no room for the arrows or the page
-        // number: the browse button alone takes the centre.
-        const int inner = side * 3 / 4; // centre to the inner edge of a side slot
-        const bool compact = side < 40;
-        const int arrow = compact ? 0 : inner >= 36 ? 12 : 9, gap = compact ? 0 : 1;
-        const int bw = std::clamp(2 * inner - 4 - 2 * (arrow + gap), 20, 86);
-        const int row = cy - 4;
-        browse = {cx - bw / 2, row, bw, 20};
-        if (!compact) {
-            prev = {browse.x - gap - arrow, row, arrow, 20};
-            next = {browse.x + bw + gap, row, arrow, 20};
+        constexpr int kRow = 20, kMargin = 6;
+        // The wheel is 3.5 slots tall; leave room for the browse row on short screens (its gap
+        // clears the bottom row's slot numbers, which sit max(6, side / 9) below the slots).
+        const int roomy = std::max(0, (h - (22 + kRow + 2 * kMargin)) * 2 / 7);
+        side = std::min({fit, std::max(40, fit / 2), roomy});
+        const int rowGap = std::max(6, side / 9) + 12;
+        const int pitch = side + side / 4;
+        const int reach = pitch + side - side / 2; // centre to the wheel's lower edge
+        // Keep the wheel centred unless the browse row would leave the screen.
+        cy = std::min(h / 2, h - kMargin - kRow - rowGap - reach);
+        Tiles(slots, cx, cy, side, pitch);
+        int left = slots[0].x, right = slots[0].x + slots[0].w, bottom = 0;
+        for (const Box& slot : slots) {
+            left = std::min(left, slot.x);
+            right = std::max(right, slot.x + slot.w);
+            bottom = std::max(bottom, slot.y + slot.h);
         }
+        const int arrow = right - left >= 110 ? 20 : 14, gap = 2; // narrower arrows on tiny screens
+        const int rowY = bottom + rowGap;
+        prev = {left, rowY, arrow, kRow};
+        browse = {prev.x + arrow + gap, rowY, right - left - 2 * (arrow + gap), kRow};
+        next = {browse.x + browse.w + gap, rowY, arrow, kRow};
 
         // The gallery panel, a little larger than before.
         const int pw = std::clamp(w - 12, 176, 356), ph = std::clamp(h - 12, 136, 228);
@@ -231,14 +237,12 @@ namespace perlin::ui {
             Label(b, box.MidX() + cols[i] * (side / 2 + gap), box.MidY() + rows[i] * (side / 2 + gap), side,
                   std::to_string(i + 1));
             if (highlighted && clip)
-                Label(b, cx, browse.y - (prev.w > 0 ? 20 : 10), side * 2, std::string(clip->name));
+                Label(b, cx, cy - 6, side * 3 / 2, std::string(clip->name));
         }
-        // The first page is the only one for now: the arrows are shown, but off.
-        if (prev.w > 0) {
-            Label(b, cx, browse.y - 8, side, "1");
-            Button(b, prev, "emote.prev", "<", false);
-            Button(b, next, "emote.next", ">", false);
-        }
+        // The centre shows the page (the first is the only one for now: its arrows are off).
+        Label(b, cx, cy + 6, side, "1");
+        Button(b, prev, "emote.prev", "<", false);
+        Button(b, next, "emote.next", ">", false);
         Button(b, browse, "emote.browse", browse.w >= 82 ? "Browse Emotes" : "Browse");
         return doc;
     }
