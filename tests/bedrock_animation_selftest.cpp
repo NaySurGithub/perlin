@@ -429,7 +429,18 @@ int main() {
     Check(Close(pose().at("root").rotation.x, 28), "crouch at the root");
     player.flags = flag::Riding;
     Check(Close(pose().at("leftleg").rotation.y, -18), "riding leg spread");
+    for (const auto* mount :
+         {"minecraft:boat", "minecraft:chest_boat", "minecraft:minecart", "minecraft:strider"}) {
+        player.riderRootYOffset = bedrock::RiderRootYOffset(mount);
+        const auto seated = pose();
+        Check(Close(seated.at("root").position.y, -3) && Close(seated.at("rightleg").rotation.x, -81) &&
+                  Close(seated.at("leftarm").rotation.x, -36),
+              "Bedrock lowers the mounted pose for a boat, minecart or strider");
+    }
+    Check(Close(bedrock::RiderRootYOffset("minecraft:horse"), 0), "a horse uses the normal riding height");
     player.flags = 0;
+    Check(!pose().contains("root"), "dismounting stops the rider's root offset");
+    player.riderRootYOffset = 0;
     c.using_ = true;
     player.mainHand = "minecraft:bow";
     c.maxUseTicks = 72000;

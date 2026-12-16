@@ -54,7 +54,7 @@ namespace perlin::entity {
         void SetItemRenderer(HandRenderer* items) {
             itemRenderer = items;
         }
-        void ResolveSeats(std::vector<Entity>& entities) const;
+        void ResolveSeats(std::vector<Entity>& entities, bool bedrockAnimations) const;
         mutable std::unordered_set<int64_t> ridden; // entities with a passenger this frame
         void Shutdown();
         void ClearCaches();

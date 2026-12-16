@@ -77,6 +77,17 @@ namespace perlin::handlers {
         return false;
     }
 
+    std::optional<std::array<float, 3>> MetaRiderSeat(const MetadataDictionaryEntry& m) {
+        if (m.key != MetadataDictionaryEntryKey::RiderSeatPosition ||
+            m.type != MetadataDictionaryEntryType::Vec3F)
+            return std::nullopt;
+        const auto* inner = std::get_if<4>(&m.value);
+        const auto* seat = inner ? std::get_if<Vec3F>(inner) : nullptr;
+        if (seat && SaneWorldPos(seat->x, seat->y, seat->z))
+            return std::array{seat->x, seat->y, seat->z};
+        return std::nullopt;
+    }
+
     bool MetaInt(const MetadataDictionaryEntry& m, int64_t& out) {
         const auto take = [&](const auto& v) {
             out = static_cast<int64_t>(v);
@@ -109,6 +120,10 @@ namespace perlin::handlers {
         float boxWidth = -1.0f, boxHeight = -1.0f;
         static const bool debugTags = std::getenv("PERLIN_DEBUG_NAMETAGS") != nullptr;
         for (const MetadataDictionaryEntry& m : metadata) {
+            if (const auto seat = MetaRiderSeat(m)) {
+                tracker.SetRiderSeatOffset(rid, *seat);
+                continue;
+            }
             if (m.key == MetadataDictionaryEntryKey::ScoreTag) {
                 if (const auto* inner = std::get_if<4>(&m.value))
                     if (const auto* text = std::get_if<5>(inner))

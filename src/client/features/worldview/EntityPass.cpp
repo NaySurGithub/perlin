@@ -2,6 +2,7 @@
 #include "client/features/worldview/EntityPass.hpp"
 #include "client/systems/attachable/AnimationStyle.hpp"
 #include "client/systems/diagnostics/FrameProfiler.hpp"
+#include "client/systems/entity/BedrockAnimation.hpp"
 #include "client/systems/entity/BlockEntityView.hpp"
 #include "client/systems/model/SpearTiming.hpp"
 #include "client/systems/multiplayer/InventorySlots.hpp"
@@ -112,7 +113,7 @@ namespace perlin::worldview {
             });
             entities[1].vehicleUid = entities[0].uniqueId;
         }
-        entityRenderer.ResolveSeats(entities);
+        entityRenderer.ResolveSeats(entities, options.bedrockAnimations);
         if (live)
             for (entity::Entity& e : entities)
                 if (e.sleeping && e.isPlayer)
@@ -252,6 +253,12 @@ namespace perlin::worldview {
         if (live && live->Movement().RidingUid() != 0) {
             self.vehicleUid = live->Movement().RidingUid();
             self.SetFlag(entity::flag::Riding);
+            if (!self.javaEdition &&
+                entity::bedrock::UsePlayerPose(false, false, options.bedrockAnimations)) {
+                entity::Entity mount;
+                if (live->Entities().FindUnique(self.vehicleUid, mount))
+                    self.riderRootYOffset = entity::bedrock::RiderRootYOffset(mount.type);
+            }
         }
         dollSelf = self;
         if (live) {

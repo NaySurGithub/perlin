@@ -35,6 +35,7 @@ namespace perlin::handlers {
 
     bool MetaNumber(const MetadataDictionaryEntry& m, double& out);
 
+    std::optional<std::array<float, 3>> MetaRiderSeat(const MetadataDictionaryEntry& m);
     bool MetaInt(const MetadataDictionaryEntry& m, int64_t& out);
 
     void ApplyMetadata(entity::EntityTracker& tracker, uint64_t rid,

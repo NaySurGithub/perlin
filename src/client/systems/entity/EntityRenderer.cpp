@@ -1,5 +1,6 @@
 #include "client/systems/entity/EntityView.hpp"
 #include "client/systems/entity/BedrockAnimation.hpp"
+#include "client/systems/model/EntityMotion.hpp"
 #include "client/systems/model/ProjectileMotion.hpp"
 #include "client/systems/entity/GeometryPolicy.hpp"
 #include <string_view>
@@ -83,7 +84,7 @@ namespace perlin::entity {
                glm::dvec3(0.0, sy + lift, 0.0);
     }
 
-    void EntityRenderer::ResolveSeats(std::vector<Entity>& entities) const {
+    void EntityRenderer::ResolveSeats(std::vector<Entity>& entities, bool bedrockAnimations) const {
         ridden.clear();
         for (const Entity& e : entities)
             if (e.vehicleUid != 0)
@@ -97,6 +98,7 @@ namespace perlin::entity {
         byUid.reserve(entities.size());
         for (size_t i = 0; i < entities.size(); i++)
             byUid[entities[i].uniqueId] = i;
+        const bool nativePlayers = bedrock::UsePlayerPose(false, false, bedrockAnimations);
         for (Entity& e : entities) {
             if (e.vehicleUid == 0)
                 continue;
@@ -128,6 +130,12 @@ namespace perlin::entity {
                 const double height = rider.shulker && v.type == "minecraft:minecart" ? 0.1875 : rider.offset;
                 e.pos = v.pos + glm::dvec3(0, height, 0);
                 e.prevPos = v.prevPos + glm::dvec3(0, height, 0);
+            } else if (nativePlayers && e.isPlayer && !e.javaEdition) {
+                e.riderRootYOffset = bedrock::RiderRootYOffset(v.type);
+                if (e.riderSeatOffset) {
+                    e.pos = motion::BedrockPlayerSeat(v.pos, v.yaw, *e.riderSeatOffset);
+                    e.prevPos = motion::BedrockPlayerSeat(v.prevPos, v.prevYaw, *e.riderSeatOffset);
+                }
             } else {
                 e.pos = SeatPosition(v, e.isPlayer, v.pos, v.yaw);
                 e.prevPos = SeatPosition(v, e.isPlayer, v.prevPos, v.prevYaw);

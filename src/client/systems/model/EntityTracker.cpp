@@ -24,6 +24,7 @@ namespace perlin::entity {
         std::lock_guard lock(mutex);
         entities.clear();
         byUnique.clear();
+        pendingBedrockRides.clear();
         deaths.clear();
         corpses.clear();
         localServerAnimations.clear();
@@ -139,6 +140,10 @@ namespace perlin::entity {
         e.runtimeId = rid;
         e.uniqueId = uid;
         e.spawnSerial = NextSpawnSerial();
+        if (const auto pending = pendingBedrockRides.find(uid); pending != pendingBedrockRides.end()) {
+            e.vehicleUid = pending->second;
+            pendingBedrockRides.erase(pending);
+        }
         return e;
     }
 
@@ -320,6 +325,9 @@ namespace perlin::entity {
 
     void EntityTracker::Remove(int64_t uid) {
         std::lock_guard lock(mutex);
+        std::erase_if(pendingBedrockRides, [uid](const auto& ride) {
+            return ride.first == uid || ride.second == uid;
+        });
         const auto it = byUnique.find(uid);
         if (it == byUnique.end())
             return;
@@ -380,6 +388,30 @@ namespace perlin::entity {
 
         it->second.vehicleUid = vehicleUid;
         it->second.javaSeat = seat;
+    }
+
+    void EntityTracker::SetBedrockVehicle(int64_t riderUid, int64_t vehicleUid) {
+        std::lock_guard lock(mutex);
+        if (const auto rider = byUnique.find(riderUid); rider != byUnique.end()) {
+            if (auto* e = FindLocked(rider->second)) {
+                e->vehicleUid = vehicleUid;
+                return;
+            }
+        }
+        if (vehicleUid == 0) {
+            pendingBedrockRides.erase(riderUid);
+        } else {
+            // Spawn packets may carry links before their riders have arrived.
+            if (pendingBedrockRides.size() >= 4096)
+                pendingBedrockRides.clear();
+            pendingBedrockRides[riderUid] = vehicleUid;
+        }
+    }
+
+    void EntityTracker::SetRiderSeatOffset(uint64_t rid, const std::array<float, 3>& offset) {
+        std::lock_guard lock(mutex);
+        if (auto* e = FindLocked(rid); e && e->isPlayer)
+            e->riderSeatOffset = offset;
     }
 
     Entity* EntityTracker::FindLocked(uint64_t rid) {

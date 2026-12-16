@@ -90,6 +90,13 @@ namespace perlin::entity::bedrock {
         }
     }
 
+    float RiderRootYOffset(std::string_view mountType) {
+        return mountType == "minecraft:minecart" || mountType == "minecraft:boat" ||
+                       mountType == "minecraft:chest_boat" || mountType == "minecraft:strider"
+                   ? -3.0f
+                   : 0.0f;
+    }
+
     bool UsePlayerPose(bool standardRig, bool firstPerson, bool bedrockAnimations) {
         return (bedrockAnimations || standardRig) &&
                !(firstPerson ? anim::ClassicFirstPerson(bedrockAnimations)
@@ -189,6 +196,8 @@ namespace perlin::entity::bedrock {
                 }
             }
         }
+        if (riding && !e.javaEdition && e.riderRootYOffset != 0)
+            pose["root"].position.y = e.riderRootYOffset;
         if (crouch) {
             pose["root"].position = {0, 1.25f, 9};
             pose["root"].rotation.x = 28;

@@ -243,6 +243,8 @@ namespace perlin::entity {
         int64_t targetUid = 0;
         int64_t ownerUid = 0;
         int64_t vehicleUid = 0;
+        std::optional<std::array<float, 3>> riderSeatOffset;
+        float riderRootYOffset = 0;
         std::optional<JavaPassengerSeat> javaSeat;
         std::array<float, 2> javaRowing{};
         std::string mainHand, offHand;
@@ -382,6 +384,8 @@ namespace perlin::entity {
                       bool enchanted = false);
         void SetVehicle(int64_t riderUid, int64_t vehicleUid,
                         std::optional<JavaPassengerSeat> seat = std::nullopt);
+        void SetBedrockVehicle(int64_t riderUid, int64_t vehicleUid);
+        void SetRiderSeatOffset(uint64_t rid, const std::array<float, 3>& offset);
         void Hurt(uint64_t rid);
         void Die(uint64_t rid);
         void Swing(uint64_t rid);
@@ -436,6 +440,7 @@ namespace perlin::entity {
         mutable std::mutex mutex;
         mutable std::unordered_map<uint64_t, Entity> entities;
         mutable std::unordered_map<int64_t, uint64_t> byUnique;
+        std::unordered_map<int64_t, int64_t> pendingBedrockRides;
         mutable std::unordered_map<uint64_t, PickupState> pickups;
         mutable std::unordered_map<uint64_t, double> deaths;
         mutable std::unordered_set<uint64_t> corpses;

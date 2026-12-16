@@ -5,6 +5,7 @@
 #include <array>
 
 namespace perlin::entity::bedrock {
+    float RiderRootYOffset(std::string_view mountType);
     bool UsePlayerPose(bool standardRig, bool firstPerson, bool bedrockAnimations);
     float CapeFlapAmount(glm::vec3 lag, float bodyYaw);
     void HoldCrossbow(attachable::Pose& pose, const QueryContext& c, bool leftHanded);

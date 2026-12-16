@@ -1,4 +1,5 @@
 #include "client/systems/multiplayer/GameSession.hpp"
+#include "client/systems/entity/EntityRenderer.hpp"
 #include "client/systems/multiplayer/HudItemConvert.hpp"
 #include "client/systems/multiplayer/InventorySlots.hpp"
 #include "client/systems/multiplayer/bedrock/Emote.hpp"
@@ -32,6 +33,75 @@ namespace perlin::selftest::handler {
 }
 namespace {
     using namespace perlin::selftest::handler;
+    void MountedPlayerPackets() {
+        using namespace perlin;
+        using namespace proto;
+        GameSession session;
+        session.BeginReplayMode("mount", 7, kBedrockProtocol);
+
+        AddEntityPacket mount;
+        mount.runtimeId = 8;
+        mount.uniqueId = 28;
+        mount.entityType = "minecraft:boat";
+        mount.position = {10, 64, 20};
+        mount.yaw = 90;
+        auto& link = mount.links.emplace_back();
+        link.riddenEntityId = 28;
+        link.riderEntityId = 29;
+        link.type = 2;
+        Inject(session, mount);
+
+        AddPlayerPacket rider;
+        rider.runtimeId = 9;
+        rider.uniqueId = 29;
+        rider.username = "Passenger";
+        rider.position = {12, 64, 20};
+        Inject(session, rider);
+        entity::Entity actor, boat;
+        Check(session.Entities().Find(9, actor) && actor.vehicleUid == 28 && !actor.riderSeatOffset,
+              "a spawn-time link attaches a player once the rider arrives");
+        Check(session.Entities().Find(8, boat), "the mount exists for the passenger pose");
+        boat.prevPos = {11, 65, 21};
+        boat.prevYaw = 0;
+        std::vector<entity::Entity> actors{boat, actor};
+        entity::EntityRenderer renderer;
+        renderer.ResolveSeats(actors, true);
+        Check(actors[1].pos == actor.pos && actors[1].riderRootYOffset == -3 &&
+                  actors[1].Has(entity::flag::Riding),
+              "without seat metadata, the native pose preserves the player's server position");
+
+        SetEntityDataPacket data;
+        data.runtimeEntityId = 9;
+        auto& seat = data.metadata.emplace_back();
+        seat.key = MetadataDictionaryEntryKey::RiderSeatPosition;
+        seat.type = MetadataDictionaryEntryType::Vec3F;
+        const Vec3F offset{0.25f, 1.5f, 0.75f};
+        seat.value.emplace<4>().emplace<Vec3F>(offset);
+        Inject(session, data);
+        Check(session.Entities().Find(9, actor) && actor.riderSeatOffset == std::array{0.25f, 1.5f, 0.75f},
+              "the server's seat is tracked on the remote rider");
+        actors = {boat, actor};
+        renderer.ResolveSeats(actors, true);
+        Check(glm::distance(actors[1].pos, glm::dvec3(9.25, 63.87999, 20.25)) < 1e-5 &&
+                  glm::distance(actors[1].prevPos, glm::dvec3(11.25, 64.87999, 21.75)) < 1e-5,
+              "native rider feet follow both sampled positions and angles of the vehicle");
+        actors = {boat, actor};
+        renderer.ResolveSeats(actors, false);
+        Check(actors[1].riderRootYOffset == 0 && actors[1].pos == renderer.SeatPosition(boat),
+              "the classic rendering setting retains the previous seat calculation");
+        data.runtimeEntityId = 7;
+        Inject(session, data);
+        Check(session.OwnSeatOffset() == std::array{0.25f, 1.5f, 0.75f},
+              "the local player decodes the same seat metadata");
+
+        SetEntityLinkPacket dismount;
+        dismount.link = link;
+        dismount.link.type = 0;
+        Inject(session, dismount);
+        Check(session.Entities().Find(9, actor) && actor.vehicleUid == 0,
+              "the dismount packet detaches the player even if seat metadata remains");
+    }
+
     void HeldMapPackets() {
         using namespace perlin;
         constexpr int64_t mapId = -0x5012345678LL;
@@ -280,6 +350,7 @@ namespace {
 namespace perlin::selftest {
     int HandlerDispatch() {
         handler::CheckLoginAndPlayer();
+        MountedPlayerPackets();
         HeldMapPackets();
         ProjectilePackets();
         SpearImpactPackets();
