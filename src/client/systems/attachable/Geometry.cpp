@@ -740,6 +740,30 @@ namespace perlin::attachable {
             }
     }
 
+    namespace {
+        glm::mat4 LocalBoneMatrix(const Bone& bone, const BoneXform& pose) {
+            return glm::translate(glm::mat4(1), pose.position) * glm::translate(glm::mat4(1), bone.pivot) *
+                   EulerZYX(bone.rotation + pose.rotation) * glm::scale(glm::mat4(1), pose.scale) *
+                   glm::translate(glm::mat4(1), -bone.pivot);
+        }
+
+        glm::mat4 WorldBoneMatrix(const Bone& bone, const BoneXform& pose, const glm::mat4& local,
+                                  const glm::mat4& parent, const glm::mat4* rootParent) {
+            if (!pose.entityRelativeRotation)
+                return parent * local;
+
+            const glm::mat3 entityBasis = rootParent ? glm::mat3(*rootParent) : glm::mat3(1);
+            const glm::mat3 inherited =
+                rootParent ? glm::inverse(entityBasis) * glm::mat3(parent) : glm::mat3(parent);
+            const glm::vec3 scale(glm::length(inherited[0]), glm::length(inherited[1]),
+                                  glm::length(inherited[2]));
+            const glm::vec3 pivot(parent * glm::vec4(bone.pivot + pose.position, 1));
+            const glm::mat4 orientation(entityBasis * glm::mat3(local));
+            return glm::translate(glm::mat4(1), pivot) * glm::scale(orientation, scale) *
+                   glm::translate(glm::mat4(1), -bone.pivot);
+        }
+    }
+
     void ComputeBoneWorlds(const Geometry& g, const Pose& pose, BoneWorlds& out) {
         std::vector<glm::mat4> world(g.bones.size(), glm::mat4(1.0f));
         for (size_t i = 0; i < g.bones.size(); i++) {
@@ -747,11 +771,8 @@ namespace perlin::attachable {
             BoneXform x;
             if (const auto it = pose.find(b.name); it != pose.end())
                 x = it->second;
-            const glm::mat4 local = glm::translate(glm::mat4(1.0f), x.position) *
-                                    glm::translate(glm::mat4(1.0f), b.pivot) *
-                                    EulerZYX(b.rotation + x.rotation) * glm::scale(glm::mat4(1.0f), x.scale) *
-                                    glm::translate(glm::mat4(1.0f), -b.pivot);
-            world[i] = (b.parent >= 0 ? world[static_cast<size_t>(b.parent)] : glm::mat4(1.0f)) * local;
+            const glm::mat4 parent = b.parent >= 0 ? world[static_cast<size_t>(b.parent)] : glm::mat4(1);
+            world[i] = WorldBoneMatrix(b, x, LocalBoneMatrix(b, x), parent, nullptr);
             out[b.name] = world[i];
         }
     }
@@ -769,13 +790,10 @@ namespace perlin::attachable {
                 BoneXform x;
                 if (const auto it = pose.find(b.name); it != pose.end())
                     x = it->second;
-                const glm::mat4 local =
-                    glm::translate(glm::mat4(1.0f), x.position) * glm::translate(glm::mat4(1.0f), b.pivot) *
-                    EulerZYX(b.rotation + x.rotation) * glm::scale(glm::mat4(1.0f), x.scale) *
-                    glm::translate(glm::mat4(1.0f), -b.pivot);
-                world[i] = (b.parent >= 0 ? world[static_cast<size_t>(b.parent)]
-                                          : (rootParent ? *rootParent : glm::mat4(1.0f))) *
-                           local;
+                const glm::mat4 parent = b.parent >= 0 ? world[static_cast<size_t>(b.parent)]
+                                         : rootParent  ? *rootParent
+                                                       : glm::mat4(1);
+                world[i] = WorldBoneMatrix(b, x, LocalBoneMatrix(b, x), parent, rootParent);
             }
             if (b.neverRender || (visible && !visible(b.name)))
                 continue;
@@ -867,11 +885,6 @@ namespace perlin::attachable {
                 BoneXform x;
                 if (const auto it = pose.find(b.name); it != pose.end())
                     x = it->second;
-                const auto compute = [&] {
-                    return glm::translate(glm::mat4(1.0f), x.position) *
-                           glm::translate(glm::mat4(1.0f), b.pivot) * EulerZYX(b.rotation + x.rotation) *
-                           glm::scale(glm::mat4(1.0f), x.scale) * glm::translate(glm::mat4(1.0f), -b.pivot);
-                };
                 glm::mat4 local;
                 if (memo) {
                     auto& entry = memo->entries[i];
@@ -882,16 +895,17 @@ namespace perlin::attachable {
                     if (!entry.valid ||
                         std::memcmp(entry.key.data(), key.data(), key.size() * sizeof(float)) != 0) {
                         entry.key = key;
-                        entry.local = compute();
+                        entry.local = LocalBoneMatrix(b, x);
                         entry.valid = true;
                     }
                     local = entry.local;
                 } else {
-                    local = compute();
+                    local = LocalBoneMatrix(b, x);
                 }
-                out[i] = (b.parent >= 0 ? out[static_cast<size_t>(b.parent)]
-                                        : (rootParent ? *rootParent : glm::mat4(1.0f))) *
-                         local;
+                const glm::mat4 parent = b.parent >= 0 ? out[static_cast<size_t>(b.parent)]
+                                         : rootParent  ? *rootParent
+                                                       : glm::mat4(1);
+                out[i] = WorldBoneMatrix(b, x, local, parent, rootParent);
             }
         }
     }
@@ -940,11 +954,8 @@ namespace perlin::attachable {
             BoneXform x;
             if (const auto it = pose.find(b.name); it != pose.end())
                 x = it->second;
-            const glm::mat4 local = glm::translate(glm::mat4(1.0f), x.position) *
-                                    glm::translate(glm::mat4(1.0f), b.pivot) *
-                                    EulerZYX(b.rotation + x.rotation) * glm::scale(glm::mat4(1.0f), x.scale) *
-                                    glm::translate(glm::mat4(1.0f), -b.pivot);
-            world[i] = (b.parent >= 0 ? world[static_cast<size_t>(b.parent)] : glm::mat4(1.0f)) * local;
+            const glm::mat4 parent = b.parent >= 0 ? world[static_cast<size_t>(b.parent)] : glm::mat4(1);
+            world[i] = WorldBoneMatrix(b, x, LocalBoneMatrix(b, x), parent, nullptr);
             if (b.name == name) {
                 out = world[i];
                 pivot = b.pivot;
