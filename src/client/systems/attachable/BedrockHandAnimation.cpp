@@ -115,6 +115,12 @@ namespace perlin::entity::bedrock {
         return mirror * item * mirror;
     }
 
+    glm::vec2 FirstPersonSwapOffsets(glm::vec2 equip, std::string_view offhandItem, bool blocking) {
+        const bool shield = offhandItem == "minecraft:shield";
+        const bool map = offhandItem == "minecraft:filled_map";
+        return {blocking && shield ? 0.0f : equip.x, !blocking && (shield || map) ? 0.0f : equip.y};
+    }
+
     MapPose FirstPersonMapPose(float pitch, float attack, float equip, bool twoHanded, bool left, bool slim) {
         const float side = left ? -1.0f : 1.0f;
         const float t = std::clamp(attack, 0.0f, 1.0f);

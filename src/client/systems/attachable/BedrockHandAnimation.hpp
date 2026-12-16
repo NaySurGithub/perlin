@@ -15,6 +15,7 @@ namespace perlin::entity::bedrock {
     attachable::BoneXform FirstPersonArm(float attack, float equip);
     glm::mat4 ArmTransform(float attack, float equip, bool left, bool slim);
     glm::mat4 ItemTransform(float attack, float equip, bool left);
+    glm::vec2 FirstPersonSwapOffsets(glm::vec2 equip, std::string_view offhandItem, bool blocking);
     struct MapPose {
         glm::mat4 paper;
         glm::mat4 rightArm;
