@@ -535,16 +535,16 @@ namespace perlin::entity {
         }
     }
 
-    void EntityTracker::Hurt(uint64_t rid) {
-        std::lock_guard lock(mutex);
-        if (auto* entity = FindLocked(rid))
-            entity->hurtSerial++;
-    }
-
     void EntityTracker::Jump(uint64_t rid) {
         std::lock_guard lock(mutex);
         if (auto* entity = FindLocked(rid); entity && entity->isPlayer)
             entity->jumpSerial++;
+    }
+
+    void EntityTracker::Hurt(uint64_t rid) {
+        std::lock_guard lock(mutex);
+        if (auto* entity = FindLocked(rid))
+            entity->hurtSerial++;
     }
 
     void EntityTracker::Swing(uint64_t rid) {

@@ -258,6 +258,8 @@ namespace perlin::entity {
                                                  ? perlin::bedrock::BaseSwingTicks(
                                                        v.remotePlayerSwing.offhand ? e.offHand : e.mainHand)
                                                  : 6);
+                v.tickPosPrev = v.tickPos;
+                v.tickPos = v.pos;
                 if (bedrockPlayer && dt > 0) {
                     const double fraction = std::clamp(1.0 - v.limbAcc / dt, 0.0, 1.0);
                     const auto position = glm::mix(v.lastPos, v.pos, fraction);
@@ -279,8 +281,6 @@ namespace perlin::entity {
                     }
                     v.walkSamplePos = position;
                 }
-                v.tickPosPrev = v.tickPos;
-                v.tickPos = v.pos;
                 const glm::dvec3 moved = v.tickPos - v.tickPosPrev;
                 const float dist = static_cast<float>(std::sqrt(moved.x * moved.x + moved.z * moved.z));
                 if (dist > 8.0f) {
