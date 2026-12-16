@@ -99,6 +99,24 @@ namespace {
         session.SetSentTap({});
     }
 
+    void PlayerJumpPackets() {
+        using namespace perlin;
+        using namespace proto;
+        GameSession session;
+        session.BeginReplayMode("jump", 7, kBedrockProtocol);
+        session.Entities().AddPlayer(8, 28, "jump-player", "Player", {0, 64, 0}, 0, 0, 0, 0, "");
+        EntityEventPacket jump;
+        jump.runtimeEntityId = 8;
+        jump.eventId = EntityEventPacketEventId::Jump;
+        Inject(session, jump);
+        entity::Entity actor;
+        Check(session.Entities().Find(8, actor) && actor.jumpSerial == 1,
+              "a Bedrock jump event reaches the remote player gait");
+        Inject(session, jump);
+        Check(session.Entities().Find(8, actor) && actor.jumpSerial == 2,
+              "successive Bedrock jumps remain distinguishable");
+    }
+
     void ProjectilePackets() {
         using namespace perlin;
         GameSession session;
@@ -353,6 +371,7 @@ namespace perlin::selftest {
         handler::CheckLoginAndPlayer();
         HeldMapPackets();
         ProjectilePackets();
+        PlayerJumpPackets();
         SpearImpactPackets();
         PlayerSwingPackets();
         PlayerSwingEffects();

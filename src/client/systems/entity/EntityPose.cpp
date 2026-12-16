@@ -189,6 +189,11 @@ namespace perlin::entity {
             host.swingDuration = in.ownSwingDuration;
         host.limbSwing = v.limbSwing;
         host.limbAmount = v.limbAmount;
+        if (builtinPlayer && !e.javaEdition) {
+            const auto walk = v.bedrockWalk.Sample(static_cast<float>(v.limbAcc / 0.05));
+            host.limbSwing = walk.distance;
+            host.limbAmount = walk.speed;
+        }
         host.groundSpeed = v.groundSpeed;
         host.verticalSpeed = v.verticalSpeed;
         host.capeFlap = v.capeFlap;

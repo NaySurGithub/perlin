@@ -561,8 +561,10 @@ namespace perlin {
             f.push_back(Flag::JumpCurrentRaw);
             f.push_back(Flag::WantUp);
         }
-        if (jumpInitiated)
+        if (jumpInitiated) {
             f.push_back(Flag::StartJumping);
+            ++jumpSerial;
+        }
         if (jump && !jumpHeld)
             f.push_back(Flag::JumpPressedRaw);
         if (!jump && jumpHeld)
