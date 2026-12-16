@@ -36,6 +36,7 @@ namespace perlin::entity {
         bool fp = false;
         double usingSince = 0;
         bool wasUsing = false;
+        bedrock::HeldItemUse nativeItemUse;
         hand::Swing remotePlayerSwing;
         float attackTime = 0, hurtTimer = 0, deathTime = 0;
         double born = 0, lastSeen = 0, now = 0;

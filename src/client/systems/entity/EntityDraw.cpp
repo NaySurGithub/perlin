@@ -523,6 +523,7 @@ namespace perlin::entity {
         }
         if (itemRenderer && !e.spectator && !fpModel && (!dollModel || dollClip)) {
             const bool leftMain = e.isSelf && in.ownLeftHanded;
+            const bool nativeHeldPose = builtinPlayer && !e.javaEdition;
             const auto held = [&](const std::string& name, int aux, const std::string& headTexture,
                                   const glm::mat4& arm, bool left) {
                 if (name.empty())
@@ -535,24 +536,26 @@ namespace perlin::entity {
                 item.maxDamage = ui::MaxDurability(name);
                 const bool main = left == leftMain;
                 item.crossbow = main ? e.mainHandCrossbow : e.offHandCrossbow;
+                const float useTicks = v.nativeItemUse.TicksFor(main);
+                float bowTicks = useTicks;
                 const bool classic = anim::ClassicThirdPerson(in.bedrockAnimations);
-                const bool drawing =
-                    e.AimingBow() ||
-                    (!classic && v.wasUsing && (name == "minecraft:bow" || name == "minecraft:crossbow"));
-                const bool active = main != (!classic && e.isSelf && in.ownUseOffhand);
-                float bowTicks =
-                    active && drawing ? static_cast<float>((v.now - v.usingSince) * 20.0) : -1.0f;
-                if (e.isPlayer && !e.javaEdition && in.bedrockAnimations && !classic &&
-                    name == "minecraft:bow" && (left ? v.hasItemL : v.hasItemR)) {
+                if (!nativeHeldPose) {
+                    const bool drawing =
+                        e.AimingBow() ||
+                        (!classic && v.wasUsing && (name == "minecraft:bow" || name == "minecraft:crossbow"));
+                    const bool active = main != (!classic && e.isSelf && in.ownUseOffhand);
+                    bowTicks = active && drawing ? static_cast<float>((v.now - v.usingSince) * 20.0) : -1.0f;
+                    if (active && e.isSelf && name == "minecraft:crossbow" && in.bedrockAnimations &&
+                        !classic)
+                        bowTicks = in.ownRangedUseTicks;
+                }
+                if (nativeHeldPose && name == "minecraft:bow" && (left ? v.hasItemL : v.hasItemR)) {
                     const glm::mat4& itemBone = left ? v.itemL : v.itemR;
-                    const float useTicks = e.isSelf && active ? in.ownRangedUseTicks : bowTicks;
                     if (itemRenderer->DrawBedrockRanged(
                             item, model * itemBone * bedrock::BowAttachmentTransform(left), light, useTicks,
                             true))
                         return;
                 }
-                if (active && e.isSelf && name == "minecraft:crossbow" && in.bedrockAnimations && !classic)
-                    bowTicks = in.ownRangedUseTicks;
                 // Only the hand that holds the raised shield uses shield_blocking; with a shield in
                 // both hands the main hand is the one in use.
                 const bool raised = v.blockingShield && name == "minecraft:shield" &&
@@ -572,10 +575,8 @@ namespace perlin::entity {
                             item, model * itemBone * bedrock::BrushSpriteTransform(left), light, true))
                         return;
                 }
-                if (e.isPlayer && !e.javaEdition && in.bedrockAnimations && !classic &&
-                    name == "minecraft:spyglass") {
-                    const bool scoped =
-                        v.hasHeadItem && active && (e.isSelf ? in.ownSpyglassScope : e.Has(flag::UsingItem));
+                if (nativeHeldPose && name == "minecraft:spyglass") {
+                    const bool scoped = v.hasHeadItem && useTicks >= 0.0f;
                     const glm::mat4& bone = scoped ? v.headItem : left ? v.itemL : v.itemR;
                     if ((scoped || (left ? v.hasItemL : v.hasItemR)) &&
                         itemRenderer->DrawBedrockHeld(
@@ -591,17 +592,15 @@ namespace perlin::entity {
                             true))
                         return;
                 }
-                if (e.isPlayer && !e.javaEdition && in.bedrockAnimations && !classic &&
-                    name == "minecraft:trident" && (left ? v.hasItemL : v.hasItemR)) {
+                if (nativeHeldPose && name == "minecraft:trident" && (left ? v.hasItemL : v.hasItemR)) {
                     const glm::mat4& itemBone = left ? v.itemL : v.itemR;
-                    const bool charging = active && (e.isSelf ? in.ownRangedUseTicks >= 0.0f : v.wasUsing);
+                    const bool charging = useTicks >= 0.0f;
                     if (itemRenderer->DrawBedrockHeld(
                             item, model * itemBone * bedrock::TridentAttachmentTransform(charging, left),
                             light, true))
                         return;
                 }
-                if (e.isPlayer && !e.javaEdition && in.bedrockAnimations && !classic &&
-                    name == "minecraft:crossbow" && (left ? v.hasItemL : v.hasItemR)) {
+                if (nativeHeldPose && name == "minecraft:crossbow" && (left ? v.hasItemL : v.hasItemR)) {
                     const glm::mat4& itemBone = left ? v.itemL : v.itemR;
                     if (itemRenderer->DrawBedrockRanged(
                             item, model * itemBone * bedrock::CrossbowAttachmentTransform(left), light,

@@ -37,6 +37,22 @@ int main() {
           "first-person override leaves third person alone");
     perlin::anim::gFirstPersonStyle.store(0);
 
+    Entity itemUser;
+    itemUser.mainHand = "minecraft:stick";
+    for (const char* item :
+         {"minecraft:bow", "minecraft:crossbow", "minecraft:trident", "minecraft:spyglass",
+          "minecraft:goat_horn", "minecraft:brush", "minecraft:apple", "minecraft:diamond_spear"}) {
+        itemUser.offHand = item;
+        Check(bedrock::RemoteUseOffhand(itemUser, true) && !bedrock::RemoteUseOffhand(itemUser, false),
+              "remote held-item poses can use the offhand with Bedrock offhand parity");
+    }
+    itemUser.mainHand = "minecraft:bow";
+    Check(!bedrock::RemoteUseOffhand(itemUser, true), "an active main-hand item takes precedence");
+    const bedrock::HeldItemUse remoteUse{7.5f, true};
+    Check(remoteUse.TicksFor(false) == 7.5f && remoteUse.TicksFor(true) < 0 &&
+              bedrock::HeldItemUse{}.TicksFor(true) < 0,
+          "held-item rendering uses the pose's fractional ticks only for the active hand");
+
     Entity renderPlayer;
     renderPlayer.molangVariables = {{"map_face_icon", 1}, {"is_first_person", 0}, {"pack_state", 1}};
     renderPlayer.mainHand = "minecraft:filled_map";
