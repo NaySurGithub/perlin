@@ -38,6 +38,16 @@ namespace perlin::entity::bedrock {
             const float x = 2 * t - 2;
             return 1 + x * x * ((overshoot + 1) * x + overshoot) / 2;
         }
+
+        glm::mat4 FirstPersonShoulder(float attack, float equip, bool left, bool slim) {
+            const auto arm = FirstPersonArm(attack, equip);
+            const glm::vec3 shoulder(-5, slim ? 21.5f : 22.0f, 0);
+            const glm::mat4 eye =
+                glm::translate(glm::mat4(1), glm::vec3(0, -static_cast<float>(kPlayerEye), 0));
+            const glm::mat4 view =
+                glm::scale(eye, glm::vec3(left ? -1 : 1, 1, -1) * (kBedrockPlayerModelScale / 16.0f));
+            return glm::translate(view, arm.position + shoulder) * attachable::EulerZYX(arm.rotation);
+        }
     }
     float WalkStep(float horizontal, bool onGround, bool sneaking) {
         return onGround && !sneaking && horizontal <= 8.0f ? horizontal : 0.0f;
@@ -103,6 +113,37 @@ namespace perlin::entity::bedrock {
             return item;
         const glm::mat4 mirror = glm::scale(glm::mat4(1), glm::vec3(-1, 1, 1));
         return mirror * item * mirror;
+    }
+
+    glm::mat4 FirstPersonTridentTransform(float usedTicks, float attack, float equip, bool left, bool slim,
+                                          bool riptide, float bob, double life) {
+        const bool raising = usedTicks >= 0;
+        const glm::mat4 arm = FirstPersonShoulder(raising || riptide ? 0.0f : attack, equip, left, slim);
+        const glm::vec3 wrist(-1, -7 + bob, 0);
+        glm::vec3 grip(-7, -3, -2);
+        glm::vec3 rotation(152, -9, 25);
+        if (riptide) {
+            grip = {-2, -7, -10};
+            rotation = {180, 60, -36};
+        } else if (raising) {
+            const float charge = std::min(usedTicks / 10.0f, 1.0f);
+            const float lift = std::min(charge * 4.0f, 1.0f);
+            const float settle = std::max(charge - 0.25f, 0.0f) * 1.33f;
+            grip += glm::vec3(6, -3, 8) + lift * glm::vec3(-6.5f, -3, -16.5f) + settle * glm::vec3(-4, 3, 0);
+            rotation += glm::vec3(30, -20, -65);
+            if (charge == 1) {
+                const float phase = glm::radians(static_cast<float>(std::fmod(life, 72.0)));
+                grip.y += 0.1f * std::sin(1300 * phase) - 0.5f * std::sin(45 * phase);
+            }
+        }
+        return glm::translate(arm, wrist + grip) * attachable::EulerZYX(rotation);
+    }
+
+    glm::mat4 TridentAttachmentTransform(bool raised, bool left) {
+        const glm::mat4 mirror = glm::scale(glm::mat4(1), glm::vec3(left ? -1 : 1, 1, 1));
+        const glm::vec3 position = raised ? glm::vec3(0.8f, -2.5f, 7) : glm::vec3(1.5f, -2.5f, -10.5f);
+        const glm::vec3 rotation = raised ? glm::vec3(90, 178.5f, -89) : glm::vec3(97, -1.5f, -49);
+        return glm::translate(mirror, position) * attachable::EulerZYX(rotation);
     }
 
     int BowFrame(float usedTicks) {
@@ -272,15 +313,10 @@ namespace perlin::entity::bedrock {
 
     glm::mat4 FirstPersonSpearTransform(const SpearMotion& motion, float equip, bool left, bool slim,
                                         float recoil, float bob) {
-        const auto arm = FirstPersonArm(0, equip);
-        const glm::vec3 shoulder(-5, slim ? 21.5f : 22.0f, 0);
-        const glm::mat4 eye = glm::translate(glm::mat4(1), glm::vec3(0, -static_cast<float>(kPlayerEye), 0));
-        const glm::mat4 view =
-            glm::scale(eye, glm::vec3(left ? -1 : 1, 1, -1) * (kBedrockPlayerModelScale / 16.0f));
+        const glm::mat4 arm = FirstPersonShoulder(0, equip, left, slim);
         // The item bone follows the arm's resting pose during a spear jab.
         const glm::vec3 wrist = glm::vec3(-2.5f, -5 + bob, 3.5f) + kSpearMotionScale * motion.firstPosition;
-        return glm::translate(view, arm.position + shoulder) * attachable::EulerZYX(arm.rotation) *
-               glm::translate(glm::mat4(1), wrist) *
+        return glm::translate(arm, wrist) *
                attachable::EulerZYX(glm::vec3(45, 55, -12.5f) + motion.firstRotation) *
                SpearAttachmentTransform(-20 + motion.firstRoll, recoil * 16, false);
     }

@@ -95,6 +95,7 @@ namespace perlin {
         struct FrameIn {
             bool javaEdition = false;
             bool bedrockAnimations = false;
+            bool spinAttack = false;
             bool mainRigRendered = false;
             float partial = 0;
             float yaw = 0, pitch = 0;
@@ -123,8 +124,8 @@ namespace perlin {
         void DrawHeldItem(const ui::HudItem& item, const glm::mat4& arm, bool left, const glm::vec3& light,
                           float bowUseTicks = -1.0f, bool raised = false, bool javaEdition = false,
                           bool bedrockAnimations = false);
-        bool DrawBedrockSpear(const ui::HudItem& item, const glm::mat4& model, const glm::vec3& light,
-                              bool thirdPerson);
+        bool DrawBedrockPolearm(const ui::HudItem& item, const glm::mat4& model, const glm::vec3& light,
+                                bool thirdPerson);
         bool DrawBedrockRanged(const ui::HudItem& item, const glm::mat4& model, const glm::vec3& light,
                                float usedTicks, bool thirdPerson);
         void SetWorldShadowOnly(bool on) {
@@ -201,7 +202,7 @@ namespace perlin {
         const Model& ItemModel(const ui::HudItem& item,
                                itemdisplay::Context context = itemdisplay::Context::Hand,
                                int crossbowFrame = -1);
-        const Model& BedrockSpearModel(const ui::HudItem& item);
+        const Model& BedrockPolearmModel(const ui::HudItem& item);
         bool BuildSpecialModel(const ui::HudItem& item, const itemdisplay::Entry& display,
                                ui::UiAssets& assets, Model& out);
         void DrawItemModel(const Model& model, const glm::mat4& m, const glm::vec3& light, bool glint,

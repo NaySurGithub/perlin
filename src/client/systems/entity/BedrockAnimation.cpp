@@ -65,7 +65,10 @@ namespace perlin::entity::bedrock {
                 other.position.z = 0.5f;
                 other.rotation = {-65 - 5 * draw, side * 30 * draw, side * (20 + 10 * draw)};
             } else if (item == "minecraft:trident") {
-                arm.rotation = {-143.5f - 22.5f * std::clamp(c.usedTicks / 10.0f, 0.0f, 1.0f), 0, 0};
+                const float charge = std::clamp(c.usedTicks / 10.0f, 0.0f, 1.0f);
+                const float idle = 2.865f * (1 + std::cos(glm::radians(c.life * 103.2f)));
+                arm.rotation = {0.5f * arm.rotation.x - 143.5f - 22.5f * charge, 0,
+                                arm.rotation.z - side * idle};
             } else if (item == "minecraft:spyglass") {
                 arm.rotation = {std::clamp(c.pitch - 105 - crouch, -170.0f, 180.0f),
                                 side * std::clamp(side * yaw - 15, -60.0f, 90.0f), side * 5};

@@ -52,6 +52,27 @@ int main() {
     Check(Close(bedrock::CameraBob(0, 0.1f, 30)[3].z, -0.0525f), "camera offset follows pitch");
     Check(bedrock::CameraBob(70000.5f, 0.1f, 0) == cameraStep, "camera phase wraps before index overflow");
 
+    const auto tridentGrip = [](float ticks, bool left, bool riptide, double life) {
+        return bedrock::FirstPersonTridentTransform(ticks, 0, 0, left, false, riptide, 0, life);
+    };
+    Check(tridentGrip(-1, false, false, 0) != tridentGrip(0, false, false, 0) &&
+              tridentGrip(2.5f, false, false, 0) != tridentGrip(10, false, false, 0),
+          "the trident lifts and then settles as charge builds");
+    Check(tridentGrip(9, false, false, 0) == tridentGrip(9, false, false, 1) &&
+              tridentGrip(10, false, false, 0) != tridentGrip(10, false, false, 1) &&
+              tridentGrip(10, false, false, 0) == tridentGrip(20, false, false, 0),
+          "the trident only starts shaking at full charge");
+    Check(tridentGrip(-1, false, true, 0) == tridentGrip(10, false, true, 1) &&
+              tridentGrip(-1, false, true, 0) != tridentGrip(-1, false, false, 0),
+          "Riptide overrides the idle and charge grips");
+    Check(Close(tridentGrip(5, false, false, 0)[3].x, -tridentGrip(5, true, false, 0)[3].x) &&
+              Close(bedrock::TridentAttachmentTransform(true, false)[3].x,
+                    -bedrock::TridentAttachmentTransform(true, true)[3].x),
+          "first- and third-person trident grips mirror for the other hand");
+    Check(bedrock::TridentAttachmentTransform(true, false) !=
+              bedrock::TridentAttachmentTransform(false, false),
+          "the trident lifts above the shoulder in third person");
+
     Check(bedrock::BowFrame(-1) == 0 && bedrock::BowFrame(0) == 1, "bow enters its first draw frame");
     Check(bedrock::BowFrame(8.99f) == 1 && bedrock::BowFrame(9) == 2,
           "bow second draw frame starts on tick nine");
@@ -279,6 +300,13 @@ int main() {
           "the loaded crossbow preserves swimming arm rotation");
     player.flags = 0;
     c.using_ = true;
+    player.mainHand = "minecraft:trident";
+    c.usedTicks = 0;
+    Check(Close(pose().at("rightarm").rotation.x, -152.5f),
+          "trident charge retains part of the resting arm pitch");
+    c.usedTicks = 10;
+    Check(Close(pose().at("rightarm").rotation.x, -175) && Close(pose(0, true).at("leftarm").rotation.z, 0),
+          "trident reaches full charge and cancels the resting arm roll on either hand");
     player.mainHand = "minecraft:apple";
     c.usedTicks = 4;
     Check(Close(pose(0, false, true).at("rightarm").rotation.x, -78), "lift food");

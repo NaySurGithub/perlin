@@ -234,8 +234,8 @@ namespace perlin::entity {
                 host.usedTicks = host.using_ ? static_cast<float>((v.now - v.usingSince) * 20.0) : 0.0f;
                 if (e.isSelf && in.bedrockAnimations && !host.classic &&
                     (usedItem == "minecraft:crossbow" ||
-                     (!e.javaEdition &&
-                      (usedItem == "minecraft:bow" || perlin::bedrock::FindSpear(usedItem))))) {
+                     (!e.javaEdition && (usedItem == "minecraft:bow" || usedItem == "minecraft:trident" ||
+                                         perlin::bedrock::FindSpear(usedItem))))) {
                     host.using_ = in.ownRangedUseTicks >= 0.0f;
                     host.usedTicks = std::max(0.0f, in.ownRangedUseTicks);
                 }
@@ -915,7 +915,8 @@ namespace perlin::entity {
                     return;
                 if (builtinPlayer && !e.javaEdition && name == "minecraft:crossbow")
                     return;
-                if (builtinPlayer && !e.javaEdition && perlin::bedrock::FindSpear(name))
+                if (builtinPlayer && !e.javaEdition &&
+                    (name == "minecraft:trident" || perlin::bedrock::FindSpear(name)))
                     return;
                 if (builtinPlayer && !e.javaEdition && name == "minecraft:bow")
                     return;
