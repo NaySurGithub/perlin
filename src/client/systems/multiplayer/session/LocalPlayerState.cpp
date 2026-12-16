@@ -103,6 +103,13 @@ namespace perlin::session {
         return ownBedPosition;
     }
 
+    void LocalPlayerState::WakeUp() {
+        std::lock_guard lock(attrMutex);
+        ownFlagWords[1] &= ~proto::FlagsMetadataFlags2::Sleeping;
+        ownPlayerFlags &= ~int64_t{2};
+        ownBedPosition.reset();
+    }
+
     bool LocalPlayerState::ServerGliding() const {
         std::lock_guard<std::mutex> lk(attrMutex);
         return ((ownFlagWords[0] >> 32) & 1ull) != 0;

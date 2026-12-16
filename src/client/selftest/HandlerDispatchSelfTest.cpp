@@ -509,6 +509,35 @@ namespace perlin::selftest {
             Check(!session.Player().Sleeping() && !session.Player().BedPosition() &&
                       session.Entities().Find(9, actor) && !actor.sleeping && !actor.bedPosition,
                   "waking clears the bed association for local and remote players");
+
+            flags.value.emplace<2>(static_cast<int64_t>(FlagsMetadataFlags2::Sleeping |
+                                                        FlagsMetadataFlags2::PushTowardsClosestSpace));
+            MetadataDictionaryEntry playerFlags;
+            playerFlags.key = MetadataDictionaryEntryKey::PlayerFlags;
+            playerFlags.type = MetadataDictionaryEntryType::Int;
+            playerFlags.value.emplace<4>().emplace<3>(2);
+            update.metadata = {flags, playerFlags, bed};
+            Inject(session, update);
+            update.runtimeEntityId = 9;
+            Inject(session, update);
+
+            AnimatePacket wake;
+            wake.actionId = AnimatePacketActionId::WakeUp;
+            wake.runtimeEntityId = 9;
+            Inject(session, wake);
+            Check(
+                session.Entities().Find(9, actor) && !actor.sleeping && !actor.sleepExt &&
+                    !actor.sleepPlayer && !actor.bedPosition && session.Player().Sleeping(),
+                "remote wake animation clears only the addressed player's sleep state before metadata arrives");
+            wake.runtimeEntityId = 7;
+            Inject(session, wake);
+            Check(!session.Player().Sleeping() && !session.Player().BedPosition() &&
+                      session.Player().PushTowardsClosestSpace(),
+                  "local wake animation clears sleep state and preserves unrelated actor flags");
+            update.runtimeEntityId = 7;
+            Inject(session, update);
+            Check(session.Player().Sleeping() && session.Player().BedPosition() == expected,
+                  "a new sleep state takes effect after a wake animation");
         }
         {
             using namespace perlin;

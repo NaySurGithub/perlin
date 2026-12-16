@@ -31,6 +31,7 @@ namespace perlin::session {
         bool Sleeping() const;
         bool SleepingLocked() const;
         std::optional<glm::ivec3> BedPosition() const;
+        void WakeUp();
         bool ServerGliding() const;
         bool PushTowardsClosestSpace() const;
         std::array<uint64_t, 2> ActorFlags() const;

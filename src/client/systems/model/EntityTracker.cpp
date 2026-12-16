@@ -829,4 +829,12 @@ namespace perlin::entity {
             e->bedPosition = position;
         e->sleeping = asleep;
     }
+
+    void EntityTracker::WakePlayer(uint64_t rid) {
+        std::lock_guard lock(mutex);
+        if (auto* e = FindLocked(rid); e && e->isPlayer) {
+            e->sleeping = e->sleepExt = e->sleepPlayer = false;
+            e->bedPosition.reset();
+        }
+    }
 }
