@@ -112,6 +112,43 @@ namespace perlin::entity::bedrock {
         return std::min(vertical + horizontal / 126.0f, 1.0f);
     }
 
+    glm::mat4 RiptideTransform(float pitch, double lifeTicks) {
+        const auto tilt = glm::rotate(glm::mat4(1), glm::radians(-90.0f - pitch), glm::vec3(1, 0, 0));
+        // The entity renderer mirrors the model's Z axis before applying this transform.
+        const float spin = static_cast<float>(std::fmod(75.0 * lifeTicks, 360.0));
+        return glm::rotate(tilt, glm::radians(spin), glm::vec3(0, 1, 0));
+    }
+
+    std::vector<attachable::Quad> RiptideEffect(double lifeTicks) {
+        static const std::vector<attachable::Quad> shell = [] {
+            attachable::Geometry geo;
+            auto& box = geo.bones.emplace_back().cubes.emplace_back();
+            box.origin = {-8, -16, -8};
+            box.size = {16, 32, 16};
+            attachable::BuiltMesh mesh;
+            attachable::BuildMesh(geo, {}, {}, mesh);
+            return std::move(mesh.body);
+        }();
+
+        std::vector<attachable::Quad> quads;
+        quads.reserve(2 * shell.size());
+        // The native renderer's first shell has zero scale.
+        for (const int index : {1, 2}) {
+            const float scale = 0.75f * index;
+            const float offset = 24.0f - 16.0f * scale * (0.6f * index - 0.2f);
+            const float angle = static_cast<float>(std::fmod((-45 - 5 * index) * lifeTicks, 360.0));
+            const auto rotation =
+                glm::mat3(glm::rotate(glm::mat4(1), glm::radians(angle), glm::vec3(0, 1, 0)));
+            for (auto quad : shell) {
+                for (auto& vertex : quad.p)
+                    vertex = rotation * vertex * scale + glm::vec3(0, offset, 0);
+                quad.n = rotation * quad.n;
+                quads.push_back(quad);
+            }
+        }
+        return quads;
+    }
+
     void HoldCrossbow(attachable::Pose& pose, const QueryContext& c, bool leftHanded) {
         const auto& e = *c.e;
         const bool mainLoaded = e.mainHand == "minecraft:crossbow" &&
@@ -195,6 +232,12 @@ namespace perlin::entity::bedrock {
             pose["body"].position.y = -2;
             pose["head"].position.y = -1;
             pose["head"].rotation.x -= 28;
+        }
+        if (!e.javaEdition && e.Has(flag::SpinAttack)) {
+            pose["leftarm"].rotation = {-45, 0, 0};
+            pose["rightarm"].rotation = {45, 0, 0};
+            pose["leftleg"].rotation = {45, -0.1f, -0.1f};
+            pose["rightleg"].rotation = {-45, 0.1f, 0.1f};
         }
         if (c.swimAmount > 0)
             Swim(pose, c);
