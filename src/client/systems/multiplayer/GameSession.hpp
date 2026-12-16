@@ -239,7 +239,8 @@ namespace perlin {
 
         static bool IsMovementAttribute(std::string_view name);
         static void ApplyMovementAttribute(MovementAttributeState& state,
-                                           const proto::PlayerAttributesEntry& entry);
+                                           const proto::PlayerAttributesEntry& entry,
+                                           std::span<const EffectState> effects);
         void ApplyAttributeUpdate(const AttributeUpdate& update);
         std::vector<AttributeUpdate> TakeAttributeUpdates();
         std::vector<FreezeUpdate> TakeFreezeUpdates();
@@ -462,7 +463,6 @@ namespace perlin {
         void QueueTeleportAcknowledgment();
         proto::Vec3F HeadPos(const float fallback[3]) const;
         void QueueServerMotion(ServerMotion motion);
-        void ApplyMovementAttribute(const proto::PlayerAttributesEntry& entry);
         void NoteHurt();
         void NoteKnockback(float vx, float vz);
 

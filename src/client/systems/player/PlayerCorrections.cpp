@@ -156,14 +156,15 @@ namespace perlin {
 
         void ApplyReplayAttribute(GameSession::MovementAttributeState& movement,
                                   physics::Attributes& attributes, std::array<bool, 4>& presence,
-                                  const proto::PlayerAttributesEntry& entry) {
+                                  const proto::PlayerAttributesEntry& entry,
+                                  std::span<const GameSession::EffectState> effects) {
             const size_t index = MovementAttributeIndex(entry.name);
             if (index >= presence.size())
                 return;
             presence[index] = true;
             switch (index) {
             case 0:
-                GameSession::ApplyMovementAttribute(movement, entry);
+                GameSession::ApplyMovementAttribute(movement, entry, effects);
                 break;
             case 1:
                 attributes.underwaterSpeed = entry.current;
@@ -244,11 +245,11 @@ namespace perlin {
                 Record& record = history[i];
                 if (i == boundary) {
                     for (const auto& entry : update.attributes)
-                        ApplyReplayAttribute(movement, attributes, presence, entry);
+                        ApplyReplayAttribute(movement, attributes, presence, entry, record.effects);
                 } else {
                     for (const auto& later : record.attributeUpdates)
                         for (const auto& entry : later.attributes)
-                            ApplyReplayAttribute(movement, attributes, presence, entry);
+                            ApplyReplayAttribute(movement, attributes, presence, entry, record.effects);
                 }
                 attributes.speed = GameSession::PredictedMovementSpeed(movement, record.input.sprint,
                                                                        record.freeze, record.effects);
@@ -317,7 +318,7 @@ namespace perlin {
                     for (const auto& later : record.attributeUpdates)
                         for (const auto& entry : later.attributes)
                             if (MovementAttributeIndex(entry.name) == 0)
-                                GameSession::ApplyMovementAttribute(movement, entry);
+                                GameSession::ApplyMovementAttribute(movement, entry, record.effects);
                 const float speed = GameSession::PredictedMovementSpeed(movement, record.input.sprint,
                                                                         record.freeze, record.effects);
                 if (speed != record.attributes.speed)

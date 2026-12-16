@@ -117,13 +117,39 @@ namespace perlin {
                     return false;
             return true;
         }
-    }
 
-    void GameSession::ApplyMovementAttribute(const PlayerAttributesEntry& entry) {
-        ApplyMovementAttribute(playerState.movementState, entry);
+        int SpeedEffectLevel(std::span<const GameSession::EffectState> effects,
+                             const physics::bds::EffectSpeedModifier& modifier) {
+            const auto effect = std::ranges::find(effects, modifier.effectId, &GameSession::EffectState::id);
+            return effect == effects.end() ? 0 : effect->amplifier + 1;
+        }
+
+        void MatchEffectsInMovementDefault(GameSession::MovementAttributeState& state,
+                                           const PlayerAttributesEntry& entry,
+                                           std::span<const GameSession::EffectState> effects) {
+            if (!state.known || !entry.modifiers.empty() || entry.current != entry.default_ ||
+                entry.default_ == state.base[2])
+                return;
+
+            // A server can send an effect and its adjusted default in the
+            // same tick. The base change must account for the new effects.
+            auto speedEffects = state.speedEffects;
+            float expected = state.base[2];
+            for (size_t i = 0; i < speedEffects.size(); ++i) {
+                const auto& modifier = physics::bds::kEffectSpeedModifiers[i];
+                const int level = SpeedEffectLevel(effects, modifier);
+                if (level > 0 && speedEffects[i].level == 0) {
+                    expected *= 1.0f + modifier.amountPerLevel * static_cast<float>(level);
+                    speedEffects[i].level = level;
+                }
+            }
+            if (expected != state.base[2] && std::nextafter(expected, entry.default_) == entry.default_)
+                state.speedEffects = speedEffects;
+        }
     }
 
     void GameSession::ApplyAttributeUpdate(const AttributeUpdate& update) {
+        const auto effects = GetEffects();
         std::lock_guard lock(playerState.attrMutex);
         for (const PlayerAttributesEntry& entry : update.attributes) {
             if (!IsMovementAttribute(entry.name))
@@ -131,7 +157,7 @@ namespace perlin {
             playerState.ownAttributes[entry.name] = entry.current;
             if (entry.name == "minecraft:movement") {
                 playerState.movementAttribute = entry;
-                ApplyMovementAttribute(entry);
+                ApplyMovementAttribute(playerState.movementState, entry, effects);
             }
         }
     }
@@ -153,7 +179,9 @@ namespace perlin {
     }
 
     void GameSession::ApplyMovementAttribute(MovementAttributeState& state,
-                                             const PlayerAttributesEntry& entry) {
+                                             const PlayerAttributesEntry& entry,
+                                             std::span<const EffectState> activeEffects) {
+        MatchEffectsInMovementDefault(state, entry, activeEffects);
         state.known = true;
         state.modifiers = entry.modifiers;
         for (auto& effect : state.speedEffects)
@@ -165,6 +193,34 @@ namespace perlin {
         state.limits = {std::fmin(entry.max, entry.min), entry.max};
         state.value = physics::ClampAttribute(entry.current, state.limits[0], state.limits[1],
                                               ModifierValues(state.modifiers));
+
+        const bool hasSpeedEffect = std::ranges::any_of(state.speedEffects, [](const auto& effect) {
+            return effect.level > 0;
+        });
+        if (state.value == state.base[2] || !hasSpeedEffect)
+            return;
+
+        // Some servers send the final speed and the unmodified default, with
+        // the effect modifier absent. Preserve the effect across a subsequent
+        // sprint recalculation when it accounts for the received speed.
+        auto modifiers = state.modifiers;
+        auto effects = state.speedEffects;
+        bool restored = false;
+        for (size_t i = 0; i < effects.size(); ++i) {
+            effects[i].level = 0;
+            restored |= effects[i].Sync(modifiers, physics::bds::kEffectSpeedModifiers[i],
+                                        state.speedEffects[i].level);
+        }
+        if (!restored)
+            return;
+
+        auto limits = state.limits;
+        const float recomputed =
+            physics::RecalculateAttribute(state.base, ModifierValues(modifiers), state.base[2], limits);
+        if (std::nextafter(recomputed, state.value) == state.value) {
+            state.modifiers = std::move(modifiers);
+            state.speedEffects = effects;
+        }
     }
 
     float GameSession::PredictedMovementSpeed(MovementAttributeState& state, bool sprinting,
@@ -174,15 +230,11 @@ namespace perlin {
         std::optional<float> freeze;
         if (freezeStrength && std::fabs(*freezeStrength) > 0.00000011920929f)
             freeze = *freezeStrength * -0.05f;
-        const auto effectLevel = [&](const physics::bds::EffectSpeedModifier& modifier) {
-            const auto effect = std::ranges::find(effects, modifier.effectId, &EffectState::id);
-            return effect == effects.end() ? 0 : effect->amplifier + 1;
-        };
         if (!state.known) {
             const float factor = 0.3f + 1.0f;
             float value = freeze ? *freeze + 0.1f : 0.1f;
             for (const auto& modifier : physics::bds::kEffectSpeedModifiers)
-                if (const int level = effectLevel(modifier))
+                if (const int level = SpeedEffectLevel(effects, modifier))
                     value *= modifier.amountPerLevel * static_cast<float>(level) + 1.0f;
             return sprinting ? factor * value : value;
         }
@@ -210,7 +262,8 @@ namespace perlin {
         bool effectsChanged = false;
         for (size_t i = 0; i < physics::bds::kEffectSpeedModifiers.size(); ++i) {
             const auto& modifier = physics::bds::kEffectSpeedModifiers[i];
-            effectsChanged |= state.speedEffects[i].Sync(state.modifiers, modifier, effectLevel(modifier));
+            effectsChanged |=
+                state.speedEffects[i].Sync(state.modifiers, modifier, SpeedEffectLevel(effects, modifier));
         }
         const bool present = std::ranges::any_of(state.modifiers, IsSprintModifier);
         if (sprinting == present && !effectsChanged)
