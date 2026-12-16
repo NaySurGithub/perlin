@@ -52,6 +52,26 @@ int main() {
     Check(Close(bedrock::CameraBob(0, 0.1f, 30)[3].z, -0.0525f), "camera offset follows pitch");
     Check(bedrock::CameraBob(70000.5f, 0.1f, 0) == cameraStep, "camera phase wraps before index overflow");
 
+    const auto brushRest = bedrock::BrushGrip(-1, false);
+    const auto brushFirstStroke = bedrock::BrushGrip(3, false);
+    const auto brushSecondStroke = bedrock::BrushGrip(7, false);
+    Check(brushRest.scale == glm::vec3(1.5f) &&
+              Close(brushFirstStroke.position.z - brushRest.position.z, -3) &&
+              Close(brushSecondStroke.position.z - brushRest.position.z, 3) &&
+              bedrock::BrushGrip(5, false).rotation == brushRest.rotation &&
+              bedrock::BrushGrip(13, false).rotation == brushFirstStroke.rotation,
+          "the Bedrock brush alternates two strokes every ten ticks");
+    const glm::vec4 handle = bedrock::BrushSpriteTransform(false) * glm::vec4(0.27f, 0.27f, 0.5f, 1);
+    const glm::vec3 brushWrist =
+        brushRest.position +
+        glm::mat3(perlin::attachable::EulerZYX(brushRest.rotation)) * (brushRest.scale * glm::vec3(handle));
+    Check(glm::length(brushWrist) < 0.0001f, "the resting brush handle lines up with the wrist");
+    const auto brushRight = bedrock::FirstPersonBrushTransform(3, 0, 0, false);
+    const auto brushLeft = bedrock::FirstPersonBrushTransform(3, 0, 0, true);
+    Check(brushRight != bedrock::FirstPersonBrushTransform(7, 0, 0, false) &&
+              Close(brushRight[3].x, -brushLeft[3].x) && Close(brushRight[3].y, brushLeft[3].y),
+          "both first-person brush strokes mirror across the camera");
+
     const auto spyglass = bedrock::FirstPersonSpyglassTransform(0, 0, false, false, 0);
     const auto otherHand = bedrock::FirstPersonSpyglassTransform(0, 0, true, false, 0);
     Check(Close(spyglass[3].x, -otherHand[3].x) && Close(spyglass[3].z, otherHand[3].z),

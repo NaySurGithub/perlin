@@ -214,11 +214,12 @@ namespace perlin::entity {
         host.firstPerson = v.fp;
         host.offhandParity = in.bedrockOffhandParity;
         {
-            host.useOffhand = e.isSelf
-                                  ? in.ownUseOffhand && !e.offHand.empty()
-                                  : e.isPlayer && in.bedrockAnimations && !host.classic && !e.javaEdition &&
-                                        host.offhandParity && perlin::bedrock::FindSpear(e.offHand) &&
-                                        offhand::MainIdle(e.mainHand);
+            host.useOffhand =
+                e.isSelf ? in.ownUseOffhand && !e.offHand.empty()
+                         : e.isPlayer && in.bedrockAnimations && !host.classic && !e.javaEdition &&
+                               host.offhandParity &&
+                               (e.offHand == "minecraft:brush" || perlin::bedrock::FindSpear(e.offHand)) &&
+                               offhand::MainIdle(e.mainHand);
             const std::string& usedItem = host.useOffhand ? e.offHand : e.mainHand;
             float maxUse = usedItem.empty() || usedItem == "minecraft:air" ? 0.0f : 72000.0f;
             if (usedItem == "minecraft:crossbow")
@@ -239,8 +240,9 @@ namespace perlin::entity {
                 host.usedTicks = host.using_ ? static_cast<float>((v.now - v.usingSince) * 20.0) : 0.0f;
                 if (e.isSelf && in.bedrockAnimations && !host.classic &&
                     (usedItem == "minecraft:crossbow" ||
-                     (!e.javaEdition && (usedItem == "minecraft:bow" || usedItem == "minecraft:trident" ||
-                                         perlin::bedrock::FindSpear(usedItem))))) {
+                     (!e.javaEdition &&
+                      (usedItem == "minecraft:bow" || usedItem == "minecraft:trident" ||
+                       usedItem == "minecraft:brush" || perlin::bedrock::FindSpear(usedItem))))) {
                     host.using_ = in.ownRangedUseTicks >= 0.0f;
                     host.usedTicks = std::max(0.0f, in.ownRangedUseTicks);
                 }
@@ -402,8 +404,16 @@ namespace perlin::entity {
                 const bool offhandSwing = e.isSelf ? in.ownAttackOffhand : v.remotePlayerSwing.offhand;
                 pose = bedrock::PlayerPose(host, v.attackTime, left, eating, offhandSwing,
                                            builtinPlayer && !e.javaEdition ? &v.spearAttachment : nullptr);
-                if (builtinPlayer && !e.javaEdition)
+                if (builtinPlayer && !e.javaEdition) {
                     bedrock::HoldCrossbow(pose, host, left);
+                    for (const bool leftArm : {false, true}) {
+                        const bool main = leftArm == left;
+                        if ((main ? e.mainHand : e.offHand) == "minecraft:brush") {
+                            const float ticks = host.using_ && main != host.useOffhand ? host.usedTicks : -1;
+                            pose[leftArm ? "leftitem" : "rightitem"] = bedrock::BrushGrip(ticks, leftArm);
+                        }
+                    }
+                }
             }
         }
         const bool serverPosed = RunAnimations(e, v, *def, pose, in, bindGeometry, nativePlayer);
@@ -931,7 +941,7 @@ namespace perlin::entity {
                     (name == "minecraft:trident" || perlin::bedrock::FindSpear(name)))
                     return;
                 if (builtinPlayer && !e.javaEdition &&
-                    (name == "minecraft:bow" || name == "minecraft:spyglass"))
+                    (name == "minecraft:bow" || name == "minecraft:spyglass" || name == "minecraft:brush"))
                     return;
                 if (classicRig && name.starts_with("minecraft:"))
                     return;

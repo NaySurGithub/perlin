@@ -3,7 +3,7 @@
 #include <string>
 
 namespace perlin::blockuse {
-    enum class Use { Nothing, Interact, Place };
+    enum class Use { Nothing, Interact, Place, Brush };
 
     bool IsReplaceable(const std::string& blockName);
     bool IsReplaceableCell(bool loaded, uint16_t blockId, const std::string& blockName);
@@ -24,5 +24,5 @@ namespace perlin::blockuse {
     };
 
     Result Classify(const std::string& clickedName, const std::string& neighbourName, int clicked[3],
-                    int face, bool holdsItem, bool holdsBlock, bool sneaking);
+                    int face, bool holdsItem, bool holdsBlock, bool sneaking, bool brushing = false);
 }

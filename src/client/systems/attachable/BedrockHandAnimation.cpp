@@ -115,6 +115,50 @@ namespace perlin::entity::bedrock {
         return mirror * item * mirror;
     }
 
+    namespace {
+        float BrushStroke(float usedTicks) {
+            if (usedTicks < 0)
+                return 0;
+            const float tick = std::fmod(usedTicks, 10.0f);
+            return tick >= 2 && tick < 4 ? -1.0f : tick >= 6 && tick < 8 ? 1.0f : 0.0f;
+        }
+    }
+
+    attachable::BoneXform BrushGrip(float usedTicks, bool left) {
+        const float side = left ? -1.0f : 1.0f;
+        const float stroke = BrushStroke(usedTicks);
+        attachable::BoneXform grip;
+        grip.position = {side * (-7 + 1.5f * std::abs(stroke)), -1, -1 + 3 * stroke};
+        grip.rotation = {20, side * (-30 + 30 * stroke), side * -10};
+        grip.scale = glm::vec3(1.5f);
+        return grip;
+    }
+
+    glm::mat4 FirstPersonBrushTransform(float usedTicks, float attack, float equip, bool left) {
+        const bool brushing = usedTicks >= 0;
+        const float side = left ? -1.0f : 1.0f;
+        const float stroke = BrushStroke(usedTicks);
+        const glm::mat4 item = ItemTransform(brushing ? 0.0f : attack, equip, left);
+        const glm::vec3 grip = brushing ? glm::vec3(side * (-0.12f + 0.31f * stroke), -0.13f, -0.04f)
+                                        : glm::vec3(side * 0.15f, 0.17f, -0.05f);
+        const glm::vec3 rotation = brushing ? glm::vec3(37, side * (10 + 35 * stroke), side * 22)
+                                            : glm::vec3(0, side * -20, side * -18);
+        return glm::translate(item, grip) * attachable::EulerZYX(rotation) *
+               glm::scale(glm::mat4(1), glm::vec3(side * 0.7f, 0.7f, 0.7f)) *
+               glm::translate(glm::mat4(1), glm::vec3(-0.5f));
+    }
+
+    glm::mat4 BrushSpriteTransform(bool left) {
+        const float side = left ? -1.0f : 1.0f;
+        const auto rest = BrushGrip(-1, left);
+        // The authored pose expects an item origin displaced from Perlin's wrist anchor.
+        const auto toRest = glm::transpose(glm::mat3(attachable::EulerZYX(rest.rotation)));
+        const glm::vec3 origin = toRest * -rest.position / rest.scale;
+        return glm::translate(glm::mat4(1), origin) * attachable::EulerZYX({0, 90 * side, 22 * side}) *
+               glm::scale(glm::mat4(1), glm::vec3(side * 10, 10, 10)) *
+               glm::translate(glm::mat4(1), glm::vec3(-0.27f, -0.27f, -0.5f));
+    }
+
     glm::mat4 FirstPersonSpyglassTransform(float attack, float equip, bool left, bool slim, float bob) {
         const glm::mat4 shoulder = FirstPersonShoulder(attack, equip, left, slim);
         const glm::vec3 wrist(-1, -7 + bob, 0);

@@ -24,7 +24,7 @@ namespace perlin::interaction {
         auto& earlyItemUse = f.earlyItemUse;
         auto& blockedFoodUse = f.blockedFoodUse;
         auto& previewLevel = *view.previewLevel;
-        ReconcileHeldItemUse(held);
+        ReconcileHeldItemUse(held, live);
         const float eyeF[3] = {camera.x, camera.y, camera.z};
         const auto clickOf = [](const AimHit& aim, float out[3]) {
             out[0] = static_cast<float>(aim.point.x - aim.bx);
@@ -88,6 +88,7 @@ namespace perlin::interaction {
         const bool usePressed = inputManager.Pressed(Action::Use);
         const bool holdsItem = !held.Empty();
         const bool holdsBlock = holdsItem && held.blockRuntimeId != 0;
+        const bool brush = live && !java && held.name == "minecraft:brush";
         const int32_t placeRuntime =
             !holdsBlock ? 0
             : java ? static_cast<int32_t>(held.blockRuntimeId)
@@ -108,7 +109,8 @@ namespace perlin::interaction {
             const blockuse::Result r = blockuse::Classify(
                 nameAt(clicked[0], clicked[1], clicked[2]),
                 nameAt(clicked[0] + kOff[f][0], clicked[1] + kOff[f][1], clicked[2] + kOff[f][2]), clicked,
-                useAim.face, holdsItem, holdsBlock, player.Sneaking());
+                useAim.face, holdsItem, holdsBlock, player.Sneaking(),
+                brush && !live->HeldItemUseOnCooldown());
             use = r.use;
             if (use == blockuse::Use::Place && live && live->World().Adventure().immutableWorld)
                 use = blockuse::Use::Nothing;
@@ -117,6 +119,8 @@ namespace perlin::interaction {
         if (!inputManager.IsDown(Action::Use))
             heldBuild.Stop();
         const glm::ivec3 destination{dest[0], dest[1], dest[2]};
+        if (brushingBlock && (!useHeld || use != blockuse::Use::Brush || destination != *brushingBlock))
+            ReleaseHeldItem(live, held, eyeF);
         const uint64_t useTime = detail::MsNow();
         const bool tooSoon = detail::Clock::now() - lastUseSent < std::chrono::milliseconds(60);
         // Java's rightClickDelayTimer is four game ticks, independent of render FPS.
@@ -172,7 +176,8 @@ namespace perlin::interaction {
                     interactedEntity = java || frame::InteractionTakesUse(target.type, ui::IsFood(held.name));
                 }
             }
-            const bool allowed = java || usePressed || (use == blockuse::Use::Place);
+            const bool allowed =
+                java || usePressed || use == blockuse::Use::Place || use == blockuse::Use::Brush;
             const bool consumableInAir =
                 holdsItem && !holdsBlock && use == blockuse::Use::Nothing && ui::IsFood(held.name);
             if (!earlyItemUse && !interactedEntity && useAim.kind == AimHit::Kind::Block && allowed &&
@@ -186,6 +191,10 @@ namespace perlin::interaction {
                     sent = live->Actions().SendUseItemOnBlock(useAim.bx, useAim.by, useAim.bz, useAim.face,
                                                               click, eyeF, static_cast<int>(use), dest,
                                                               !usePressed);
+                }
+                if (sent && use == blockuse::Use::Brush) {
+                    BeginHeldItemUse(held, *live);
+                    brushingBlock = destination;
                 }
                 if (use == blockuse::Use::Place && holdsBlock) {
                     lastBuildAt = useTime;
@@ -212,7 +221,7 @@ namespace perlin::interaction {
                         pst.z + 0.35 + pad * 0.3 > dest[2] && pst.z - 0.35 - pad * 0.3 < dest[2] + 1 &&
                         hi > dest[1] && lo < dest[1] + 1;
                 }
-                if (sent && !overlapsPadded && use != blockuse::Use::Nothing &&
+                if (sent && !overlapsPadded && use != blockuse::Use::Nothing && use != blockuse::Use::Brush &&
                     (usePressed || use == blockuse::Use::Place)) {
                     if (offhandUse)
                         handRenderer.SwingOffhand();
@@ -244,7 +253,7 @@ namespace perlin::interaction {
                 !dispatchModInteract(abi::InteractKind::UseItem, 0, 0, 0, 0, 0)) {
                 const bool wet =
                     held.name == "minecraft:trident" && (player.State().inWater || RainingOnPlayer(*live));
-                const bool heldUse = !ammoBlocked && live->CanStartUsingHeldItem(wet) &&
+                const bool heldUse = !brush && !ammoBlocked && live->CanStartUsingHeldItem(wet) &&
                                      (held.name == "minecraft:crossbow" || HeldUseDuration(held, *live) != 0);
                 const bool onCooldown = live->HeldItemUseOnCooldown();
                 const bool sent = live->Actions().SendUseItemInAir(eyeF, heldUse);
@@ -368,7 +377,7 @@ namespace perlin::interaction {
                                                     live.BedrockOffhandParity(), targetName);
         live.SetUseOffhand(offhandUse);
         const auto& held = offhandUse ? hudState.offhand : mainHeld;
-        ReconcileHeldItemUse(held);
+        ReconcileHeldItemUse(held, &live);
         const bool serverStopped = live.TakeServerStoppedUsingItem();
         const auto& name = held.name;
         const bool use = input.Captured() && !input.TextMode() && inputManager.IsDown(Action::Use);
@@ -428,6 +437,10 @@ namespace perlin::interaction {
         // game, stop the use without a release and let the held button start
         // the next one. A clear taken in the frame of a fresh press predates it.
         if (serverStopped && usingItem && !earlyItemUse) {
+            if (brushingBlock) {
+                live.bedrockPlayer.EndItemUseOn();
+                brushingBlock.reset();
+            }
             usingItem = false;
             useConsumed = true;
         }
@@ -471,12 +484,13 @@ namespace perlin::interaction {
         CustomItemDef custom;
         const bool customUse = serverBlocks.Item(name, custom) && custom.useTicks > 0;
         player.SetFovItemUse(active && name == "minecraft:bow", active && name == "minecraft:spyglass");
-        player.SetItemSlow(active && (customUse || ui::IsFood(name) || name == "minecraft:potion" ||
-                                      name == "minecraft:milk_bucket" || name == "minecraft:honey_bottle" ||
-                                      name == "minecraft:ominous_bottle" || name == "minecraft:bow" ||
-                                      name == "minecraft:crossbow" || name == "minecraft:trident" ||
-                                      name == "minecraft:spyglass" || shieldSlow ||
-                                      (live.IsJava() && !live.IsJava1122() && name.ends_with("_sword"))),
+        player.SetItemSlow(active &&
+                               (customUse || ui::IsFood(name) || name == "minecraft:potion" ||
+                                name == "minecraft:milk_bucket" || name == "minecraft:honey_bottle" ||
+                                name == "minecraft:ominous_bottle" || name == "minecraft:bow" ||
+                                name == "minecraft:crossbow" || name == "minecraft:trident" ||
+                                name == "minecraft:spyglass" || name == "minecraft:brush" || shieldSlow ||
+                                (live.IsJava() && !live.IsJava1122() && name.ends_with("_sword"))),
                            0, false, customUse ? custom.useMovementModifier : 0.35f);
     }
 
@@ -496,7 +510,8 @@ namespace perlin::interaction {
                        ? 32
                        : 0;
         }
-        if ((held.name == "minecraft:shield" && live.BedrockOffhandParity()) || bedrock::FindSpear(held.name))
+        if ((held.name == "minecraft:shield" && live.BedrockOffhandParity()) ||
+            held.name == "minecraft:brush" || bedrock::FindSpear(held.name))
             return -1; // Retain use until the button is released.
         if (held.name == "minecraft:crossbow")
             return blockuse::VanillaUseTicks(held.name, false, live.HeldItemEnchantLevel(35));
@@ -533,19 +548,23 @@ namespace perlin::interaction {
         useStartTick = 0;
         useDuration = 0;
         useItemName.clear();
+        brushingBlock.reset();
         player.SetItemSlow(false);
         player.SetFovItemUse(false, false);
     }
 
-    void Player::ReconcileHeldItemUse(const ui::HudItem& held) {
+    void Player::ReconcileHeldItemUse(const ui::HudItem& held, GameSession* live) {
         // For the ordinary supported use-item classes, the matched client's
         // relevant-user-data comparison returns true and its continuity check
         // explicitly excludes aux/durability. Count changes refresh the copied
         // stack; only an empty stack cancels it.
         if ((usingItem || useConsumed || repeatAirUse) &&
             (held.Empty() || held.name != useItemName ||
-             (!useItemOffhand && hudState.selectedSlot != useItemSlot) || offhandUse != useItemOffhand))
+             (!useItemOffhand && hudState.selectedSlot != useItemSlot) || offhandUse != useItemOffhand)) {
+            if (live && brushingBlock)
+                live->bedrockPlayer.EndItemUseOn();
             StopHeldItemUse();
+        }
     }
 
     bool Player::RainingOnPlayer(GameSession& live) const {
@@ -574,6 +593,8 @@ namespace perlin::interaction {
     }
 
     void Player::ReleaseHeldItem(GameSession* live, const ui::HudItem& held, const float eye[3]) {
+        if (live && brushingBlock)
+            live->bedrockPlayer.EndItemUseOn();
         StopHeldItemUse();
         if (!live)
             return;

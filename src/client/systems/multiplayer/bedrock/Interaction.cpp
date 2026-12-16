@@ -75,6 +75,7 @@ namespace perlin {
 
         if (face < 0 || face > 5)
             return false;
+        const bool brushing = use == static_cast<int>(blockuse::Use::Brush);
         InventoryTransactionPacket p;
         p.transaction.transactionType = TransactionTransactionType::ItemUse;
         TransactionUseItem u;
@@ -92,6 +93,8 @@ namespace perlin {
             stateRevision = items.itemStateRevision;
             onCooldown = items.ItemOnCooldownLocked(u.heldItem);
         }
+        if (brushing && (u.heldItem.count == 0 || onCooldown))
+            return false;
         if (use == 2 && (u.heldItem.count == 0 || u.heldItem.blockRuntimeId == 0))
             return false;
         if (use == 2) {
@@ -122,7 +125,7 @@ namespace perlin {
         {
             bool loaded = false;
             const uint16_t clicked = level.GetBlock(bx, by, bz, loaded);
-            if (use == 2 && !loaded)
+            if ((use == 2 || brushing) && !loaded)
                 return false;
             u.blockRuntimeId =
                 loaded ? static_cast<uint32_t>(BlockPalette::Instance().RuntimeId(clicked)) : 0;
@@ -134,7 +137,8 @@ namespace perlin {
                 "use item on ({},{},{}) face {} clicked id {} held {} x{} block {} use {} dest ({},{},{}) trigger={} afterAuthTick={}",
                 bx, by, bz, face, u.blockRuntimeId, u.heldItem.networkId, static_cast<int>(u.heldItem.count),
                 u.heldItem.blockRuntimeId,
-                (use == 2   ? "place"
+                (brushing   ? "brush"
+                 : use == 2 ? "place"
                  : use == 1 ? "interact"
                             : "nothing"),
                 dest[0], dest[1], dest[2], repeat ? "held-repeat" : "press", game.motionState.LastAuthTick());
@@ -166,6 +170,8 @@ namespace perlin {
                                     false,   generation};
         }
         if (!game.Send(p)) {
+            if (brushing)
+                EndItemUseOn();
             if (use == 2 && !onCooldown) {
                 std::lock_guard lock(changes.placeMutex);
                 changes.pendingPlace.active = false;
@@ -175,6 +181,8 @@ namespace perlin {
         }
         if (use == 2 && onCooldown)
             return false;
+        if (brushing)
+            game.QueueInputFlag(InputFlag::StartUsingItem);
         if (use != 0) {
             changes.itemUseDest[0] = dest[0];
             changes.itemUseDest[1] = dest[1];
