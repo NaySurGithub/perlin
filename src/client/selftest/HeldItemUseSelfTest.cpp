@@ -115,6 +115,7 @@ namespace {
     }
 
     struct UseRig : selftest::InteractionRig {
+        static constexpr int16_t kBrushRuntimeId = 24;
         GameSession session;
         struct Air final : physics::World {
             physics::BlockShape Query(int, int, int) const override {
@@ -122,6 +123,7 @@ namespace {
             }
         } air;
         int attempts = 0, releases = 0, starts = 0, entityUses = 0;
+        int blockAttempts = 0, blockStarts = 0, blockStops = 0;
         std::optional<proto::PlayerAuthInputPacket> lastMovement;
         bool decoded = true;
 
@@ -141,6 +143,10 @@ namespace {
                 item.runtimeId = id++;
                 registry.itemstates.push_back(std::move(item));
             }
+            proto::ItemstatesEntry brush;
+            brush.name = "minecraft:brush";
+            brush.runtimeId = kBrushRuntimeId;
+            registry.itemstates.push_back(std::move(brush));
             session.InjectIncoming(registry.kId, net::Encode(registry));
             proto::InventorySlotPacket ammo;
             ammo.windowId = proto::WindowIDVarint::Inventory;
@@ -157,8 +163,10 @@ namespace {
                     proto::InventoryTransactionPacket packet;
                     decoded &= proto::Read(stream, packet) && stream.remaining() == 0;
                     if (const auto* use =
-                            std::get_if<proto::TransactionUseItem>(&packet.transaction.transactionData))
+                            std::get_if<proto::TransactionUseItem>(&packet.transaction.transactionData)) {
                         attempts += use->actionType == proto::TransactionUseItemActionType::ClickAir;
+                        blockAttempts += use->actionType == proto::TransactionUseItemActionType::ClickBlock;
+                    }
                     releases +=
                         packet.transaction.transactionType == proto::TransactionTransactionType::ItemRelease;
                     entityUses += packet.transaction.transactionType ==
@@ -169,6 +177,11 @@ namespace {
                     starts += std::ranges::find(packet.inputData, proto::InputData::StartUsingItem) !=
                               packet.inputData.end();
                     lastMovement = packet;
+                } else if (id == proto::PlayerActionPacket::kId) {
+                    proto::PlayerActionPacket packet;
+                    decoded &= proto::Read(stream, packet) && stream.remaining() == 0;
+                    blockStarts += packet.action == proto::Action::StartItemUseOn;
+                    blockStops += packet.action == proto::Action::StopItemUseOn;
                 }
             });
         }
@@ -205,6 +218,38 @@ namespace {
 namespace perlin::selftest {
     void CheckHeldItemUse(Checker& t) {
         for (const bool aimingAtPlayer : {false, true}) {
+            UseRig r;
+            r.Held(EnchantedUseItem(UseRig::kBrushRuntimeId, 0, 0), "minecraft:brush");
+            auto& palette = G().blockPalette;
+            const auto sandHash = BlockPalette::HashState("minecraft:sand", {});
+            palette.LearnName(sandHash, "minecraft:sand");
+            r.session.NetLevel().EnsureChunk(0, 0);
+            r.session.NetLevel().SetBlock(1, 64, 1, palette.Intern(sandHash));
+            auto& aim = r.interactionPlayer.aimHit;
+            aim.kind = AimHit::Kind::Block;
+            aim.bx = 1;
+            aim.by = 64;
+            aim.bz = 1;
+            aim.face = 1;
+            aim.point = {1.5, 65, 1.5};
+            r.input.OnMouseDown(Mouse::Right);
+            r.Frame();
+            t.Check(r.interactionPlayer.usingItem && r.blockStarts == 1 && r.blockAttempts == 1 &&
+                        r.attempts == 0 && MovementProtocolTestAccess::ItemSlow(r.player),
+                    "brushing a block starts held use and its slowdown");
+            for (int tick = 0; tick < 12; ++tick)
+                r.Frame();
+            t.Check(r.interactionPlayer.usingItem && r.blockAttempts == 1 && r.starts == 1,
+                    "the brush stays active through repeated strokes");
+            aim.kind = AimHit::Kind::None;
+            r.Frame();
+            t.Check(r.decoded && !r.interactionPlayer.usingItem && r.blockStops == 1 && r.releases == 1,
+                    "losing the target stops brush use until a block is targeted again");
+            r.input.OnMouseUp(Mouse::Right);
+            r.Frame();
+            t.Check(r.blockStops == 1 && r.releases == 1, "releasing after a brush stop sends no duplicate");
+        }
+        {
             UseRig r;
             r.Held(EnchantedUseItem(17, 0, 0), "minecraft:bow");
             if (aimingAtPlayer) {

@@ -109,7 +109,7 @@ namespace perlin::blockuse {
     }
 
     Result Classify(const std::string& clickedName, const std::string& neighbourName, int clicked[3],
-                    int face, bool holdsItem, bool holdsBlock, bool sneaking) {
+                    int face, bool holdsItem, bool holdsBlock, bool sneaking, bool brushing) {
         static const int kOff[6][3] = {{0, -1, 0}, {0, 1, 0}, {0, 0, -1}, {0, 0, 1}, {-1, 0, 0}, {1, 0, 0}};
         const int f = std::clamp(face, 0, 5);
         Result r;
@@ -118,6 +118,11 @@ namespace perlin::blockuse {
             r.dest[i] = clickedReplaceable ? clicked[i] : clicked[i] + kOff[f][i];
         if (IsInteractive(clickedName) && !(sneaking && holdsItem)) {
             r.use = Use::Interact;
+            return r;
+        }
+        if (brushing && holdsItem && !clickedName.empty() && Bare(clickedName) != "air") {
+            std::copy_n(clicked, 3, r.dest);
+            r.use = Use::Brush;
             return r;
         }
         if (holdsBlock && (clickedReplaceable || IsReplaceable(neighbourName)))

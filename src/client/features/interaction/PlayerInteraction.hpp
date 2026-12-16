@@ -169,7 +169,7 @@ namespace perlin::interaction {
         void UpdateHeldItemMovement(bool active, const std::string& name, GameSession& live);
         void BeginHeldItemUse(const ui::HudItem& held, GameSession& live);
         void StopHeldItemUse();
-        void ReconcileHeldItemUse(const ui::HudItem& held);
+        void ReconcileHeldItemUse(const ui::HudItem& held, GameSession* live = nullptr);
         bool RainingOnPlayer(GameSession& live) const;
         void ReleaseHeldItem(GameSession* live, const ui::HudItem& held, const float eye[3]);
 
@@ -211,6 +211,7 @@ namespace perlin::interaction {
         bool useRestartBlocked = false;
         bool repeatAirUse = false;
         std::string useItemName;
+        std::optional<glm::ivec3> brushingBlock;
         int useItemSlot = 0;
         bool useItemOffhand = false;
 
