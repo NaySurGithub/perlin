@@ -241,6 +241,18 @@ namespace perlin::entity::bedrock {
         return pose;
     }
 
+    float PlayerBodyYaw(float body, float facing, glm::vec2 movement, bool swinging) {
+        float target = body;
+        if (swinging)
+            target = facing;
+        else if (glm::length(movement) > 0.05f)
+            target = glm::degrees(std::atan2(movement.y, movement.x)) - 90.0f;
+        body += 0.3f * math::WrapDegrees(target - body);
+        const float gap = std::clamp(math::WrapDegrees(facing - body), -75.0f, 75.0f);
+        const float excess = std::max(std::abs(gap) - 50.0f, 0.0f);
+        return math::WrapDegrees(facing - gap + std::copysign(excess * 0.75f, gap));
+    }
+
     void WalkCycle::Reset(uint32_t lastJump) {
         *this = {};
         jumpSerial = lastJump;

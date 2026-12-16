@@ -17,6 +17,8 @@ namespace perlin::entity::bedrock {
         float speed = 0;
     };
 
+    float PlayerBodyYaw(float body, float facing, glm::vec2 movement, bool swinging);
+
     class WalkCycle {
     public:
         void Reset(uint32_t lastJump);

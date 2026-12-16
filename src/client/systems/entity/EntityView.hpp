@@ -17,7 +17,7 @@ namespace perlin::entity {
         float walkDistance = 0;
         bedrock::WalkCycle bedrockWalk;
         glm::dvec3 walkSamplePos{0.0};
-        float walkSampleYaw = 0;
+        float lastFacing = 0, bodyYaw = 0, previousBodyYaw = 0;
         float limbSwing = 0, limbAmount = 0;
         float groundSpeed = 0, verticalSpeed = 0;
         float capeFlap = 0;

@@ -50,7 +50,21 @@ int main() {
           "vertical cape lift and the horizontal and combined caps follow Bedrock");
     Check(Close(bedrock::WalkStep(2, true, false) * bedrock::kWalkDistanceScale, 1.2f), "grounded distance");
     Entity walker;
+    Check(Close(bedrock::PlayerBodyYaw(0, 45, {0, 0}, false), 0) &&
+              Close(bedrock::PlayerBodyYaw(0, 60, {0, 0}, false), 7.5f) &&
+              Close(bedrock::PlayerBodyYaw(0, -130, {0, 0}, false), -73.75f),
+          "the Bedrock torso turns only when a stationary player looks past 50 degrees");
+    Check(Close(bedrock::PlayerBodyYaw(0, 0, {-0.03f, 0}, false), 0) &&
+              Close(bedrock::PlayerBodyYaw(0, 0, {-0.2f, 0}, false), 27) &&
+              Close(bedrock::PlayerBodyYaw(0, 0, {0, -0.2f}, false), -51),
+          "movement drives the torso into a strafe or backstep once it exceeds the step threshold");
+    Check(Close(bedrock::PlayerBodyYaw(0, 40, {-0.2f, 0}, true), 12) &&
+              Close(bedrock::PlayerBodyYaw(179, -175, {0, 0}, true), -179.2f),
+          "an attack turns the torso toward the actor's look direction across the yaw boundary");
     bedrock::WalkCycle gait;
+    gait.Tick(walker, 0, bedrock::PlayerBodyYaw(0, 55, {0, 0}, false), false);
+    Check(Close(gait.Sample(1).speed, 0.075f), "turning in place uses the Bedrock torso's actual turn");
+    gait.Reset(0);
     gait.Tick(walker, 0.1f, 90, false);
     Check(Close(gait.Sample(0).distance, 0) && Close(gait.Sample(0.5f).distance, 0.08f) &&
               Close(gait.Sample(0.5f).speed, 0.08f) && Close(gait.Sample(1).speed, 0.16f),
