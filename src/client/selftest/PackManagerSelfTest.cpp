@@ -9,6 +9,8 @@
 
 #include <chrono>
 #include <fstream>
+#include <initializer_list>
+#include <string_view>
 #include <thread>
 
 namespace {
@@ -68,13 +70,16 @@ namespace {
         std::this_thread::sleep_for(std::chrono::milliseconds(ms));
     }
 
-    std::string MakeZip(const std::string& path) {
+    std::string MakeZip(const std::string& path,
+                        std::initializer_list<std::pair<const char*, std::string_view>> entries = {}) {
         std::filesystem::create_directories(std::filesystem::path(path).parent_path());
         mz_zip_archive zip{};
         mz_zip_writer_init_file(&zip, path.c_str(), 0);
         const std::string manifest = "{}";
         mz_zip_writer_add_mem(&zip, "manifest.json", manifest.data(), manifest.size(), MZ_DEFAULT_LEVEL);
         mz_zip_writer_add_mem(&zip, "textures/probe.txt", "x", 1, MZ_DEFAULT_LEVEL);
+        for (const auto& [name, data] : entries)
+            mz_zip_writer_add_mem(&zip, name, data.data(), data.size(), MZ_DEFAULT_LEVEL);
         mz_zip_writer_finalize_archive(&zip);
         mz_zip_writer_end(&zip);
         return path;
@@ -84,6 +89,95 @@ namespace {
         std::filesystem::create_directories(std::filesystem::path(path).parent_path());
         std::ofstream(path, std::ios::binary) << body;
     }
+
+    void PlayerRigAssets(selftest::Checker& t, const std::string& directory) {
+        const auto base = directory + "/stock";
+        const auto player = [](std::string_view texture) {
+            return std::string(R"({"minecraft:client_entity":{"description":{"identifier":"minecraft:player",
+                "geometry":{"default":"geometry.humanoid.custom"},"materials":{"default":"test_player"},
+                "render_controllers":["controller.render.test_player"],"textures":{"default":")") +
+                   std::string(texture) + R"("}}}})";
+        };
+        const auto stockPlayer = player("stock"), packPlayer = player("pack");
+        const std::string geometryPath = "models/entity/test.geo.json";
+        const char* stockGeometry =
+            R"({"geometry.humanoid.custom":{"bones":[{"name":"rightarm","pivot":[5,22,0]}]},
+            "geometry.humanoid.customSlim":{"bones":[{"name":"rightarm","pivot":[4,22,0]}]},
+            "geometry.elytra":{"bones":[{"name":"left_wing","pivot":[5,23,2]}]}})";
+        const char* packGeometry =
+            R"({"geometry.humanoid.custom":{"bones":[{"name":"rightarm","pivot":[15,22,0]}]},
+            "geometry.humanoid.customSlim":{"bones":[{"name":"rightarm","pivot":[14,22,0]}]},
+            "geometry.elytra":{"bones":[{"name":"left_wing","pivot":[15,23,2]}]}})";
+        const char* stockController = R"({"render_controllers":{"controller.render.test_player":
+            {"geometry":"Geometry.default","textures":["Texture.default"]}}})";
+        const char* packController = R"({"render_controllers":{"controller.render.test_player":
+            {"geometry":"Geometry.default","textures":["Texture.default"],"part_visibility":[{"rightarm":false}]}}})";
+        const char* stockArmor = R"({"minecraft:attachable":{"description":{"identifier":"minecraft:elytra",
+            "geometry":{"default":"geometry.elytra"},"textures":{"default":"stock_elytra"}}}})";
+        const char* packArmor = R"({"minecraft:attachable":{"description":{"identifier":"minecraft:elytra",
+            "geometry":{"default":"geometry.humanoid.custom"},"textures":{"default":"pack_elytra"}}}})";
+        Write(base + "/entity/player.json", stockPlayer);
+        Write(base + "/" + geometryPath, stockGeometry);
+        Write(base + "/render_controllers/test.json", stockController);
+        Write(base + "/attachables/elytra.json", stockArmor);
+        auto& overlays = ServerPacks::Instance();
+        overlays.Clear();
+        entity::EntityAssets sync;
+        sync.Configure(base);
+        const auto overlay = MakeZip(
+            directory + "/rig.mcpack",
+            {{"entity/player.json", packPlayer},
+             {geometryPath.c_str(), packGeometry},
+             {"render_controllers/test.json", packController},
+             {"attachables/elytra.json", packArmor},
+             {"materials/entity.material",
+              R"({"materials":{"test_player:entity_alphatest":{"+states":["Blending"],"blendSrc":"SourceAlpha","blendDst":"One"}}})"}});
+        overlays.SetRoot(directory + "/mounted");
+        overlays.Replace({{overlay, "player-rig-test", ""}});
+        sync.SyncOverlays();
+        entity::EntityAssets async;
+        for (int i = 0; i < 500 && !async.ConfigureAsync(base); ++i)
+            Pause(10);
+        t.Check(async.Current(), "the background asset load publishes the mounted stack");
+        for (const auto* assets : {&sync, &async}) {
+            for (const bool native : {false, true}) {
+                const auto* definition = assets->Entity("minecraft:player", native);
+                const auto* controller = assets->RenderController("controller.render.test_player", native);
+                const auto* geometry = assets->Geometry("geometry.humanoid.custom", native);
+                const auto* slim = assets->Geometry("geometry.humanoid.customSlim", native);
+                const auto* wings = assets->Geometry("geometry.elytra", native);
+                t.Check(definition && definition->textures.at("default") == (native ? "stock" : "pack"),
+                        "player definition follows the selected animation mode");
+                t.Check(controller && controller->parts.empty() == native,
+                        "a pack's visibility rules only affect the pack rig");
+                t.Check(geometry && !geometry->bones.empty() &&
+                            geometry->bones.front().pivot.x == (native ? 5 : 15) && slim &&
+                            !slim->bones.empty() && slim->bones.front().pivot.x == (native ? 4 : 14) &&
+                            wings && !wings->bones.empty() &&
+                            wings->bones.front().pivot.x == (native ? 5 : 15),
+                        "the selected rig controls the arm, slim arm and wing pivots");
+                using Blend = entity::MaterialInfo::Blend;
+                t.Check(assets->Material("test_player", native).blend ==
+                            (native ? Blend::AlphaTest : Blend::Additive),
+                        "a pack cannot replace the stock rig's material");
+            }
+        }
+        attachable::Attachables attachables([](const std::string&, Texture&) {
+            return false;
+        });
+        attachables.Configure(base);
+        std::string geometry, texture;
+        t.Check(attachables.ArmorInfo("minecraft:elytra", geometry, texture) && texture == "pack_elytra",
+                "the classic armor lookup includes the mounted pack");
+        t.Check(attachables.ArmorInfo("minecraft:elytra", geometry, texture, true) &&
+                    geometry == "geometry.elytra" && texture == "stock_elytra",
+                "the stock wing binding does not reuse the pack's cached armor entry");
+        overlays.Clear();
+        sync.SyncOverlays();
+        const auto* restored = sync.Entity("minecraft:player");
+        t.Check(restored && restored->textures.at("default") == "stock",
+                "the classic rig reverts to the stock definition on pack removal");
+    }
 }
 
 namespace perlin::selftest {
@@ -92,6 +186,8 @@ namespace perlin::selftest {
         TempDataDir data;
         const std::string packs = paths::DataDir() + "/texturepacks";
         const std::string shaders = paths::DataDir() + "/shaderpacks";
+
+        PlayerRigAssets(t, data.Path().string() + "/player-rig");
 
         {
             Rig r;

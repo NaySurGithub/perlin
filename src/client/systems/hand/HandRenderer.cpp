@@ -1018,9 +1018,9 @@ namespace perlin {
     }
 
     bool HandRenderer::ArmorAttachable(const std::string& identifier, std::string& geometry,
-                                       std::string& texture) {
+                                       std::string& texture, bool vanillaOnly) {
         attachables.Configure(uiAssets.VanillaRoot());
-        return attachables.ArmorInfo(identifier, geometry, texture);
+        return attachables.ArmorInfo(identifier, geometry, texture, vanillaOnly);
     }
 
     void HandRenderer::Render(const FrameIn& in, const HandSettings& s) {

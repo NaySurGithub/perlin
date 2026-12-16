@@ -97,9 +97,9 @@ namespace perlin::entity {
                               const FrameIn& in, const FrameIn::ModStyle* style) {
         static const glm::vec3 l0 = glm::normalize(glm::vec3(0.2f, 1.0f, -0.7f));
         static const glm::vec3 l1 = glm::normalize(glm::vec3(-0.2f, 1.0f, 0.7f));
-        const ClientEntityDef* bd = assets.Entity(e.type);
         const bool builtinPlayer = e.isPlayer && bedrock::UsePlayerPose(false, v.fp, in.bedrockAnimations);
-        const bool billboard = bd && bd->billboard && !builtinPlayer;
+        const ClientEntityDef* bd = builtinPlayer ? nullptr : assets.Entity(e.type);
+        const bool billboard = bd && bd->billboard;
         const bool faceCamera = !fpModel && (billboard || FacesCamera(e.type));
 
         float toCameraYaw = 0.0f, toCameraPitch = 0.0f;

@@ -253,7 +253,8 @@ namespace perlin::entity {
         pendingMeshes.clear();
         views.clear();
         skinGeometry.clear();
-        voxelGeometry.clear();
+        for (auto& cache : voxelGeometry)
+            cache.clear();
         skinOwners.clear();
         for (auto& geometry : orbGeometry)
             geometry.clear();
@@ -294,10 +295,11 @@ namespace perlin::entity {
                     });
                 skinGeometry.erase(geometry);
             }
-            if (const auto geometry = voxelGeometry.find(serial); geometry != voxelGeometry.end()) {
-                ForgetSkinGeometry(geometry->second.get());
-                voxelGeometry.erase(geometry);
-            }
+            for (auto& cache : voxelGeometry)
+                if (const auto geometry = cache.find(serial); geometry != cache.end()) {
+                    ForgetSkinGeometry(geometry->second.get());
+                    cache.erase(geometry);
+                }
             it = skinOwners.erase(it);
         }
     }
@@ -628,7 +630,7 @@ namespace perlin::entity {
             if (assets.Current() && !warned["build:" + e.type]) {
                 warned["build:" + e.type] = true;
                 Log("entity", "cannot render {}{}", e.type,
-                    (assets.Entity(e.type) ? " (no usable layer)" : " (no definition)"));
+                    (assets.Entity(e.type, builtinPlayer) ? " (no usable layer)" : " (no definition)"));
             }
             return;
         }

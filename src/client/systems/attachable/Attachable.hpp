@@ -51,7 +51,8 @@ namespace perlin::attachable {
         struct Instance;
         Frame Evaluate(const ItemState& state, int slot);
         Frame Evaluate(const ItemState& state, std::shared_ptr<Instance>& instance);
-        bool ArmorInfo(const std::string& identifier, std::string& geometry, std::string& texture);
+        bool ArmorInfo(const std::string& identifier, std::string& geometry, std::string& texture,
+                       bool vanillaOnly = false);
         void Clear();
 
     private:
@@ -69,7 +70,7 @@ namespace perlin::attachable {
             std::vector<std::string> renderControllers;
         };
 
-        Entry* Load(const std::string& identifier);
+        Entry* Load(const std::string& identifier, bool vanillaArmor = false);
         Frame BuildFrame(const Entry& entry, molang::Scope& scope, const Pose& pose, bool enchanted);
         void LoadSupport(Entry& entry);
         bool ReadFile(const std::string& rel, std::string& out) const;
@@ -83,6 +84,7 @@ namespace perlin::attachable {
         std::function<bool(const std::string&, Texture&)> loadTexture;
         std::string root;
         std::unordered_map<std::string, Entry> entries;
+        std::unordered_map<std::string, Entry> vanillaArmorEntries;
         AnimationLibrary animations;
         GeometryLibrary geometries;
         std::unordered_map<std::string, RenderController> controllers;

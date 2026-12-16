@@ -352,7 +352,7 @@ namespace perlin::entity {
         std::unordered_map<uint64_t, std::weak_ptr<const SkinData>> skinOwners;
         void PruneSkinCaches();
         std::unordered_map<uint64_t, std::unique_ptr<attachable::GeometryLibrary>> skinGeometry;
-        std::unordered_map<uint64_t, std::unique_ptr<attachable::Geometry>> voxelGeometry;
+        std::array<std::unordered_map<uint64_t, std::unique_ptr<attachable::Geometry>>, 2> voxelGeometry;
         attachable::GeometryLibrary capeGeometries;
         bool capeGeometriesTried = false;
         std::vector<uint32_t> pendingMeshes;

@@ -130,8 +130,9 @@ namespace perlin::attachable {
         Clear();
     }
 
-    bool Attachables::ArmorInfo(const std::string& identifier, std::string& geometry, std::string& texture) {
-        Entry* e = Load(identifier);
+    bool Attachables::ArmorInfo(const std::string& identifier, std::string& geometry, std::string& texture,
+                                bool vanillaOnly) {
+        Entry* e = Load(identifier, vanillaOnly);
         if (!e)
             return false;
         const auto g = e->geometries.find("default");
@@ -145,6 +146,7 @@ namespace perlin::attachable {
 
     void Attachables::Clear() {
         entries.clear();
+        vanillaArmorEntries.clear();
         animations = AnimationLibrary();
         geometries = GeometryLibrary();
         controllers.clear();
@@ -226,19 +228,20 @@ namespace perlin::attachable {
         }
     }
 
-    Attachables::Entry* Attachables::Load(const std::string& identifier) {
-        RefreshServerIndex();
-        auto [it, inserted] = entries.try_emplace(identifier);
+    Attachables::Entry* Attachables::Load(const std::string& identifier, bool vanillaArmor) {
+        if (!vanillaArmor)
+            RefreshServerIndex();
+        auto& table = vanillaArmor ? vanillaArmorEntries : entries;
+        auto [it, inserted] = table.try_emplace(identifier);
         Entry& e = it->second;
         if (!inserted)
             return e.ok ? &e : nullptr;
         e.loaded = true;
         const std::string name = Shorten(identifier);
         std::string text;
-        if (const auto server = serverFiles.find(identifier); server != serverFiles.end()) {
-            const std::string contents = file::Read(server->second);
-            text = contents;
-        }
+        if (!vanillaArmor)
+            if (const auto server = serverFiles.find(identifier); server != serverFiles.end())
+                text = file::Read(server->second);
         if (text.empty() && !ReadFile("attachables/" + name + ".json", text) &&
             !ReadFile("attachables/" + name + ".entity.json", text))
             return nullptr;
@@ -260,6 +263,10 @@ namespace perlin::attachable {
         };
         readMap("textures", e.textures);
         readMap("geometry", e.geometries);
+        if (vanillaArmor) {
+            e.ok = true;
+            return &e;
+        }
         readMap("animations", e.animations);
         if (const Json* scripts = desc->Find("scripts")) {
             const auto readScripts = [&](const char* key, std::vector<std::shared_ptr<Expr>>& dest) {
