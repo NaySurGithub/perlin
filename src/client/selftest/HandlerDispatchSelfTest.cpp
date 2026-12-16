@@ -99,6 +99,24 @@ namespace {
         session.SetSentTap({});
     }
 
+    void PlayerJumpPackets() {
+        using namespace perlin;
+        using namespace proto;
+        GameSession session;
+        session.BeginReplayMode("jump", 7, kBedrockProtocol);
+        session.Entities().AddPlayer(8, 28, "jump-player", "Player", {0, 64, 0}, 0, 0, 0, 0, "");
+        EntityEventPacket jump;
+        jump.runtimeEntityId = 8;
+        jump.eventId = EntityEventPacketEventId::Jump;
+        Inject(session, jump);
+        entity::Entity actor;
+        Check(session.Entities().Find(8, actor) && actor.jumpSerial == 1,
+              "a Bedrock jump event reaches the remote player gait");
+        Inject(session, jump);
+        Check(session.Entities().Find(8, actor) && actor.jumpSerial == 2,
+              "successive Bedrock jumps remain distinguishable");
+    }
+
     void ProjectilePackets() {
         using namespace perlin;
         GameSession session;
@@ -133,6 +151,77 @@ namespace {
         Check(session.Entities().Find(8, arrow) && !arrow.arrowStopped && arrow.arrowShakeTicks == 0 &&
                   arrow.vel == glm::dvec3(-1, 0, 0),
               "a moving hint supersedes the impact");
+    }
+
+    void PlayerSwingPackets() {
+        using namespace perlin;
+        using namespace proto;
+        for (const int protocol : {2193, 2225, kBedrockProtocol}) {
+            GameSession session;
+            session.BeginReplayMode("swing", 7, protocol);
+            session.Entities().AddPlayer(8, 28, "swing-player", "Player", {0, 64, 0}, 0, 0, 0, 0,
+                                         "minecraft:diamond_sword");
+            session.Entities().SetOffHand(8, "minecraft:diamond_spear");
+            AnimatePacket swing;
+            swing.runtimeEntityId = 8;
+            swing.actionId = AnimatePacketActionId::SwingArm;
+            entity::Entity actor;
+            const net::context::ScopedSettings context({protocol, -1});
+            for (const uint8_t hand : {0, 1, 2}) {
+                swing.hand = hand;
+                Inject(session, swing);
+                const auto expected =
+                    protocol >= 2225 && hand <= 1 ? std::optional<bool>{hand == 1} : std::nullopt;
+                Check(session.Entities().Find(8, actor) && actor.swingSerial == hand + 1u &&
+                          actor.swingOffhand == expected,
+                      "remote swings preserve the wire hand only when the protocol carries a valid value");
+            }
+        }
+    }
+
+    void PlayerSwingEffects() {
+        using namespace perlin;
+        using namespace proto;
+        GameSession session;
+        session.BeginReplayMode("swing-effects", 7, kBedrockProtocol);
+        session.Entities().AddPlayer(8, 28, "swing-player", "Player", {0, 64, 0}, 0, 0, 0, 0, "");
+        SimClock::EnterVirtual();
+        MobEffectPacket effect;
+        effect.runtimeEntityId = 8;
+        effect.eventId = MobEffectPacketEventId::Add;
+        effect.effectId = 3;
+        effect.amplifier = 1;
+        effect.duration = 20;
+        Inject(session, effect);
+        SimClock::Advance(25);
+        effect.eventId = MobEffectPacketEventId::Update;
+        effect.amplifier = 0;
+        effect.duration = 100;
+        Inject(session, effect);
+        effect.eventId = MobEffectPacketEventId::Add;
+        effect.effectId = 26;
+        effect.amplifier = 3;
+        effect.duration = -1;
+        Inject(session, effect);
+        effect.effectId = 4;
+        effect.amplifier = 2;
+        Inject(session, effect);
+        entity::Entity actor;
+        const auto now = SimClock::Now();
+        Check(session.Entities().Find(8, actor) && actor.swingHaste.AmplifierAt(now) == 1 &&
+                  actor.swingConduit.AmplifierAt(now) == 3 && actor.swingFatigue.AmplifierAt(now) == 2,
+              "remote haste, conduit power and mining fatigue retain their separate amplifiers");
+        SimClock::Advance(975);
+        Check(actor.swingHaste.AmplifierAt(SimClock::Now()) == -1 &&
+                  actor.swingConduit.AmplifierAt(SimClock::Now()) == 3,
+              "a weaker update does not extend an existing effect, and infinite effects do not expire");
+        effect.eventId = MobEffectPacketEventId::Remove;
+        effect.effectId = 26;
+        Inject(session, effect);
+        Check(session.Entities().Find(8, actor) && actor.swingConduit.AmplifierAt(SimClock::Now()) == -1 &&
+                  actor.swingFatigue.AmplifierAt(SimClock::Now()) == 2,
+              "removing one remote swing effect leaves the other effects active");
+        SimClock::ExitVirtual();
     }
 
     void SpearImpactPackets() {
@@ -282,7 +371,10 @@ namespace perlin::selftest {
         handler::CheckLoginAndPlayer();
         HeldMapPackets();
         ProjectilePackets();
+        PlayerJumpPackets();
         SpearImpactPackets();
+        PlayerSwingPackets();
+        PlayerSwingEffects();
         for (int protocol : {944, 2193, kBedrockProtocol}) {
             using C = proto::ContainerSlotType;
             InventoryRig rig(protocol);

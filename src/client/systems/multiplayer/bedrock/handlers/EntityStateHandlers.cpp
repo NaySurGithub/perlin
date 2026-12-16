@@ -11,6 +11,10 @@ namespace perlin {
     using namespace proto;
     using namespace handlers;
 
+    namespace {
+        constexpr int kAnimateHandProtocol = 2225;
+    }
+
     void bedrock::Handlers::BindEntityState(GameSession& game) {
         game.On<PlayerListPacket>([&game](const PlayerListPacket& p) {
             auto& uiState = game.serverUi;
@@ -122,8 +126,12 @@ namespace perlin {
 
         game.On<AnimatePacket>([&game](const AnimatePacket& p) {
             if (p.actionId == AnimatePacketActionId::SwingArm &&
-                !(game.motionState.runtimeId != 0 && p.runtimeEntityId == game.motionState.runtimeId))
-                game.entities.Swing(p.runtimeEntityId);
+                !(game.motionState.runtimeId != 0 && p.runtimeEntityId == game.motionState.runtimeId)) {
+                std::optional<bool> offhand;
+                if (game.ServerProtocol() >= kAnimateHandProtocol && p.hand <= 1)
+                    offhand = p.hand == 1;
+                game.entities.Swing(p.runtimeEntityId, offhand);
+            }
             if (p.actionId == AnimatePacketActionId::CriticalHit ||
                 p.actionId == AnimatePacketActionId::MagicCriticalHit) {
                 entity::Entity e;
@@ -161,6 +169,8 @@ namespace perlin {
             }
             if (p.eventId == EntityEventPacketEventId::HurtAnimation && !self)
                 entities.Hurt(p.runtimeEntityId);
+            if (p.eventId == EntityEventPacketEventId::Jump && !self)
+                entities.Jump(p.runtimeEntityId);
             if (p.eventId == EntityEventPacketEventId::DeathAnimation && !self)
                 entities.Die(p.runtimeEntityId);
 
