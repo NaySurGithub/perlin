@@ -703,6 +703,14 @@ namespace perlin {
         const auto applyArm = [&](glm::mat4 b) {
             return b * T(side * 0.56f, -0.52f + equip * -0.6f, -0.72f);
         };
+        if (item.name == "minecraft:goat_horn" && in.bedrockAnimations && !in.javaEdition &&
+            !anim::ClassicFirstPerson(in.bedrockAnimations) && activeHand && useHeld &&
+            usedItemName == item.name && (useOffhandAnim || mainSlot == usedItemSlot)) {
+            const glm::mat4 grip = entity::bedrock::FirstPersonGoatHornTransform(equip, !rightArm);
+            const glm::mat4 scale = T(0.5f, 0.5f, 0.5f) * S(s.scale) * T(-0.5f, -0.5f, -0.5f);
+            if (DrawBedrockHeld(item, m * grip * scale, in.light, false))
+                return;
+        }
         if (item.name == "minecraft:brush" && in.bedrockAnimations && !in.javaEdition &&
             !anim::ClassicFirstPerson(in.bedrockAnimations)) {
             const bool brushing =

@@ -52,6 +52,16 @@ int main() {
     Check(Close(bedrock::CameraBob(0, 0.1f, 30)[3].z, -0.0525f), "camera offset follows pitch");
     Check(bedrock::CameraBob(70000.5f, 0.1f, 0) == cameraStep, "camera phase wraps before index overflow");
 
+    const glm::vec4 bell(0.25f, 13.0f / 16, 0.5f, 1);
+    const auto rightHornBell = bedrock::FirstPersonGoatHornTransform(0, false) * bell;
+    const auto leftHornBell = bedrock::FirstPersonGoatHornTransform(0, true) * bell;
+    Check(rightHornBell.z < 0 && rightHornBell.y > 0 && rightHornBell.x < 0 &&
+              Close(rightHornBell.x, -leftHornBell.x) && Close(rightHornBell.y, leftHornBell.y) &&
+              Close(rightHornBell.z, leftHornBell.z),
+          "the raised horn reaches across the camera and mirrors with the hand");
+    const auto loweredHorn = bedrock::FirstPersonGoatHornTransform(1, false) * bell;
+    Check(loweredHorn.y < rightHornBell.y, "the horn follows the equipment transition");
+
     const auto brushRest = bedrock::BrushGrip(-1, false);
     const auto brushFirstStroke = bedrock::BrushGrip(3, false);
     const auto brushSecondStroke = bedrock::BrushGrip(7, false);
@@ -294,6 +304,26 @@ int main() {
     player.mainHand = "minecraft:stick";
     Check(Close(pose().at("rightarm").rotation.x, -46.65f), "reduce stride with a held item");
     c.limbAmount = 0;
+    player.mainHand = "minecraft:goat_horn";
+    player.offHand = player.mainHand;
+    player.molangVariables["is_tooting_goat_horn"] = 1;
+    Check(!pose().contains("rightitem"), "a pack variable cannot raise an idle horn");
+    c.using_ = true;
+    c.pitch = -50;
+    const auto horn = pose();
+    Check(horn.at("rightarm").rotation == glm::vec3(-118, -20, 5) &&
+              horn.at("rightitem").position == glm::vec3(4, 0, 1) &&
+              horn.at("rightitem").rotation == glm::vec3(15, 0, 100) && !horn.contains("leftitem") &&
+              Close(horn.at("leftarm").rotation.z, 0),
+          "the horn turns at the wrist while sounding and stops the idle arm sway");
+    c.useOffhand = true;
+    const auto leftHorn = pose();
+    Check(leftHorn.at("leftitem").position == glm::vec3(-4, 0, 1) &&
+              leftHorn.at("leftitem").rotation == glm::vec3(15, 0, -100) && !leftHorn.contains("rightitem"),
+          "the horn pose mirrors on the hand actually in use");
+    c.using_ = c.useOffhand = false;
+    c.pitch = 0;
+    player.offHand.clear();
     player.mainHand = "minecraft:wooden_spear";
     std::array<bedrock::SpearAttachmentMotion, 2> holdGrip, jabGrip;
     const auto spearHold = bedrock::PlayerPose(c, 0, false, false, false, &holdGrip);

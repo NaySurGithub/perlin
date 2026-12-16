@@ -116,6 +116,7 @@ namespace {
 
     struct UseRig : selftest::InteractionRig {
         static constexpr int16_t kBrushRuntimeId = 24;
+        static constexpr int16_t kGoatHornRuntimeId = 25;
         GameSession session;
         struct Air final : physics::World {
             physics::BlockShape Query(int, int, int) const override {
@@ -147,6 +148,10 @@ namespace {
             brush.name = "minecraft:brush";
             brush.runtimeId = kBrushRuntimeId;
             registry.itemstates.push_back(std::move(brush));
+            proto::ItemstatesEntry horn;
+            horn.name = "minecraft:goat_horn";
+            horn.runtimeId = kGoatHornRuntimeId;
+            registry.itemstates.push_back(std::move(horn));
             session.InjectIncoming(registry.kId, net::Encode(registry));
             proto::InventorySlotPacket ammo;
             ammo.windowId = proto::WindowIDVarint::Inventory;
@@ -217,6 +222,30 @@ namespace {
 
 namespace perlin::selftest {
     void CheckHeldItemUse(Checker& t) {
+        {
+            UseRig r;
+            proto::ItemV4 horn;
+            horn.networkId = UseRig::kGoatHornRuntimeId;
+            horn.count = 1;
+            r.Held(horn, "minecraft:goat_horn");
+            r.input.OnMouseDown(Mouse::Right);
+            r.Frame();
+            r.Frame();
+            t.Check(r.interactionPlayer.usingItem && r.starts == 1 && r.attempts == 1,
+                    "the horn remains raised while the accepted use is held");
+            r.input.OnMouseUp(Mouse::Right);
+            r.Frame();
+            t.Check(!r.interactionPlayer.usingItem, "releasing use lowers the horn");
+
+            const proto::ClientStartItemCooldownPacket cooldown{"goat_horn", 20};
+            r.session.InjectIncoming(cooldown.kId, net::Encode(cooldown));
+            interaction::InteractionTestAccess::ReadyUseRepeat(r.interactionPlayer);
+            r.input.OnMouseDown(Mouse::Right);
+            r.Frame();
+            r.Frame();
+            t.Check(r.decoded && !r.interactionPlayer.usingItem && r.starts == 1,
+                    "the horn stays down when its use is on cooldown");
+        }
         for (const bool aimingAtPlayer : {false, true}) {
             UseRig r;
             r.Held(EnchantedUseItem(UseRig::kBrushRuntimeId, 0, 0), "minecraft:brush");
