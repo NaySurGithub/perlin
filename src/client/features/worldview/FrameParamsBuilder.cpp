@@ -60,7 +60,7 @@ namespace perlin::worldview {
         glm::mat4 cameraBob(1.0f), handBob(1.0f), jumpMatrix(1.0f);
         const auto& hand = modHost.ModHand();
         const bool bedrockHands = !anim::ClassicFirstPerson(options.bedrockAnimations);
-        const bool firstPersonEffects = live && playerEffects &&
+        const bool firstPersonEffects = live && playerEffects && !f.bedrockSleepTime &&
                                         camera.mode == PerspectiveMode::FirstPerson &&
                                         !modHost.CameraDetachActive();
         if (firstPersonEffects) {

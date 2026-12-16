@@ -2,6 +2,7 @@
 #include "client/systems/entity/EntityScale.hpp"
 #include "client/systems/attachable/AnimationStyle.hpp"
 #include "client/systems/attachable/Geometry.hpp"
+#include "client/systems/camera/CameraEffects.hpp"
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -86,6 +87,32 @@ int main() {
     sleeper.bedDirection = -1;
     Check(!bedrock::PlayerPose(sleepingView, 0, false, false).contains("root"),
           "the Bedrock sleep transform requires direction data from the native view");
+
+    const glm::ivec3 testBed{2, 64, -3};
+    const auto enterBed = bedrock::SleepingCamera(testBed, 0, false, 0);
+    const auto halfway = bedrock::SleepingCamera(testBed, 0, false, 2.5f);
+    const auto restingCamera = bedrock::SleepingCamera(testBed, 0, false, 5);
+    Check(Close(enterBed.pitch, 40) && Close(halfway.pitch, 20) && Close(restingCamera.pitch, 0),
+          "the sleep camera levels out over five seconds");
+    Check(Close(bedrock::SleepingCamera(testBed, 0, false, 1.25f).pitch, 37.5f) &&
+              Close(bedrock::SleepingCamera(testBed, 0, false, 3.75f).pitch, 2.5f),
+          "the sleep camera uses cubic easing in both halves");
+    for (int dir = 0; dir < 4; ++dir) {
+        const auto sleepingCamera = bedrock::SleepingCamera(testBed, dir, false, 10);
+        const glm::vec3 expected =
+            glm::vec3(testBed) + glm::vec3(0.5f, 0.90625f + 0.65f, 0.5f) + bedDirections[dir] * 0.8f;
+        const float yaw = glm::radians(sleepingCamera.yaw);
+        Check(glm::length(sleepingCamera.position - expected) < 0.0001f &&
+                  glm::length(glm::vec3(std::cos(yaw), 0, std::sin(yaw)) + bedDirections[dir]) < 0.0001f,
+              "the sleeping view settles beyond the pillow and faces the bed in all four directions");
+    }
+    Check(
+        Close(restingCamera.position.y - bedrock::SleepingCamera(testBed, 0, true, 5).position.y, 5.0f / 16),
+        "the straw bed lowers the camera by the same height difference as the model");
+    Check(bedrock::SleepingFade(0) == 0 && Close(bedrock::SleepingFade(2.5f), 0.4315f) &&
+              Close(bedrock::SleepingFade(5), 0.863f) && Close(bedrock::SleepingFade(5.25f), 0.4315f) &&
+              bedrock::SleepingFade(5.5f) == 0,
+          "the sleep tint fades in for five seconds and clears in half a second");
 
     Check(Close(bedrock::WalkStep(2, true, false) * bedrock::kWalkDistanceScale, 1.2f), "grounded distance");
     Check(bedrock::WalkStep(2, false, false) == 0 && bedrock::WalkStep(2, true, true) == 0 &&

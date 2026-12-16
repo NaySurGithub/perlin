@@ -359,6 +359,7 @@ namespace perlin {
         UpdateWorldIcon();
 
         UpdateCameraEffects();
+        UpdateSleepingCamera(f);
         view.SampleEyeEnvironment(f);
 #if defined(_WIN32) || defined(PERLIN_UWP)
         if (startupTrace)

@@ -55,5 +55,7 @@ namespace perlin {
         int dynMode = 0;
         FrameParams params{};
         std::optional<entity::Entity> fpSelf;
+        std::optional<float> bedrockSleepTime;
+        std::optional<CameraPose> sleepPlayerView;
     };
 }

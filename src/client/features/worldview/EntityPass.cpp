@@ -1,5 +1,6 @@
 #include "client/systems/blocks/JavaGrass.hpp"
 #include "client/features/worldview/EntityPass.hpp"
+#include "client/features/worldview/SleepingBed.hpp"
 #include "client/systems/attachable/AnimationStyle.hpp"
 #include "client/systems/diagnostics/FrameProfiler.hpp"
 #include "client/systems/entity/BedrockAnimation.hpp"
@@ -19,57 +20,14 @@ namespace perlin::worldview {
     using detail::Clock;
 
     namespace {
-        void ApplyBedPose(BlockPalette& pal, Level& level, entity::Entity& e, bool bedrockAnimations) {
+        constexpr glm::ivec3 bedSteps[] = {{0, 0, 1}, {-1, 0, 0}, {0, 0, -1}, {1, 0, 0}};
+
+        void ApplyBedPose(BlockPalette& pal, const Level& level, entity::Entity& e, bool bedrockAnimations) {
             const bool native =
                 !e.javaEdition && entity::bedrock::UsePlayerPose(false, false, bedrockAnimations);
             if (native)
                 e.bedDirection = 1; // Bedrock's sleep rotation is zero when it cannot read the bed.
-            struct Bed {
-                glm::ivec3 head;
-                int direction;
-                bool straw;
-            };
-            static constexpr glm::ivec3 steps[] = {{0, 0, 1}, {-1, 0, 0}, {0, 0, -1}, {1, 0, 0}};
-            const auto bedAt = [&](glm::ivec3 pos) -> std::optional<Bed> {
-                bool loaded = false;
-                const uint16_t id = level.GetBlock(pos.x, pos.y, pos.z, loaded);
-                if (!loaded || id == 0)
-                    return std::nullopt;
-                const auto name = pal.Name(id);
-                const bool straw = native && name == "minecraft:straw_bed";
-                if (!straw && name != "minecraft:bed")
-                    return std::nullopt;
-                int dir = pal.StateInt(id, "direction", 0) & 3;
-                if (straw) {
-                    const auto facing = pal.StateString(id, "minecraft:cardinal_direction", "south");
-                    dir = facing == "west" ? 1 : facing == "north" ? 2 : facing == "east" ? 3 : 0;
-                }
-                if (pal.StateInt(id, "head_piece_bit", 0) == 0)
-                    pos += steps[dir];
-                return Bed{pos, dir, straw};
-            };
-            std::optional<Bed> bed;
-            if (native && e.bedPosition) {
-                bed = bedAt(*e.bedPosition);
-            } else {
-                const auto base = glm::ivec3(glm::floor(e.pos + glm::dvec3(0, 0.3, 0)));
-                double nearest = std::numeric_limits<double>::max();
-                for (int y = native ? 1 : 0; y >= -1; --y)
-                    for (int z = -2; z <= 2; ++z)
-                        for (int x = -2; x <= 2; ++x) {
-                            const auto candidate = bedAt(base + glm::ivec3(x, y, z));
-                            if (!candidate)
-                                continue;
-                            auto delta = glm::dvec3(candidate->head) + glm::dvec3(0.5, 0.5625, 0.5) - e.pos;
-                            if (!native)
-                                delta.y = 0;
-                            const double distance = glm::dot(delta, delta);
-                            if (distance < nearest) {
-                                nearest = distance;
-                                bed = candidate;
-                            }
-                        }
-            }
+            const auto bed = FindSleepingBed(pal, level, e.pos, e.bedPosition, native);
             if (!bed)
                 return;
             if (native) {
@@ -78,12 +36,57 @@ namespace perlin::worldview {
                 return;
             }
             e.pos = glm::dvec3(bed->head) + glm::dvec3(0.5, 0.5625, 0.5) -
-                    glm::dvec3(steps[bed->direction]) * 1.3;
+                    glm::dvec3(bedSteps[bed->direction]) * 1.3;
             e.yaw = static_cast<float>(bed->direction * 90 + 180);
             e.headYaw = e.yaw;
             e.pitch = 0.0f;
         }
     }
+
+    std::optional<SleepingBed> FindSleepingBed(BlockPalette& pal, const Level& level, glm::dvec3 feet,
+                                               std::optional<glm::ivec3> reported, bool native) {
+        const auto bedAt = [&](glm::ivec3 pos) -> std::optional<SleepingBed> {
+            bool loaded = false;
+            const uint16_t id = level.GetBlock(pos.x, pos.y, pos.z, loaded);
+            if (!loaded || id == 0)
+                return std::nullopt;
+            const auto name = pal.Name(id);
+            const bool straw = native && name == "minecraft:straw_bed";
+            if (!straw && name != "minecraft:bed")
+                return std::nullopt;
+            int dir = pal.StateInt(id, "direction", 0) & 3;
+            if (straw) {
+                const auto facing = pal.StateString(id, "minecraft:cardinal_direction", "south");
+                dir = facing == "west" ? 1 : facing == "north" ? 2 : facing == "east" ? 3 : 0;
+            }
+            if (pal.StateInt(id, "head_piece_bit", 0) == 0)
+                pos += bedSteps[dir];
+            return SleepingBed{pos, dir, straw};
+        };
+        if (native && reported)
+            return bedAt(*reported);
+
+        std::optional<SleepingBed> bed;
+        const auto base = glm::ivec3(glm::floor(feet + glm::dvec3(0, 0.3, 0)));
+        double nearest = std::numeric_limits<double>::max();
+        for (int y = native ? 1 : 0; y >= -1; --y)
+            for (int z = -2; z <= 2; ++z)
+                for (int x = -2; x <= 2; ++x) {
+                    const auto candidate = bedAt(base + glm::ivec3(x, y, z));
+                    if (!candidate)
+                        continue;
+                    auto delta = glm::dvec3(candidate->head) + glm::dvec3(0.5, 0.5625, 0.5) - feet;
+                    if (!native)
+                        delta.y = 0;
+                    const double distance = glm::dot(delta, delta);
+                    if (distance < nearest) {
+                        nearest = distance;
+                        bed = candidate;
+                    }
+                }
+        return bed;
+    }
+
     EntityPass::EntityPass(Deps d)
         : blockPalette(d.blockPalette), uiAssets(d.uiAssets), serverPacks(d.serverPacks),
           debugOverlay(d.debugOverlay), interaction(d.interaction), lightCache(d.lightCache),
@@ -201,7 +204,13 @@ namespace perlin::worldview {
         }
         glm::vec3 selfEye(camera.x, camera.y, camera.z);
         float selfYaw = camera.yaw, selfPitch = camera.pitch;
-        modHost.DetachedPlayerView(selfEye, selfYaw, selfPitch);
+        if (f.sleepPlayerView) {
+            selfEye = f.sleepPlayerView->position;
+            selfYaw = f.sleepPlayerView->yaw;
+            selfPitch = f.sleepPlayerView->pitch;
+        } else {
+            modHost.DetachedPlayerView(selfEye, selfYaw, selfPitch);
+        }
         self.pos = {selfEye.x,
                     selfEye.y - (live ? static_cast<double>(player.EyeOffset()) : entity::kPlayerEye),
                     selfEye.z};
