@@ -177,6 +177,7 @@ namespace perlin::entity {
         const ClientEntityDef* def = assets.Entity(e.type);
         if (!def)
             return false;
+        const bool builtinPlayer = e.isPlayer && bedrock::UsePlayerPose(false, v.fp, in.bedrockAnimations);
         EntityHost host;
         host.e = &e;
         host.dt = v.dt;
@@ -188,6 +189,11 @@ namespace perlin::entity {
             host.swingDuration = in.ownSwingDuration;
         host.limbSwing = v.limbSwing;
         host.limbAmount = v.limbAmount;
+        if (builtinPlayer && !e.javaEdition) {
+            const auto walk = v.bedrockWalk.Sample(static_cast<float>(v.limbAcc / 0.05));
+            host.limbSwing = walk.distance;
+            host.limbAmount = walk.speed;
+        }
         host.groundSpeed = v.groundSpeed;
         host.verticalSpeed = v.verticalSpeed;
         host.capeFlap = v.capeFlap;
@@ -280,65 +286,74 @@ namespace perlin::entity {
         v.blockingShield = host.blocking;
         host.timeOfDay = std::fmod(in.worldTicks, 24000.0) / 24000.0;
         host.day = std::floor(in.worldTicks / 24000.0);
-        v.scope.host = &host;
-        v.scope.queryCache.clear();
-        v.scope.cacheQueries = true;
+        // Native poses only need a fresh render scope. Keep any pack variables
+        // and script initialization in the persistent scope for the other mode.
+        molang::Scope nativeScope =
+            builtinPlayer
+                ? bedrock::PlayerRenderScope(host, v.fp && fp ? fp->attackTime : v.attackTime, paperDoll)
+                : molang::Scope{};
+        molang::Scope& scope = builtinPlayer ? nativeScope : v.scope;
+        scope.host = &host;
+        scope.queryCache.clear();
+        scope.cacheQueries = true;
         struct CacheGuard {
             molang::Scope& sc;
             ~CacheGuard() {
                 sc.cacheQueries = false;
                 sc.queryCache.clear();
             }
-        } cacheGuard{v.scope};
+        } cacheGuard{scope};
         v.hasArmR = v.hasArmL = false;
         v.hasItemR = v.hasItemL = v.hasHeadItem = false;
-        auto& vars = v.scope.variables;
-        for (const auto& name : v.localVariableNames)
-            if (!e.molangVariables.contains(name))
-                vars.erase(name);
-        v.localVariableNames.clear();
-        for (const auto& [name, value] : e.molangVariables)
-            v.localVariableNames.push_back(name);
-        vars["attack_time"] = Value::Num(v.attackTime);
-        vars["gliding_speed_value"] = Value::Num(1.0);
-        vars["is_first_person"] = Value::Num(v.fp ? 1 : 0);
-        if (v.fp && fp) {
-            vars["attack_time"] = Value::Num(fp->attackTime);
-            vars["player_arm_height"] = Value::Num(fp->armHeight);
-            vars["bob_animation"] = Value::Num(fp->bob ? 1 : 0);
-            vars["short_arm_offset_right"] = Value::Num(0);
-            vars["short_arm_offset_left"] = Value::Num(0);
-            vars["is_using_vr"] = Value::Num(0);
-            vars["is_vertical_splitscreen"] = Value::Num(0);
-            vars["is_horizontal_splitscreen"] = Value::Num(0);
-        }
-        vars["map_face_icon"] = Value::Num(0);
-        vars["player_x_rotation"] = Value::Num(v.pitch);
-        vars["is_paperdoll"] = Value::Num(paperDoll);
-        vars["is_brandishing_spear"] = Value::Num(0);
-        for (const auto& [name, value] : e.molangVariables)
-            vars[name] = Value::Num(value);
-        if (!v.initialised) {
-            v.initialised = true;
-            for (const auto& s : def->initialize)
-                s->Eval(v.scope);
-        }
-        for (const auto& [name, value] : e.molangVariables)
-            vars[name] = Value::Num(value);
-        for (const auto& s : def->preAnimation)
-            s->Eval(v.scope);
-        for (const auto& [name, value] : e.molangVariables)
-            vars[name] = Value::Num(value);
-        if (e.isPlayer) {
-            vars["swim_amount"] = Value::Num(v.swimAmount);
-            vars["is_holding_right"] = Value::Num(e.mainHand.empty() ? 0.0 : 1.0);
-            vars["is_holding_left"] = Value::Num(e.offHand.empty() ? 0.0 : 1.0);
-            vars["is_holding_spyglass"] =
-                Value::Num(e.Has(flag::UsingItem) && e.mainHand == "minecraft:spyglass" ? 1.0 : 0.0);
-            vars["is_tooting_goat_horn"] =
-                Value::Num(e.Has(flag::UsingItem) && e.mainHand == "minecraft:goat_horn" ? 1.0 : 0.0);
-            vars["is_using_brush"] =
-                Value::Num(e.Has(flag::UsingItem) && e.mainHand == "minecraft:brush" ? 1.0 : 0.0);
+        if (!builtinPlayer) {
+            auto& vars = scope.variables;
+            for (const auto& name : v.localVariableNames)
+                if (!e.molangVariables.contains(name))
+                    vars.erase(name);
+            v.localVariableNames.clear();
+            for (const auto& [name, value] : e.molangVariables)
+                v.localVariableNames.push_back(name);
+            vars["attack_time"] = Value::Num(v.attackTime);
+            vars["gliding_speed_value"] = Value::Num(1.0);
+            vars["is_first_person"] = Value::Num(v.fp ? 1 : 0);
+            if (v.fp && fp) {
+                vars["attack_time"] = Value::Num(fp->attackTime);
+                vars["player_arm_height"] = Value::Num(fp->armHeight);
+                vars["bob_animation"] = Value::Num(fp->bob ? 1 : 0);
+                vars["short_arm_offset_right"] = Value::Num(0);
+                vars["short_arm_offset_left"] = Value::Num(0);
+                vars["is_using_vr"] = Value::Num(0);
+                vars["is_vertical_splitscreen"] = Value::Num(0);
+                vars["is_horizontal_splitscreen"] = Value::Num(0);
+            }
+            vars["map_face_icon"] = Value::Num(0);
+            vars["player_x_rotation"] = Value::Num(v.pitch);
+            vars["is_paperdoll"] = Value::Num(paperDoll);
+            vars["is_brandishing_spear"] = Value::Num(0);
+            for (const auto& [name, value] : e.molangVariables)
+                vars[name] = Value::Num(value);
+            if (!v.initialised) {
+                v.initialised = true;
+                for (const auto& s : def->initialize)
+                    s->Eval(scope);
+            }
+            for (const auto& [name, value] : e.molangVariables)
+                vars[name] = Value::Num(value);
+            for (const auto& s : def->preAnimation)
+                s->Eval(scope);
+            for (const auto& [name, value] : e.molangVariables)
+                vars[name] = Value::Num(value);
+            if (e.isPlayer) {
+                vars["swim_amount"] = Value::Num(v.swimAmount);
+                vars["is_holding_right"] = Value::Num(e.mainHand.empty() ? 0.0 : 1.0);
+                vars["is_holding_left"] = Value::Num(e.offHand.empty() ? 0.0 : 1.0);
+                vars["is_holding_spyglass"] =
+                    Value::Num(e.Has(flag::UsingItem) && e.mainHand == "minecraft:spyglass" ? 1.0 : 0.0);
+                vars["is_tooting_goat_horn"] =
+                    Value::Num(e.Has(flag::UsingItem) && e.mainHand == "minecraft:goat_horn" ? 1.0 : 0.0);
+                vars["is_using_brush"] =
+                    Value::Num(e.Has(flag::UsingItem) && e.mainHand == "minecraft:brush" ? 1.0 : 0.0);
+            }
         }
 
         // Resolve the actual network skin before any bone queries, animations or
@@ -369,13 +384,13 @@ namespace perlin::entity {
         for (const auto& rcRef : def->renderControllers) {
             if (bindGeometry)
                 break;
-            if (rcRef.condition && !rcRef.condition->Eval(v.scope).Truthy())
+            if (rcRef.condition && !rcRef.condition->Eval(scope).Truthy())
                 continue;
             const RenderControllerDef* rc = assets.RenderController(rcRef.id);
             if (!rc || !rc->geometry)
                 continue;
-            v.scope.UseArrays(rc->arrays);
-            const Value g = rc->geometry->Eval(v.scope);
+            scope.UseArrays(rc->arrays);
+            const Value g = rc->geometry->Eval(scope);
             const auto id = def->geometries.find(AfterDot(g.isString ? g.s : "geometry.default"));
             if (id != def->geometries.end())
                 bindGeometry = assets.geometries.Find(id->second);
@@ -399,7 +414,6 @@ namespace perlin::entity {
         const bool classicRig = ClassicRig(e, bindGeometry);
         const bool nativePlayer =
             e.isPlayer && bedrock::UsePlayerPose(classicRig, v.fp, in.bedrockAnimations);
-        const bool builtinPlayer = nativePlayer && in.bedrockAnimations;
         v.spearAttachment = {};
         if (nativePlayer) {
             if (v.fp && fp) {
@@ -435,7 +449,7 @@ namespace perlin::entity {
         }
 
         if (v.fp && !serverPosed) {
-            v.scope.host = nullptr;
+            scope.host = nullptr;
             return false;
         }
         if (PERLIN_ENV("PERLIN_POSE_DEBUG"))
@@ -654,11 +668,11 @@ namespace perlin::entity {
 
         const float nativeScale = builtinPlayer && !e.javaEdition ? kBedrockPlayerModelScale : 1.0f;
         const float scale = ModelScale(
-            e, !builtinPlayer && def->scale ? static_cast<float>(def->scale->Number(v.scope)) : nativeScale);
+            e, !builtinPlayer && def->scale ? static_cast<float>(def->scale->Number(scope)) : nativeScale);
         outScale = scale;
         for (int axis = 0; axis < 3; axis++) {
             float a = !builtinPlayer && def->scaleAxis[axis]
-                          ? static_cast<float>(def->scaleAxis[axis]->Number(v.scope))
+                          ? static_cast<float>(def->scaleAxis[axis]->Number(scope))
                           : 1.0f;
             if (!std::isfinite(a))
                 a = 1.0f;
@@ -671,15 +685,15 @@ namespace perlin::entity {
             if (!rc) {
                 return;
             }
-            v.scope.UseArrays(rc->arrays);
+            scope.UseArrays(rc->arrays);
             std::string geometryRef = "geometry.default", textureRef = "texture.default";
             if (rc->geometry) {
-                const Value g = rc->geometry->Eval(v.scope);
+                const Value g = rc->geometry->Eval(scope);
                 if (g.isString)
                     geometryRef = g.s;
             }
             if (!rc->textures.empty()) {
-                const Value t = rc->textures.front()->Eval(v.scope);
+                const Value t = rc->textures.front()->Eval(scope);
                 if (t.isString)
                     textureRef = t.s;
             }
@@ -807,7 +821,7 @@ namespace perlin::entity {
             std::vector<std::pair<std::string, bool>> rules;
             rules.reserve(rc->parts.size());
             for (const auto& part : rc->parts)
-                rules.emplace_back(part.pattern, part.visible ? part.visible->Eval(v.scope).Truthy() : true);
+                rules.emplace_back(part.pattern, part.visible ? part.visible->Eval(scope).Truthy() : true);
             (void)explicitVisibility;
             (void)defaultVisible;
             const auto worn = [&](int slot) {
@@ -837,7 +851,7 @@ namespace perlin::entity {
             for (const auto& r : rc->materials) {
                 if (!r.value)
                     continue;
-                const Value mv = r.value->Eval(v.scope);
+                const Value mv = r.value->Eval(scope);
                 materialRules.emplace_back(r.pattern, str::Lower(AfterDot(mv.isString ? mv.s : "default")));
             }
             const auto materialOf = [&](const std::string& bone) {
@@ -858,19 +872,19 @@ namespace perlin::entity {
                 }
             if (rc->hasColor) {
                 for (int i = 0; i < 4; i++) {
-                    v.scope.thisValue = 1.0f;
-                    layer.tint[i] = rc->color[i] ? static_cast<float>(rc->color[i]->Number(v.scope)) : 1.0f;
+                    scope.thisValue = 1.0f;
+                    layer.tint[i] = rc->color[i] ? static_cast<float>(rc->color[i]->Number(scope)) : 1.0f;
                 }
             }
             layer.translucent = rc->translucent;
             layer.ignoreLighting = rc->ignoreLighting;
             layer.lightMultiplier = rc->lightMultiplierExpr
-                                        ? static_cast<float>(rc->lightMultiplierExpr->Number(v.scope))
+                                        ? static_cast<float>(rc->lightMultiplierExpr->Number(scope))
                                         : rc->lightMultiplier;
             const auto rgba = [&](const ExprPtr* exprs, float* out, float fallback) {
                 for (int i = 0; i < 4; i++) {
-                    v.scope.thisValue = fallback;
-                    out[i] = exprs[i] ? static_cast<float>(exprs[i]->Number(v.scope)) : fallback;
+                    scope.thisValue = fallback;
+                    out[i] = exprs[i] ? static_cast<float>(exprs[i]->Number(scope)) : fallback;
                 }
             };
             if (rc->hasOverlay) {
@@ -886,9 +900,9 @@ namespace perlin::entity {
             if (rc->hasUvAnim) {
                 for (int i = 0; i < 2; i++) {
                     layer.uvOffset[i] =
-                        rc->uvOffset[i] ? static_cast<float>(rc->uvOffset[i]->Number(v.scope)) : 0.0f;
+                        rc->uvOffset[i] ? static_cast<float>(rc->uvOffset[i]->Number(scope)) : 0.0f;
                     layer.uvScale[i] =
-                        rc->uvScale[i] ? static_cast<float>(rc->uvScale[i]->Number(v.scope)) : 1.0f;
+                        rc->uvScale[i] ? static_cast<float>(rc->uvScale[i]->Number(scope)) : 1.0f;
                 }
                 layer.uvAnim = true;
             }
@@ -927,7 +941,7 @@ namespace perlin::entity {
 
         std::unordered_set<std::string> activeControllers;
         for (const auto& rcRef : def->renderControllers) {
-            if (rcRef.condition && !rcRef.condition->Eval(v.scope).Truthy())
+            if (rcRef.condition && !rcRef.condition->Eval(scope).Truthy())
                 continue;
             if (activeControllers.insert(rcRef.id).second)
                 addLayer(rcRef.id, false);
@@ -1104,7 +1118,7 @@ namespace perlin::entity {
             layer.quads = bedrock::RiptideEffect((v.now - v.born) * 20.0);
             layers.push_back(std::move(layer));
         }
-        v.scope.host = nullptr;
+        scope.host = nullptr;
         return !layers.empty();
     }
 
