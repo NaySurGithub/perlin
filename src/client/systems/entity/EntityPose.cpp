@@ -173,10 +173,10 @@ namespace perlin::entity {
                 attachable::gFirstPersonPose = false;
             }
         } fpPoseGuard(v.fp);
-        const ClientEntityDef* def = assets.Entity(e.type);
+        const bool builtinPlayer = e.isPlayer && bedrock::UsePlayerPose(false, v.fp, in.bedrockAnimations);
+        const ClientEntityDef* def = assets.Entity(e.type, builtinPlayer);
         if (!def)
             return false;
-        const bool builtinPlayer = e.isPlayer && bedrock::UsePlayerPose(false, v.fp, in.bedrockAnimations);
         EntityHost host;
         host.e = &e;
         host.dt = v.dt;
@@ -372,7 +372,7 @@ namespace perlin::entity {
                 playerGeometry = playerGeometryLibrary->Find(name);
             }
             if (!playerGeometry && !name.empty())
-                playerGeometry = assets.geometries.Find(name);
+                playerGeometry = assets.Geometry(name, builtinPlayer);
             if (s.legacyUpgraded && playerGeometry && playerGeometry->textureHeight == 32)
                 playerGeometry = nullptr;
         }
@@ -382,14 +382,14 @@ namespace perlin::entity {
                 break;
             if (rcRef.condition && !rcRef.condition->Eval(scope).Truthy())
                 continue;
-            const RenderControllerDef* rc = assets.RenderController(rcRef.id);
+            const RenderControllerDef* rc = assets.RenderController(rcRef.id, builtinPlayer);
             if (!rc || !rc->geometry)
                 continue;
             scope.UseArrays(rc->arrays);
             const Value g = rc->geometry->Eval(scope);
             const auto id = def->geometries.find(AfterDot(g.isString ? g.s : "geometry.default"));
             if (id != def->geometries.end())
-                bindGeometry = assets.geometries.Find(id->second);
+                bindGeometry = assets.Geometry(id->second, builtinPlayer);
             if (bindGeometry)
                 break;
         }
@@ -677,7 +677,7 @@ namespace perlin::entity {
 
         const auto addLayer = [&](const std::string& controllerId, bool allowCapeOnly) {
             (void)allowCapeOnly;
-            const RenderControllerDef* rc = assets.RenderController(controllerId);
+            const RenderControllerDef* rc = assets.RenderController(controllerId, builtinPlayer);
             if (!rc) {
                 return;
             }
@@ -706,7 +706,7 @@ namespace perlin::entity {
             std::string geometryId = geoId->second;
             const attachable::Geometry* geometry = e.isPlayer && geoKey == "default" && playerGeometry
                                                        ? playerGeometry
-                                                       : assets.geometries.Find(geometryId);
+                                                       : assets.Geometry(geometryId, builtinPlayer);
             if (geometry)
                 geometryId = geometry->id;
             if (!geometry) {
@@ -719,7 +719,7 @@ namespace perlin::entity {
             bool voxelizedSkin = false;
             if (in.skins3d && classicRig && geometry == bindGeometry && e.skin && texKey == "default" &&
                 !e.skin->skinRgba.empty() && geometry && glm::distance(e.pos, in.playerPos) < 16.0) {
-                auto& voxel = voxelGeometry[e.skin->serial];
+                auto& voxel = voxelGeometry[builtinPlayer][e.skin->serial];
                 if (!voxel)
                     voxel = std::make_unique<attachable::Geometry>(attachable::VoxelizeSkinLayers(
                         *geometry, e.skin->skinRgba.data(), e.skin->skinWidth, e.skin->skinHeight));
@@ -926,7 +926,7 @@ namespace perlin::entity {
                 Layer copy = layer;
                 const auto named = def->materials.find(group);
                 copy.material =
-                    assets.materialLibrary.Find(named != def->materials.end() ? named->second : group);
+                    assets.Material(named != def->materials.end() ? named->second : group, builtinPlayer);
                 if (copy.material.colorMask)
                     copy.maskRgb = DyeColorRgb(e.color);
                 copy.skin = std::move(skin);
@@ -990,7 +990,7 @@ namespace perlin::entity {
                         part.texture.starts_with("textures/entity/")
                             ? boneWorld * glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, kAttachDrop, 0.0f))
                             : boneWorld;
-                    layer.material = assets.materialLibrary.Find("entity_alphatest");
+                    layer.material = assets.Material("entity_alphatest", builtinPlayer);
                     layer.quads = part.quads;
                     for (attachable::Quad& q : layer.quads) {
                         for (glm::vec3& p : q.p)
@@ -1021,17 +1021,19 @@ namespace perlin::entity {
                 if (item.empty())
                     continue;
                 std::string geometryId, texture;
-                bool found = false;
-                if (e.isPlayer)
-                    found = itemRenderer->ArmorAttachable(item + ".player", geometryId, texture);
-                if (!found)
-                    found = itemRenderer->ArmorAttachable(item, geometryId, texture);
+                const auto lookupArmor = [&](bool vanillaOnly) {
+                    return (e.isPlayer && itemRenderer->ArmorAttachable(item + ".player", geometryId, texture,
+                                                                        vanillaOnly)) ||
+                           itemRenderer->ArmorAttachable(item, geometryId, texture, vanillaOnly);
+                };
+                const bool nativeArmor = builtinPlayer && item.starts_with("minecraft:") && lookupArmor(true);
+                const bool found = nativeArmor || lookupArmor(false);
                 if (PERLIN_ENV("PERLIN_ARMOR_DEBUG"))
                     Log("armor", "{} found={} geo={} tex={}", item, found, geometryId, texture);
                 if (!found)
                     continue;
-                const attachable::Geometry* geometry = assets.geometries.Find(geometryId);
-                if (!geometry && playerGeometryLibrary)
+                const attachable::Geometry* geometry = assets.Geometry(geometryId, nativeArmor);
+                if (!geometry && !nativeArmor && playerGeometryLibrary)
                     geometry = playerGeometryLibrary->Find(geometryId);
                 if (!geometry) {
                     if (!warned["armor:" + geometryId]) {
@@ -1090,7 +1092,7 @@ namespace perlin::entity {
                 layer.texture = (item == "minecraft:elytra" && e.isPlayer && e.skin && e.skin->capeWidth > 0)
                                     ? std::string("#cape")
                                     : texture;
-                layer.material = assets.materialLibrary.Find("entity_alphatest");
+                layer.material = assets.Material("entity_alphatest", nativeArmor);
                 // Leather armour textures are grey and coloured by the dye, as Bedrock's
                 // entity_alphatest_change_color does; undyed leather is the default brown (#A06540).
                 if (const std::string_view bare = std::string_view(item).substr(item.find(':') + 1);

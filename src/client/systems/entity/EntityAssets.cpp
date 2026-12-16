@@ -223,6 +223,7 @@ namespace perlin::entity {
         overlayGeneration = 0;
         entities.clear();
         controllers.clear();
+        nativePlayerRig.reset();
         collisionBoxes.clear();
         seats.clear();
         animations = attachable::AnimationLibrary();
@@ -298,6 +299,7 @@ namespace perlin::entity {
                 loadedMode = mode;
                 entities.swap(staged->entities);
                 controllers.swap(staged->controllers);
+                nativePlayerRig.swap(staged->nativePlayerRig);
                 collisionBoxes.swap(staged->collisionBoxes);
                 seats.swap(staged->seats);
                 std::swap(animations, staged->animations);
@@ -584,10 +586,43 @@ namespace perlin::entity {
                     rc.textures.push_back(Expr::Parse("Texture.default"));
                     controllers[ref.id] = std::move(rc);
                 }
+        CaptureNativePlayerRig();
         const double ms =
             std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
         Log("entity", "loaded {} entity definitions, {} geometries, {} render controllers in {} ms",
             entities.size(), geometries.Size(), controllers.size(), static_cast<int>(ms));
+    }
+
+    void EntityAssets::CaptureNativePlayerRig() {
+        const auto player = entities.find("minecraft:player");
+        if (player == entities.end())
+            return;
+        auto& rig = nativePlayerRig.emplace();
+        rig.definition = player->second;
+        const auto captureController = [&](const std::string& id) {
+            if (const auto controller = controllers.find(id); controller != controllers.end())
+                rig.controllers.try_emplace(id, controller->second);
+        };
+        for (const auto& controller : rig.definition.renderControllers)
+            captureController(controller.id);
+        captureController("controller.render.player.cape");
+
+        const auto captureGeometry = [&](const std::string& id) {
+            if (const auto* geometry = geometries.Find(id))
+                rig.geometries.try_emplace(id, *geometry);
+        };
+        for (const auto& [alias, id] : rig.definition.geometries)
+            captureGeometry(id);
+        captureGeometry("geometry.humanoid.customSlim");
+        captureGeometry("geometry.elytra");
+        geometries.ForEach([&](const attachable::Geometry& geometry) {
+            if (geometry.linked && (geometry.id.starts_with("geometry.player.armor.") ||
+                                    geometry.id.starts_with("geometry.humanoid.armor.")))
+                rig.geometries.try_emplace(geometry.id, geometry);
+        });
+        for (const auto& [alias, name] : rig.definition.materials)
+            rig.materials.try_emplace(name, materialLibrary.Find(name));
+        rig.materials.try_emplace("entity_alphatest", materialLibrary.Find("entity_alphatest"));
     }
 
     void EntityAssets::LoadDirectory(const std::string& dir, bool overlay) {
@@ -639,11 +674,32 @@ namespace perlin::entity {
             (entities.size() - before), geometries.Size());
     }
 
-    const ClientEntityDef* EntityAssets::Entity(const std::string& identifier) const {
+    const ClientEntityDef* EntityAssets::Entity(const std::string& identifier, bool nativePlayer) const {
+        if (nativePlayer)
+            return nativePlayerRig && identifier == "minecraft:player" ? &nativePlayerRig->definition
+                                                                       : nullptr;
         auto it = entities.find(identifier);
         if (it == entities.end())
             it = entities.find(str::Lower(identifier));
         return it == entities.end() ? nullptr : &it->second;
+    }
+
+    const attachable::Geometry* EntityAssets::Geometry(const std::string& id, bool nativePlayer) const {
+        if (!nativePlayer)
+            return geometries.Find(id);
+        if (!nativePlayerRig)
+            return nullptr;
+        const auto it = nativePlayerRig->geometries.find(id);
+        return it == nativePlayerRig->geometries.end() ? nullptr : &it->second;
+    }
+
+    MaterialInfo EntityAssets::Material(const std::string& name, bool nativePlayer) const {
+        if (!nativePlayer)
+            return materialLibrary.Find(name);
+        if (nativePlayerRig)
+            if (const auto it = nativePlayerRig->materials.find(name); it != nativePlayerRig->materials.end())
+                return it->second;
+        return MaterialLibrary::Builtin(name);
     }
 
     bool EntityAssets::Seat(const std::string& identifier, float& x, float& y, float& z) const {
@@ -665,7 +721,11 @@ namespace perlin::entity {
         return true;
     }
 
-    const RenderControllerDef* EntityAssets::RenderController(const std::string& id) const {
+    const RenderControllerDef* EntityAssets::RenderController(const std::string& id,
+                                                              bool nativePlayer) const {
+        if (nativePlayer && !nativePlayerRig)
+            return nullptr;
+        const auto& controllers = nativePlayer ? nativePlayerRig->controllers : this->controllers;
         const auto it = controllers.find(id);
         return it == controllers.end() ? nullptr : &it->second;
     }
