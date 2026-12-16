@@ -1,4 +1,5 @@
 #include "client/systems/multiplayer/GameSession.hpp"
+#include "client/systems/multiplayer/InventorySlots.hpp"
 #include "client/systems/multiplayer/bedrock/Emote.hpp"
 #include "client/systems/multiplayer/bedrock/handlers/HandlerSupport.hpp"
 #include "network/Stream.hpp"
@@ -87,6 +88,14 @@ namespace {
         session.Entities().SetHeld(8, "minecraft:stick");
         Check(session.Entities().Find(8, actor) && actor.spearRecoil.Age(SimClock::Now()) < 0,
               "switching weapons clears a remote recoil");
+        session.Entities().SetOffHand(8, spear);
+        Inject(session, hit);
+        Check(session.Entities().Find(8, actor) && actor.offhandSpearRecoil.Age(SimClock::Now()) >= 0 &&
+                  actor.spearRecoil.Age(SimClock::Now()) < 0,
+              "kinetic damage recoils the remote offhand when it holds the spear");
+        session.Entities().SetOffHand(8, "minecraft:stick");
+        Check(session.Entities().Find(8, actor) && actor.offhandSpearRecoil.Age(SimClock::Now()) < 0,
+              "switching the remote offhand clears its recoil");
 
         ItemRegistryPacket registry;
         ItemstatesEntry item;
@@ -110,6 +119,14 @@ namespace {
         Check(session.Entities().LocalSpearRecoil(spear, slot).Age(SimClock::Now()) >= 0 &&
                   session.Entities().LocalSpearRecoil(spear, slot + 1).Age(SimClock::Now()) < 0,
               "local kinetic damage applies only to the spear slot selected on impact");
+        held.windowId = WindowIDVarint::Offhand;
+        held.container->containerId = ContainerSlotType::Offhand;
+        Inject(session, held);
+        session.SetUseOffhand(true);
+        Inject(session, hit);
+        Check(session.Entities().LocalSpearRecoil(spear, inventory::kOffhand).Age(SimClock::Now()) >= 0 &&
+                  session.Entities().LocalSpearRecoil(spear, slot).Age(SimClock::Now()) < 0,
+              "offhand kinetic damage is scoped to the offhand slot even with matching spears");
     }
 
     struct InventoryRig {

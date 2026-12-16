@@ -570,10 +570,11 @@ namespace perlin::entity {
                             bowTicks, true))
                         return;
                 }
-                if (e.isPlayer && main && !e.javaEdition && in.bedrockAnimations && !classic &&
+                if (e.isPlayer && !e.javaEdition && in.bedrockAnimations && !classic &&
                     perlin::bedrock::FindSpear(name)) {
-                    const auto& attachment = v.spearAttachment;
-                    const float recoil = bedrock::SpearRecoilOffset(e.spearRecoil.Age(SimClock::Now()));
+                    const auto& attachment = v.spearAttachment[left];
+                    const auto& hit = main ? e.spearRecoil : e.offhandSpearRecoil;
+                    const float recoil = bedrock::SpearRecoilOffset(hit.Age(SimClock::Now()));
                     if (left ? v.hasItemL : v.hasItemR) {
                         const glm::mat4& itemBone = left ? v.itemL : v.itemR;
                         const glm::mat4 placement = bedrock::SpearAttachmentTransform(
@@ -581,7 +582,7 @@ namespace perlin::entity {
                         if (itemRenderer->DrawBedrockHeld(item, model * itemBone * placement, light, true))
                             return;
                     }
-                    const auto& spear = v.spearGrip;
+                    const auto& spear = attachment.grip;
                     const glm::vec3 handAxes(1, -1, 1);
                     const glm::mat4 toHand = glm::scale(glm::mat4(1), handAxes);
                     const glm::vec3 offset =

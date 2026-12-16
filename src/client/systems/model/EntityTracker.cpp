@@ -514,6 +514,8 @@ namespace perlin::entity {
                                    const std::string& headTexture, CrossbowState crossbow) {
         std::lock_guard lock(mutex);
         if (auto* entity = FindLocked(rid)) {
+            if (entity->offHand != item)
+                entity->offhandSpearRecoil = {};
             entity->offHand = item;
             entity->offHandAux = aux;
             entity->offHandCrossbow = crossbow;
@@ -547,8 +549,12 @@ namespace perlin::entity {
 
     void EntityTracker::SpearHit(uint64_t rid) {
         std::lock_guard lock(mutex);
-        if (auto* entity = FindLocked(rid); entity && perlin::bedrock::FindSpear(entity->mainHand))
-            entity->spearRecoil.Hit(SimClock::Now());
+        if (auto* entity = FindLocked(rid)) {
+            if (perlin::bedrock::FindSpear(entity->mainHand))
+                entity->spearRecoil.Hit(SimClock::Now());
+            else if (perlin::bedrock::FindSpear(entity->offHand))
+                entity->offhandSpearRecoil.Hit(SimClock::Now());
+        }
     }
 
     void EntityTracker::LocalSpearHit(std::string_view item, int slot) {

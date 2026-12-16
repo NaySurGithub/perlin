@@ -15,21 +15,25 @@ namespace perlin::offhand {
                n == "trident";
     }
 
-    inline bool MainIdle(const ui::HudItem& main, std::string_view target = {}) {
-        const std::string n = Bare(main.name);
-        if (main.Empty())
+    inline bool MainIdle(std::string_view item, std::string_view target = {}) {
+        if (item.empty() || item == "minecraft:air")
             return true;
-        if (main.blockRuntimeId != 0 || (main.name.contains(':') && !main.name.starts_with("minecraft:")))
+        if (item.contains(':') && !item.starts_with("minecraft:"))
             return false;
+        const auto n = item.starts_with("minecraft:") ? item.substr(10) : item;
         if (n.ends_with("_axe") && !n.ends_with("_pickaxe"))
             return !(target.ends_with("_log") || target.ends_with("_wood") || target.ends_with("_stem") ||
                      target.ends_with("_hyphae") || target.contains("copper") || target.contains("bamboo"));
         if (n.ends_with("_shovel") || n.ends_with("_hoe"))
             return !(target.contains("dirt") || target.contains("grass") || target.contains("campfire") ||
                      target.contains("podzol") || target.contains("mycelium") || target.contains("rooted"));
-        return n.ends_with("_sword") || n.ends_with("_pickaxe") || n == "mace" ||
-               n == "stick" || n == "diamond" || n == "emerald" || n == "coal" || n == "charcoal" ||
-               n.ends_with("_ingot") || n.ends_with("_nugget");
+        return n.ends_with("_sword") || n.ends_with("_pickaxe") || n == "mace" || n == "stick" ||
+               n == "diamond" || n == "emerald" || n == "coal" || n == "charcoal" || n.ends_with("_ingot") ||
+               n.ends_with("_nugget");
+    }
+
+    inline bool MainIdle(const ui::HudItem& main, std::string_view target = {}) {
+        return main.Empty() || (main.blockRuntimeId == 0 && MainIdle(main.name, target));
     }
 
     inline bool UseOffhand(const ui::HudItem& main, const ui::HudItem& off, bool parity,

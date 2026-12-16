@@ -4,6 +4,7 @@
 #include "client/systems/diagnostics/FrameProfiler.hpp"
 #include "client/systems/entity/BlockEntityView.hpp"
 #include "client/systems/model/SpearTiming.hpp"
+#include "client/systems/multiplayer/InventorySlots.hpp"
 #include "client/systems/particle/TerrainTile.hpp"
 #include "client/ui/HudFeed.hpp"
 
@@ -197,6 +198,8 @@ namespace perlin::worldview {
         self.offHandAux = hudState.offhand.aux;
         self.offHandHeadTexture = hudState.offhand.headTexture;
         self.offHandCrossbow = hudState.offhand.crossbow;
+        if (live && options.bedrockAnimations && bedrock::FindSpear(self.offHand))
+            self.offhandSpearRecoil = live->Entities().LocalSpearRecoil(self.offHand, inventory::kOffhand);
         {
             const HandRenderer::RigState rig = handRenderer.Rig(0.0f);
             if (rig.blocking)

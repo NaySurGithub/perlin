@@ -136,9 +136,12 @@ namespace perlin::worldview {
             handFrame.bedrockAnimations = options.bedrockAnimations;
             handFrame.spinAttack = fpSelf && fpSelf->Has(entity::flag::SpinAttack);
             handFrame.lifeSeconds = f.gameSeconds;
-            if (fpSelf && handFrame.bedrockAnimations)
-                handFrame.spearRecoil =
-                    entity::bedrock::SpearRecoilOffset(fpSelf->spearRecoil.Age(SimClock::Now()));
+            if (fpSelf && handFrame.bedrockAnimations) {
+                const auto now = SimClock::Now();
+                handFrame.spearRecoil = entity::bedrock::SpearRecoilOffset(fpSelf->spearRecoil.Age(now));
+                handFrame.offhandSpearRecoil =
+                    entity::bedrock::SpearRecoilOffset(fpSelf->offhandSpearRecoil.Age(now));
+            }
             handFrame.partial = partial;
             handFrame.yaw = camera.yaw - 90.0f;
             handFrame.pitch = -camera.pitch;

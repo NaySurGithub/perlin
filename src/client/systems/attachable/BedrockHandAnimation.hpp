@@ -49,6 +49,7 @@ namespace perlin::entity::bedrock {
         float thirdReach = 0.0f;
     };
     struct SpearAttachmentMotion {
+        attachable::BoneXform grip;
         float reach = 0.0f;
         float roll = 0.0f;
     };
