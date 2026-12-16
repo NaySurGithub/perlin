@@ -66,7 +66,7 @@ namespace perlin {
         bool Scoping() const {
             return scoping;
         }
-        void RenderScope(int width, int height, float partial);
+        void RenderScope(int width, int height, float partial, bool bedrockStyle);
         void Tick(const TickIn& in, const HandSettings& settings);
         void Swing(const HandSettings& settings);
         void SwingOffhand() {
@@ -269,6 +269,7 @@ namespace perlin {
         std::vector<uint32_t> scopeMeshes;
         float scopeScale = 0.5f, oScopeScale = 0.5f;
         uint32_t scopeTexture = 0;
+        uint32_t bedrockScopeTexture = 0;
         bool BuildSpyglassModel(Model& model);
         int glintWidth = 64;
         uint64_t skinSerialUploaded = ~0ull;

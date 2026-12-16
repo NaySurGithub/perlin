@@ -239,6 +239,11 @@ namespace perlin::entity {
                     host.using_ = in.ownRangedUseTicks >= 0.0f;
                     host.usedTicks = std::max(0.0f, in.ownRangedUseTicks);
                 }
+                if (e.isSelf && in.bedrockAnimations && !host.classic && !e.javaEdition &&
+                    usedItem == "minecraft:spyglass") {
+                    host.using_ = in.ownSpyglassScope;
+                    host.usedTicks = 0.0f;
+                }
                 if (e.javaEdition && in.javaProtocol != 0) {
                     // Java raises a shield only while that hand is the active hand; holding one
                     // in the off hand while eating or drawing a bow must not block.
@@ -273,7 +278,7 @@ namespace perlin::entity {
             }
         } cacheGuard{v.scope};
         v.hasArmR = v.hasArmL = false;
-        v.hasItemR = v.hasItemL = false;
+        v.hasItemR = v.hasItemL = v.hasHeadItem = false;
         auto& vars = v.scope.variables;
         for (const auto& name : v.localVariableNames)
             if (!e.molangVariables.contains(name))
@@ -760,6 +765,12 @@ namespace perlin::entity {
                     attachable::BoneWorldFromMatrices(*geometry, layerWorlds, "leftitem", v.itemL, pv);
                 if (v.hasItemL)
                     v.itemL = v.itemL * glm::translate(glm::mat4(1.0f), pv);
+                if (builtinPlayer && !e.javaEdition && !v.fp) {
+                    v.hasHeadItem =
+                        attachable::BoneWorldFromMatrices(*geometry, layerWorlds, "head", v.headItem, pv);
+                    if (v.hasHeadItem)
+                        v.headItem = v.headItem * glm::translate(glm::mat4(1.0f), pv);
+                }
             }
             Layer layer;
             if (e.isPlayer && e.skin && (texKey == "default" || texKey == "cape")) {
@@ -918,7 +929,8 @@ namespace perlin::entity {
                 if (builtinPlayer && !e.javaEdition &&
                     (name == "minecraft:trident" || perlin::bedrock::FindSpear(name)))
                     return;
-                if (builtinPlayer && !e.javaEdition && name == "minecraft:bow")
+                if (builtinPlayer && !e.javaEdition &&
+                    (name == "minecraft:bow" || name == "minecraft:spyglass"))
                     return;
                 if (classicRig && name.starts_with("minecraft:"))
                     return;

@@ -535,6 +535,17 @@ namespace perlin::entity {
                                     (main || e.mainHand != "minecraft:shield");
                 glm::mat4 grip = model * arm;
                 if (e.isPlayer && !e.javaEdition && in.bedrockAnimations && !classic &&
+                    name == "minecraft:spyglass") {
+                    const bool scoped =
+                        v.hasHeadItem && active && (e.isSelf ? in.ownSpyglassScope : e.Has(flag::UsingItem));
+                    const glm::mat4& bone = scoped ? v.headItem : left ? v.itemL : v.itemR;
+                    if ((scoped || (left ? v.hasItemL : v.hasItemR)) &&
+                        itemRenderer->DrawBedrockHeld(
+                            item, model * bone * bedrock::SpyglassAttachmentTransform(scoped, left), light,
+                            true))
+                        return;
+                }
+                if (e.isPlayer && !e.javaEdition && in.bedrockAnimations && !classic &&
                     name == "minecraft:shield" && (left ? v.hasItemL : v.hasItemR)) {
                     const glm::mat4& itemBone = left ? v.itemL : v.itemR;
                     if (itemRenderer->DrawBedrockHeld(

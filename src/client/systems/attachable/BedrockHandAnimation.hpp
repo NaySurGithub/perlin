@@ -15,6 +15,9 @@ namespace perlin::entity::bedrock {
     attachable::BoneXform FirstPersonArm(float attack, float equip);
     glm::mat4 ArmTransform(float attack, float equip, bool left, bool slim);
     glm::mat4 ItemTransform(float attack, float equip, bool left);
+    constexpr float kSpyglassScopeScale = 1.125f;
+    glm::mat4 FirstPersonSpyglassTransform(float attack, float equip, bool left, bool slim, float bob);
+    glm::mat4 SpyglassAttachmentTransform(bool scoped, bool left);
     bool ShieldBlocksInHand(std::string_view mainItem, std::string_view offItem, bool mainHand,
                             bool preferMain = false);
     glm::mat4 FirstPersonShieldTransform(bool mainHand, bool left, bool slim, float attack, float equip,

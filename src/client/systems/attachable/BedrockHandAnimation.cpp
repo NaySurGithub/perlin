@@ -115,6 +115,19 @@ namespace perlin::entity::bedrock {
         return mirror * item * mirror;
     }
 
+    glm::mat4 FirstPersonSpyglassTransform(float attack, float equip, bool left, bool slim, float bob) {
+        const glm::mat4 shoulder = FirstPersonShoulder(attack, equip, left, slim);
+        const glm::vec3 wrist(-1, -7 + bob, 0);
+        return glm::translate(shoulder, wrist + glm::vec3(2, 1, -1)) * attachable::EulerZYX({58, -48, -44});
+    }
+
+    glm::mat4 SpyglassAttachmentTransform(bool scoped, bool left) {
+        const glm::mat4 mirror = glm::scale(glm::mat4(1), glm::vec3(left ? -1 : 1, 1, 1));
+        // The authored positions are relative to a 24-pixel reference above the binding pivot.
+        const glm::vec3 position = scoped ? glm::vec3(-1, 3, -3) : glm::vec3(1, -2, 0);
+        return glm::translate(mirror, position) * attachable::EulerZYX({0, -90, 0});
+    }
+
     bool ShieldBlocksInHand(std::string_view mainItem, std::string_view offItem, bool mainHand,
                             bool preferMain) {
         const bool mainShield = mainItem == "minecraft:shield";

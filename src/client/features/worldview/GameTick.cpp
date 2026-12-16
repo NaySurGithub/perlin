@@ -113,14 +113,14 @@ namespace perlin::worldview {
                 handIn.offhandParity = live && live->BedrockOffhandParity();
                 handIn.useOff = live && live->UsingOffhand();
                 const ui::HudItem& userItem = handIn.useOff ? handIn.off : handIn.main;
-                const bool ranged = userItem.name == "minecraft:bow" ||
-                                    userItem.name == "minecraft:crossbow" ||
-                                    userItem.name == "minecraft:trident" ||
-                                    (!handIn.javaEdition && bedrock::FindSpear(userItem.name));
+                const bool trackedUse =
+                    userItem.name == "minecraft:bow" || userItem.name == "minecraft:crossbow" ||
+                    userItem.name == "minecraft:trident" || userItem.name == "minecraft:spyglass" ||
+                    bedrock::FindSpear(userItem.name);
                 const bool rawUse = input.Captured() && inputManager.IsDown(Action::Use);
                 const bool previewUse = PERLIN_ENV("PERLIN_PREVIEW_USE") != nullptr;
                 handIn.useHeld =
-                    live && !handIn.javaEdition && ranged && heldItemActive && !previewUse
+                    live && !handIn.javaEdition && trackedUse && heldItemActive && !previewUse
                         ? rawUse && heldItemActive()
                         : (rawUse || previewUse) && detail::HasAmmo(hudState, live, userItem.name);
                 if ((handIn.java1122 || (handIn.offhandParity && userItem.name == "minecraft:shield")) && !previewUse)

@@ -79,10 +79,12 @@ namespace perlin {
                 renderer->UiDestroyTexture(glintTexture);
             if (scopeTexture)
                 renderer->UiDestroyTexture(scopeTexture);
+            if (bedrockScopeTexture)
+                renderer->UiDestroyTexture(bedrockScopeTexture);
         }
         if (skinFallback)
             skinTexture = 0;
-        glintTexture = scopeTexture = 0;
+        glintTexture = scopeTexture = bedrockScopeTexture = 0;
         sleeve3dSerial = ~0ull;
         sleeve3dValid = false;
         itemGeneration = uiAssets.Generation();
@@ -100,8 +102,10 @@ namespace perlin {
                 renderer->UiDestroyTexture(glintTexture);
             if (scopeTexture)
                 renderer->UiDestroyTexture(scopeTexture);
+            if (bedrockScopeTexture)
+                renderer->UiDestroyTexture(bedrockScopeTexture);
         }
-        scopeTexture = 0;
+        scopeTexture = bedrockScopeTexture = 0;
         skinTexture = 0;
         glintTexture = 0;
         renderer = nullptr;
@@ -452,13 +456,15 @@ namespace perlin {
         // Anchor cuboid models at their binding pivot. Spear texture meshes use their declared width.
         const glm::mat4 bind = spear ? glm::scale(glm::mat4(1), glm::vec3(held->textureWidth / 16.0f))
                                      : glm::translate(glm::mat4(1), -held->bones.front().pivot);
+        // The lens occupies the west face of the spyglass in the Bedrock box layout.
+        const bool mirrorTextures = meshName == "spyglass";
         attachable::BuiltMesh mesh;
         attachable::BuildMesh(
             *held, {},
             [&](const std::string& name) -> const Texture* {
                 return name == "default" ? &texture : nullptr;
             },
-            mesh, {}, &bind);
+            mesh, {}, &bind, mirrorTextures);
         if (spear && mesh.extras.empty())
             return model;
         auto& quads = spear ? mesh.extras.front().quads : mesh.body;
@@ -868,20 +874,30 @@ namespace perlin {
         return true;
     }
 
-    void HandRenderer::RenderScope(int width, int height, float partial) {
+    void HandRenderer::RenderScope(int width, int height, float partial, bool bedrockStyle) {
         if (!renderer || !scoping || width <= 0 || height <= 0)
             return;
+        if (uiAssets.Generation() != itemGeneration)
+            UnloadLevelResources();
         for (uint32_t mesh : scopeMeshes)
             renderer->UiDestroyMesh(mesh);
         scopeMeshes.clear();
-        if (!scopeTexture) {
-            std::string bytes;
+        uint32_t& scope = bedrockStyle ? bedrockScopeTexture : scopeTexture;
+        if (!scope) {
             Texture tex;
-            if (resources::Read("spyglass_scope.png", bytes) &&
-                LoadTextureMemory(reinterpret_cast<const unsigned char*>(bytes.data()), bytes.size(), tex))
-                scopeTexture = renderer->UiCreateTexture(tex.width, tex.height, tex.pixels.data(), false);
+            if (bedrockStyle) {
+                uiAssets.Image("textures/ui/spyglass_scope.png", tex);
+            } else {
+                std::string bytes;
+                if (resources::Read("spyglass_scope.png", bytes))
+                    LoadTextureMemory(reinterpret_cast<const unsigned char*>(bytes.data()), bytes.size(),
+                                      tex);
+            }
+            if (tex.width > 0 && tex.height > 0)
+                scope = renderer->UiCreateTexture(tex.width, tex.height, tex.pixels.data(), false);
         }
-        const float scale = oScopeScale + (scopeScale - oScopeScale) * partial;
+        const float scale = bedrockStyle ? entity::bedrock::kSpyglassScopeScale
+                                         : oScopeScale + (scopeScale - oScopeScale) * partial;
         const float side = std::floor(static_cast<float>(std::min(width, height)) * scale);
         const float x0 = std::floor((static_cast<float>(width) - side) * 0.5f),
                     y0 = std::floor((static_cast<float>(height) - side) * 0.5f);
@@ -916,7 +932,7 @@ namespace perlin {
             d.mesh = mesh0;
             renderer->UiSubmit(UiLayer::Gui, d);
         }
-        if (scopeTexture) {
+        if (scope) {
             v.clear();
             idx.clear();
             quad(x0, y0, x1, y1, white, 0, 0, 1, 1);
@@ -926,7 +942,9 @@ namespace perlin {
                 scopeMeshes.push_back(mesh1);
                 UiDraw d;
                 d.mesh = mesh1;
-                d.texture = scopeTexture;
+                d.texture = scope;
+                d.premultiplied = false;
+                d.blend = 1;
                 renderer->UiSubmit(UiLayer::Gui, d);
             }
         }
