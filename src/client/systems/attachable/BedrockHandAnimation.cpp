@@ -115,6 +115,51 @@ namespace perlin::entity::bedrock {
         return mirror * item * mirror;
     }
 
+    bool ShieldBlocksInHand(std::string_view mainItem, std::string_view offItem, bool mainHand,
+                            bool preferMain) {
+        const bool mainShield = mainItem == "minecraft:shield";
+        const bool offShield = offItem == "minecraft:shield";
+        return mainHand ? mainShield && (preferMain || !offShield) : offShield && !(preferMain && mainShield);
+    }
+
+    glm::mat4 FirstPersonShieldTransform(bool mainHand, bool left, bool slim, float attack, float equip,
+                                         float blockTicks, bool drawingBow, float bob) {
+        const bool blocking = blockTicks >= 0;
+        const float raise = std::clamp(blockTicks * 0.5f, 0.0f, 1.0f);
+        if (mainHand) {
+            const glm::mat4 arm = FirstPersonShoulder(attack, equip, left, slim);
+            glm::vec3 grip(4.3f, 19.0f + bob, 0.4f);
+            glm::vec3 rotation(91, 65, -43);
+            if (blocking) {
+                grip += glm::vec3(-2, -2 * raise, -2 * raise);
+                rotation.y -= 12;
+            }
+            // Perlin's separate hand camera needs the plate in front of its near plane.
+            const glm::vec3 framing(left ? -0.5f : 0.5f, 0.30f, -0.55f);
+            return glm::translate(glm::mat4(1), framing) * glm::translate(arm, grip) *
+                   attachable::EulerZYX(rotation);
+        }
+
+        const glm::mat4 eye = glm::translate(glm::mat4(1), glm::vec3(0, -static_cast<float>(kPlayerEye), 0));
+        const glm::mat4 view =
+            glm::scale(eye, glm::vec3(left ? 1 : -1, 1, -1) * (kBedrockPlayerModelScale / 16.0f));
+        const float shoulderHeight = slim ? 21.5f : 22.0f;
+        glm::vec3 grip(-2.0f, shoulderHeight - 19.8f - 10 * equip, drawingBow ? -20.0f : 10.1f);
+        glm::vec3 rotation(1, 176, -2.5f);
+        if (blocking) {
+            grip += glm::vec3(0.5f, 3.2f * raise, drawingBow ? 0.0f : 1.5f * raise);
+            rotation.z += 10;
+        }
+        return glm::translate(view, grip) * attachable::EulerZYX(rotation);
+    }
+
+    glm::mat4 ShieldAttachmentTransform(bool mainHand, bool left) {
+        const glm::mat4 mirror = glm::scale(glm::mat4(1), glm::vec3(left == mainHand ? -1 : 1, 1, 1));
+        const glm::vec3 position(mainHand ? -0.4f : -1.6f, 9.0f, 9.3f);
+        return glm::translate(mirror, position) * attachable::EulerZYX({-90, 0, 90}) *
+               glm::scale(glm::mat4(1), glm::vec3(mainHand ? 1 : -1, -1, mainHand ? -1 : 1));
+    }
+
     glm::mat4 FirstPersonTridentTransform(float usedTicks, float attack, float equip, bool left, bool slim,
                                           bool riptide, float bob, double life) {
         const bool raising = usedTicks >= 0;

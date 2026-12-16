@@ -535,10 +535,18 @@ namespace perlin::entity {
                                     (main || e.mainHand != "minecraft:shield");
                 glm::mat4 grip = model * arm;
                 if (e.isPlayer && !e.javaEdition && in.bedrockAnimations && !classic &&
+                    name == "minecraft:shield" && (left ? v.hasItemL : v.hasItemR)) {
+                    const glm::mat4& itemBone = left ? v.itemL : v.itemR;
+                    if (itemRenderer->DrawBedrockHeld(
+                            item, model * itemBone * bedrock::ShieldAttachmentTransform(main, left), light,
+                            true))
+                        return;
+                }
+                if (e.isPlayer && !e.javaEdition && in.bedrockAnimations && !classic &&
                     name == "minecraft:trident" && (left ? v.hasItemL : v.hasItemR)) {
                     const glm::mat4& itemBone = left ? v.itemL : v.itemR;
                     const bool charging = active && (e.isSelf ? in.ownRangedUseTicks >= 0.0f : v.wasUsing);
-                    if (itemRenderer->DrawBedrockPolearm(
+                    if (itemRenderer->DrawBedrockHeld(
                             item, model * itemBone * bedrock::TridentAttachmentTransform(charging, left),
                             light, true))
                         return;
@@ -559,7 +567,7 @@ namespace perlin::entity {
                         const glm::mat4& itemBone = left ? v.itemL : v.itemR;
                         const glm::mat4 placement = bedrock::SpearAttachmentTransform(
                             attachment.roll, attachment.reach + 16 * recoil, left);
-                        if (itemRenderer->DrawBedrockPolearm(item, model * itemBone * placement, light, true))
+                        if (itemRenderer->DrawBedrockHeld(item, model * itemBone * placement, light, true))
                             return;
                     }
                     const auto& spear = v.spearGrip;

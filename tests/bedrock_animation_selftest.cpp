@@ -52,6 +52,30 @@ int main() {
     Check(Close(bedrock::CameraBob(0, 0.1f, 30)[3].z, -0.0525f), "camera offset follows pitch");
     Check(bedrock::CameraBob(70000.5f, 0.1f, 0) == cameraStep, "camera phase wraps before index overflow");
 
+    Check(bedrock::ShieldBlocksInHand("minecraft:shield", "", true) &&
+              bedrock::ShieldBlocksInHand("minecraft:shield", "minecraft:shield", false) &&
+              !bedrock::ShieldBlocksInHand("minecraft:shield", "minecraft:shield", true),
+          "the offhand shield takes priority when the player has two");
+    Check(bedrock::ShieldBlocksInHand("minecraft:shield", "minecraft:shield", true, true) &&
+              !bedrock::ShieldBlocksInHand("minecraft:shield", "minecraft:shield", false, true),
+          "offhand parity can select the main-hand shield");
+    const auto shieldGrip = [](bool main, bool left, float ticks, bool drawing = false) {
+        return bedrock::FirstPersonShieldTransform(main, left, false, 0, 0, ticks, drawing, 0);
+    };
+    for (const bool main : {false, true}) {
+        const auto start = shieldGrip(main, !main, 0);
+        const auto raised = shieldGrip(main, !main, 2);
+        Check(start != raised && raised == shieldGrip(main, !main, 6),
+              "shield raise reaches its held pose after two ticks");
+        Check(Close(raised[3].x, -shieldGrip(main, main, 2)[3].x),
+              "the first-person shield mirrors for left-handed players");
+        const auto top = shieldGrip(main, !main, -1) * glm::vec4(0, 23, -4, 1);
+        Check(top.z < 0 && std::abs(top.y / top.z) < std::tan(glm::radians(35.0f)),
+              "the resting shield plate is visible in the hand camera");
+    }
+    Check(shieldGrip(false, true, -1)[3].z < 0 && shieldGrip(false, true, -1, true)[3].z > 0,
+          "drawing the bow moves the offhand shield out of view");
+
     const auto tridentGrip = [](float ticks, bool left, bool riptide, double life) {
         return bedrock::FirstPersonTridentTransform(ticks, 0, 0, left, false, riptide, 0, life);
     };
@@ -284,6 +308,22 @@ int main() {
           "Quick Charge speeds up the third-person bow arm");
     player.mainHandCrossbow.projectile = perlin::CrossbowState::Projectile::Arrow;
     c.using_ = false;
+    c.blocking = true;
+    player.offHand = "minecraft:shield";
+    const auto loadedShield = pose().at("leftitem");
+    Check(Close(loadedShield.position.x, 2.5f) && Close(loadedShield.rotation.y, 10),
+          "the offhand shield tucks away from the loaded crossbow");
+    player.mainHand = "minecraft:shield";
+    Check(pose().contains("leftitem") && !pose().contains("rightitem"),
+          "only the offhand shield raises when both hands hold shields");
+    c.offhandParity = true;
+    Check(pose().contains("rightitem") && !pose().contains("leftitem"),
+          "offhand parity raises the active main-hand shield");
+    c.offhandParity = false;
+    player.offHand.clear();
+    Check(Close(pose().at("rightitem").rotation.y, -60), "the main-hand shield turns in front of the player");
+    player.mainHand = "minecraft:crossbow";
+    c.blocking = false;
     const auto crossbowAim = [&](bool left) {
         auto p = pose(0, left);
         bedrock::HoldCrossbow(p, c, left);

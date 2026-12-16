@@ -183,8 +183,9 @@ namespace perlin {
                 return i.name == n;
             };
             const ui::HudItem& user = in.useOff ? in.off : in.main;
-            const bool sameUse = useOffhandAnim == in.useOff && usedItemName == user.name &&
-                                 usedItemSlot == (in.useOff ? 45 : in.slot);
+            const bool sameUseHand = useOffhandAnim == in.useOff;
+            const bool sameUse =
+                sameUseHand && usedItemName == user.name && usedItemSlot == (in.useOff ? 45 : in.slot);
             useOffhandAnim = in.useOff;
             modernJavaHands = in.java1122;
             bedrockOffhandParity = in.offhandParity;
@@ -194,12 +195,16 @@ namespace perlin {
                                   is(user, "minecraft:trident") ||
                                   (!in.javaEdition && bedrock::FindSpear(user.name));
             const bool shield = is(in.main, "minecraft:shield") || is(in.off, "minecraft:shield");
+            const bool sameBlockingHand =
+                blocking && (!in.offhandParity || sameUseHand) &&
+                (is(in.off, "minecraft:shield") == is(offShown, "minecraft:shield"));
             useHeld = in.useHeld && drawable;
             swordBlocking = in.useHeld && !in.useOff && in.javaEdition && !in.java1122 &&
                             in.main.name.ends_with("_sword");
             usedTicks = useHeld ? (sameUse ? usedTicks + 1 : 1) : 0;
-            blocking = offhand::ShieldBlocking(in.offhandParity || in.java1122, in.sneaking,
-                                               shield, in.useHeld && is(user, "minecraft:shield"));
+            blocking = offhand::ShieldBlocking(in.offhandParity || in.java1122, in.sneaking, shield,
+                                               in.useHeld && is(user, "minecraft:shield"));
+            shieldBlockTicks = blocking && sameBlockingHand ? std::min(shieldBlockTicks + 1, 2) : 0;
             scoping = in.useHeld && is(user, "minecraft:spyglass");
             oScopeScale = scopeScale;
             scopeScale = scoping ? scopeScale + (1.125f - scopeScale) * 0.5f : 0.5f;
@@ -417,23 +422,23 @@ namespace perlin {
             DrawModel(part.quads, part.texture, m, light * part.tint, 0.1f, glint, 0.0f, &part, whiteFlash);
     }
 
-    const HandRenderer::Model& HandRenderer::BedrockPolearmModel(const ui::HudItem& item) {
+    const HandRenderer::Model& HandRenderer::BedrockHeldModel(const ui::HudItem& item) {
         if (uiAssets.Generation() != itemGeneration)
             UnloadLevelResources();
-        auto [it, inserted] = items.try_emplace(item.name + "|bedrock-polearm");
+        auto [it, inserted] = items.try_emplace(item.name + "|bedrock-held");
         auto& model = it->second;
         if (!inserted || uiAssets.VanillaRoot().empty())
             return model;
 
-        const bool trident = item.name == "minecraft:trident";
-        const std::string meshName = trident ? "trident" : "spear";
         std::string textureName = ShortName(item.name);
+        const bool spear = textureName.ends_with("_spear");
+        const std::string meshName = spear ? "spear" : textureName;
         if (textureName == "wooden_spear")
             textureName = "wood_spear";
         else if (textureName == "golden_spear")
             textureName = "gold_spear";
         Texture texture;
-        const std::string texturePath = "textures/entity/" + (trident ? textureName : "spear/" + textureName);
+        const std::string texturePath = "textures/entity/" + (spear ? "spear/" + textureName : textureName);
         if (!uiAssets.Image(texturePath + ".png", texture))
             return model;
 
@@ -444,9 +449,9 @@ namespace perlin {
         if (!held || held->bones.empty())
             return model;
 
-        // Anchor the trident at its binding pivot. The spear's texture mesh uses its declared width.
-        const glm::mat4 bind = trident ? glm::translate(glm::mat4(1), -held->bones.front().pivot)
-                                       : glm::scale(glm::mat4(1), glm::vec3(held->textureWidth / 16.0f));
+        // Anchor cuboid models at their binding pivot. Spear texture meshes use their declared width.
+        const glm::mat4 bind = spear ? glm::scale(glm::mat4(1), glm::vec3(held->textureWidth / 16.0f))
+                                     : glm::translate(glm::mat4(1), -held->bones.front().pivot);
         attachable::BuiltMesh mesh;
         attachable::BuildMesh(
             *held, {},
@@ -454,9 +459,9 @@ namespace perlin {
                 return name == "default" ? &texture : nullptr;
             },
             mesh, {}, &bind);
-        if (!trident && mesh.extras.empty())
+        if (spear && mesh.extras.empty())
             return model;
-        auto& quads = trident ? mesh.body : mesh.extras.front().quads;
+        auto& quads = spear ? mesh.extras.front().quads : mesh.body;
         if (quads.empty())
             return model;
         model.texture =
@@ -468,11 +473,11 @@ namespace perlin {
         return model;
     }
 
-    bool HandRenderer::DrawBedrockPolearm(const ui::HudItem& item, const glm::mat4& transform,
-                                          const glm::vec3& light, bool thirdPerson) {
+    bool HandRenderer::DrawBedrockHeld(const ui::HudItem& item, const glm::mat4& transform,
+                                       const glm::vec3& light, bool thirdPerson) {
         if (!renderer)
             return false;
-        const auto& model = BedrockPolearmModel(item);
+        const auto& model = BedrockHeldModel(item);
         if (!model.valid)
             return false;
         currentItem = item.name;
