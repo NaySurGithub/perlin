@@ -234,6 +234,7 @@ namespace perlin::ui {
     void ChestUi::ResetInteraction() {
         radioSelection.clear();
         scroll = 0;
+        scrollDrag = {};
         ++interactionRevision;
     }
 
@@ -251,8 +252,19 @@ namespace perlin::ui {
             return false;
         radioSelection.insert_or_assign(std::string(command.substr(split + 1)), index);
         scroll = 0;
+        scrollDrag = {};
         ++interactionRevision;
         return true;
+    }
+
+    bool ChestUi::ScrollPointer(float x, float y, bool pressed, bool down) {
+        const float previous = scroll;
+        const auto& thumb = emitter.Thumb();
+        const bool captured = scrollDrag.Update(thumb.Bar(), thumb.horizontal, emitter.ViewportHeight(), x, y,
+                                                pressed, down, scroll);
+        if (previous != scroll)
+            ++interactionRevision;
+        return captured;
     }
 
     void ChestUi::Scroll(float delta) {
@@ -260,7 +272,7 @@ namespace perlin::ui {
             return;
         const float range = std::max(
             0.0f, std::max(emitter.Thumb().range, emitter.ContentHeight() - emitter.ViewportHeight()));
-        const float next = std::clamp(scroll - delta * 20.0f, 0.0f, range);
+        const float next = std::clamp(scroll - delta * emitter.ScrollSpeed(), 0.0f, range);
         if (next != scroll) {
             scroll = next;
             ++interactionRevision;

@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <memory>
 #include <future>
 #include "client/systems/gfx/Frustum.hpp"
@@ -54,11 +55,28 @@ namespace perlin::gpu {
             int visMin = 0;
             std::vector<uint16_t> conn;
             uint32_t secVis = ~0u;
+            // Set once on upload. A complete layer can be issued as one range when
+            // no section or face is excluded. Keep sparse and reordered meshes exact.
+            std::array<bool, kRenderLayerCount> contiguous{};
+            void PrepareLayerRanges() {
+                contiguous.fill(true);
+                std::array<uint64_t, kRenderLayerCount> next{};
+                for (const auto& section : sections)
+                    for (size_t layer = 0; layer < kRenderLayerCount; ++layer) {
+                        if (!section.count[layer])
+                            continue;
+                        contiguous[layer] = contiguous[layer] && section.start[layer] == next[layer];
+                        next[layer] += section.count[layer];
+                    }
+                for (size_t layer = 0; layer < kRenderLayerCount; ++layer)
+                    contiguous[layer] = contiguous[layer] && next[layer] == layerCount[layer];
+            }
         };
         struct Visible {
             float distance;
             const Chunk* chunk;
             uint8_t planeMask;
+            bool whole = false;
             uint32_t secBegin = 0, secEnd = 0;
         };
         struct Run {

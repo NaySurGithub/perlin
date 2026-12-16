@@ -578,8 +578,14 @@ namespace perlin::screen {
         {
             std::vector<std::pair<std::string, std::string>> apis = {
                 {"auto", platform::kOs == platform::Os::Android ? "Auto (OpenGL ES)" : "Auto"}};
-            for (conduit::api api : conduit::compiled_apis())
+            for (conduit::api api : conduit::compiled_apis()) {
+#ifdef _WIN32
+                // Native desktop OpenGL uses WGL. The separate EGL option requires ANGLE.
+                if (api == conduit::api::gles)
+                    continue;
+#endif
                 apis.emplace_back(conduit::api_id(api), conduit::api_name(api));
+            }
             size_t at = 0;
             for (size_t i = 0; i < apis.size(); i++)
                 if (apis[i].first == services.options.renderer)

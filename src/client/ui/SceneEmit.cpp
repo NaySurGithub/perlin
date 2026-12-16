@@ -388,6 +388,14 @@ namespace perlin::ui {
                             jsonui::font_size_multiplier(n.Str("font_size", "normal"));
         if (scale == 0.f)
             return;
+        // Skip expensive formatting for fully clipped single-line text, leaving
+        // room for the glyph overhang, outlines and shadows of scaled fonts.
+        if (cullScrolledText && scrollClip && n.lines.size() == 1 && n.h > 0 &&
+            n.Bool("allow_clipping", true)) {
+            const float margin = 32.f * scale + 2.f;
+            if (n.ay + n.h + margin < scrollClip->ay || n.ay > scrollClip->ay + scrollClip->h + margin)
+                return;
+        }
         st.scale = scale;
         float a = 1.0f;
         ReadColor(!n.enabled && n.Get("locked_color") ? n.Get("locked_color") : n.Get("color"), st.r, st.g,
@@ -811,22 +819,52 @@ namespace perlin::ui {
     void SceneEmitter::VisitScroll(const LNode& n, SceneWriter& out) {
         // jsonui has already clamped the offset and placed the scroll content.
         // Reapplying it here moves the content twice and undercounts its extent.
-        const float content = n.h + n.scrollRange;
+        const bool horizontal = n.scrollHorizontal;
+        const float length = horizontal ? n.w : n.h;
+        const float content = length + n.scrollRange;
         if (n.scrollRange >= contentHeight - viewportHeight) {
             contentHeight = content;
-            viewportHeight = n.h;
-            const auto bar = MakeScrollbar(n.ax + std::max(0.0f, n.w - 6), n.ay, n.h, content,
-                                           n.scrollOffset, n.scrollRange);
-            fallbackThumb = {bar.thumbY, bar.thumbH, bar.top, bar.h, bar.maxScroll, bar.x, bar.w};
+            viewportHeight = length;
+            const float cross = horizontal ? n.ay + std::max(0.f, n.h - 6) : n.ax + std::max(0.f, n.w - 6);
+            const auto bar = MakeScrollbar(cross, horizontal ? n.ax : n.ay, length, content, n.scrollOffset,
+                                           n.scrollRange);
+            fallbackThumb = {bar.thumbY, bar.thumbH, bar.top, bar.h, bar.maxScroll, bar.x, bar.w, horizontal};
         }
+        const auto* outerClip = scrollClip;
+        scrollClip = &n;
         out.BeginBox(n.ax, n.ay, n.w, n.h, TopLayer(n), "", "", true);
         for (const auto& kid : n.kids)
             Visit(*kid, out);
         out.EndBox();
+        scrollClip = outerClip;
     }
 
     void SceneEmitter::Visit(const LNode& n, SceneWriter& out) {
         if (!n.visible || (n.alpha <= 0 && n.descendantAlpha <= 0))
+            return;
+        // A pack can put the named content beside the viewport instead of under it.
+        // Clip that content to its own port and leave sibling chrome stationary.
+        const auto portFor = []<typename Node>(const Node& node) -> const LNode* {
+            if constexpr (requires { node.scrollClipSource; })
+                return node.scrollClipSource;
+            return nullptr;
+        };
+        if (const auto* port = portFor(n); port && port != scrollClip && n.Bool("allow_clipping", true)) {
+            const auto* outer = scrollClip;
+            scrollClip = port;
+            out.BeginBox(port->ax, port->ay, port->w, port->h, TopLayer(n), "", "", true);
+            Visit(n, out);
+            out.EndBox();
+            scrollClip = outer;
+            return;
+        }
+        // Only reject bounded paint. Labels, overflowing children, slot mappings and
+        // interaction targets can extend beyond a nominal control rectangle.
+        if (scrollClip && !slotNamer && !inSlot && elements.empty() && n.type == "image" && n.kids.empty() &&
+            n.w > 0 && n.h > 0 &&
+            (n.ay + n.h < scrollClip->ay - 1 || n.ay > scrollClip->ay + scrollClip->h + 1 ||
+             n.ax + n.w < scrollClip->ax - 1 || n.ax > scrollClip->ax + scrollClip->w + 1) &&
+            n.Bool("allow_clipping", true))
             return;
         if (activeEdit && activeEdit->hidePlaceholder && !activeEdit->placeholder.empty() &&
             n.id == activeEdit->placeholder)
@@ -865,14 +903,26 @@ namespace perlin::ui {
             }
         }
         if (n.scrollTrackHeight > 0 && n.scrollMax > 0 && n.enabled) {
-            if (n.scrollMax >= thumb.range)
-                thumb = {n.ay,
-                         n.h,
-                         n.scrollTrackTop,
-                         n.scrollTrackHeight,
-                         n.scrollMax,
-                         n.scrollTrackX,
-                         n.scrollTrackWidth};
+            if (n.scrollMax >= thumb.range) {
+                if (n.scrollHorizontal)
+                    thumb = {n.ax,
+                             n.w,
+                             n.scrollTrackX,
+                             n.scrollTrackWidth,
+                             n.scrollMax,
+                             n.scrollTrackTop,
+                             n.scrollTrackHeight,
+                             true};
+                else
+                    thumb = {n.ay,
+                             n.h,
+                             n.scrollTrackTop,
+                             n.scrollTrackHeight,
+                             n.scrollMax,
+                             n.scrollTrackX,
+                             n.scrollTrackWidth,
+                             false};
+            }
             if (n.type == "scrollbar_box") {
                 out.BeginBox(n.ax, n.ay, n.w, n.h, SceneWriter::kAutoZ, "bt", "scrollbar", false);
                 for (const auto& kid : n.kids)
@@ -918,20 +968,25 @@ namespace perlin::ui {
             shown.lines = saved;
             return;
         }
+        if (n.type == "scroll_view" && n.scrollRange >= contentHeight - viewportHeight)
+            scrollSpeed = std::clamp(static_cast<float>(n.Num("scroll_speed", 16.0)), 0.f, 65536.f);
+        // Older standalone jsonui builds identify the viewport only by name.
+        const auto isViewport = [this]<typename Node>(const Node& node) {
+            if constexpr (requires { node.scrollViewport; })
+                return node.scrollViewport;
+            else
+                return !viewportName.empty() && node.id == viewportName;
+        };
+        if (isViewport(n)) {
+            VisitScroll(n, out);
+            return;
+        }
         if (n.type == "scroll_view") {
-            // The native names are scroll_view_port and scroll_content. Retain
-            // legacy spellings as fallbacks and confine names to this subtree.
-            const auto oldViewport = std::move(viewportName);
-            const auto oldContent = std::move(contentName);
+            auto oldViewport = std::move(viewportName);
             viewportName = n.Str("scroll_view_port", n.Str("scrolling_view_port", "scrolling_view_port"));
-            contentName = n.Str("scroll_content", n.Str("scrolling_content", "scrolling_content"));
             for (const auto& kid : n.kids)
                 Visit(*kid, out);
-            viewportName = oldViewport;
-            contentName = oldContent;
-            return;
-        } else if (!viewportName.empty() && n.id == viewportName) {
-            VisitScroll(n, out);
+            viewportName = std::move(oldViewport);
             return;
         }
         const bool visualBackdrop =
@@ -980,7 +1035,8 @@ namespace perlin::ui {
         SceneWriter writer;
         unknown.clear();
         viewportName.clear();
-        contentName.clear();
+        scrollClip = nullptr;
+        scrollSpeed = 16;
         contentHeight = viewportHeight = 0;
         thumb = {};
         fallbackThumb = {};
@@ -990,8 +1046,13 @@ namespace perlin::ui {
         if (layout == EmitLayout::Screen && thumb.range <= 0 && fallbackThumb.range > 0) {
             thumb = fallbackThumb;
             const auto bar = thumb.Bar();
-            writer.Rect(bar.x, bar.top, bar.w, bar.h, 100, 0.1f, 0.1f, 0.1f, 0.75f);
-            writer.Rect(bar.x, bar.thumbY, bar.w, bar.thumbH, 101, 0.65f, 0.65f, 0.65f, 1.0f);
+            if (thumb.horizontal) {
+                writer.Rect(bar.top, bar.x, bar.h, bar.w, 100, .1f, .1f, .1f, .75f);
+                writer.Rect(bar.thumbY, bar.x, bar.thumbH, bar.w, 101, .65f, .65f, .65f, 1.f);
+            } else {
+                writer.Rect(bar.x, bar.top, bar.w, bar.h, 100, .1f, .1f, .1f, .75f);
+                writer.Rect(bar.x, bar.thumbY, bar.w, bar.thumbH, 101, .65f, .65f, .65f, 1.f);
+            }
         }
 
         SceneDoc result;

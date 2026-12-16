@@ -577,6 +577,9 @@ namespace perlin::ui {
             });
         {
             frame::ProfileScope profile(frame::Profiler::FormScene);
+            // Initial validation can inspect text on every row, including rows below the fold.
+            emitter.SetCullScrolledText(ServerStyled() ? buttonValidation.validated
+                                                       : textValidation.validated);
             doc = emitter.Emit(*root, static_cast<float>(guiW), static_cast<float>(guiH), EmitLayout::Screen);
         }
         contentHeight = emitter.ContentHeight();

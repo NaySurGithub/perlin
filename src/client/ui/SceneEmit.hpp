@@ -128,6 +128,9 @@ namespace perlin::ui {
             renderers[name] = std::move(renderer);
         }
         SceneDoc Emit(const LNode& root, float guiW, float guiH, EmitLayout layout = EmitLayout::Hud);
+        void SetCullScrolledText(bool enabled) {
+            cullScrolledText = enabled;
+        }
         const std::vector<std::string>& UnknownRenderers() const {
             return unknown;
         }
@@ -145,10 +148,14 @@ namespace perlin::ui {
         }
         struct ScrollThumb {
             float top = 0, height = 0, trackTop = 0, trackHeight = 0, range = 0, x = 0, width = 0;
+            bool horizontal = false;
             Scrollbar Bar() const {
                 return {x, trackTop, width, trackHeight, top, height, range};
             }
         };
+        float ScrollSpeed() const {
+            return scrollSpeed;
+        }
         const ScrollThumb& Thumb() const {
             return thumb;
         }
@@ -184,7 +191,10 @@ namespace perlin::ui {
         };
         const EditBoxText* activeEdit = nullptr;
         float contentHeight = 0, viewportHeight = 0;
-        std::string viewportName, contentName;
+        float scrollSpeed = 16;
+        const LNode* scrollClip = nullptr;
+        bool cullScrolledText = true;
+        std::string viewportName;
         ScrollThumb thumb, fallbackThumb;
         std::function<std::string(const LNode&)> slotNamer;
         bool inSlot = false;

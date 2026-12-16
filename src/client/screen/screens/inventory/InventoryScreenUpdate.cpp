@@ -414,6 +414,11 @@ namespace perlin::screen {
         const glm::vec2 pointer = screen::PointerOrPreview(host.input);
         float mx = pointer.x, my = pointer.y;
         const float gx = mx / static_cast<float>(scale), gy = my / static_cast<float>(scale);
+        const bool pointerDown = host.input.IsMouseDown(Mouse::Left);
+        const bool scrollCaptured =
+            this->jsonPanel &&
+            this->chestUi.ScrollPointer(gx, gy, pointerDown && !this->leftDown && this->dragButton == 0,
+                                        pointerDown);
         this->mouseX = gx;
         this->mouseY = gy;
         if (hud.Overlay().HasOverlay()) {
@@ -569,6 +574,10 @@ namespace perlin::screen {
             };
             for (const auto& event : host.inputManager.TakeGuiButtons()) {
                 const float x = event.x / static_cast<float>(scale), y = event.y / static_cast<float>(scale);
+                if (event.type != InputEvent::MouseMove && event.key == Mouse::Left && this->jsonPanel &&
+                    (scrollCaptured || this->chestUi.ScrollPointer(x, y, event.type == InputEvent::MouseDown,
+                                                                   event.type == InputEvent::MouseDown)))
+                    continue;
                 const auto id = hit(x, y);
                 const int addr = ui::InventoryAddrFromId(id);
                 if (event.type == InputEvent::MouseMove) {
@@ -632,6 +641,11 @@ namespace perlin::screen {
                     this->signature.clear();
                 }
             }
+            this->leftDown = left;
+            this->rightDown = right;
+            return;
+        }
+        if (scrollCaptured) {
             this->leftDown = left;
             this->rightDown = right;
             return;

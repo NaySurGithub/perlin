@@ -40,13 +40,12 @@ else()
     perlin_default_api(CONDUIT_WEBGPU OFF)
 endif()
 
-# OpenGL ES is a last resort for phones, browsers and Linux; Windows always has Direct3D 12, Direct3D 11 or
-# Vulkan, so the Windows build leaves it out.
-if(ANDROID)
-    perlin_default_api(CONDUIT_GLES ON)
-elseif(WIN32)
-    set(CONDUIT_GLES OFF CACHE BOOL "Build this conduit backend" FORCE)
-elseif(APPLE)
+# Conduit shares its shader translator and renderer between WGL, EGL and WebGL.
+# Older Windows caches contain a forced CONDUIT_GLES=OFF. Use a separate opt-out.
+if(WIN32 AND NOT PERLIN_UWP)
+    option(PERLIN_DESKTOP_OPENGL "Include the desktop OpenGL core renderer on Windows" ON)
+    set(CONDUIT_GLES "${PERLIN_DESKTOP_OPENGL}" CACHE BOOL "Build Conduit's GL backends" FORCE)
+elseif(APPLE OR PERLIN_UWP)
     perlin_default_api(CONDUIT_GLES OFF)
 else()
     perlin_default_api(CONDUIT_GLES ON)

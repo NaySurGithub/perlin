@@ -312,3 +312,5 @@ perlin_selftest(pack_shadow_policy_selftest tests/pack_shadow_policy_selftest.cp
 perlin_selftest(occlusion_stability_selftest tests/occlusion_stability_selftest.cpp)
 
 perlin_selftest(iris_pass_policy_selftest tests/iris_pass_policy_selftest.cpp)
+
+add_test(NAME graphics_backends COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/graphics_backends.cmake")

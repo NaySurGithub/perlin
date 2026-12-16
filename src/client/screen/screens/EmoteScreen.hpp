@@ -15,8 +15,8 @@ namespace perlin::entity {
 namespace perlin::screen {
     class EmoteScreen final : public OverlayScreen {
     public:
-        EmoteScreen(const Host& host, emotes::Slots& slots, std::function<void()> save)
-            : OverlayScreen(Id::Emotes), host(host), slots(slots), save(std::move(save)) {}
+        EmoteScreen(const Host& host, emotes::Pages& pages, std::function<void()> save)
+            : OverlayScreen(Id::Emotes), host(host), pages(pages), save(std::move(save)) {}
         Claim Update(Frame& frame) override;
         bool WantsKeyboard() const {
             return IsOpen() && menu.searching;
@@ -26,7 +26,7 @@ namespace perlin::screen {
 
     private:
         const Host& host;
-        emotes::Slots& slots;
+        emotes::Pages& pages;
         std::function<void()> save;
         ui::EmoteWheel wheel{0, 0};
         ui::EmoteMenu menu;

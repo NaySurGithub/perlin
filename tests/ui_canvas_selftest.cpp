@@ -1,4 +1,6 @@
 #include "client/ui/draw/SceneView.hpp"
+#include "client/ui/Scrollbar.hpp"
+#include "client/ui/GuiScale.hpp"
 
 #include <cstdio>
 #include <cstdlib>
@@ -48,6 +50,32 @@ namespace perlin::ui::draw {
 }
 
 int main() {
+    for (int scale : {1, 2, 3, 4, 6}) {
+        const auto doll = PlacePaperDoll(320, 180, scale, 1.f);
+        const float baseline = 16.5f * .9f * scale;
+        Check(std::abs(doll.pixelsPerBlock - baseline) < .0001f, "100% equals previous 90%");
+        Check(std::abs(doll.centerX - .55f * baseline - 3.f * scale - 22.5f) < .0001f,
+              "pose independent horizontal anchor");
+        Check(std::abs(doll.feetY - 2.05f * baseline - 3.f * scale - 22.5f) < .0001f,
+              "constant vertical inset");
+    }
+    for (bool horizontal : {false, true}) {
+        JsonScrollDrag drag;
+        float offset = 40;
+        const auto update = [&](float pos, bool press, bool down) {
+            const Scrollbar bar{90, 0, 10, 100, offset * .4f, 20, 200};
+            return drag.Update(bar, horizontal, 100, horizontal ? pos : 95, horizontal ? 95 : pos, press,
+                               down, offset);
+        };
+        Check(update(80, true, true) && offset == 140, "rail pages one viewport");
+        Check(update(88, false, false) && offset == 140, "rail release consumed");
+        Check(update(60, true, true) && offset == 140, "preserve grab");
+        Check(update(44, false, true) && offset == 100, "drag uses thumb travel");
+        Check(update(-100, false, true) && offset == 0, "start clamp");
+        Check(update(60, false, true) && offset == 140, "return after overshoot");
+        Check(update(145, false, false) && offset == 200, "release outside");
+        Check(!update(90, false, false), "no second release");
+    }
     Source source;
     std::vector<Batch> batches;
     Canvas c(source, batches);

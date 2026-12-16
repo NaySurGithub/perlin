@@ -676,21 +676,9 @@ namespace perlin::screen {
         // person it used to appear to preview the emote, even with the paper doll turned off).
         if (!hudState.paperDoll)
             return;
-        const bool waving = dollSelf->emote.id != emotes::Id::None && dollSelf->emote.Active(SimClock::Now());
         const auto [scale, guiW, guiH] = ui::OverlayViewport(*hud, fbW, fbH);
-        // The vanilla HUD control animates its position. Keep the actual doll anchored
-        // instead, and make the former 135% scale the new 100% baseline.
-        // 100% is the size the former 75% had.
-        const float requested = 16.5f * std::clamp(options.paperDollScale, .5f, 2.5f);
-        // Pushed 15 screen pixels right and down from the corner.
-        const float push = 15.f / static_cast<float>(std::max(scale, 1));
-        const float block = std::min({requested, std::max(1.f, (guiW - 4.f - push) / 1.2f),
-                                      std::max(1.f, (guiH - 4.f - push) / 2.05f)});
-        // Leave space on the left for the hand as the arm passes horizontal.
-        const float cx = 3.f + push + block * (waving ? 1.1f : .55f), feetY = 3.f + push + block * 2.05f;
-        entity::Entity doll = *dollSelf;
-        doll.runtimeId = 0xFFFFFFFFFFFF0004ull;
-        doll.isSelf = true;
+        const auto placement = ui::PlacePaperDoll(guiW, guiH, scale, options.paperDollScale);
+        const entity::Entity& doll = *dollSelf;
         entity::EntityRenderer::FrameIn din;
         din.bedrockAnimations = options.bedrockAnimations;
         din.damageTint = options.entityDamageTint;
@@ -701,7 +689,8 @@ namespace perlin::screen {
         din.ownLeftHanded = options.hand.leftHanded;
         din.camera = doll.pos;
         const int clip[4] = {0, 0, fbW, fbH};
-        entityRenderer.RenderDoll(doll, din, cx * scale, feetY * scale, block * scale, clip, 22.5f, true);
+        entityRenderer.RenderDoll(doll, din, placement.centerX, placement.feetY, placement.pixelsPerBlock,
+                                  clip, 22.5f, true);
     }
 
     void HudScreen::DrawJavaMap(GameSession& live, int fbW, int fbH) {

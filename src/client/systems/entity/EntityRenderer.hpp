@@ -268,6 +268,7 @@ namespace perlin::entity {
             bool body = true;
             bool glint = false;
         };
+        std::vector<Layer> previewLayers;
         bool Build(const Entity& e, View& v, const FrameIn& in, std::vector<Layer>& layers, float& scale,
                    bool paperDoll = false);
         bool RunAnimations(const Entity& e, View& v, const ClientEntityDef& def, attachable::Pose& pose,
@@ -324,6 +325,9 @@ namespace perlin::entity {
         int FlipbookFrames(const std::string& name);
         using ParticleBatchPool = BoundedVectorPool<ParticleQuadInstance, 1024 * 1024>;
         ParticleBatchPool particleBatchPool;
+        std::vector<UiVertex> particleVertices;
+        std::vector<uint32_t> particleIndices;
+        std::vector<int8_t> particleLights;
         unsigned particleIdleFrames = 0;
         uint32_t particleSheet = 0;
         uint32_t armorGlintTexture = 0;

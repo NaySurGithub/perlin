@@ -44,14 +44,15 @@ int main() {
             fs::path(paths::DataDir()) != root)
             return 1;
         auto options = Options::Load();
-        CHECK(options.emoteSlots[0] == emotes::Id::Wave);
-        options.emoteSlots = {};
-        options.emoteSlots[7] = emotes::Id::Wave;
+        CHECK(options.emotePages[0][0] == emotes::Id::Wave);
+        options.emotePages = {};
+        options.emotePages[0][7] = emotes::Id::Wave;
+        options.emotePages.back()[3] = emotes::Id::Robot;
         options.Save();
-        CHECK(Options::Load().emoteSlots == options.emoteSlots);
-        options.emoteSlots = {};
+        CHECK(Options::Load().emotePages == options.emotePages);
+        options.emotePages = {};
         options.Save();
-        CHECK(Options::Load().emoteSlots == options.emoteSlots);
+        CHECK(Options::Load().emotePages == options.emotePages);
         fs::remove_all(root);
     }
 #endif

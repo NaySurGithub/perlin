@@ -7,7 +7,19 @@
 #include <tuple>
 
 namespace perlin::ui {
-    enum class EmotePart { None, Slot, Browse, Card, Clear, Done, Search, ResetSearch, Scrollbar };
+    enum class EmotePart {
+        None,
+        Slot,
+        Browse,
+        Card,
+        Clear,
+        Done,
+        Search,
+        ResetSearch,
+        Scrollbar,
+        PrevPage,
+        NextPage
+    };
 
     struct EmoteTarget {
         EmotePart part = EmotePart::None;
@@ -16,6 +28,15 @@ namespace perlin::ui {
     };
 
     struct EmoteMenu {
+        int page = 0;
+        void TurnPage(int delta) {
+            page = (page + delta % emotes::kPageCount + emotes::kPageCount) % emotes::kPageCount;
+        }
+        void CloseGallery() {
+            const int keep = page;
+            *this = {};
+            page = keep;
+        }
         bool browsing = false;
         emotes::Id selected = emotes::Id::None;
         int scroll = 0; // first emote row shown in the gallery list
@@ -32,7 +53,7 @@ namespace perlin::ui {
         int Index() const;
         void Navigate(int delta, int rows);
         auto State() const {
-            return std::tuple{browsing, selected, scroll,         searching,
+            return std::tuple{page,     browsing, selected,       scroll,      searching,
                               revision, caret,    selectionStart, selectionEnd};
         }
 
@@ -59,10 +80,10 @@ namespace perlin::ui {
         };
 
         int width, height, cx, cy, side;
-        Box browse, prev, next, panel, done, clear, list, search, reset, track;
+        Box browse, prev, next, galleryPrev, galleryNext, panel, done, clear, list, search, reset, track;
         std::array<Box, 8> slots, assignments;
         int rowHeight = 0, visibleRows = 0;
-        bool showPage = true; // "Page 1" under the browse row
+        bool showPage = true;
 
         EmoteWheel(int w, int h);
         EmoteTarget Hit(float x, float y, const EmoteMenu& menu, const emotes::Slots& assigned) const;

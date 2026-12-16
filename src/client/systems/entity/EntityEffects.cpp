@@ -171,8 +171,12 @@ namespace perlin::entity {
         const bool haveCustom = in.dataParticles && in.dataParticles->Count() > 0;
         const bool haveFire = !shadowOnlyPass && (in.screenFire || (in.fire && !in.fire->empty()));
         if (!renderer || ((!in.particles || in.particles->empty()) && !haveCustom && !haveFire)) {
-            if (particleIdleFrames < 120 && ++particleIdleFrames == 120)
+            if (particleIdleFrames < 120 && ++particleIdleFrames == 120) {
                 particleBatchPool.Clear();
+                std::vector<UiVertex>().swap(particleVertices);
+                std::vector<uint32_t>().swap(particleIndices);
+                std::vector<int8_t>().swap(particleLights);
+            }
             return;
         }
         particleIdleFrames = 0;
@@ -200,14 +204,13 @@ namespace perlin::entity {
         };
         // Legacy/pack submission consumes these arrays synchronously. Reuse
         // them across batches, instead of allocating three buffers per draw.
-        std::vector<UiVertex> vertices;
-        std::vector<uint32_t> indices;
-        std::vector<int8_t> light;
+        auto& vertices = particleVertices;
+        auto& indices = particleIndices;
+        auto& light = particleLights;
         const auto submit = [&](UiLayer layer, UiDraw& draw, const Batch& b) {
             if (renderer->UiSubmitParticleQuads(layer, draw, b.quads))
                 return;
             vertices.clear();
-            indices.clear();
             light.clear();
             vertices.reserve(b.quads.size() * 4);
             indices.reserve(b.quads.size() * 12);
@@ -221,11 +224,13 @@ namespace perlin::entity {
                     light.push_back(q.blockLight);
                     light.push_back(q.skyLight);
                 }
-                for (uint32_t k : {0u, 1u, 2u, 0u, 2u, 3u, 0u, 2u, 1u, 0u, 3u, 2u})
-                    indices.push_back(first + k);
+                if (indices.size() <= static_cast<size_t>(first) * 3)
+                    for (uint32_t k : {0u, 1u, 2u, 0u, 2u, 3u, 0u, 2u, 1u, 0u, 3u, 2u})
+                        indices.push_back(first + k);
             }
-            draw.mesh = renderer->UiCreateFrameMesh(vertices.data(), static_cast<uint32_t>(vertices.size()),
-                                                    indices.data(), static_cast<uint32_t>(indices.size()));
+            draw.mesh =
+                renderer->UiCreateFrameMesh(vertices.data(), static_cast<uint32_t>(vertices.size()),
+                                            indices.data(), static_cast<uint32_t>(b.quads.size() * 12));
             if (!draw.mesh)
                 return;
             pendingMeshes.push_back(draw.mesh);
@@ -233,9 +238,15 @@ namespace perlin::entity {
             renderer->UiSubmit(layer, draw);
         };
         std::unordered_map<int, Batch> batches;
+        int lastTile = 0;
+        Batch* lastBatch = nullptr;
         static const std::vector<particle::Quad> noQuads;
         for (const particle::Quad& q : in.particles ? *in.particles : noQuads) {
-            Batch& b = batches.try_emplace(q.terrainTile, particleBatchPool).first->second;
+            if (!lastBatch || lastTile != q.terrainTile) {
+                lastTile = q.terrainTile;
+                lastBatch = &batches.try_emplace(lastTile, particleBatchPool).first->second;
+            }
+            Batch& b = *lastBatch;
             const glm::vec3 c = glm::vec3(q.centre - base);
             glm::vec3 r = right * q.half;
             glm::vec3 u = up * q.half;
@@ -261,6 +272,7 @@ namespace perlin::entity {
         if (haveCustom || haveFire) {
             particle::CameraView view;
             view.position = in.camera;
+            view.frustum = in.frustum;
             view.right = right;
             view.up = up;
             view.forward = forward;

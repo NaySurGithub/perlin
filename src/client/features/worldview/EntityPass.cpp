@@ -264,6 +264,8 @@ namespace perlin::worldview {
             }
         }
         dollSelf = self;
+        // Keep a separate pose history without copying the snapshot again in the HUD.
+        dollSelf->runtimeId = 0xFFFFFFFFFFFF0004ull;
         if (live) {
             self.scale = live->Player().Scale();
             self.dying = !self.spectator && live->Player().DeathPending();
@@ -749,6 +751,7 @@ namespace perlin::worldview {
             dataParticles.Update(f.localPaused ? 0.0f : std::min(dt, 0.1f), dataWorld);
         }
         particleQuads.clear();
+        pw.frustum = ein.frustum;
         particles.Collect(static_cast<float>(particleClock / 0.05), pw, particleQuads);
         fireSprites.clear();
         for (const entity::Entity& burner : entities) {
@@ -815,6 +818,7 @@ namespace perlin::worldview {
         wx.level = live ? &live->NetLevel() : previewLevel.get();
         wx.tints = &levelRenderer->Tints();
         wx.camera = glm::dvec3(f.eye);
+        wx.frustum = &f.frustum;
         wx.rain = rain;
         wx.thunder = thunder;
         wx.seconds = std::chrono::duration<double>(frameStart - startedAt).count();

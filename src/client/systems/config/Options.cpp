@@ -365,7 +365,7 @@ namespace perlin {
         o.betterGrass = stored.betterGrass;
         o.cullInnerLeaves = stored.cullInnerLeaves;
         o.skins3d = stored.skins3d;
-        o.emoteSlots = emotes::LoadSlots(stored.emoteSlots);
+        o.emotePages = emotes::LoadPages(stored.emoteSlots);
         o.paperDoll = stored.paperDoll;
         o.paperDollAlways = stored.paperDollAlways;
         o.upscalerUserSelected = stored.upscalerUserSelected;
@@ -664,7 +664,7 @@ namespace perlin {
         stored.perlinBadges = perlinBadges;
         stored.joinOlderServers = joinOlderServers;
         stored.backgroundFps = backgroundFps;
-        stored.emoteSlots = emotes::SaveSlots(emoteSlots);
+        stored.emoteSlots = emotes::SavePages(emotePages);
         stored.paperDollScale = paperDollScale;
         stored.glintSpeed = glintSpeed;
         stored.glintStrength = glintStrength;

@@ -114,6 +114,41 @@ namespace {
               "skip missing and duplicate clips");
     }
 
+    void Pages() {
+        using Part = ui::EmotePart;
+        using Id = emotes::Id;
+        auto pages = emotes::LoadPages({"wave", "", "robot"});
+        Check(pages[0][2] == Id::Robot && pages.back() == emotes::Slots{},
+              "legacy settings stay on page one");
+        ui::EmoteMenu menu;
+        ui::EmoteWheel wheel(320, 180);
+        const auto click = [&](const auto& box) {
+            auto& slots = pages[menu.page];
+            return menu.Activate(wheel.Hit(box.MidX(), box.MidY(), menu, slots), slots);
+        };
+        click(wheel.prev);
+        Check(menu.page == emotes::kPageCount - 1, "wrap to final wheel");
+        click(wheel.browse);
+        menu.query = "guitar";
+        menu.Refilter();
+        click(wheel.Card(0, 0));
+        click(wheel.assignments[7]);
+        click(wheel.galleryNext);
+        Check(menu.page == 0 && menu.selected == Id::AirGuitar && menu.Count() == 1,
+              "keep selection and search");
+        click(wheel.assignments[3]);
+        click(wheel.galleryPrev);
+        click(wheel.done);
+        Check(click(wheel.slots[7]) == Id::AirGuitar && !menu.browsing, "play on the chosen page");
+        click(wheel.next);
+        Check(click(wheel.slots[0]) == Id::Wave && click(wheel.slots[3]) == Id::AirGuitar,
+              "independent pages");
+        for (size_t i = 0; i < emotes::kCatalog.size(); ++i)
+            pages[i / 8][i % 8] = emotes::kCatalog[i].id;
+        Check(emotes::LoadPages(emotes::SavePages(pages)) == pages, "all pages survive restart");
+        Check(emotes::LoadPages(emotes::SavePages({})) == emotes::Pages{}, "empty wheels survive restart");
+    }
+
     void Catalog() {
         using namespace emotes;
         Check(kCatalog.size() == 151, "150 new clips plus Wave");
@@ -237,6 +272,7 @@ int main() {
     Layout(427, 240);
     Layout(240, 427);
     Layout(320, 180);
+    Pages();
     Catalog();
     Packet();
     Playback();

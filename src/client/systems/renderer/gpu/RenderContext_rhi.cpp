@@ -55,6 +55,19 @@ EM_JS(int, perlin_web_renderer_override, (), {
 #endif
 namespace perlin {
     namespace {
+        void SelectDesktopProbes(conduit::probe_options& opts, conduit::api requested) {
+#if defined(_WIN32) && !defined(PERLIN_UWP)
+            // Probe native WGL without implicitly loading ANGLE's EGL libraries.
+            if (opts.apis.empty() && requested != conduit::api::gles) {
+                opts.apis = conduit::compiled_apis();
+                std::erase(opts.apis, conduit::api::gles);
+            }
+#else
+            (void)opts;
+            (void)requested;
+#endif
+        }
+
         struct ProgramName {
             const char* builtin;
 
@@ -319,6 +332,7 @@ namespace perlin {
             probeOptions.apis = {user.api};
         else if (debugger && kWindows)
             probeOptions.apis = {conduit::api::d3d12, conduit::api::d3d11};
+        SelectDesktopProbes(probeOptions, user.api);
         const conduit::probe probe = conduit::probe_system(probeOptions);
         std::vector<conduit::known_failure> failures =
             debugger ? std::vector<conduit::known_failure>{} : ReadFailures();
@@ -661,6 +675,7 @@ namespace perlin {
         probeOptions.read_caps = !debugger;
         if (debugger && kWindows)
             probeOptions.apis = {conduit::api::d3d12, conduit::api::d3d11};
+        SelectDesktopProbes(probeOptions, conduit::api::none);
         const conduit::probe probe = conduit::probe_system(probeOptions);
         conduit::user_choice user;
 #ifdef PERLIN_UWP

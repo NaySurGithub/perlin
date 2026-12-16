@@ -122,6 +122,9 @@ namespace perlin::ui {
             return animStart + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
                                    std::chrono::duration<double>(duration));
         }
+        float ScrollSpeed() const {
+            return emitter.ScrollSpeed();
+        }
         const SceneEmitter::ScrollThumb& Thumb() const {
             return emitter.Thumb();
         }
@@ -185,8 +188,7 @@ namespace perlin::screen {
         uint64_t uiRevision = 0;
         float scroll = 0.0f, contentH = 0.0f, viewH = 0.0f;
         int dragSlider = -1;
-        bool dragScroll = false;
-        float dragScrollOffset = 0;
+        ui::JsonScrollDrag scrollDrag;
         std::chrono::steady_clock::time_point lastWarm, lastAnim;
         std::chrono::milliseconds animDelay{33};
         bool previewOpened = false, closing = false;

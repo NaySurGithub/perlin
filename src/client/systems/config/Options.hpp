@@ -166,7 +166,7 @@ namespace perlin {
         int upscaleTargetFps = 0;
         std::string frameGen = "off";
         bool skins3d = false;
-        emotes::Slots emoteSlots{emotes::Id::Wave};
+        emotes::Pages emotePages{emotes::Slots{emotes::Id::Wave}};
         bool paperDoll = false;
         bool paperDollAlways = false;
         // Size of the HUD paper doll, 0.5x to 2.5x.

@@ -1,4 +1,5 @@
 #include "client/systems/particle/DataParticles.hpp"
+#include "client/systems/gfx/Frustum.hpp"
 #include "client/systems/particle/TerrainTile.hpp"
 
 #include <algorithm>
@@ -106,6 +107,14 @@ int main() {
     std::vector<perlin::particle::CustomQuad> quads;
     system.Collect(view, world, quads);
     Check(quads.size() == 12, "quad per particle");
+    perlin::Frustum outside{};
+    outside.planes[0][0] = 1;
+    outside.planes[0][3] = -10000;
+    view.frustum = &outside;
+    std::vector<perlin::particle::CustomQuad> clipped;
+    system.Collect(view, world, clipped);
+    Check(clipped.empty() && system.Count() == 12, "offscreen particles keep simulating");
+    view.frustum = nullptr;
     Check(!quads.empty() && quads[0].texture == "textures/particle/test", "texture path");
     Check(!quads.empty() && quads[0].blend == 2, "blend material");
     double radius = 0;

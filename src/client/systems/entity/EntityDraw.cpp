@@ -679,7 +679,8 @@ namespace perlin::entity {
         // The world pass normally tracked the hidden local body already.
         if (!v.init || v.now != in.time)
             Track(e, v, in);
-        std::vector<Layer> layers;
+        auto& layers = previewLayers;
+        layers.clear();
         float scale = 1.0f;
         const bool built = Build(e, v, in, layers, scale) && v.hasArmR;
         if (PERLIN_ENV("PERLIN_FP_DEBUG"))
@@ -713,6 +714,7 @@ namespace perlin::entity {
             Draw(e, v, layers, scale, in);
             fpModel = nullptr;
         }
+        layers.clear();
         v.fp = false;
         fp = nullptr;
         return built;
@@ -734,7 +736,8 @@ namespace perlin::entity {
         View& v = *slot;
         v.lastSeen = in.time;
         Track(e, v, in);
-        std::vector<Layer> layers;
+        auto& layers = previewLayers;
+        layers.clear();
         float scale = 1.0f;
         if (Build(e, v, in, layers, scale, hudLayer)) {
             glm::mat4 m = glm::translate(glm::mat4(1.0f), glm::vec3(cx, feetY, 0.0f)) *
@@ -749,6 +752,7 @@ namespace perlin::entity {
             dollFacing.reset();
             dollLayer = UiLayer::Doll;
         }
+        layers.clear();
     }
 
 }

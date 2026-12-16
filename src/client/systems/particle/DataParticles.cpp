@@ -1,4 +1,5 @@
 #include "client/systems/particle/DataParticles.hpp"
+#include "client/systems/gfx/Frustum.hpp"
 
 #include <algorithm>
 #include <array>
@@ -677,10 +678,16 @@ namespace perlin::particle {
                 Prepare(scope, emitters[p.emitter].e, &p);
             CustomQuad q;
             q.centre = p.pos;
-            q.texture = d.texture;
             q.blend = d.blend;
             const float w = static_cast<float>(Num(d.size[0], scope, 0.1)),
                         h = static_cast<float>(Num(d.size[1], scope, 0.1));
+            if (cam.frustum) {
+                const float r = std::abs(w) + std::abs(h) + .125f;
+                const glm::vec3 c(p.pos);
+                if (!cam.frustum->Visible(c.x - r, c.y - r, c.z - r, c.x + r, c.y + r, c.z + r))
+                    continue;
+            }
+            q.texture = d.texture;
             glm::vec3 right = cam.right, up = cam.up;
             const std::string& f = d.facing;
             if (f == "rotate_y" || f == "lookat_y") {

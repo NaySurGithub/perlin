@@ -108,7 +108,7 @@ namespace perlin::screen {
             }
             // Input ownership ends at dismissal, not at the end of a visual effect.
             dragSlider = -1;
-            dragScroll = false;
+            scrollDrag = {};
             CloseOverlay(host, hud, *this);
         };
         const auto respondAndClose = [&](const std::string* response) {
@@ -239,7 +239,7 @@ namespace perlin::screen {
             scroll = 0.0f;
             contentH = viewH = 0.0f;
             dragSlider = -1;
-            dragScroll = false;
+            scrollDrag = {};
             signature.clear();
             openedAt = now;
             leftDown = true;
@@ -264,8 +264,10 @@ namespace perlin::screen {
                 this->signature.clear();
             }
         }
+        const auto typed = host.inputManager.TakeTyped();
+        const bool down = host.input.IsMouseDown(0);
         std::vector<json::Value> prior;
-        if (ddui)
+        if (ddui && (down || leftDown || !typed.empty()))
             for (const auto& e : model.elements)
                 prior.push_back(ui::DduiControlValue(e));
         const auto flush = [&] {
@@ -284,24 +286,30 @@ namespace perlin::screen {
             }
         };
         bool cancel = false;
-        for (const auto& t : host.inputManager.TakeTyped()) {
+        for (const auto& t : typed) {
             if (IsEscape(t))
                 cancel = true;
-            else
-                ui::FormEdit(model, t);
+            else if (ui::FormEdit(model, t))
+                this->signature.clear();
         }
-        scroll = std::max(0.0f, scroll - host.inputManager.Scroll() * 20.0f);
+        scroll = std::max(0.0f, scroll - host.inputManager.Scroll() * (engine ? ui.ScrollSpeed() : 20.f));
         if (cancel && model.showClose)
             return respondAndClose(nullptr);
         flush();
 
         const ui::GuiViewport gui = ui::OverlayViewport(hud, fbW, fbH);
         scroll = std::clamp(scroll, 0.0f, std::max(0.0f, contentH - viewH));
-        const std::string signature =
-            str::Key(model.id, model.focus, model.openDropdown, ui::FormCustomResponse(model),
-                     ui::FormImageVersion(), i18n::Lang::Get().Version(),
-                     ui::UiAssets::Instance().Generation(), ui::McFont::Instance().Version(),
-                     ui::TenFont::Revision(), str::Cat(gui.w, "x", gui.h), scroll, engine ? "e" : "b");
+        // Apply capture before the layout key so dragging paints in this frame.
+        const auto bar =
+            engine ? ui.Thumb().Bar() : ui::FallbackFormScrollbar(gui.w, contentH, viewH, scroll);
+        const bool consumedScroll = scrollDrag.Update(
+            bar, engine && ui.Thumb().horizontal, viewH, gui.ToGui(host.input.MouseX()),
+            gui.ToGui(host.input.MouseY()), down && !leftDown && hud.Overlay().HasOverlay(), down, scroll);
+        // Edits, slider changes and clicks invalidate the signature at their mutation sites.
+        const std::string signature = str::Key(
+            model.id, model.focus, model.openDropdown, ui::FormImageVersion(), i18n::Lang::Get().Version(),
+            ui::UiAssets::Instance().Generation(), ui::McFont::Instance().Version(), ui::TenFont::Revision(),
+            str::Cat(gui.w, "x", gui.h), scroll, engine ? "e" : "b");
 
         // Native hit testing supplies the exact control instance, even for factory rows.
         // Rebuild on hover entry/exit as well as while an authored track is running.
@@ -358,28 +366,16 @@ namespace perlin::screen {
         hud.Overlay().MouseMove(gui.ToGui(host.input.MouseX()), gui.ToGui(host.input.MouseY()));
         hud.UpdateOverlay(fbW, fbH, host.options.guiScale);
 
-        const bool down = host.input.IsMouseDown(0);
-        const bool releasedScroll = !down && dragScroll;
         if (!down) {
             dragSlider = -1;
-            dragScroll = false;
         } else {
-            const auto bar =
-                engine ? ui.Thumb().Bar() : ui::FallbackFormScrollbar(gui.w, contentH, viewH, scroll);
-            const float gx = gui.ToGui(host.input.MouseX()), gy = gui.ToGui(host.input.MouseY());
-            if (!leftDown && bar.Contains(gx, gy)) {
-                dragScroll = true;
-                dragScrollOffset = bar.Grab(gy);
-            }
-            if (dragScroll && bar.maxScroll > 0)
-                scroll = bar.ScrollFor(gy, std::clamp(dragScrollOffset, 0.0f, bar.thumbH));
             const int hoverSlider = ui::FormSliderAt(hud.Overlay().OverlayHover());
-            if (!dragScroll && dragSlider < 0 && hoverSlider >= 0 && !leftDown)
+            if (!consumedScroll && dragSlider < 0 && hoverSlider >= 0 && !leftDown)
                 dragSlider = hoverSlider;
-            if (dragSlider >= 0)
-                ui::FormDrag(model, dragSlider, gui.ToGui(host.input.MouseX()));
+            if (dragSlider >= 0 && ui::FormDrag(model, dragSlider, gui.ToGui(host.input.MouseX())))
+                this->signature.clear();
         }
-        if (!releasedScroll && !down && leftDown && now - openedAt > std::chrono::milliseconds(200)) {
+        if (!consumedScroll && !down && leftDown && now - openedAt > std::chrono::milliseconds(200)) {
             const std::string hover = hud.Overlay().OverlayHover();
             if (hover == ui::kFormCloseId)
                 return respondAndClose(nullptr);
@@ -397,8 +393,11 @@ namespace perlin::screen {
                         live->SendDduiUpdate(*ddui, e.wirePath, json::Value(true));
                 }
             }
-            if (!hover.empty() && ui::FormClick(model, hover, response))
-                return respondAndClose(&response);
+            if (!hover.empty()) {
+                this->signature.clear();
+                if (ui::FormClick(model, hover, response))
+                    return respondAndClose(&response);
+            }
 
             if (!hover.empty() && !hover.starts_with("i:"))
                 model.focus = -1;

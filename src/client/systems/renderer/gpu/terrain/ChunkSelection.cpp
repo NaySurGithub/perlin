@@ -157,11 +157,16 @@ namespace perlin::gpu {
                   });
         for (Visible& item : visible) {
             const Chunk& g = *item.chunk;
+            const bool checkCaves = caveCulling && g.secVis != ~0u;
+            if (!item.planeMask && !checkCaves) {
+                item.whole = true;
+                continue;
+            }
             const float x0 = g.cx * static_cast<float>(g.size), z0 = g.cz * static_cast<float>(g.size);
             const float extent = static_cast<float>(g.size);
             item.secBegin = static_cast<uint32_t>(visibleSections.size());
             for (const Section& sec : g.sections) {
-                if (caveCulling && g.secVis != ~0u) {
+                if (checkCaves) {
                     const int bit = sec.sy - g.visMin;
                     if (bit >= 0 && bit < 32 && !(g.secVis & (1u << bit)))
                         continue;
@@ -172,7 +177,16 @@ namespace perlin::gpu {
                 visibleSections.push_back(&sec);
             }
             item.secEnd = static_cast<uint32_t>(visibleSections.size());
+            if (item.secEnd - item.secBegin == g.sections.size()) {
+                item.whole = true;
+                visibleSections.resize(item.secBegin);
+            }
         }
+        // Retain the established sort order for translucent ties. Drop columns with
+        // no surviving sections before page ordering and the per-layer walks.
+        std::erase_if(visible, [](const Visible& item) {
+            return !item.whole && item.secBegin == item.secEnd;
+        });
         selection.valid = true;
     }
 
@@ -292,6 +306,10 @@ namespace perlin::gpu {
             const Chunk& g = *item.chunk;
             if (!g.layerCount[slot])
                 return;
+            if (item.whole && (!faceCamera || split < 0) && g.contiguous[slot]) {
+                push(static_cast<uint32_t>(g.page), g.iOff[slot], g.layerCount[slot]);
+                return;
+            }
             constexpr float margin = 0.5f;
             const float s = static_cast<float>(g.size);
             const float x0 = static_cast<float>(g.cx) * s, z0 = static_cast<float>(g.cz) * s;
@@ -302,10 +320,9 @@ namespace perlin::gpu {
                 columnMask |= (faceCamera[2] < z0 + s + margin ? 1u << 4 : 0u);
                 columnMask |= (faceCamera[0] < x0 + s + margin ? 1u << 6 : 0u);
             }
-            for (uint32_t i = item.secBegin; i < item.secEnd; i++) {
-                const Section& sec = *visibleSections[i];
+            const auto emitSection = [&](const Section& sec) {
                 if (!sec.count[slot])
-                    continue;
+                    return;
                 const uint32_t first = g.iOff[slot] + sec.start[slot];
                 if (faceCamera && HasCompleteFaceSplit(sec, layer)) {
                     const auto& faces = sec.faces[static_cast<size_t>(split)];
@@ -322,9 +339,16 @@ namespace perlin::gpu {
                             push(static_cast<uint32_t>(g.page), offset, n);
                         offset += n;
                     }
-                    continue;
+                    return;
                 }
                 push(static_cast<uint32_t>(g.page), first, sec.count[slot]);
+            };
+            if (item.whole) {
+                for (const auto& section : g.sections)
+                    emitSection(section);
+            } else {
+                for (uint32_t i = item.secBegin; i < item.secEnd; ++i)
+                    emitSection(*visibleSections[i]);
             }
         };
         if (farToNear) {

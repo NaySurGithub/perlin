@@ -176,20 +176,47 @@ namespace perlin::emotes {
     inline constexpr Clip kWave{Id::Wave, "wave", "63695168-0bda-5316-9e71-eb64a405dd7d", "Wave", 36};
     extern const std::array<Clip, static_cast<size_t>(Id::Count) - 1> kCatalog;
     using Slots = std::array<Id, 8>;
+    inline constexpr int kPageCount = 20;
+    using Pages = std::array<Slots, kPageCount>;
+    static_assert(Pages{}.size() * Slots{}.size() >= kCatalog.size());
 
     const Clip* Find(Id id);
     const Clip* FindPacket(std::string_view packetId);
 
-    inline Slots LoadSlots(const std::vector<std::string>& keys) {
-        Slots slots{};
-        for (std::size_t i = 0; i < std::min(slots.size(), keys.size()); ++i) {
+    // A flat list keeps the original eight saved keys on the first wheel. A favorite
+    // can appear on several wheels, but can only occupy one slot per wheel.
+    inline Pages LoadPages(const std::vector<std::string>& keys) {
+        Pages pages{};
+        const size_t limit = std::min(keys.size(), pages.size() * pages.front().size());
+        for (size_t i = 0; i < limit; ++i) {
             if (keys[i].empty())
                 continue;
+            auto& page = pages[i / Slots{}.size()];
             const auto it = std::ranges::find(kCatalog, keys[i], &Clip::key);
-            if (it != kCatalog.end() && std::ranges::find(slots, it->id) == slots.end())
-                slots[i] = it->id;
+            if (it != kCatalog.end() && std::ranges::find(page, it->id) == page.end())
+                page[i % page.size()] = it->id;
         }
-        return slots;
+        return pages;
+    }
+
+    inline std::vector<std::string> SavePages(const Pages& pages) {
+        std::vector<std::string> keys;
+        for (size_t page = 0; page < pages.size(); ++page) {
+            for (size_t i = 0; i < pages[page].size(); ++i) {
+                if (const auto* clip = Find(pages[page][i])) {
+                    const size_t slot = page * pages[page].size() + i;
+                    keys.resize(slot + 1);
+                    keys[slot] = clip->key;
+                }
+            }
+        }
+        // Empty wheels are intentional. Preserve at least one full page in the file.
+        keys.resize(std::max(keys.size(), Slots{}.size()));
+        return keys;
+    }
+
+    inline Slots LoadSlots(const std::vector<std::string>& keys) {
+        return LoadPages(keys).front();
     }
 
     inline std::vector<std::string> SaveSlots(const Slots& slots) {

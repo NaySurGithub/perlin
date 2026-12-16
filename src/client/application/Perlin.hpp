@@ -460,7 +460,7 @@ namespace perlin {
                                          form.signature.clear();
                                      }}};
         screen::EmoteScreen& emoteScreen =
-            screens.Emplace<screen::EmoteScreen>(screenHost, options.emoteSlots, [this] {
+            screens.Emplace<screen::EmoteScreen>(screenHost, options.emotePages, [this] {
                 options.Save();
             });
         screen::BedScreen& bed =

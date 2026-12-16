@@ -41,13 +41,14 @@ namespace perlin::screen {
             menu.scroll = std::clamp(menu.scroll, 0, wheel.MaxScroll(menu));
         }
         if (opening) {
-            menu = {};
+            menu.CloseGallery();
             host.screens.Open(*this);
             openedAt = SimClock::Now();
             host.input.SetTextMode(true);
             CenterCursorForGui(host);
         }
 
+        auto& slots = pages[menu.page];
         const auto previous = menu.State();
         const auto oldSelection = menu.selected;
         bool cancel = false;
@@ -62,6 +63,16 @@ namespace perlin::screen {
                 else
                     cancel = true;
                 break;
+            }
+            if (!key.character && key.mouse < 0 && !menu.searching) {
+                if (key.key == Key::Left || (!menu.browsing && key.key == Key::PageUp)) {
+                    action = {Part::PrevPage};
+                    continue;
+                }
+                if (key.key == Key::Right || (!menu.browsing && key.key == Key::PageDown)) {
+                    action = {Part::NextPage};
+                    continue;
+                }
             }
             if (menu.browsing && !key.character && key.mouse < 0) {
                 if (key.ctrl && key.key == 'F') {
@@ -126,7 +137,7 @@ namespace perlin::screen {
             }
         }
         const auto hit = [&](float x, float y) {
-            return wheel.Hit(gui.ToGui(x), gui.ToGui(y), menu, slots);
+            return wheel.Hit(gui.ToGui(x), gui.ToGui(y), menu, pages[menu.page]);
         };
         for (const auto& event : host.inputManager.TakeGuiButtons()) {
             if (event.key != Mouse::Left)
@@ -170,6 +181,13 @@ namespace perlin::screen {
                     menu.scroll = std::clamp(menu.scroll, index - wheel.visibleRows + 1, index);
             }
         }
+        if (!menu.browsing && action.part == Part::None && !cancel) {
+            scrollRemainder += host.inputManager.Scroll();
+            const int turns = static_cast<int>(scrollRemainder);
+            scrollRemainder -= turns;
+            if (turns)
+                menu.TurnPage(-turns);
+        }
         if (cancel || play != emotes::Id::None) {
             CloseOverlay(host, hud, *this);
             if (!cancel)
@@ -185,7 +203,7 @@ namespace perlin::screen {
             !hud.Overlay().HasOverlay()) {
             highlighted = hover;
             std::string error;
-            if (!hud.Overlay().SetOverlay(wheel.Build(menu, slots, hover), error)) {
+            if (!hud.Overlay().SetOverlay(wheel.Build(menu, pages[menu.page], hover), error)) {
                 Log("ui", "emote screen: {}", error);
                 CloseOverlay(host, hud, *this);
                 return Claim::Frame;
@@ -200,6 +218,7 @@ namespace perlin::screen {
 
     void EmoteScreen::DrawPreview(entity::EntityRenderer& renderer, const entity::Entity& self, double time,
                                   float dt) const {
+        const auto& slots = pages[menu.page];
         const auto now = SimClock::Now();
         const int first = menu.browsing ? menu.scroll : 0;
         const int end = menu.browsing ? std::min(menu.Count(), first + wheel.visibleRows)

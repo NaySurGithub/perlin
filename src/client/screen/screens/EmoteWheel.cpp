@@ -95,6 +95,10 @@ namespace perlin::ui {
         }
         if (part != Part::None)
             searching = false;
+        if (part == Part::PrevPage || part == Part::NextPage) {
+            TurnPage(part == Part::NextPage ? 1 : -1);
+            return Id::None;
+        }
         if (part == Part::Slot && index >= 0 && index < static_cast<int>(slots.size())) {
             if (!browsing)
                 return slots[index];
@@ -116,7 +120,7 @@ namespace perlin::ui {
         } else if (browsing && part == Part::Clear && selected != Id::None)
             std::ranges::replace(slots, selected, Id::None);
         else if (browsing && part == Part::Done)
-            *this = {};
+            CloseGallery();
         return Id::None;
     }
 
@@ -126,7 +130,7 @@ namespace perlin::ui {
         // browse row under it: [<] [Browse Emotes] [>], together as wide as the wheel.
         const int fit = std::max(0, std::min(extent / 4, (extent - 24) * 2 / 7));
         constexpr int kRow = 20, kMargin = 6;
-        // The "Page 1" line under the row, dropped on screens too short for it.
+        // Put the page number inside the wheel when the screen is too short for a footer.
         const int kPage = (h - (22 + kRow + 14 + 2 * kMargin)) * 2 / 7 >= 24 ? 14 : 0;
         showPage = kPage > 0;
         // The wheel is 3.5 slots tall; leave room for the browse row on short screens (its gap
@@ -161,6 +165,9 @@ namespace perlin::ui {
         const int cell = std::min((done.w - 6) / 3, (content - 6) / 3);
         Tiles(assignments, done.MidX(), top + content / 2, cell, cell + 3);
         search = {clear.x, panel.y + 5, clear.w, 18};
+        const int nav = done.w >= 100 ? 20 : 14;
+        galleryPrev = {done.x, search.y - 1, nav, 20};
+        galleryNext = {done.x + done.w - nav, search.y - 1, nav, 20};
         reset = {search.x + search.w - 17, search.y + 1, 16, 16};
         rowHeight = pw < 240 ? 22 : 30;
         visibleRows = std::max(1, content / rowHeight);
@@ -197,6 +204,10 @@ namespace perlin::ui {
 
     EmoteTarget EmoteWheel::Hit(float x, float y, const EmoteMenu& menu,
                                 const emotes::Slots& assigned) const {
+        if ((menu.browsing ? galleryPrev : prev).Contains(x, y))
+            return {Part::PrevPage};
+        if ((menu.browsing ? galleryNext : next).Contains(x, y))
+            return {Part::NextPage};
         if (menu.browsing) {
             if (done.Contains(x, y))
                 return {Part::Done};
@@ -243,6 +254,7 @@ namespace perlin::ui {
         const auto hot = [&](Part part, int i = 0) {
             return hover == EmoteTarget{part, i};
         };
+        const auto number = std::to_string(menu.page + 1) + "/" + std::to_string(emotes::kPageCount);
         if (menu.browsing) {
             kit::Dim(b, width, height, 104);
             Frame(b, panel, "#09090bff", "#191b22ee");
@@ -273,14 +285,10 @@ namespace perlin::ui {
                 Label(b, reset.MidX(), reset.MidY(), reset.w, "x",
                       hot(Part::ResetSearch) ? "#ffffff" : "#a2a7b4");
             const auto* pick = emotes::Find(menu.selected);
-            const auto* pointed = hover.part == Part::Slot && hover.index >= 0 &&
-                                          static_cast<size_t>(hover.index) < assigned.size()
-                                      ? emotes::Find(assigned[hover.index])
-                                      : nullptr;
-            const auto* title = pointed ? pointed : pick;
-            Label(b, done.MidX(), search.MidY(), done.w,
-                  title ? std::string(title->name) : std::to_string(menu.Count()) + " emotes",
-                  title ? "#acf88c" : "#ffffff");
+            Button(b, galleryPrev, "emote.prev", "<");
+            Button(b, galleryNext, "emote.next", ">");
+            const int pageWidth = done.w - galleryPrev.w * 2 - 2;
+            Label(b, done.MidX(), search.MidY(), pageWidth, pageWidth >= 66 ? "Page " + number : number);
             Frame(b, {list.x - 1, list.y - 1, list.w + 2, list.h + 2}, "#000000ff", "#0d0e12d0");
             if (!menu.Count())
                 Label(b, list.MidX(), list.MidY(), list.w, "No matches", "#bdbfca");
@@ -361,11 +369,12 @@ namespace perlin::ui {
                     Label(b, cx, cy, width, std::string(clip->name));
             }
         }
-        // The page shows under the browse row (the first is the only one for now: its arrows are off).
         if (showPage)
-            Label(b, cx, browse.y + browse.h + 9, browse.w, "Page 1");
-        Button(b, prev, "emote.prev", "<", false);
-        Button(b, next, "emote.next", ">", false);
+            Label(b, cx, browse.y + browse.h + 9, browse.w, "Page " + number);
+        else if (hover.part != Part::Slot)
+            Label(b, cx, cy, side, number);
+        Button(b, prev, "emote.prev", "<");
+        Button(b, next, "emote.next", ">");
         Button(b, browse, "emote.browse", browse.w >= 82 ? "Browse Emotes" : "Browse");
         return doc;
     }

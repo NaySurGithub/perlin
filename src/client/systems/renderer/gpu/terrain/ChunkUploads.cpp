@@ -248,6 +248,7 @@ namespace perlin::gpu {
                 g.sections.push_back(section);
             }
         }
+        g.PrepareLayerRanges();
         g.cx = cx;
         g.cz = cz;
         g.size = size;
