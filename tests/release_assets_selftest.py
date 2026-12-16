@@ -91,6 +91,28 @@ class ReleaseAssets(unittest.TestCase):
         self.assertEqual(entry['sha256'], 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad')
         self.assertTrue(entry['url'].endswith('/v1.2.3/Perlin-windows-arm64.msi'))
 
+    def test_android_release_downloads(self):
+        names = ('Perlin.apk', 'Perlin-android-arm32.apk', 'Perlin-android-x64.apk', 'Perlin-linux-x64.zip')
+        for name in names:
+            self.make_zip(name)
+        self.collect()
+        raw = subprocess.check_output(
+            [sys.executable, ROOT / 'tools/package/downloads_json.py',
+             self.out, 'example/perlin', 'nightly', 'a' * 40],
+        )
+        manifest = json.loads(raw)
+        links = [line for line in release.android_downloads(manifest) if line.startswith('- ')]
+        self.assertIn('Galaxy S21 FE', links[0])
+        self.assertTrue(links[0].endswith('/nightly/Perlin.apk)'))
+        self.assertTrue(links[1].endswith('/nightly/Perlin-android-arm32.apk)'))
+        self.assertTrue(links[2].endswith('/nightly/Perlin-android-x64.apk)'))
+        self.assertEqual(len(links), 3)
+
+        manifest['files'] = [entry for entry in manifest['files'] if entry['arch'] != 'arm64']
+        self.assertNotIn('Perlin.apk', '\n'.join(release.android_downloads(manifest)))
+        manifest['files'] = [entry for entry in manifest['files'] if entry['platform'] != 'android']
+        self.assertEqual(release.android_downloads(manifest), [])
+
     def test_stale_assets(self):
         self.assertEqual(release.stale_assets(
             ['Perlin.ipa', 'Perlin.apk', 'Perlin-linux-x64.zip', 'Perlin-windows-x64-symbols.zip', 'altstore-source.json', 'downloads.json', 'manual.pdf', 'Perlin-manual.zip'],

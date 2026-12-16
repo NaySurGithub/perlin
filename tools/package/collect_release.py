@@ -89,6 +89,21 @@ def stale_assets(previous, current):
     return sorted(n for n in previous if managed(n) and n not in current)
 
 
+def android_downloads(manifest):
+    urls = {
+        entry['arch']: entry['url']
+        for entry in manifest['files']
+        if entry['platform'] == 'android' and entry['kind'] == 'apk'
+    }
+    labels = {
+        'arm64': 'Android ARM64 (including Samsung Galaxy S21 FE)',
+        'arm32': 'Android ARM32 (32-bit ARM devices)',
+        'x64': 'Android x86-64 (Intel or AMD devices)',
+    }
+    links = [f'- [{label}]({urls[arch]})' for arch, label in labels.items() if arch in urls]
+    return ['### Android downloads', '', *links, ''] if links else []
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     sub = ap.add_subparsers(dest='command', required=True)
