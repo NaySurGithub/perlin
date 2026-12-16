@@ -146,8 +146,7 @@ int main() {
               swappingMap.paper[3].y < fullMap.paper[3].y && swappingMap.leftArm[3].y < fullMap.leftArm[3].y,
           "the map and hands follow attacks and equipment changes");
 
-    constexpr float aspect = 16.0f / 9.0f;
-    const auto consume = [](float elapsed, float duration, bool left = false, float width = aspect) {
+    const auto consume = [](float elapsed, float duration, bool left = false, float width = 16.0f / 9.0f) {
         return bedrock::FirstPersonConsumeTransform(elapsed, duration, 0, width, left);
     };
     const auto consumeRest = consume(0, 32);
