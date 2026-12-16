@@ -206,7 +206,9 @@ namespace perlin::entity {
         host.yawSpeed = v.yawSpeed;
         host.standAmount = v.standAmount;
         host.sitAmount = v.sitAmount;
-        host.swimAmount = v.swimAmount;
+        host.swimAmount = builtinPlayer && !e.javaEdition
+                              ? v.swimBlend.Sample(static_cast<float>(v.limbAcc / 0.05))
+                              : v.swimAmount;
         host.swimTime = v.swimTime;
         host.lieAmount = v.lieAmount;
         host.swellAmount = v.swellAmount;
