@@ -36,6 +36,18 @@ int main() {
     Check(!bedrock::UsePlayerPose(true, true, true) && bedrock::UsePlayerPose(true, false, true),
           "first-person override leaves third person alone");
     perlin::anim::gFirstPersonStyle.store(0);
+    Check(Close(bedrock::CapeFlapAmount({}, 0), 6.0f / 126), "an idle cape keeps its resting tilt");
+    Check(Close(bedrock::CapeFlapAmount({0, 0, -0.5f}, 0), 31.0f / 126) &&
+              Close(bedrock::CapeFlapAmount({0, 0, -0.5f}, 180), 6.0f / 126) &&
+              Close(bedrock::CapeFlapAmount({-0.5f, 0, 0}, 0), 6.0f / 126),
+          "the cape lifts when its lag trails behind the body");
+    Check(Close(bedrock::CapeFlapAmount({0.4f, 0, -0.4f}, 45), 46.0f / 126),
+          "diagonal cape lag uses both horizontal axes");
+    Check(bedrock::CapeFlapAmount({0, -1, 0}, 0) == 0 &&
+              Close(bedrock::CapeFlapAmount({0, 0.25f, 0}, 0), 16.0f / 126) &&
+              Close(bedrock::CapeFlapAmount({0, 0, -8}, 0), 96.0f / 126) &&
+              bedrock::CapeFlapAmount({0, 2, -8}, 0) == 1,
+          "vertical cape lift and the horizontal and combined caps follow Bedrock");
     Check(Close(bedrock::WalkStep(2, true, false) * bedrock::kWalkDistanceScale, 1.2f), "grounded distance");
     Check(bedrock::WalkStep(2, false, false) == 0 && bedrock::WalkStep(2, true, true) == 0 &&
               bedrock::WalkStep(9, true, false) == 0,

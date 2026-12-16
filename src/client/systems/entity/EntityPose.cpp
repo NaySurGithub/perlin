@@ -602,7 +602,9 @@ namespace perlin::entity {
             hide(64, "hat");
             hide(1, "cape");
         }
-        if (e.isPlayer) {
+        if (builtinPlayer && !e.javaEdition && in.capePhysics == 0) {
+            pose["cape"].rotation = {-6.0f - 126.0f * host.capeFlap, 0.0f, 0.0f};
+        } else if (e.isPlayer && in.capePhysics == 0) {
             auto& r = pose["cape"].rotation;
             float simulated = 0.0f;
             for (const float a : v.cape.pitch)
