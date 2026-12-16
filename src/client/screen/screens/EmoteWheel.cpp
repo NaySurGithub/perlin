@@ -1,7 +1,9 @@
 #include "client/screen/screens/EmoteWheel.hpp"
 #include "client/ui/SceneKit.hpp"
 
+#include "util/Strings.hpp"
 #include <algorithm>
+#include <cmath>
 #include <string>
 
 namespace perlin::ui {
@@ -17,9 +19,19 @@ namespace perlin::ui {
                 boxes[i] = {x + cols[i] * pitch - size / 2, y + rows[i] * pitch - size / 2, size, size};
         }
 
+        void FitLabel(SceneNode& node, int width, size_t letters, bool center) {
+            if (letters * 6 <= static_cast<size_t>(width))
+                return;
+            node.kind = SceneNode::Text;
+            node.align = center ? "center" : "left";
+            node.size = std::clamp(8.f * width / (6.f * letters), 5.f, 8.f);
+            node.y += (8.f - node.size) * .5f;
+        }
+
         void Label(SceneBuilder& b, int x, int y, int w, const std::string& text,
                    const std::string& color = {}) {
-            kit::Label(b, x - w / 2, y - 4, w, "ctr nowrap", kit::Plain(text, color));
+            auto& node = kit::Label(b, x - w / 2, y - 4, w, "ctr nowrap", kit::Plain(text, color));
+            FitLabel(node, w, text.size(), true);
         }
 
         void Frame(SceneBuilder& b, Box box, const char* edge, const char* fill, const std::string& id = {}) {
@@ -37,8 +49,52 @@ namespace perlin::ui {
         }
     }
 
+    void EmoteMenu::Refilter() {
+        ++revision;
+        selected = Id::None;
+        scroll = 0;
+        results.clear();
+        results.reserve(emotes::kCatalog.size());
+        std::string needle = str::Lower(str::Trim(query));
+        for (auto& c : needle)
+            if (c == ' ' || c == '-')
+                c = '_';
+        for (const auto& clip : emotes::kCatalog)
+            if (clip.key.contains(needle))
+                results.push_back(&clip);
+    }
+
+    int EmoteMenu::Index() const {
+        if (selected == Id::None)
+            return -1;
+        const auto found = std::ranges::find(results, emotes::Find(selected));
+        return found == results.end() ? -1 : static_cast<int>(found - results.begin());
+    }
+
+    void EmoteMenu::Navigate(int delta, int rows) {
+        if (results.empty())
+            return;
+        const int current = Index();
+        const int first = delta < 0 ? scroll + rows - 1 : scroll;
+        const int next = std::clamp(
+            current >= 0 ? current + delta : (std::abs(delta) > 1 ? first + delta : first), 0, Count() - 1);
+        selected = results[next]->id;
+        scroll = std::clamp(scroll, next - rows + 1, next);
+    }
+
     emotes::Id EmoteMenu::Activate(EmoteTarget target, emotes::Slots& slots) {
         const auto [part, index] = target;
+        if (browsing && (part == Part::Search || part == Part::ResetSearch)) {
+            searching = true;
+            if (part == Part::ResetSearch) {
+                query.clear();
+                caret = selectionStart = selectionEnd = 0;
+                Refilter();
+            }
+            return Id::None;
+        }
+        if (part != Part::None)
+            searching = false;
         if (part == Part::Slot && index >= 0 && index < static_cast<int>(slots.size())) {
             if (!browsing)
                 return slots[index];
@@ -53,11 +109,11 @@ namespace perlin::ui {
                 selected = slots[index];
         } else if (!browsing && part == Part::Browse) {
             browsing = true;
-            selected = Id::None;
-        } else if (browsing && part == Part::Card && index >= 0 &&
-                   index < static_cast<int>(emotes::kCatalog.size()))
-            selected = emotes::kCatalog[index].id;
-        else if (browsing && part == Part::Clear && selected != Id::None)
+            Refilter();
+        } else if (browsing && part == Part::Card) {
+            if (const auto* clip = At(index))
+                selected = clip->id;
+        } else if (browsing && part == Part::Clear && selected != Id::None)
             std::ranges::replace(slots, selected, Id::None);
         else if (browsing && part == Part::Done)
             *this = {};
@@ -95,26 +151,39 @@ namespace perlin::ui {
         browse = {prev.x + arrow + gap, rowY, right - left - 2 * (arrow + gap), kRow};
         next = {browse.x + browse.w + gap, rowY, arrow, kRow};
 
-        // The gallery panel, a little larger than before.
-        const int pw = std::clamp(w - 12, 176, 356), ph = std::clamp(h - 12, 136, 228);
-        panel = {cx - pw / 2, h / 2 - ph / 2, pw, ph}; // centred on the screen, not the wheel
-        const int half = pw / 2;
-        const int content = ph - 56;
-        const int mid = panel.y + 22 + content / 2;
-        const int cell = std::min((half - 20) / 3, (content - 6) / 3);
-        Tiles(assignments, cx + half / 2, mid, cell, cell + 3);
-        // Left half: a scrolling list, one emote per row (preview, name, slot).
-        list = {panel.x + 7, panel.y + 22, half - 10, content};
-        rowHeight = 30;
-        visibleRows = std::max(1, list.h / rowHeight);
-        for (int i = 0; i < static_cast<int>(cards.size()); ++i)
-            cards[i] = Card(i, 0);
-        clear = {panel.x + 7, panel.y + ph - 27, half - 10, 20};
-        done = {cx + 3, clear.y, half - 10, 20};
+        const int pw = std::clamp(w - 12, 176, 390), ph = std::clamp(h - 12, 136, 258);
+        panel = {cx - pw / 2, h / 2 - ph / 2, pw, ph};
+        const int divider = panel.x + std::max(106, pw * 54 / 100);
+        const int top = panel.y + 27;
+        const int content = ph - 60;
+        clear = {panel.x + 7, panel.y + ph - 27, divider - panel.x - 10, 20};
+        done = {divider + 3, clear.y, panel.x + pw - divider - 10, 20};
+        const int cell = std::min((done.w - 6) / 3, (content - 6) / 3);
+        Tiles(assignments, done.MidX(), top + content / 2, cell, cell + 3);
+        search = {clear.x, panel.y + 5, clear.w, 18};
+        reset = {search.x + search.w - 17, search.y + 1, 16, 16};
+        rowHeight = pw < 240 ? 22 : 30;
+        visibleRows = std::max(1, content / rowHeight);
+        list = {clear.x, top, clear.w, visibleRows * rowHeight};
+        track = {list.x + list.w - 6, list.y, 6, list.h};
     }
 
-    int EmoteWheel::MaxScroll() const {
-        return std::max(0, static_cast<int>(cards.size()) - visibleRows);
+    int EmoteWheel::MaxScroll(const EmoteMenu& menu) const {
+        return std::max(0, menu.Count() - visibleRows);
+    }
+
+    EmoteWheel::Box EmoteWheel::Thumb(const EmoteMenu& menu) const {
+        const int max = MaxScroll(menu);
+        if (!max)
+            return {};
+        const int thumb = std::max(8, track.h * visibleRows / menu.Count());
+        return {track.x, track.y + (track.h - thumb) * std::clamp(menu.scroll, 0, max) / max, track.w, thumb};
+    }
+
+    int EmoteWheel::DragScroll(const EmoteMenu& menu, float y, float grab) const {
+        const auto thumb = Thumb(menu);
+        const float fraction = (y - track.y - grab) / std::max(1, track.h - thumb.h);
+        return static_cast<int>(std::lround(std::clamp(fraction, 0.f, 1.f) * MaxScroll(menu)));
     }
 
     EmoteWheel::Box EmoteWheel::Card(int index, int scroll) const {
@@ -122,7 +191,7 @@ namespace perlin::ui {
         if (row < 0 || row >= visibleRows)
             return {};
         // Leave room for the scrollbar when the list scrolls.
-        const int bar = MaxScroll() > 0 ? 8 : 0;
+        constexpr int bar = 8;
         return {list.x, list.y + row * rowHeight, list.w - bar, rowHeight - 2};
     }
 
@@ -134,9 +203,17 @@ namespace perlin::ui {
             if (clear.Contains(x, y) && menu.selected != Id::None &&
                 std::ranges::find(assigned, menu.selected) != assigned.end())
                 return {Part::Clear};
-            for (int i = 0; i < static_cast<int>(cards.size()); ++i)
-                if (Card(i, menu.scroll).Contains(x, y))
-                    return {Part::Card, i};
+            if (!menu.query.empty() && reset.Contains(x, y))
+                return {Part::ResetSearch};
+            if (search.Contains(x, y))
+                return {Part::Search};
+            if (MaxScroll(menu) && track.Contains(x, y))
+                return {Part::Scrollbar};
+            if (list.Contains(x, y)) {
+                const int row = menu.scroll + static_cast<int>(y - list.y) / rowHeight;
+                if (menu.At(row) && Card(row, menu.scroll).Contains(x, y))
+                    return {Part::Card, row};
+            }
         } else if (browse.Contains(x, y))
             return {Part::Browse};
         const auto& tiles = menu.browsing ? assignments : slots;
@@ -161,6 +238,7 @@ namespace perlin::ui {
     SceneDoc EmoteWheel::Build(const EmoteMenu& menu, const emotes::Slots& assigned,
                                EmoteTarget hover) const {
         SceneDoc doc;
+        doc.scene.nodes.reserve(menu.browsing ? 90 + visibleRows * 8 : 56);
         SceneBuilder b(doc.scene.nodes);
         const auto hot = [&](Part part, int i = 0) {
             return hover == EmoteTarget{part, i};
@@ -168,17 +246,48 @@ namespace perlin::ui {
         if (menu.browsing) {
             kit::Dim(b, width, height, 104);
             Frame(b, panel, "#09090bff", "#191b22ee");
-            const int left = clear.MidX(), right = done.MidX();
-            Label(b, left, panel.y + 11, clear.w, "My Emotes");
-            Label(b, right, panel.y + 11, done.w,
-                  menu.selected == Id::None ? "Pick an emote" : "Pick a slot");
-            // The emote list: an inset well with one item row per emote.
+            Frame(b, search, menu.searching || hot(Part::Search) ? "#ffffff" : "#767b87", "#0d0e12ff",
+                  "emote.search");
+            const int capacity = std::max(1, (search.w - 28) / 6);
+            const size_t caret = menu.searching ? std::min(menu.caret, menu.query.size()) : 0;
+            const size_t start = caret > static_cast<size_t>(capacity) ? caret - capacity : 0;
+            std::string shown = menu.query.substr(start, capacity);
+            if (menu.searching)
+                shown.insert(caret - start, "|");
+            if (menu.query.empty())
+                shown += search.w > 120 ? "Search emotes" : "Search";
+            auto runs = kit::Plain(shown, menu.query.empty() ? "#a2a7b4" : "#ffffff");
+            if (menu.searching && menu.selectionStart != menu.selectionEnd) {
+                const size_t a = std::clamp(menu.selectionStart, start, start + capacity) - start;
+                const size_t b = std::clamp(menu.selectionEnd, start, start + capacity) - start;
+                if (b > a) {
+                    const size_t from = a + (menu.caret == menu.selectionStart ? 1 : 0);
+                    runs = kit::Plain(shown.substr(0, from));
+                    runs.push_back(kit::Plain(shown.substr(from, b - a)).front());
+                    runs.back().background = "#3d6bffb4";
+                    runs.push_back(kit::Plain(shown.substr(from + b - a)).front());
+                }
+            }
+            kit::Label(b, search.x + 5, search.MidY() - 4, search.w - 8, "nowrap", std::move(runs));
+            if (!menu.query.empty())
+                Label(b, reset.MidX(), reset.MidY(), reset.w, "x",
+                      hot(Part::ResetSearch) ? "#ffffff" : "#a2a7b4");
+            const auto* pick = emotes::Find(menu.selected);
+            const auto* pointed = hover.part == Part::Slot && hover.index >= 0 &&
+                                          static_cast<size_t>(hover.index) < assigned.size()
+                                      ? emotes::Find(assigned[hover.index])
+                                      : nullptr;
+            const auto* title = pointed ? pointed : pick;
+            Label(b, done.MidX(), search.MidY(), done.w,
+                  title ? std::string(title->name) : std::to_string(menu.Count()) + " emotes",
+                  title ? "#acf88c" : "#ffffff");
             Frame(b, {list.x - 1, list.y - 1, list.w + 2, list.h + 2}, "#000000ff", "#0d0e12d0");
-            for (int i = 0; i < static_cast<int>(cards.size()); ++i) {
+            if (!menu.Count())
+                Label(b, list.MidX(), list.MidY(), list.w, "No matches", "#bdbfca");
+            const int end = std::min(menu.Count(), menu.scroll + visibleRows);
+            for (int i = menu.scroll; i < end; ++i) {
                 const auto box = Card(i, menu.scroll);
-                if (box.w <= 0)
-                    continue;
-                const auto& clip = emotes::kCatalog[i];
+                const auto& clip = *menu.At(i);
                 const bool selected = clip.id == menu.selected;
                 Frame(b, box,
                       hot(Part::Card, i) ? "#ffffffff"
@@ -191,24 +300,27 @@ namespace perlin::ui {
                 // Preview square (the doll is drawn into it), then the name and its slot.
                 const Box thumb{box.x + 1, box.y + 1, box.h - 2, box.h - 2};
                 kit::Rect(b, thumb.x, thumb.y, thumb.w, thumb.h, "#00000055");
-                const int text = thumb.x + thumb.w + 5;
-                kit::Label(b, text, box.MidY() - 4, box.x + box.w - text - 4, "nowrap",
-                           kit::Plain(std::string(clip.name)));
+                const int text = thumb.x + thumb.w + 3;
                 const auto slot = std::ranges::find(assigned, clip.id);
+                const int available = box.x + box.w - text - (slot == assigned.end() ? 3 : 11);
+                auto& name = kit::Label(b, text, box.MidY() - 4, available, "nowrap",
+                                        kit::Plain(std::string(clip.name)));
+                FitLabel(name, available, clip.name.size(), false);
                 if (slot != assigned.end())
-                    kit::Label(b, box.x + box.w - 22, box.MidY() - 4, 18, "ctr nowrap",
-                               kit::Plain(std::to_string(slot - assigned.begin() + 1), "#acf88c"));
+                    Label(b, box.x + box.w - 6, box.MidY(), 9, std::to_string(slot - assigned.begin() + 1),
+                          "#acf88c");
             }
-            if (const int most = MaxScroll(); most > 0) {
-                // Vanilla-style scrollbar: dark track, grey bevelled thumb.
-                const Box track{list.x + list.w - 6, list.y, 6, list.h};
+            if (const auto thumb = Thumb(menu); thumb.w) {
                 kit::Rect(b, track.x, track.y, track.w, track.h, "#000000ff");
-                const int total = static_cast<int>(cards.size());
-                const int thumbH = std::max(8, track.h * visibleRows / total);
-                const int thumbY = track.y + (track.h - thumbH) * std::clamp(menu.scroll, 0, most) / most;
-                kit::Rect(b, track.x, thumbY, track.w, thumbH, "#808080ff");
-                kit::Rect(b, track.x, thumbY, track.w - 1, thumbH - 1, "#c0c0c0ff");
+                kit::Rect(b, thumb.x, thumb.y, thumb.w, thumb.h, "#808080ff");
+                kit::Rect(b, thumb.x, thumb.y, thumb.w - 1, thumb.h - 1, "#c0c0c0ff");
             }
+            const int middle = assignments[3].MidY(), tile = assignments[3].w;
+            if (tile >= 22 && pick) {
+                Label(b, done.MidX(), middle - 5, tile, "Pick", "#acf88c");
+                Label(b, done.MidX(), middle + 5, tile, "slot", "#acf88c");
+            } else if (tile >= 20)
+                Label(b, done.MidX(), middle, tile, "1 - 8", "#c3c7d0");
             for (int i = 0; i < static_cast<int>(assignments.size()); ++i) {
                 const auto box = assignments[i];
                 const auto* clip = emotes::Find(assigned[i]);
@@ -219,7 +331,7 @@ namespace perlin::ui {
                       hot(Part::Slot, i) ? "#4a525fff"
                       : clip             ? "#28452cff"
                                          : "#101218cc");
-                const bool showName = clip && box.w >= 26;
+                const bool showName = clip && box.w >= static_cast<int>(clip->name.size()) * 4 + 3;
                 Label(b, box.MidX(), box.MidY() - (showName ? 6 : 0), box.w, std::to_string(i + 1));
                 if (showName)
                     Label(b, box.MidX(), box.MidY() + 6, box.w, std::string(clip->name), "#acf88c");
@@ -239,8 +351,15 @@ namespace perlin::ui {
                   clip ? "emote." + std::string(clip->key) : "");
             Label(b, box.MidX() + cols[i] * (side / 2 + gap), box.MidY() + rows[i] * (side / 2 + gap), side,
                   std::to_string(i + 1));
-            if (highlighted && clip)
-                Label(b, cx, cy, side * 3 / 2, std::string(clip->name));
+            if (highlighted && clip) {
+                const int width = std::max(1, slots[4].x - slots[3].x - side - 2);
+                const auto split = clip->name.find(' ');
+                if (split != std::string_view::npos && clip->name.size() * 5 > static_cast<size_t>(width)) {
+                    Label(b, cx, cy - 5, width, std::string(clip->name.substr(0, split)));
+                    Label(b, cx, cy + 5, width, std::string(clip->name.substr(split + 1)));
+                } else
+                    Label(b, cx, cy, width, std::string(clip->name));
+            }
         }
         // The page shows under the browse row (the first is the only one for now: its arrows are off).
         if (showPage)

@@ -2,6 +2,7 @@
 #include "client/screen/screens/inventory/ChestScreen.hpp"
 #include "util/Resources.hpp"
 #include "client/ui/AssetServices.hpp"
+#include "client/systems/i18n/Lang.hpp"
 
 #include "client/systems/resources/TexturePack.hpp"
 #include "client/ui/Hud.hpp"
@@ -287,6 +288,7 @@ namespace perlin::ui {
         problem.clear();
         trees.clear();
         overriddenNamespaces.clear();
+        evalCache.Reset();
         contextualTree.reset();
         contextualKey.clear();
         library = UiLibrary{};
@@ -306,6 +308,7 @@ namespace perlin::ui {
         key = wanted;
         state = 1;
         dumped.clear();
+        evalCache.Reset();
         contextualTree.reset();
         contextualKey.clear();
         std::vector<std::string> roots;
@@ -361,6 +364,7 @@ namespace perlin::ui {
             return false;
         const std::string context = screen + '\n' + view.title;
         if (contextualKey != context) {
+            evalCache.Reset();
             ResetInteraction();
             contextualKey = context;
             Vars vars = EngineRootVariables();
@@ -383,8 +387,11 @@ namespace perlin::ui {
             return false;
         ChestData data(view, assets);
         services.scrollOffset = scroll;
-        const auto root =
-            EvaluateTree(*tree, data, services, static_cast<float>(guiW), static_cast<float>(guiH));
+        // Reuse unchanged slot controls. Item artwork, cursor and tooltip still read the live view.
+        services.contentGeneration = (i18n::Lang::Get().Version() << 32) ^ assets.Generation() ^
+                                     ((uint64_t(McFont::Instance().Version()) + TenFont::Revision()) << 8);
+        const auto* root = EvaluateTree(*tree, data, services, evalCache, static_cast<float>(guiW),
+                                        static_cast<float>(guiH));
         if (!root)
             return false;
         current = &view;

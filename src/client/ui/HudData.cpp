@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <initializer_list>
 #include <cmath>
+#include <cstring>
 
 namespace perlin::ui {
     namespace {
@@ -344,7 +345,9 @@ namespace perlin::ui {
                 items.push_back({players ? "scoreboard_sidebar_player" : "scoreboard_sidebar_score",
                                  {},
                                  players ? "scoreboard_players" : "scoreboard_scores",
-                                 static_cast<int>(i), {}, 0});
+                                 static_cast<int>(i),
+                                 {},
+                                 0});
         } else if (name == "item_text_factory") {
             if (s.visible && !s.itemName.empty() && s.itemNameAlpha > 0.0f)
                 items.push_back({"item_text", {{"$show_text_background", B(false)}}, {}, -1, {}, 0});
@@ -361,7 +364,11 @@ namespace perlin::ui {
         } else if (name == "hud_title_text_factory" || name == "hud_transition_image_factory") {
             if (s.visible && !s.title.empty()) {
                 FactoryItem f{name == "hud_title_text_factory" ? "hud_title_text" : "transition_image",
-                              {}, {}, -1, {}, 0};
+                              {},
+                              {},
+                              -1,
+                              {},
+                              0};
                 // Native HUD factory variables are runtime data, not pack globals.
                 f.vars["$title_text"] = json::Value(s.title);
                 f.vars["$subtitle_text"] = json::Value(s.subtitle);
@@ -393,9 +400,22 @@ namespace perlin::ui {
             mix(static_cast<uint64_t>(static_cast<int64_t>(std::lround(v * 24.0f))));
         };
         const auto mixs = [&](const std::string& t) {
-            for (const char c : t)
-                mix(static_cast<uint8_t>(c));
-            mix(0xff);
+            // The fingerprint is frame-local. Read unaligned words safely, including
+            // on ARM, instead of chaining a multiply for every byte of chat or player lists.
+            mix(t.size());
+            size_t pos = 0;
+            while (t.size() - pos >= sizeof(uint64_t)) {
+                uint64_t word;
+                std::memcpy(&word, t.data() + pos, sizeof(word));
+                mix(word);
+                h ^= h >> 32;
+                pos += sizeof(word);
+            }
+            if (pos < t.size()) {
+                uint64_t tail = 0;
+                std::memcpy(&tail, t.data() + pos, t.size() - pos);
+                mix(tail);
+            }
         };
         mix(i18n::Lang::Get().Version());
         mix(s.paperDoll);
@@ -458,8 +478,13 @@ namespace perlin::ui {
         mix(static_cast<uint64_t>(s.javaHotbarAttack + 1));
         mix(s.slotOverlays.size());
         for (const auto& overlay : s.slotOverlays) {
-            mix(overlay.slot); mixs(overlay.text); mix(overlay.textColor);
-            mix(overlay.corner); mix(overlay.background); mixf(overlay.bar); mix(overlay.barColor);
+            mix(overlay.slot);
+            mixs(overlay.text);
+            mix(overlay.textColor);
+            mix(overlay.corner);
+            mix(overlay.background);
+            mixf(overlay.bar);
+            mix(overlay.barColor);
         }
         mixs(s.itemName);
         mix(s.burning);
@@ -541,7 +566,9 @@ namespace perlin::ui {
             mix(static_cast<uint64_t>(l.row));
             mix(l.clicks.size());
             for (const auto& click : l.clicks) {
-                mixf(click.x); mixf(click.w); mixs(click.command);
+                mixf(click.x);
+                mixf(click.w);
+                mixs(click.command);
             }
         }
         if (s.chatOpen) {

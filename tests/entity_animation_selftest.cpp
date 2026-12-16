@@ -414,10 +414,13 @@ int main(int argc, char** argv) {
         const emotes::Playback wave{emotes::Id::Wave, {}};
         const auto sample = emotes::Sample(wave, wave.started + std::chrono::milliseconds(610));
         PlayerPose waving{};
-        sample.Blend(waving.rightArm.rotation, waving.head.rotation, glm::radians(1.f));
+        sample.Blend(waving.rightArm.rotation, waving.leftArm.rotation, waving.head.rotation,
+                     waving.body.rotation, waving.rightLeg.rotation, waving.leftLeg.rotation,
+                     glm::radians(1.f));
         attachable::Pose classic, native;
         CHECK(ApplyPlayerPose(waving, baseGeometry, classic));
-        sample.Blend(native["rightarm"].rotation, native["head"].rotation);
+        sample.Blend(native["rightarm"].rotation, native["leftarm"].rotation, native["head"].rotation,
+                     native["body"].rotation, native["rightleg"].rotation, native["leftleg"].rotation);
         for (const auto* pose : {&classic, &native}) {
             glm::mat4 arm, sleeve;
             glm::vec3 shoulder, unused;

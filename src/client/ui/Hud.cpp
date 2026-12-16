@@ -44,7 +44,8 @@ namespace perlin::ui {
                     if (!it->is_regular_file(ec) || it->path().extension() != ".json")
                         continue;
                     std::ifstream in(it->path(), std::ios::binary);
-                    const std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+                    const std::string text{std::istreambuf_iterator<char>(in),
+                                           std::istreambuf_iterator<char>()};
                     for (size_t at = text.find(kKey); at != std::string::npos; at = text.find(kKey, at + 1)) {
                         const size_t next = at + kKey.size();
                         if (next >= text.size() || (text[next] != '"' && text[next] != '@'))
@@ -191,7 +192,6 @@ namespace perlin::ui {
         animHost = AnimHost{};
         animCache.clear();
         state = HudState{};
-        lastDoc = SceneDoc{};
         lastSignature = lastIncomingSignature = 0;
         lastEmitDigest = 0;
         cursorValid = false;
@@ -484,27 +484,29 @@ namespace perlin::ui {
         }
         if (!evaluated)
             return scale;
+        SceneDoc document;
         {
             frame::ProfileScope profile(frame::Profiler::HudScene);
             // An animation tick that changed nothing visible (settled tracks, transparent
             // loading bars): keep last frame's scene and its uploaded draw data.
-            const uint64_t digest = LayoutDigest(*evaluated);
-            if (!rebuilt && !resized && dumped && digest == lastEmitDigest && signature == lastEmitSignature) {
+            const uint64_t digest = CachedLayoutDigest(evalCache);
+            if (!rebuilt && !resized && dumped && digest == lastEmitDigest &&
+                signature == lastEmitSignature) {
                 backend.Update();
                 return scale;
             }
             lastEmitDigest = digest;
             lastEmitSignature = signature;
-            lastDoc = emitter.Emit(*evaluated, guiW, guiH);
-            AppendScreenAnimation(state, lastDoc);
+            document = emitter.Emit(*evaluated, guiW, guiH);
+            AppendScreenAnimation(state, document);
         }
         std::string error;
-        if (!backend.SetDocument(lastDoc, error)) {
+        if (!backend.SetDocument(std::move(document), error)) {
             Log("ui", "{}", error);
         }
         if (!dumped || rebuilt) {
             dumped = true;
-            Write(fs::path(dataDir) / "ui_generated" / "hud.txt", DumpScene(lastDoc));
+            Write(fs::path(dataDir) / "ui_generated" / "hud.txt", DumpScene(LastDocument()));
             for (const std::string& u : emitter.UnknownRenderers())
                 Log("ui", "custom renderer not implemented: {}", u);
         }

@@ -13,6 +13,14 @@ namespace perlin::ui {
     using jsonui::engine::EvaluationCache;
     using jsonui::engine::LayoutDigest;
 
+    // Older external jsonui checkouts only expose the tree overload.
+    template <class Cache> uint64_t CachedLayoutDigest(Cache& cache) {
+        if constexpr (requires { cache.Digest(); })
+            return cache.Digest();
+        else
+            return LayoutDigest(*cache.Tree());
+    }
+
     struct UiServices : jsonui::engine::UiServices {};
 
     std::unique_ptr<LNode> EvaluateTree(const Node& root, const UiData& data, const UiServices& services,

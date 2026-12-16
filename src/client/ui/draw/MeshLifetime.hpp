@@ -49,7 +49,8 @@ namespace perlin::ui::draw {
     // positions cheaply, then match moved batches (e.g. inserted hover artwork).
     // Each old handle is consumed once even if multiple batches share geometry.
     template <class Release, class Update>
-    void ReconcileMeshes(std::vector<Batch>& previous, std::vector<Batch>& next, Release release, Update update) {
+    void ReconcileMeshes(std::vector<Batch>& previous, std::vector<Batch>& next, Release release,
+                         Update update) {
         for (size_t i = 0; i < std::min(previous.size(), next.size()); ++i) {
             auto& a = previous[i];
             auto& b = next[i];
@@ -58,15 +59,22 @@ namespace perlin::ui::draw {
                 a.mesh = 0;
             }
         }
-        if (std::ranges::any_of(previous,
-                                [](const Batch& b) {
-                                    return b.mesh != 0;
-                                }) &&
-            std::ranges::any_of(next, [](const Batch& b) {
-                return !b.mesh && !b.vertices.empty() && !b.indices.empty();
-            })) {
+        // A lone change at a stable index already failed SameGeometry above. Avoid
+        // hashing that geometry and building a map for every animation frame.
+        const auto remaining = [](const Batch& b) {
+            return b.mesh != 0;
+        };
+        const auto missing = [](const Batch& b) {
+            return !b.mesh && !b.vertices.empty() && !b.indices.empty();
+        };
+        const auto oldIt = std::ranges::find_if(previous, remaining);
+        const auto newIt = std::ranges::find_if(next, missing);
+        if (oldIt != previous.end() && newIt != next.end() &&
+            (oldIt - previous.begin() != newIt - next.begin() ||
+             std::any_of(oldIt + 1, previous.end(), remaining) ||
+             std::any_of(newIt + 1, next.end(), missing))) {
             std::unordered_multimap<uint64_t, size_t> candidates;
-            for (size_t i = 0; i < previous.size(); ++i)
+            for (size_t i = static_cast<size_t>(oldIt - previous.begin()); i < previous.size(); ++i)
                 if (previous[i].mesh)
                     candidates.emplace(GeometryHash(previous[i]), i);
             for (auto& b : next) {
@@ -103,6 +111,8 @@ namespace perlin::ui::draw {
 
     template <class Release>
     void ReconcileMeshes(std::vector<Batch>& previous, std::vector<Batch>& next, Release release) {
-        ReconcileMeshes(previous, next, release, [](uint32_t, const Batch&) { return false; });
+        ReconcileMeshes(previous, next, release, [](uint32_t, const Batch&) {
+            return false;
+        });
     }
 }

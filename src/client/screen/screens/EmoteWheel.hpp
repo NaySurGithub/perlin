@@ -4,9 +4,10 @@
 #include "client/ui/Scene.hpp"
 
 #include <array>
+#include <tuple>
 
 namespace perlin::ui {
-    enum class EmotePart { None, Slot, Browse, Card, Clear, Done };
+    enum class EmotePart { None, Slot, Browse, Card, Clear, Done, Search, ResetSearch, Scrollbar };
 
     struct EmoteTarget {
         EmotePart part = EmotePart::None;
@@ -18,10 +19,29 @@ namespace perlin::ui {
         bool browsing = false;
         emotes::Id selected = emotes::Id::None;
         int scroll = 0; // first emote row shown in the gallery list
-        bool operator==(const EmoteMenu&) const = default;
+        bool searching = false;
+        std::string query;
+        size_t caret = 0, selectionStart = 0, selectionEnd = 0;
+        void Refilter();
+        int Count() const {
+            return static_cast<int>(results.size());
+        }
+        const emotes::Clip* At(int row) const {
+            return row >= 0 && row < Count() ? results[row] : nullptr;
+        }
+        int Index() const;
+        void Navigate(int delta, int rows);
+        auto State() const {
+            return std::tuple{browsing, selected, scroll,         searching,
+                              revision, caret,    selectionStart, selectionEnd};
+        }
 
         // Only a populated slot on the play wheel can request network playback.
         emotes::Id Activate(EmoteTarget target, emotes::Slots& slots);
+
+    private:
+        std::vector<const emotes::Clip*> results;
+        uint32_t revision = 0;
     };
 
     struct EmoteWheel {
@@ -39,10 +59,8 @@ namespace perlin::ui {
         };
 
         int width, height, cx, cy, side;
-        Box browse, prev, next, panel, done, clear, list;
+        Box browse, prev, next, panel, done, clear, list, search, reset, track;
         std::array<Box, 8> slots, assignments;
-        // Gallery rows at scroll 0 (one emote per row); Card() places them for a scroll position.
-        std::array<Box, emotes::kCatalog.size()> cards;
         int rowHeight = 0, visibleRows = 0;
         bool showPage = true; // "Page 1" under the browse row
 
@@ -50,7 +68,9 @@ namespace perlin::ui {
         EmoteTarget Hit(float x, float y, const EmoteMenu& menu, const emotes::Slots& assigned) const;
         // The gallery row of emote `index` at `scroll`; empty (w = 0) when scrolled out of view.
         Box Card(int index, int scroll) const;
-        int MaxScroll() const;
+        int MaxScroll(const EmoteMenu& menu) const;
+        Box Thumb(const EmoteMenu& menu) const;
+        int DragScroll(const EmoteMenu& menu, float y, float grab) const;
         // The square a preview doll is drawn in; empty when that row is not visible.
         Box Preview(std::size_t index, bool browsing, int scroll = 0) const;
         SceneDoc Build(const EmoteMenu& menu, const emotes::Slots& assigned, EmoteTarget hover) const;

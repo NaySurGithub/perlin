@@ -297,10 +297,11 @@ namespace perlin::screen {
 
         const ui::GuiViewport gui = ui::OverlayViewport(hud, fbW, fbH);
         scroll = std::clamp(scroll, 0.0f, std::max(0.0f, contentH - viewH));
-        const std::string signature = str::Key(
-            model.id, model.focus, model.openDropdown, ui::FormCustomResponse(model), ui::FormImageVersion(),
-            i18n::Lang::Get().Version(), ui::UiAssets::Instance().Generation(), ui::McFont::Instance().Version(),
-            ui::TenFont::Revision(), str::Cat(gui.w, "x", gui.h), scroll, engine ? "e" : "b");
+        const std::string signature =
+            str::Key(model.id, model.focus, model.openDropdown, ui::FormCustomResponse(model),
+                     ui::FormImageVersion(), i18n::Lang::Get().Version(),
+                     ui::UiAssets::Instance().Generation(), ui::McFont::Instance().Version(),
+                     ui::TenFont::Revision(), str::Cat(gui.w, "x", gui.h), scroll, engine ? "e" : "b");
 
         // Native hit testing supplies the exact control instance, even for factory rows.
         // Rebuild on hover entry/exit as well as while an authored track is running.
@@ -344,7 +345,7 @@ namespace perlin::screen {
                 DumpGenerated("last_form.txt", ui::DumpScene(doc));
             if (engine && ui.LastBuildUnchanged() && hud.Overlay().HasOverlay()) {
                 // Nothing visible changed: the uploaded overlay is still exact.
-            } else if (!hud.Overlay().SetOverlay(doc, error)) {
+            } else if (!hud.Overlay().SetOverlay(std::move(doc), error)) {
                 Log("form", "{}", error);
                 if (!engine)
                     return respondAndClose(nullptr);

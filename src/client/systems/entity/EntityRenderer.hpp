@@ -342,6 +342,7 @@ namespace perlin::entity {
         EntityAssets assets;
         bool assetsReady = false;
         std::unordered_map<uint64_t, std::unique_ptr<View>> views;
+        double lastViewFrame = 0, nextViewExpiry = 0;
         std::unordered_map<std::string, uint32_t> textures;
         // Entity textures decoded (and colour-masked / emissive-split) off the render thread; a
         // layer whose texture is still decoding is skipped until it is ready.

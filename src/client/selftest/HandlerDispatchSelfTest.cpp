@@ -735,20 +735,20 @@ namespace perlin::selftest {
             MovementProtocolTestAccess::ReplayTransport(session, true);
             session.Entities().AddPlayer(8, 80, "remote", "Player", {}, 0, 0, 0, 0, "");
             entity::Entity actor;
-            auto packet = bedrock::WavePacket(8);
+            auto packet = bedrock::EmotePacketFor(8, emotes::kWave);
             packet.emoteId = "unknown";
             Inject(session, packet);
             Check(session.Entities().Find(8, actor) && actor.emote.id == emotes::Id::None,
                   "unknown emote IDs are ignored");
-            Inject(session, bedrock::WavePacket(8));
+            Inject(session, bedrock::EmotePacketFor(8, emotes::kWave));
             Check(session.Entities().Find(8, actor) && actor.emote.id == emotes::Id::Wave,
                   "emote reaches the tracked player by runtime ID");
-            Inject(session, bedrock::WavePacket(7));
+            Inject(session, bedrock::EmotePacketFor(7, emotes::kWave));
             session.Entities().CopyLocalAnimations(actor);
             Check(actor.emote.id == emotes::Id::None, "server echo cannot start a local emote");
         }
-        for (const auto version : {java::Version::Release189, java::Version::Release1122,
-                                   java::Version::Release1201}) {
+        for (const auto version :
+             {java::Version::Release189, java::Version::Release1122, java::Version::Release1201}) {
             GameSession session;
             session.SelectJavaVersion(version);
             session.BeginReplayMode("java", 7, kBedrockProtocol);
@@ -1082,7 +1082,8 @@ namespace perlin::selftest {
             start.serverAuthoritativeInventory = true;
             start.experiments.push_back({"offhand_parity", true});
             Inject(rig.session, start);
-            Check(rig.session.BedrockOffhandParity(), "StartGame negotiates offhand parity without a brand check");
+            Check(rig.session.BedrockOffhandParity(),
+                  "StartGame negotiates offhand parity without a brand check");
             rig.Store(119, C::Offhand, 0, 7, 91);
             rig.session.Inventory().DropSlot(inventory::kOffhand, false);
             Check(rig.session.GetInventory().offhand.count == 6 && rig.requests.size() == 1 &&
@@ -1101,7 +1102,8 @@ namespace perlin::selftest {
                 rig.session.Inventory().DropSlot(inventory::kOffhand, true);
                 Check(rig.requests.size() == 2 && !rig.requests.back().actions.empty() &&
                           rig.requests.back().actions[0].count == 7 &&
-                          rig.session.GetInventory().offhand.Empty(), "Ctrl+Q drops the full offhand stack");
+                          rig.session.GetInventory().offhand.Empty(),
+                      "Ctrl+Q drops the full offhand stack");
             }
         }
         {

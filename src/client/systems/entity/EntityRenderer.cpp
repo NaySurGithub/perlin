@@ -220,6 +220,7 @@ namespace perlin::entity {
 
     void EntityRenderer::ResetReplayViews() {
         views.clear();
+        lastViewFrame = nextViewExpiry = 0;
     }
 
     void EntityRenderer::ClearCaches() {
@@ -264,6 +265,7 @@ namespace perlin::entity {
         capeModelTextures.clear();
         pendingMeshes.clear();
         views.clear();
+        lastViewFrame = nextViewExpiry = 0;
         skinGeometry.clear();
         for (auto& cache : voxelGeometry)
             cache.clear();
@@ -673,13 +675,14 @@ namespace perlin::entity {
         // A zero-scale hologram must never become visible through its equipment.
         const bool equipmentVisible = !e.isItem && !shadowOnlySelf &&
                                       RenderHiddenEquipment(e.flags, e.scale, hasEquipment, e.spectator);
-        const bool namePossible =
-            in.nametags &&
-            (in.javaNameTag
-                 ? (e.isPlayer || (e.type == "minecraft:armor_stand" && e.alwaysShowNameTag.value_or(false)))
-                 : (e.NameAllowedByMetadata() && !e.NameTagText().empty()));
-        if (modelHidden && !equipmentVisible && !namePossible)
-            return;
+        if (modelHidden && !equipmentVisible) {
+            const bool namePossible =
+                in.nametags && (in.javaNameTag ? (e.isPlayer || (e.type == "minecraft:armor_stand" &&
+                                                                 e.alwaysShowNameTag.value_or(false)))
+                                               : (e.NameAllowedByMetadata() && !e.NameTagText().empty()));
+            if (!namePossible)
+                return;
+        }
         if (e.type == "minecraft:painting") {
             if (!modelHidden)
                 DrawPainting(e, in);
@@ -749,8 +752,13 @@ namespace perlin::entity {
     void EntityRenderer::Render(const std::vector<Entity>& entities, const FrameIn& in) {
         if (!BeginFrame())
             return;
-        for (const Entity& e : entities)
+        bool hasHooks = false, hasBolts = false;
+        for (const Entity& e : entities) {
+            // Check while the entity is hot. Both optional passes otherwise scan the entire world.
+            hasHooks = hasHooks || (e.ownerUid != 0 && e.type == "minecraft:fishing_hook");
+            hasBolts = hasBolts || e.type == "minecraft:lightning_bolt";
             RenderEntity(e, in);
+        }
         shadowOnlyPass = false;
         {
             EntityProfileScope profile(3);
@@ -762,8 +770,21 @@ namespace perlin::entity {
         }
         {
             EntityProfileScope profile(5);
-            for (auto it = views.begin(); it != views.end();)
-                it = in.time - it->second->lastSeen > 5.0 ? views.erase(it) : std::next(it);
+            // lastSeen only advances during normal playback. The earliest possible
+            // expiry is a lower bound even when a view is refreshed between sweeps.
+            if (in.time < lastViewFrame || in.time > nextViewExpiry) {
+                nextViewExpiry = in.time + 5.0;
+                for (auto it = views.begin(); it != views.end();) {
+                    const double seen = it->second->lastSeen;
+                    if (in.time - seen > 5.0)
+                        it = views.erase(it);
+                    else {
+                        nextViewExpiry = std::min(nextViewExpiry, seen + 5.0);
+                        ++it;
+                    }
+                }
+            }
+            lastViewFrame = in.time;
             if (in.hitboxes)
                 QueueHitboxes(entities, in);
             if (in.modLines)
@@ -773,8 +794,10 @@ namespace perlin::entity {
             DrawAttachedMeshes(entities, in);
             if (in.chunkBorders)
                 QueueChunkBorders(in);
-            QueueFishingLines(entities, in);
-            QueueLightning(entities, in);
+            if (hasHooks)
+                QueueFishingLines(entities, in);
+            if (hasBolts)
+                QueueLightning(entities, in);
             if (in.javaBorder) {
                 const auto b = *in.javaBorder;
                 const double radius = std::clamp<double>(in.maxDistance, 16, 128);

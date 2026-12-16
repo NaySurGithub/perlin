@@ -3,6 +3,7 @@
 #include "client/screen/screens/ScreenSupport.hpp"
 #include "client/systems/entity/EntityRenderer.hpp"
 #include "client/ui/ChatLog.hpp"
+#include "client/ui/TextEdit.hpp"
 #include "client/ui/GuiViewport.hpp"
 #include "util/Log.hpp"
 
@@ -35,6 +36,9 @@ namespace perlin::screen {
             wheel = ui::EmoteWheel(gui.w, gui.h);
             scale = gui.scale;
             pressed = {};
+            grab = -1;
+            scrollRemainder = 0;
+            menu.scroll = std::clamp(menu.scroll, 0, wheel.MaxScroll(menu));
         }
         if (opening) {
             menu = {};
@@ -44,19 +48,58 @@ namespace perlin::screen {
             CenterCursorForGui(host);
         }
 
+        const auto previous = menu.State();
+        const auto oldSelection = menu.selected;
         bool cancel = false;
         ui::EmoteTarget action;
         const Binding& binding = host.options.GetKey(Action::Emotes);
         for (const auto& key : host.inputManager.TakeTyped()) {
-            if (key.character || key.repeat)
-                continue;
-            if (IsEscape(key)) {
-                if (menu.browsing)
+            if (!key.character && !key.repeat && IsEscape(key)) {
+                if (menu.searching)
+                    menu.searching = false;
+                else if (menu.browsing)
                     action = {Part::Done};
                 else
                     cancel = true;
                 break;
             }
+            if (menu.browsing && !key.character && key.mouse < 0) {
+                if (key.ctrl && key.key == 'F') {
+                    menu.searching = true;
+                    continue;
+                }
+                if (key.key == Key::Up || key.key == Key::Down || key.key == Key::PageUp ||
+                    key.key == Key::PageDown) {
+                    const int step = key.key == Key::Up || key.key == Key::Down ? 1 : wheel.visibleRows;
+                    const int sign = key.key == Key::Up || key.key == Key::PageUp ? -1 : 1;
+                    menu.Navigate(sign * step, wheel.visibleRows);
+                    continue;
+                }
+            }
+            if (menu.searching) {
+                if (!key.character && (key.key == Key::Enter || key.key == Key::Tab)) {
+                    menu.searching = false;
+                    if (key.key == Key::Enter && menu.selected == emotes::Id::None)
+                        action = {Part::Card, menu.scroll};
+                    break;
+                }
+                const ui::TextLimits limits{.maxBytes = 48, .accept = [](uint32_t cp) {
+                                                return cp >= 32 && cp <= 126;
+                                            }};
+                auto& edit = ui::TextEdit::Focused();
+                const auto old = menu.query;
+                if (edit.Apply(key, menu.query, limits)) {
+                    edit.State(menu.query, menu.caret, menu.selectionStart, menu.selectionEnd);
+                    if (old != menu.query) {
+                        menu.Refilter();
+                        pressed = {};
+                        scrollRemainder = 0;
+                    }
+                }
+                continue;
+            }
+            if (key.character || key.repeat)
+                continue;
             if ((key.mouse >= 0 && binding == Binding::MouseButton(key.mouse)) ||
                 (key.mouse < 0 && binding == Binding::KeyboardKey(key.key))) {
                 cancel = true;
@@ -72,7 +115,7 @@ namespace perlin::screen {
                 action = {Part::Clear};
             else if (key.key == Key::Enter) {
                 if (menu.browsing)
-                    action = {menu.selected == emotes::Id::None ? Part::Card : Part::Done};
+                    action = {menu.selected == emotes::Id::None ? Part::Card : Part::Done, menu.scroll};
                 else {
                     const auto first = std::ranges::find_if(slots, [](auto id) {
                         return id != emotes::Id::None;
@@ -88,28 +131,42 @@ namespace perlin::screen {
         for (const auto& event : host.inputManager.TakeGuiButtons()) {
             if (event.key != Mouse::Left)
                 continue;
-            if (event.type == InputEvent::MouseDown)
+            if (event.type == InputEvent::MouseDown) {
                 pressed = hit(event.x, event.y);
-            else if (event.type == InputEvent::MouseUp) {
-                if (action.part == Part::None && pressed == hit(event.x, event.y))
+                if (pressed.part == Part::Scrollbar) {
+                    const auto thumb = wheel.Thumb(menu);
+                    const float y = gui.ToGui(event.y);
+                    grab = thumb.Contains(gui.ToGui(event.x), y) ? y - thumb.y : thumb.h * .5f;
+                    menu.searching = false;
+                } else if (pressed.part == Part::None)
+                    menu.searching = false;
+            } else if (event.type == InputEvent::MouseUp) {
+                if (grab >= 0) {
+                    menu.scroll = wheel.DragScroll(menu, gui.ToGui(event.y), grab);
+                    grab = -1;
+                } else if (action.part == Part::None && pressed == hit(event.x, event.y))
                     action = pressed;
                 pressed = {};
             }
         }
-        const auto previous = menu;
         const auto before = slots;
         const auto play = cancel ? emotes::Id::None : menu.Activate(action, slots);
-        // The gallery's emote list scrolls one row per wheel notch.
+        if (action.part == Part::ResetSearch || action.part == Part::Browse || action.part == Part::Done) {
+            ui::TextEdit::Focused().Reset();
+            grab = -1;
+            scrollRemainder = 0;
+        }
         if (menu.browsing) {
-            if (const float wheelSteps = host.inputManager.Scroll(); wheelSteps != 0.0f)
-                menu.scroll = std::clamp(menu.scroll - (wheelSteps > 0 ? 1 : -1), 0, wheel.MaxScroll());
-            // Keyboard selection keeps the chosen emote in view.
-            if (menu.selected != emotes::Id::None) {
-                const auto at = std::ranges::find_if(emotes::kCatalog, [&](const auto& clip) {
-                    return clip.id == menu.selected;
-                });
-                const int index = static_cast<int>(at - emotes::kCatalog.begin());
-                if (index < static_cast<int>(emotes::kCatalog.size()) && previous.selected != menu.selected)
+            if (grab >= 0)
+                menu.scroll = wheel.DragScroll(menu, gui.ToGui(host.input.MouseY()), grab);
+            else if (const float steps = host.inputManager.Scroll(); steps != 0.f) {
+                scrollRemainder += steps;
+                const int rows = static_cast<int>(scrollRemainder);
+                scrollRemainder -= rows;
+                menu.scroll = std::clamp(menu.scroll - rows, 0, wheel.MaxScroll(menu));
+            }
+            if (menu.selected != oldSelection && menu.selected != emotes::Id::None) {
+                if (const int index = menu.Index(); index >= 0)
                     menu.scroll = std::clamp(menu.scroll, index - wheel.visibleRows + 1, index);
             }
         }
@@ -121,10 +178,10 @@ namespace perlin::screen {
         }
         if (slots != before)
             save();
-        if (previous != menu)
+        if (previous != menu.State())
             pressed = {};
         const auto hover = hit(host.input.MouseX(), host.input.MouseY());
-        if (opening || resized || previous != menu || slots != before || hover != highlighted ||
+        if (opening || resized || previous != menu.State() || slots != before || hover != highlighted ||
             !hud.Overlay().HasOverlay()) {
             highlighted = hover;
             std::string error;
@@ -143,9 +200,24 @@ namespace perlin::screen {
 
     void EmoteScreen::DrawPreview(entity::EntityRenderer& renderer, const entity::Entity& self, double time,
                                   float dt) const {
-        const auto count = menu.browsing ? wheel.cards.size() : slots.size();
-        for (std::size_t i = 0; i < count; ++i) {
-            const auto* animation = menu.browsing ? &emotes::kCatalog[i] : emotes::Find(slots[i]);
+        const auto now = SimClock::Now();
+        const int first = menu.browsing ? menu.scroll : 0;
+        const int end = menu.browsing ? std::min(menu.Count(), first + wheel.visibleRows)
+                                      : static_cast<int>(slots.size());
+        entity::Entity doll;
+        doll.type = "minecraft:player";
+        doll.isPlayer = doll.isSelf = doll.onGround = true;
+        doll.javaEdition = self.javaEdition;
+        doll.skin = self.skin;
+        doll.moveSerial = 1;
+        entity::EntityRenderer::FrameIn in;
+        in.bedrockAnimations = host.options.bedrockAnimations;
+        in.firstPerson = false;
+        in.time = time;
+        in.dt = dt;
+        in.camera = doll.pos;
+        for (int i = first; i < end; ++i) {
+            const auto* animation = menu.browsing ? menu.At(i) : emotes::Find(slots[i]);
             if (!animation)
                 continue;
             const auto preview = wheel.Preview(i, menu.browsing, menu.scroll);
@@ -153,23 +225,11 @@ namespace perlin::screen {
                 continue; // scrolled out of the list
             const int size = preview.w * scale;
             const int clip[4] = {preview.x * scale, preview.y * scale, size, size};
-            entity::Entity doll;
-            doll.runtimeId = 0xFFFFFFFFFFFF0005ull + i;
-            doll.type = "minecraft:player";
-            doll.isPlayer = doll.isSelf = doll.onGround = true;
-            doll.javaEdition = self.javaEdition;
-            doll.skin = self.skin;
-            doll.moveSerial = 1;
-            const auto now = SimClock::Now();
+            // Renderer views belong to visible cells, not to the hundreds of possible clips.
+            doll.runtimeId = 0xFFFFFFFFFFFF0005ull + static_cast<uint64_t>(i - first);
             const auto cycle = std::chrono::milliseconds(animation->ticks * 50 + 200);
             doll.emote = {animation->id, now - ((now - openedAt) % cycle)};
-            entity::EntityRenderer::FrameIn in;
-            in.bedrockAnimations = host.options.bedrockAnimations;
-            in.firstPerson = false;
-            in.time = time;
-            in.dt = dt;
-            in.camera = doll.pos;
-            renderer.RenderDoll(doll, in, clip[0] + size * .54f, clip[1] + size * .97f, size * .45f, clip,
+            renderer.RenderDoll(doll, in, clip[0] + size * .5f, clip[1] + size * .96f, size * .37f, clip,
                                 0.f);
         }
     }

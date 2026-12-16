@@ -18,6 +18,9 @@ namespace perlin::screen {
         EmoteScreen(const Host& host, emotes::Slots& slots, std::function<void()> save)
             : OverlayScreen(Id::Emotes), host(host), slots(slots), save(std::move(save)) {}
         Claim Update(Frame& frame) override;
+        bool WantsKeyboard() const {
+            return IsOpen() && menu.searching;
+        }
         void DrawPreview(entity::EntityRenderer& renderer, const entity::Entity& self, double time,
                          float dt) const;
 
@@ -29,5 +32,7 @@ namespace perlin::screen {
         ui::EmoteMenu menu;
         ui::EmoteTarget highlighted, pressed;
         int scale = 1;
+        float grab = -1;
+        float scrollRemainder = 0;
     };
 }

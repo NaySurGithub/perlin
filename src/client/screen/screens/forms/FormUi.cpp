@@ -545,7 +545,7 @@ namespace perlin::ui {
         // Same layout and same edit fields (which the emitter reads from the model): the scene
         // last emitted is still exact, so skip emitting it and re-uploading its draw data.
         {
-            uint64_t digest = LayoutDigest(*root);
+            uint64_t digest = CachedLayoutDigest(evalCache);
             const auto mix = [&](uint64_t v) {
                 digest ^= v + 0x9e3779b97f4a7c15ull + (digest << 6) + (digest >> 2);
             };

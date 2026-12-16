@@ -106,6 +106,10 @@ perlin_selftest(block_texture_resample_selftest tests/block_texture_resample_sel
 perlin_selftest(chunk_ring_scan_selftest tests/chunk_ring_scan_selftest.cpp)
 
 perlin_selftest(ui_mesh_lifetime_selftest tests/ui_mesh_lifetime_selftest.cpp)
+perlin_selftest(ui_canvas_selftest tests/ui_canvas_selftest.cpp
+    src/client/ui/draw/Canvas.cpp src/client/ui/draw/Color.cpp
+    src/client/ui/draw/Style.cpp src/client/ui/draw/SceneView.cpp)
+target_include_directories(ui_canvas_selftest PRIVATE "${glm_SOURCE_DIR}")
 
 perlin_selftest(ddui_state_selftest
     tests/ddui_state_selftest.cpp
@@ -210,6 +214,7 @@ target_compile_features(bedrock_animation_selftest PRIVATE cxx_std_23)
 add_test(NAME bedrock_animation_selftest COMMAND bedrock_animation_selftest)
 
 add_executable(entity_animation_selftest tests/entity_animation_selftest.cpp
+    $<TARGET_OBJECTS:perlin_test_emotes>
     src/client/systems/entity/JavaAnimation.cpp src/client/systems/attachable/Geometry.cpp
     src/client/systems/attachable/Animation.cpp ${PERLIN_MOLANG_SOURCES} src/util/JsonValue.cpp)
 target_include_directories(entity_animation_selftest PRIVATE src "${glm_SOURCE_DIR}")

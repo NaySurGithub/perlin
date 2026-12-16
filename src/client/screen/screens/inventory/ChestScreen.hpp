@@ -47,6 +47,7 @@ namespace perlin::ui {
         std::string contextualKey;
         SceneEmitter emitter;
         UiServices services;
+        EvaluationCache evalCache;
         HudState hudState;
         const InventoryView* current = nullptr;
         std::string problem, key;

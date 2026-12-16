@@ -271,8 +271,8 @@ namespace perlin::entity {
                     host.blocking = in.javaProtocol >= 340 && host.using_ &&
                                     (activeOff ? e.offHand : e.mainHand) == "minecraft:shield";
                 } else if (host.offhandParity) {
-                    host.blocking = e.Has(flag::Blocking) ||
-                                    (e.isSelf && host.using_ && usedItem == "minecraft:shield");
+                    host.blocking =
+                        e.Has(flag::Blocking) || (e.isSelf && host.using_ && usedItem == "minecraft:shield");
                 } else {
                     host.blocking =
                         e.Has(flag::Blocking) ||
@@ -454,9 +454,9 @@ namespace perlin::entity {
             for (const auto& [bn, xf] : pose)
                 Log("pose", "{} {} rot {},{},{} pos {},{},{}", e.type, bn, xf.rotation.x, xf.rotation.y,
                     xf.rotation.z, xf.position.x, xf.position.y, xf.position.z);
-        emotes::Pose wave;
+        emotes::Pose gesture;
         if (!v.fp && e.isPlayer && e.emote.id != emotes::Id::None && !e.dying && !e.sleeping)
-            wave = emotes::Sample(e.emote, SimClock::Now());
+            gesture = emotes::Sample(e.emote, SimClock::Now());
 
         bool classicPosed = false;
         const bool javaPose =
@@ -563,8 +563,9 @@ namespace perlin::entity {
             // 1.8.9 and 1.12.2 share ModelBiped; 1.20.1 uses HumanoidModel.
             java::PlayerPose jp =
                 javaProtocol == 763 ? java::AnimatePlayer(ps) : java::AnimatePlayerClassic(ps);
-            if (wave.weight > 0)
-                wave.Blend(jp.rightArm.rotation, jp.head.rotation, glm::radians(1.f));
+            if (gesture.weight > 0)
+                gesture.Blend(jp.rightArm.rotation, jp.leftArm.rotation, jp.head.rotation, jp.body.rotation,
+                              jp.rightLeg.rotation, jp.leftLeg.rotation, glm::radians(1.f));
             v.classicLimbs = jp;
             const attachable::BoneXform root = pose.count("root") ? pose["root"] : attachable::BoneXform{};
             attachable::Pose posed = pose;
@@ -639,8 +640,11 @@ namespace perlin::entity {
             pose["shoulders"].rotation = glm::vec3(
                 0.0f, std::clamp(v.limbAmount, 0.0f, 1.0f) * turned * turned * turned * 60.0f, 0.0f);
         }
-        if (!classicPosed && wave.weight > 0)
-            wave.Blend(pose["rightarm"].rotation, pose["head"].rotation);
+        if (!classicPosed && gesture.weight > 0)
+            gesture.Blend(pose["rightarm"].rotation, pose["leftarm"].rotation, pose["head"].rotation,
+                          pose["body"].rotation, pose["rightleg"].rotation, pose["leftleg"].rotation);
+        if (gesture.weight > 0 && gesture.rise != 0)
+            pose["root"].position.y += gesture.weight * gesture.rise;
         if (in.modBones && !v.fp) {
             const auto found = in.modBones->find(e.isSelf ? 0 : e.runtimeId);
             if (found != in.modBones->end())

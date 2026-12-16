@@ -30,6 +30,10 @@ namespace perlin::ui::draw {
         }
     };
 
+    struct Bounds {
+        float left, top, right, bottom;
+    };
+
     struct Batch {
         uint32_t texture = 0;
         bool glint = false;
@@ -40,6 +44,7 @@ namespace perlin::ui::draw {
         std::vector<UiVertex> vertices;
         std::vector<uint32_t> indices;
         uint32_t mesh = 0;
+        Bounds bounds{};
     };
 
     struct ImageSpec {
@@ -107,7 +112,8 @@ namespace perlin::ui::draw {
             bool on;
             int r[4];
         };
-        Batch& Current(uint32_t texture, bool glint);
+        bool Outside(Bounds box) const;
+        Batch& Current(uint32_t texture, bool glint, Bounds box);
         static void Append(Batch& b, const std::array<float, 8>& xy, const std::array<float, 8>& uv,
                            uint32_t color);
 
@@ -116,6 +122,12 @@ namespace perlin::ui::draw {
         int device;
         UiLayer layer = UiLayer::Gui;
         int shift = -1;
+        uint32_t whiteHandle = 0;
+        uint32_t White() {
+            if (!whiteHandle)
+                whiteHandle = tex.Get("mc:white").handle;
+            return whiteHandle;
+        }
         bool starved = false;
         std::vector<Scissor> scissors;
     };

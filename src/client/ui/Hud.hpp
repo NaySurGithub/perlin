@@ -77,7 +77,7 @@ namespace perlin::ui {
             return scale;
         }
         const SceneDoc& LastDocument() const {
-            return lastDoc;
+            return backend.Document();
         }
         size_t Rebuilds() const {
             return rebuilds;
@@ -125,7 +125,6 @@ namespace perlin::ui {
         std::unordered_map<std::string, json::Value> animCache;
         double lastAnimEval = 0;
         std::string dataDir, vanillaRoot;
-        SceneDoc lastDoc;
         uint64_t lastSignature = 0;
         // What the last emitted scene was made from: an evaluation whose layout digest and HUD
         // state are the same emits the same scene, so the previous draw data is kept.
