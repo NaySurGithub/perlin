@@ -229,10 +229,12 @@ namespace perlin::entity {
             v.verticalSpeed = static_cast<float>(step.y) / dt;
         }
         if (e.Has(flag::Gliding)) {
-            if (e.isSelf && !in.replay)
+            if (e.isSelf && !in.replay) {
                 v.glideVelocity = glm::vec3(e.vel);
-            else if (dt > 0.0f)
-                v.glideVelocity = glm::dot(step, step) <= 64.0 ? glm::vec3(step / (dt * 20.0)) : glm::vec3(0);
+            } else if (dt > 0.0f) {
+                const glm::dvec3 perTick = e.ticked && !in.replay ? e.pos - e.prevPos : step / (dt * 20.0);
+                v.glideVelocity = glm::dot(perTick, perTick) <= 64.0 ? glm::vec3(perTick) : glm::vec3(0);
+            }
         } else {
             v.glideVelocity = glm::vec3(0);
         }
