@@ -1,4 +1,5 @@
 #include "client/features/worldview/LevelPass.hpp"
+#include "client/systems/attachable/AnimationStyle.hpp"
 #include "client/systems/attachable/BedrockHandAnimation.hpp"
 #include "client/systems/diagnostics/FrameProfiler.hpp"
 #include "util/Clock.hpp"
@@ -237,7 +238,9 @@ namespace perlin::worldview {
             {
                 int sw = 0, sh = 0;
                 renderer->FramebufferSize(sw, sh);
-                handRenderer.RenderScope(sw, sh, partial);
+                const bool bedrockScope = handFrame.bedrockAnimations && !handFrame.javaEdition &&
+                                          !anim::ClassicFirstPerson(handFrame.bedrockAnimations);
+                handRenderer.RenderScope(sw, sh, partial, bedrockScope);
             }
         }
     }

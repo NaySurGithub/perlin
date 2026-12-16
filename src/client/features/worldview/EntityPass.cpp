@@ -349,6 +349,7 @@ namespace perlin::worldview {
         }
         ein.ownUseOffhand = handRenderer.UseOffhandAnim();
         ein.ownRangedUseTicks = handRenderer.RangedUseTicks(f.partial);
+        ein.ownSpyglassScope = handRenderer.Scoping();
         ein.frustum = &frustum;
         ein.sectionReached = [this](int sx, int sy, int sz) {
             return renderer->SectionReached(sx, sy, sz);

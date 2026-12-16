@@ -702,6 +702,13 @@ namespace perlin {
         const auto applyArm = [&](glm::mat4 b) {
             return b * T(side * 0.56f, -0.52f + equip * -0.6f, -0.72f);
         };
+        if (item.name == "minecraft:spyglass" && in.bedrockAnimations && !in.javaEdition &&
+            !anim::ClassicFirstPerson(in.bedrockAnimations)) {
+            const glm::mat4 grip = entity::bedrock::FirstPersonSpyglassTransform(swing, equip, !rightArm,
+                                                                                 in.slimArm, in.breathingBob);
+            if (DrawBedrockHeld(item, m * grip * S(s.scale), in.light, false))
+                return;
+        }
         if (item.name == "minecraft:shield" && in.bedrockAnimations && !in.javaEdition &&
             !anim::ClassicFirstPerson(in.bedrockAnimations)) {
             const bool mainHand = rightArm == !s.leftHanded;

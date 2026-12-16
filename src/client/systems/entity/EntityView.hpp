@@ -23,10 +23,10 @@ namespace perlin::entity {
         double limbAcc = 0;
         float limbSpd = 0, limbSpdPrev = 0, limbPos = 0, limbPosPrev = 0;
         float bob = 0, bobPrev = 0, walkDist = 0, walkDistPrev = 0, capeX = 6.0f, capeZ = 0.0f;
-        glm::mat4 itemR{1.0f}, itemL{1.0f};
+        glm::mat4 itemR{1.0f}, itemL{1.0f}, headItem{1.0f};
         attachable::BoneXform spearGrip;
         bedrock::SpearAttachmentMotion spearAttachment;
-        bool hasItemR = false, hasItemL = false;
+        bool hasItemR = false, hasItemL = false, hasHeadItem = false;
         bool attachedItem[2] = {false, false};
         std::shared_ptr<attachable::Attachables::Instance> heldAnimation[2];
         // The shield is raised: its item renders with the Java "using_item" model (shield_blocking).

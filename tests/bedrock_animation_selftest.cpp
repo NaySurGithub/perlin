@@ -52,6 +52,21 @@ int main() {
     Check(Close(bedrock::CameraBob(0, 0.1f, 30)[3].z, -0.0525f), "camera offset follows pitch");
     Check(bedrock::CameraBob(70000.5f, 0.1f, 0) == cameraStep, "camera phase wraps before index overflow");
 
+    const auto spyglass = bedrock::FirstPersonSpyglassTransform(0, 0, false, false, 0);
+    const auto otherHand = bedrock::FirstPersonSpyglassTransform(0, 0, true, false, 0);
+    Check(Close(spyglass[3].x, -otherHand[3].x) && Close(spyglass[3].z, otherHand[3].z),
+          "the spyglass grip mirrors for a left-handed first-person view");
+    Check(bedrock::FirstPersonSpyglassTransform(0.25f, 0, false, false, 0) != spyglass &&
+              bedrock::FirstPersonSpyglassTransform(0, 1, false, false, 0)[3].y < spyglass[3].y,
+          "the spyglass follows first-person swings and equipment changes");
+    const auto handScope = bedrock::SpyglassAttachmentTransform(false, false);
+    const auto eyeScope = bedrock::SpyglassAttachmentTransform(true, false);
+    const auto otherEye = bedrock::SpyglassAttachmentTransform(true, true);
+    Check(Close(handScope[3].y, -2) && Close(eyeScope[3].y, 3) && Close(eyeScope[3].x, -otherEye[3].x),
+          "the scoping pose attaches at eye height and mirrors for the other eye");
+    const auto lens = eyeScope * glm::vec4(-11.1f, 1, 1, 1);
+    Check(lens.z < eyeScope[3].z, "the barrel extends forward from the head");
+
     Check(bedrock::ShieldBlocksInHand("minecraft:shield", "", true) &&
               bedrock::ShieldBlocksInHand("minecraft:shield", "minecraft:shield", false) &&
               !bedrock::ShieldBlocksInHand("minecraft:shield", "minecraft:shield", true),
