@@ -29,6 +29,14 @@ namespace perlin::attachable {
         double animTime = 0, delta = 0;
         bool allFinished = false, anyFinished = false;
 
+        void SetItem(const ItemState& item, molang::Scope& scope) {
+            state = &item;
+            scope.host = this;
+            scope.variables["is_first_person"] = Value::Num(item.firstPerson);
+            scope.variables["is_enchanted"] = Value::Num(item.enchanted);
+            scope.variables["is_patterned"] = Value::Num(0);
+        }
+
         bool Query(const std::string& name, const molang::Args& args, Value& out) override {
             if (!state)
                 return false;
@@ -102,7 +110,7 @@ namespace perlin::attachable {
         uint64_t generation = 0;
         std::string identifier;
         bool firstPerson = false;
-        bool bindPose = false;
+        ItemPose pose = ItemPose::Pack;
         molang::Scope scope;
         Host host;
         bool initialised = false;
@@ -351,27 +359,29 @@ namespace perlin::attachable {
     }
 
     Frame Attachables::Evaluate(const ItemState& state, std::shared_ptr<Instance>& inst) {
-        Frame frame;
         Entry* e = Load(state.identifier);
         if (!e)
-            return frame;
+            return {};
+        if (state.pose == ItemPose::Native) {
+            inst.reset();
+            Host host;
+            molang::Scope scope;
+            host.SetItem(state, scope);
+            return BuildFrame(*e, scope, {}, state.enchanted);
+        }
         if (!inst || inst->generation != generation || inst->identifier != state.identifier ||
-            inst->firstPerson != state.firstPerson || inst->bindPose != state.bindPose ||
+            inst->firstPerson != state.firstPerson || inst->pose != state.pose ||
             state.lifeSeconds < inst->now) {
             inst = std::make_shared<Instance>();
             inst->generation = generation;
             inst->identifier = state.identifier;
             inst->firstPerson = state.firstPerson;
-            inst->bindPose = state.bindPose;
+            inst->pose = state.pose;
         }
         Instance& in = *inst;
-        in.host.state = &state;
-        in.scope.host = &in.host;
+        in.host.SetItem(state, in.scope);
         in.host.delta = in.initialised ? std::clamp(state.lifeSeconds - in.now, 0.0, 0.25) : 0;
         in.now = state.lifeSeconds;
-        in.scope.variables["is_first_person"] = Value::Num(state.firstPerson);
-        in.scope.variables["is_enchanted"] = Value::Num(state.enchanted ? 1.0 : 0.0);
-        in.scope.variables["is_patterned"] = Value::Num(0);
         if (!in.initialised) {
             in.initialised = true;
             for (const auto& s : e->initialize)
@@ -393,7 +403,7 @@ namespace perlin::attachable {
         };
 
         for (const auto& [shortName, cond] : e->animate) {
-            if (state.bindPose)
+            if (state.pose == ItemPose::BindPose)
                 break;
             const float rootWeight = cond ? static_cast<float>(cond->Number(in.scope)) : 1.0f;
             if (rootWeight == 0.0f)
@@ -452,39 +462,45 @@ namespace perlin::attachable {
         for (auto it = in.animStart.begin(); it != in.animStart.end();)
             it = active.contains(it->first) ? std::next(it) : in.animStart.erase(it);
 
+        return BuildFrame(*e, in.scope, pose, state.enchanted);
+    }
+
+    Frame Attachables::BuildFrame(const Entry& entry, molang::Scope& scope, const Pose& pose,
+                                  bool enchanted) {
+        Frame frame;
         std::string geometryRef = "geometry.default", textureRef = "texture.default";
-        for (const std::string& rcId : e->renderControllers) {
+        for (const std::string& rcId : entry.renderControllers) {
             const auto rc = controllers.find(rcId);
             if (rc == controllers.end())
                 continue;
-            in.scope.UseArrays(rc->second.arrays);
+            scope.UseArrays(rc->second.arrays);
             if (rc->second.geometry) {
-                const Value g = rc->second.geometry->Eval(in.scope);
+                const Value g = rc->second.geometry->Eval(scope);
                 if (g.isString)
                     geometryRef = g.s;
             }
             if (!rc->second.textures.empty()) {
-                const Value t = rc->second.textures.front()->Eval(in.scope);
+                const Value t = rc->second.textures.front()->Eval(scope);
                 if (t.isString)
                     textureRef = t.s;
             }
             break;
         }
-        const auto geoId = e->geometries.find(AfterDot(geometryRef));
-        if (geoId == e->geometries.end())
+        const auto geoId = entry.geometries.find(AfterDot(geometryRef));
+        if (geoId == entry.geometries.end())
             return frame;
         const Geometry* geometry = geometries.Find(geoId->second);
         if (!geometry)
             return frame;
-        const auto texPath = e->textures.find(AfterDot(textureRef));
-        const std::string mainTexture = texPath != e->textures.end() ? texPath->second : std::string();
+        const auto texPath = entry.textures.find(AfterDot(textureRef));
+        const std::string mainTexture = texPath != entry.textures.end() ? texPath->second : std::string();
 
         BuiltMesh mesh;
         BuildMesh(
             *geometry, pose,
             [&](const std::string& shortName) -> const Texture* {
-                const auto p = e->textures.find(shortName);
-                return p == e->textures.end() ? nullptr : TextureFor(p->second);
+                const auto p = entry.textures.find(shortName);
+                return p == entry.textures.end() ? nullptr : TextureFor(p->second);
             },
             mesh);
         if (!mesh.body.empty() && !mainTexture.empty()) {
@@ -494,15 +510,15 @@ namespace perlin::attachable {
             frame.parts.push_back(std::move(body));
         }
         for (auto& extra : mesh.extras) {
-            const auto p = e->textures.find(extra.texture);
-            if (p == e->textures.end())
+            const auto p = entry.textures.find(extra.texture);
+            if (p == entry.textures.end())
                 continue;
             Part part;
             part.texture = p->second;
             part.quads = std::move(extra.quads);
             frame.parts.push_back(std::move(part));
         }
-        frame.glint = state.enchanted;
+        frame.glint = enchanted;
         frame.valid = !frame.parts.empty();
         return frame;
     }

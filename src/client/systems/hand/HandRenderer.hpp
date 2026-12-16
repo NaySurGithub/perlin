@@ -193,7 +193,7 @@ namespace perlin {
         };
 
         bool DrawGeometryItem(const ui::HudItem& item, const glm::mat4& base, bool leftHand, bool firstPerson,
-                              const glm::vec3& light);
+                              bool nativePose, const glm::vec3& light);
         void DrawModel(const std::vector<Quad>& quads, uint32_t texture, const glm::mat4& model,
                        const glm::vec3& light, float alphaCutoff, bool glint = false, float redTint = 0.0f,
                        const Model* cacheable = nullptr, float whiteFlash = 0.0f,
