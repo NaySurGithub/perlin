@@ -182,6 +182,9 @@ namespace perlin {
                                              const PlayerAttributesEntry& entry,
                                              std::span<const EffectState> activeEffects) {
         MatchEffectsInMovementDefault(state, entry, activeEffects);
+        const auto sprint = std::ranges::find_if(state.modifiers, IsSprintModifier);
+        const auto previousSprint =
+            sprint == state.modifiers.end() ? std::nullopt : std::make_optional(*sprint);
         state.known = true;
         state.modifiers = entry.modifiers;
         for (auto& effect : state.speedEffects)
@@ -214,10 +217,20 @@ namespace perlin {
         if (!restored)
             return;
 
-        auto limits = state.limits;
-        const float recomputed =
-            physics::RecalculateAttribute(state.base, ModifierValues(modifiers), state.base[2], limits);
-        if (std::nextafter(recomputed, state.value) == state.value) {
+        const auto matchesSnapshot = [&] {
+            auto limits = state.limits;
+            const float recomputed =
+                physics::RecalculateAttribute(state.base, ModifierValues(modifiers), state.base[2], limits);
+            return std::nextafter(recomputed, state.value) == state.value;
+        };
+        bool matches = matchesSnapshot();
+        if (!matches && previousSprint && std::ranges::none_of(modifiers, IsSprintModifier)) {
+            // A sprint acknowledgement can include both bonuses in the
+            // current value while still omitting both from the modifier list.
+            modifiers.push_back(*previousSprint);
+            matches = matchesSnapshot();
+        }
+        if (matches) {
             state.modifiers = std::move(modifiers);
             state.speedEffects = effects;
         }

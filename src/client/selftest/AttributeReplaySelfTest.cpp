@@ -230,6 +230,21 @@ namespace perlin::selftest {
                 rig.Effect(1, 0, 0, proto::MobEffectPacketEventId::Remove);
                 t.Check(std::fabs(live(false) - .1f) < 1e-6f, "a later removal restores the plain speed");
             }
+            {
+                Rig rig(protocol);
+                rig.Seed();
+                rig.Effect(1, 1, 0);
+                const auto live = [&](bool sprinting) {
+                    return rig.session.PredictedMovementSpeed(sprinting, std::nullopt,
+                                                              rig.session.GetEffects());
+                };
+                t.Check(std::fabs(live(true) - .182f) < 1e-6f, "Speed II and sprint are already active");
+                rig.Update({Attribute("minecraft:movement", .182f, .1f)}, 0);
+                t.Check(std::fabs(live(true) - .182f) < 1e-6f,
+                        "a snapshot with the combined sprint and Speed II value preserves both modifiers");
+                t.Check(std::fabs(live(false) - .14f) < 1e-6f,
+                        "stopping sprint after that snapshot leaves only Speed II");
+            }
             for (float defaultSpeed : {.1f, .12f}) {
                 Rig rig(protocol);
                 rig.Seed();
