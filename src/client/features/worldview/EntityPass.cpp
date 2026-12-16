@@ -213,6 +213,8 @@ namespace perlin::worldview {
             self.SetFlag(entity::flag::Gliding);
         if (player.Swimming())
             self.SetFlag(entity::flag::Swimming);
+        if (!self.javaEdition && player.SpinAttack())
+            self.SetFlag(entity::flag::SpinAttack);
         if (player.Sprinting())
             self.SetFlag(entity::flag::Sprinting);
         if (live && !replayCtl.Playing()) {

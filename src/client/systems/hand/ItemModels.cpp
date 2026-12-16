@@ -417,56 +417,62 @@ namespace perlin {
             DrawModel(part.quads, part.texture, m, light * part.tint, 0.1f, glint, 0.0f, &part, whiteFlash);
     }
 
-    const HandRenderer::Model& HandRenderer::BedrockSpearModel(const ui::HudItem& item) {
+    const HandRenderer::Model& HandRenderer::BedrockPolearmModel(const ui::HudItem& item) {
         if (uiAssets.Generation() != itemGeneration)
             UnloadLevelResources();
-        auto [it, inserted] = items.try_emplace(item.name + "|bedrock-spear");
+        auto [it, inserted] = items.try_emplace(item.name + "|bedrock-polearm");
         auto& model = it->second;
         if (!inserted || uiAssets.VanillaRoot().empty())
             return model;
 
+        const bool trident = item.name == "minecraft:trident";
+        const std::string meshName = trident ? "trident" : "spear";
         std::string textureName = ShortName(item.name);
         if (textureName == "wooden_spear")
             textureName = "wood_spear";
         else if (textureName == "golden_spear")
             textureName = "gold_spear";
         Texture texture;
-        if (!uiAssets.Image("textures/entity/spear/" + textureName + ".png", texture))
+        const std::string texturePath = "textures/entity/" + (trident ? textureName : "spear/" + textureName);
+        if (!uiAssets.Image(texturePath + ".png", texture))
             return model;
 
         attachable::GeometryLibrary geometry;
-        geometry.Load(
-            file::Read(std::filesystem::path(uiAssets.VanillaRoot()) / "models/entity/spear.geo.json"));
-        const auto* spear = geometry.Find("geometry.spear");
-        if (!spear)
+        geometry.Load(file::Read(std::filesystem::path(uiAssets.VanillaRoot()) / "models/entity" /
+                                 (meshName + ".geo.json")));
+        const auto* held = geometry.Find("geometry." + meshName);
+        if (!held || held->bones.empty())
             return model;
 
-        // The spear's attachment offset is in model pixels. Expand the mesher's
-        // 16-pixel plane to the spear's declared width, independently of texture resolution.
-        const glm::mat4 size = glm::scale(glm::mat4(1), glm::vec3(spear->textureWidth / 16.0f));
+        // Anchor the trident at its binding pivot. The spear's texture mesh uses its declared width.
+        const glm::mat4 bind = trident ? glm::translate(glm::mat4(1), -held->bones.front().pivot)
+                                       : glm::scale(glm::mat4(1), glm::vec3(held->textureWidth / 16.0f));
         attachable::BuiltMesh mesh;
         attachable::BuildMesh(
-            *spear, {},
+            *held, {},
             [&](const std::string& name) -> const Texture* {
                 return name == "default" ? &texture : nullptr;
             },
-            mesh, {}, &size);
-        if (mesh.extras.empty() || mesh.extras.front().quads.empty())
+            mesh, {}, &bind);
+        if (!trident && mesh.extras.empty())
+            return model;
+        auto& quads = trident ? mesh.body : mesh.extras.front().quads;
+        if (quads.empty())
             return model;
         model.texture =
             renderer->UiCreateTexture(texture.width, texture.height, texture.pixels.data(), false);
         if (model.texture) {
-            model.quads = std::move(mesh.extras.front().quads);
+            model.quads = std::move(quads);
             model.valid = true;
         }
         return model;
     }
 
-    bool HandRenderer::DrawBedrockSpear(const ui::HudItem& item, const glm::mat4& transform,
-                                        const glm::vec3& light, bool thirdPerson) {
+    bool HandRenderer::DrawBedrockPolearm(const ui::HudItem& item, const glm::mat4& transform,
+                                          const glm::vec3& light, bool thirdPerson) {
         if (!renderer)
             return false;
-        const auto& model = BedrockSpearModel(item);
+        const auto& model = BedrockPolearmModel(item);
         if (!model.valid)
             return false;
         currentItem = item.name;

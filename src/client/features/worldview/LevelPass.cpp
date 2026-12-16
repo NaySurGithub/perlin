@@ -133,6 +133,7 @@ namespace perlin::worldview {
             HandRenderer::FrameIn handFrame;
             handFrame.javaEdition = live && live->IsJava();
             handFrame.bedrockAnimations = options.bedrockAnimations;
+            handFrame.spinAttack = fpSelf && fpSelf->Has(entity::flag::SpinAttack);
             handFrame.lifeSeconds = f.gameSeconds;
             if (fpSelf && handFrame.bedrockAnimations)
                 handFrame.spearRecoil =

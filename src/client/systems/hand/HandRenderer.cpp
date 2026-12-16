@@ -702,6 +702,16 @@ namespace perlin {
         const auto applyArm = [&](glm::mat4 b) {
             return b * T(side * 0.56f, -0.52f + equip * -0.6f, -0.72f);
         };
+        if (isTrident && in.bedrockAnimations && !in.javaEdition &&
+            !anim::ClassicFirstPerson(in.bedrockAnimations)) {
+            const bool charging =
+                useAnim && usedItemName == item.name && (useOffhandAnim || mainSlot == usedItemSlot);
+            const float tridentTicks = charging ? RangedUseTicks(in.partial) : -1.0f;
+            const glm::mat4 grip = entity::bedrock::FirstPersonTridentTransform(
+                tridentTicks, swing, equip, !rightArm, in.slimArm, in.spinAttack, in.breathingBob, in.lifeSeconds);
+            if (DrawBedrockPolearm(item, m * grip * S(s.scale), in.light, false))
+                return;
+        }
         if (spear) {
             const bool usingSpear = isMain && item.name == usedItemName && mainSlot == usedItemSlot;
             const auto motion =
@@ -709,7 +719,7 @@ namespace perlin {
             const float recoil = mainSlot == usedItemSlot ? in.spearRecoil : 0.0f;
             const glm::mat4 grip = entity::bedrock::FirstPersonSpearTransform(
                 motion, equip, !rightArm, in.slimArm, recoil, in.breathingBob);
-            if (DrawBedrockSpear(item, m * grip * S(s.scale), in.light, false))
+            if (DrawBedrockPolearm(item, m * grip * S(s.scale), in.light, false))
                 return;
             m = m * entity::bedrock::SpearItemTransform(motion, equip, !rightArm, recoil);
         } else if (useAnim) {
