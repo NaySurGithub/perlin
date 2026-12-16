@@ -532,6 +532,64 @@ namespace perlin {
         }
     }
 
+    bool HandRenderer::RenderMap(const FrameIn& in, const HandSettings& settings, const ui::HudItem& item,
+                                 bool rightArm, bool twoHanded, float swing, float equip) {
+        const uint32_t background = AttachableTexture("textures/map/map_background");
+        if (!background)
+            return false;
+
+        const auto pose =
+            entity::bedrock::FirstPersonMapPose(in.pitch, swing, equip, twoHanded, !rightArm, in.slimArm);
+        for (const bool right : {true, false}) {
+            if (!twoHanded && right != rightArm)
+                continue;
+            const glm::mat4 offset =
+                Custom(settings.armX, settings.armY, settings.armZ, settings.armRotX, settings.armRotY,
+                       settings.armRotZ, settings.armScale, right ? 1 : -1);
+            DrawArm(in, right,
+                    in.viewEffect * offset * (right ? pose.rightArm : pose.leftArm) * S(settings.scale));
+        }
+
+        const auto quad = [](float edge, float z, glm::vec2 uv = {0, 0}, float span = 1.0f) {
+            return Quad{{{-edge, edge, z}, {edge, edge, z}, {edge, -edge, z}, {-edge, -edge, z}},
+                        {uv, uv + glm::vec2(span, 0), uv + glm::vec2(span), uv + glm::vec2(0, span)},
+                        {0, 0, 1}};
+        };
+        const glm::mat4 offset =
+            Custom(settings.itemX, settings.itemY, settings.itemZ, settings.itemRotX, settings.itemRotY,
+                   settings.itemRotZ, settings.itemScale, rightArm ? 1 : -1);
+        const glm::mat4 paper = in.viewEffect * offset * pose.paper * S(settings.scale);
+        currentItem = item.name;
+        DrawModel({quad(0.55f, 0)}, background, paper, in.light, 0.1f, false);
+
+        if (!in.map || !item.mapId)
+            return true;
+        const auto map = in.map(*item.mapId);
+        if (map.texture)
+            DrawModel({quad(0.5f, 0.002f)}, map.texture, paper, in.light, 0.1f, false);
+        if (map.markers.empty())
+            return true;
+        static constexpr const char* places[] = {
+            "textures/map/village_desert", "textures/map/village_plains", "textures/map/village_savanna",
+            "textures/map/village_snowy",  "textures/map/village_taiga",  "textures/map/jungle_temple",
+            "textures/map/swamp_hut"};
+        const uint32_t icons = AttachableTexture("textures/map/map_icons");
+        for (const auto& marker : map.markers) {
+            const unsigned icon = marker.icon % 24;
+            if (marker.icon >= 48 || icon == 16)
+                continue;
+            const uint32_t texture = icon < 16 ? icons : AttachableTexture(places[icon - 17]);
+            const glm::vec2 uv = icon < 16 ? glm::vec2(icon % 4, icon / 4) * 0.25f : glm::vec2(0);
+            const glm::mat4 m = paper * T(marker.x / 256.0f, -marker.y / 256.0f, 0.004f) *
+                                Rz(-22.5f * (marker.rotation & 15));
+            const uint32_t color = marker.colorAbgr;
+            const glm::vec3 tint(color & 0xFFu, (color >> 8) & 0xFFu, (color >> 16) & 0xFFu);
+            DrawModel({quad(0.03125f, 0, uv, icon < 16 ? 0.25f : 1.0f)}, texture, m, in.light * tint / 255.0f,
+                      0.1f, false);
+        }
+        return true;
+    }
+
     void HandRenderer::EnsureSleeves3d(const FrameIn& in) {
         if (sleeve3dSerial == in.skinSerial && sleeve3dFlags == in.skins3d &&
             sleeve3dFallback == skinFallback)
@@ -998,7 +1056,14 @@ namespace perlin {
         const bool mainRight = !s.leftHanded;
         const bool classic = !modernJavaHands && anim::ClassicFirstPerson(local.bedrockAnimations);
         javaItems = local.javaEdition;
+        const bool bedrockMap = local.bedrockAnimations && !local.javaEdition && !classic;
+        if (!in.mainRigRendered && bedrockMap && mainShown.name == "minecraft:filled_map" &&
+            offShown.Empty() && RenderMap(local, s, mainShown, mainRight, true, swing, mainEquip))
+            return;
         const auto item = [&](const ui::HudItem& held, bool right, float progress, float equip) {
+            if (bedrockMap && held.name == "minecraft:filled_map" &&
+                RenderMap(local, s, held, right, false, progress, equip))
+                return;
             if (classic && !ModernItem(held.name) && (local.javaEdition || !LegacySkull(held)))
                 RenderClassicItem(local, s, held, right, progress, equip);
             else
@@ -1010,7 +1075,11 @@ namespace perlin {
             else
                 item(mainShown, mainRight, swing, mainEquip);
         }
-        if ((modernJavaHands || s.showOffhand || bedrockOffhandParity) && !offShown.Empty())
+        const bool hideOffhandMap = bedrockMap && offShown.name == "minecraft:filled_map" && useHeld &&
+                                    !useOffhandAnim && mainShown.name == "minecraft:bow" &&
+                                    usedItemName == mainShown.name && mainSlot == usedItemSlot;
+        if ((modernJavaHands || s.showOffhand || bedrockOffhandParity) && !offShown.Empty() &&
+            !hideOffhandMap)
             item(offShown, !mainRight, offhandSwing, offEquip);
     }
 }

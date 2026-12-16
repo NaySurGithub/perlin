@@ -153,6 +153,14 @@ namespace perlin {
             std::lock_guard<std::mutex> lk(game.worldExtraMutex);
             session::MapView& m = game.serverUi.maps[p.mapId];
             m.locked = p.locked;
+            if (p.decorations) {
+                m.markers.clear();
+                m.markers.reserve(p.decorations->size());
+                for (const auto& marker : *p.decorations)
+                    m.markers.push_back({static_cast<int8_t>(marker.x), static_cast<int8_t>(marker.y),
+                                         static_cast<uint8_t>(marker.type), marker.rotation,
+                                         static_cast<uint32_t>(marker.colorAbgr)});
+            }
             if (p.width && p.height && p.pixels) {
                 const int w = *p.width, h = *p.height;
                 const int ox = p.xOffset ? *p.xOffset : 0, oy = p.yOffset ? *p.yOffset : 0;
@@ -161,14 +169,17 @@ namespace perlin {
                         m.pixels.assign(128 * 128, 0);
                     for (int y = 0; y < h; y++) {
                         for (int x = 0; x < w; x++) {
-                            const int tx = ox + x, ty = oy + y;
+                            const int64_t tx = int64_t{ox} + x, ty = int64_t{oy} + y;
                             if (tx < 0 || ty < 0 || tx >= m.width || ty >= m.height)
                                 continue;
-                            m.pixels[static_cast<size_t>(ty) * m.width + tx] =
+                            const uint32_t abgr =
                                 static_cast<uint32_t>((*p.pixels)[static_cast<size_t>(y) * w + x]);
+                            m.pixels[static_cast<size_t>(ty) * m.width + tx] =
+                                (abgr & 0xFF00FF00u) | ((abgr >> 16) & 0xFFu) | ((abgr & 0xFFu) << 16);
                         }
                     }
                     m.revision++;
+                    game.serverUi.mapRequests.erase(p.mapId);
                 }
             }
         });

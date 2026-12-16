@@ -1,4 +1,5 @@
 #include "client/systems/multiplayer/GameSession.hpp"
+#include "client/systems/multiplayer/HudItemConvert.hpp"
 #include "client/systems/multiplayer/InventorySlots.hpp"
 #include "client/systems/multiplayer/bedrock/Emote.hpp"
 #include "client/systems/multiplayer/bedrock/handlers/HandlerSupport.hpp"
@@ -11,6 +12,7 @@
 #include "util/SimClock.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
@@ -30,6 +32,73 @@ namespace perlin::selftest::handler {
 }
 namespace {
     using namespace perlin::selftest::handler;
+    void HeldMapPackets() {
+        using namespace perlin;
+        constexpr int64_t mapId = -0x5012345678LL;
+        GameSession session;
+        session.BeginReplayMode("held-map", 7, kBedrockProtocol);
+        int requests = 0;
+        session.SetSentTap([&](uint32_t id, const std::vector<uint8_t>& bytes) {
+            if (id != proto::MapInfoRequestPacket::kId)
+                return;
+            ++requests;
+            proto::MapInfoRequestPacket packet;
+            net::ReadStream stream(bytes.data(), bytes.size());
+            Check(proto::Read(stream, packet) && stream.remaining() == 0 && packet.mapId == mapId &&
+                      packet.clientPixels.empty(),
+                  "a held-map request sends the full map ID without client terrain pixels");
+        });
+        proto::ItemRegistryPacket registry;
+        proto::ItemstatesEntry definition;
+        definition.name = "minecraft:filled_map";
+        definition.runtimeId = 24;
+        registry.itemstates.push_back(definition);
+        Inject(session, registry);
+
+        proto::InventorySlotPacket slot;
+        slot.windowId = proto::WindowIDVarint::Inventory;
+        slot.item.networkId = 24;
+        slot.item.count = 1;
+        proto::ItemExtraDataWithoutBlockingTick extra;
+        extra.hasNbt = proto::ItemExtraDataWithoutBlockingTickHasNbt::True;
+        extra.nbt.emplace();
+        extra.nbt->version = 1;
+        extra.nbt->nbt.bytes = {10, 0, 0, 4, 8, 0, 'm', 'a', 'p', '_', 'u', 'u', 'i', 'd'};
+        net::WriteStream nbt(extra.nbt->nbt.bytes);
+        nbt.le(mapId);
+        uint8_t end = 0;
+        nbt.u8(end);
+        slot.item.extra = std::move(extra);
+        Inject(session, slot);
+        const auto item = ToHudItem(session.GetEquipment().hotbar[0]);
+        Check(item.mapId == mapId, "the held item keeps the 64-bit Bedrock map UUID");
+
+        session.RequestMapIfMissing(mapId);
+        session.RequestMapIfMissing(mapId);
+        Check(requests == 1, "rendering an uncached map throttles repeated map requests");
+        proto::ClientboundMapItemDataPacket data;
+        data.mapId = mapId;
+        data.scale = 1;
+        data.width = data.height = 1;
+        data.xOffset = 127;
+        data.yOffset = 2;
+        data.pixels = std::vector<int32_t>{std::bit_cast<int32_t>(uint32_t{0xFF443322})};
+        data.trackedObjects.emplace();
+        data.decorations = std::vector<proto::MapDecoration>{
+            {proto::MapDecorationType::MarkerWhite, 12, 0xF0, 0x40, "", -1}};
+        Inject(session, data);
+        const auto received = session.Map(mapId);
+        Check(received && received->pixels.size() == 128 * 128 && received->pixels[383] == 0xFF223344u &&
+                  received->pixels[384] == 0,
+              "a partial Bedrock map packet updates the right texel and preserves its RGB channels");
+        Check(received && received->markers.size() == 1 && received->markers[0].x == -16 &&
+                  received->markers[0].rotation == 12,
+              "locator map decorations retain signed positions and their rotation");
+        session.RequestMapIfMissing(mapId);
+        Check(requests == 1, "cached map pixels satisfy the held map request");
+        session.SetSentTap({});
+    }
+
     void ProjectilePackets() {
         using namespace perlin;
         GameSession session;
@@ -211,6 +280,7 @@ namespace {
 namespace perlin::selftest {
     int HandlerDispatch() {
         handler::CheckLoginAndPlayer();
+        HeldMapPackets();
         ProjectilePackets();
         SpearImpactPackets();
         for (int protocol : {944, 2193, kBedrockProtocol}) {

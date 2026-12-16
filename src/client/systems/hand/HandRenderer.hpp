@@ -5,11 +5,13 @@
 #include "client/systems/resources/SkinLoader.hpp"
 #include "client/systems/gfx/RenderContext.hpp"
 #include "client/systems/model/HudState.hpp"
+#include "client/systems/model/MapMarker.hpp"
 #include "client/systems/sprites/ItemDisplay.hpp"
 
 #include <glm/glm.hpp>
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -113,6 +115,11 @@ namespace perlin {
             float offhandSpearRecoil = 0.0f;
             float breathingBob = 0.0f;
             double lifeSeconds = 0;
+            struct MapPaper {
+                uint32_t texture = 0;
+                std::vector<MapMarker> markers;
+            };
+            std::function<MapPaper(int64_t)> map;
         };
         void Render(const FrameIn& in, const HandSettings& settings);
 
@@ -219,6 +226,8 @@ namespace perlin {
         void BuildArms(bool slim);
         void RenderArm(const FrameIn& in, const HandSettings& s, bool rightArm, float swing, float equip);
         void DrawArm(const FrameIn& in, bool rightArm, const glm::mat4& model);
+        bool RenderMap(const FrameIn& in, const HandSettings& settings, const ui::HudItem& item,
+                       bool rightArm, bool twoHanded, float swing, float equip);
         void RenderItem(const FrameIn& in, const HandSettings& s, const ui::HudItem& item, bool rightArm,
                         float swing, float equip);
         void RenderClassicItem(const FrameIn& in, const HandSettings& s, const ui::HudItem& item,
