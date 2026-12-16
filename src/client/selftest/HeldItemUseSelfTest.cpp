@@ -246,7 +246,7 @@ namespace perlin::selftest {
             t.Check(r.decoded && !r.interactionPlayer.usingItem && r.starts == 1,
                     "the horn stays down when its use is on cooldown");
         }
-        for (const bool aimingAtPlayer : {false, true}) {
+        {
             UseRig r;
             r.Held(EnchantedUseItem(UseRig::kBrushRuntimeId, 0, 0), "minecraft:brush");
             auto& palette = G().blockPalette;
@@ -278,7 +278,7 @@ namespace perlin::selftest {
             r.Frame();
             t.Check(r.blockStops == 1 && r.releases == 1, "releasing after a brush stop sends no duplicate");
         }
-        {
+        for (const bool aimingAtPlayer : {false, true}) {
             UseRig r;
             r.Held(EnchantedUseItem(17, 0, 0), "minecraft:bow");
             if (aimingAtPlayer) {
