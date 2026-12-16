@@ -115,6 +115,23 @@ namespace perlin::entity::bedrock {
         return mirror * item * mirror;
     }
 
+    glm::mat4 FirstPersonGoatHornTransform(float equip, bool left) {
+        const float side = left ? -1.0f : 1.0f;
+        // The horn rises across the crosshair for the duration of the hold.
+        const glm::vec3 position(-0.048f, -0.118f - 10.0f / 16 * equip, -0.352f);
+        const glm::mat4 mirror = glm::scale(glm::mat4(1), glm::vec3(side, 1, 1));
+        return glm::translate(mirror, position) * attachable::EulerZYX({-17, -61, 15}) *
+               glm::scale(glm::mat4(1), glm::vec3(0.68f)) * glm::translate(glm::mat4(1), glm::vec3(-0.5f));
+    }
+
+    glm::mat4 GoatHornAttachmentTransform(bool left) {
+        const float side = left ? -1.0f : 1.0f;
+        return glm::translate(glm::mat4(1), glm::vec3(0, -1.5f, -1)) *
+               attachable::EulerZYX({70, -40 * side, 0}) *
+               glm::scale(glm::mat4(1), glm::vec3(side * 10, 10, 10)) *
+               glm::translate(glm::mat4(1), glm::vec3(-0.875f, -0.375f, -0.5f));
+    }
+
     namespace {
         float BrushStroke(float usedTicks) {
             if (usedTicks < 0)

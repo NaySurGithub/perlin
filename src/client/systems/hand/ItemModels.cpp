@@ -198,7 +198,8 @@ namespace perlin {
             const bool drawable =
                 is(user, "minecraft:bow") || is(user, "minecraft:crossbow") ||
                 is(user, "minecraft:trident") ||
-                (!in.javaEdition && (is(user, "minecraft:brush") || bedrock::FindSpear(user.name)));
+                (!in.javaEdition && (is(user, "minecraft:brush") || is(user, "minecraft:goat_horn") ||
+                                     bedrock::FindSpear(user.name)));
             const bool shield = is(in.main, "minecraft:shield") || is(in.off, "minecraft:shield");
             const bool sameBlockingHand =
                 blocking && (!in.offhandParity || sameUseHand) &&
@@ -484,7 +485,8 @@ namespace perlin {
                                        const glm::vec3& light, bool thirdPerson) {
         if (!renderer)
             return false;
-        const auto& model = item.name == "minecraft:brush" ? ItemModel(item) : BedrockHeldModel(item);
+        const bool sprite = item.name == "minecraft:brush" || item.name == "minecraft:goat_horn";
+        const auto& model = sprite ? ItemModel(item) : BedrockHeldModel(item);
         if (!model.valid)
             return false;
         currentItem = item.name;

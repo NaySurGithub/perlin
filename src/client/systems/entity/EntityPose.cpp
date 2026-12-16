@@ -218,7 +218,8 @@ namespace perlin::entity {
                 e.isSelf ? in.ownUseOffhand && !e.offHand.empty()
                          : e.isPlayer && in.bedrockAnimations && !host.classic && !e.javaEdition &&
                                host.offhandParity &&
-                               (e.offHand == "minecraft:brush" || perlin::bedrock::FindSpear(e.offHand)) &&
+                               (e.offHand == "minecraft:brush" || e.offHand == "minecraft:goat_horn" ||
+                                perlin::bedrock::FindSpear(e.offHand)) &&
                                offhand::MainIdle(e.mainHand);
             const std::string& usedItem = host.useOffhand ? e.offHand : e.mainHand;
             float maxUse = usedItem.empty() || usedItem == "minecraft:air" ? 0.0f : 72000.0f;
@@ -240,9 +241,9 @@ namespace perlin::entity {
                 host.usedTicks = host.using_ ? static_cast<float>((v.now - v.usingSince) * 20.0) : 0.0f;
                 if (e.isSelf && in.bedrockAnimations && !host.classic &&
                     (usedItem == "minecraft:crossbow" ||
-                     (!e.javaEdition &&
-                      (usedItem == "minecraft:bow" || usedItem == "minecraft:trident" ||
-                       usedItem == "minecraft:brush" || perlin::bedrock::FindSpear(usedItem))))) {
+                     (!e.javaEdition && (usedItem == "minecraft:bow" || usedItem == "minecraft:trident" ||
+                                         usedItem == "minecraft:brush" || usedItem == "minecraft:goat_horn" ||
+                                         perlin::bedrock::FindSpear(usedItem))))) {
                     host.using_ = in.ownRangedUseTicks >= 0.0f;
                     host.usedTicks = std::max(0.0f, in.ownRangedUseTicks);
                 }
@@ -941,7 +942,8 @@ namespace perlin::entity {
                     (name == "minecraft:trident" || perlin::bedrock::FindSpear(name)))
                     return;
                 if (builtinPlayer && !e.javaEdition &&
-                    (name == "minecraft:bow" || name == "minecraft:spyglass" || name == "minecraft:brush"))
+                    (name == "minecraft:bow" || name == "minecraft:spyglass" || name == "minecraft:brush" ||
+                     name == "minecraft:goat_horn"))
                     return;
                 if (classicRig && name.starts_with("minecraft:"))
                     return;

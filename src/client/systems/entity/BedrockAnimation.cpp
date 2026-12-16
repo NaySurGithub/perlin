@@ -76,6 +76,11 @@ namespace perlin::entity::bedrock {
                 const bool horn = item == "minecraft:goat_horn";
                 arm.rotation = {std::clamp(c.pitch, -43.0f, 14.0f) - (horn ? 75 : 50),
                                 side * (std::clamp(side * yaw, -37.0f, 43.0f) - (horn ? 30 : 0)), side * 5};
+                if (horn && !e.javaEdition) {
+                    auto& grip = pose[left ? "leftitem" : "rightitem"];
+                    grip.rotation = {15, 0, side * 100};
+                    grip.position = {side * 4, 0, 1};
+                }
             } else if (eating) {
                 const float lift = std::clamp(c.usedTicks / 4.0f, 0.0f, 1.0f);
                 const float bite = 11.25f * std::abs(std::sin(c.usedTicks * pi / 4));
@@ -127,7 +132,9 @@ namespace perlin::entity::bedrock {
         const bool crouch = e.Has(flag::Sneaking) && !riding && !e.sleeping;
         const float stride =
             std::cos(glm::radians(38.17f * c.limbSwing)) * std::min(c.limbAmount, 1.0f) * 57.3f;
-        const float idle = 2.865f * (1 + std::cos(glm::radians(c.life * 103.2f)));
+        const bool tooting =
+            !e.javaEdition && c.using_ && (c.useOffhand ? e.offHand : e.mainHand) == "minecraft:goat_horn";
+        const float idle = tooting ? 0.0f : 2.865f * (1 + std::cos(glm::radians(c.life * 103.2f)));
         pose["head"].rotation = {e.Has(flag::Gliding) ? -45.0f : c.pitch, yaw, 0};
         for (const bool left : {false, true}) {
             const float side = left ? -1.0f : 1.0f;

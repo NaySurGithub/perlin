@@ -116,7 +116,8 @@ namespace perlin::worldview {
                 const bool trackedUse =
                     userItem.name == "minecraft:bow" || userItem.name == "minecraft:crossbow" ||
                     userItem.name == "minecraft:trident" || userItem.name == "minecraft:spyglass" ||
-                    userItem.name == "minecraft:brush" || bedrock::FindSpear(userItem.name);
+                    userItem.name == "minecraft:brush" || userItem.name == "minecraft:goat_horn" ||
+                    bedrock::FindSpear(userItem.name);
                 const bool rawUse = input.Captured() && inputManager.IsDown(Action::Use);
                 const bool previewUse = PERLIN_ENV("PERLIN_PREVIEW_USE") != nullptr;
                 handIn.useHeld =
