@@ -147,8 +147,9 @@ namespace perlin::entity::bedrock {
         const float yaw = math::WrapDegrees(c.headYaw - c.bodyYaw);
         const bool riding = e.Has(flag::Riding);
         const bool crouch = e.Has(flag::Sneaking) && !riding && !e.sleeping;
-        const float stride =
-            std::cos(glm::radians(38.17f * c.limbSwing)) * std::min(c.limbAmount, 1.0f) * 57.3f;
+        const float moveSpeed =
+            std::min(c.limbAmount, 1.0f) * (!e.javaEdition && e.Has(flag::Baby) ? 1.5f : 1.0f);
+        const float stride = std::cos(glm::radians(38.17f * c.limbSwing)) * moveSpeed * 57.3f;
         const bool tooting =
             !e.javaEdition && c.using_ && (c.useOffhand ? e.offHand : e.mainHand) == "minecraft:goat_horn";
         const float idle = tooting ? 0.0f : 2.865f * (1 + std::cos(glm::radians(c.life * 103.2f)));
@@ -238,6 +239,43 @@ namespace perlin::entity::bedrock {
         if (c.using_)
             UseItem(pose, c, leftHanded != c.useOffhand, eating, yaw);
         return pose;
+    }
+
+    void WalkCycle::Reset(uint32_t lastJump) {
+        *this = {};
+        jumpSerial = lastJump;
+    }
+
+    void WalkCycle::Tick(const Entity& e, float horizontal, float bodyTurn, bool hurt) {
+        if (e.Has(flag::Riding) || e.vehicleUid != 0) {
+            previousSpeed = speed = 0;
+            jumpSerial = e.jumpSerial;
+            jumpWait = 0;
+            jumping = false;
+            return;
+        }
+        if (e.jumpSerial != jumpSerial) {
+            jumpSerial = e.jumpSerial;
+            // A server can send the jump event before the position leaves the ground.
+            jumpWait = 5;
+        }
+        if (e.onGround) {
+            jumping = false;
+            jumpWait = std::max(0, jumpWait - 1);
+        } else if (jumpWait > 0) {
+            jumping = true;
+            jumpWait = 0;
+        }
+        const float input =
+            horizontal > 0 ? std::min(0.4f, horizontal * 1.6f) : std::min(0.2f, std::abs(bodyTurn) * 0.02f);
+        const float modifier = (hurt || e.Has(flag::Onfire) ? 1.5f : 1.0f) * (jumping ? 0.35f : 1.0f);
+        previousSpeed = speed;
+        speed = speed * 0.6f + modifier * input;
+        distance += speed;
+    }
+
+    WalkSample WalkCycle::Sample(float partialTick) const {
+        return {distance - speed * (1.0f - partialTick), std::lerp(previousSpeed, speed, partialTick)};
     }
 
 }

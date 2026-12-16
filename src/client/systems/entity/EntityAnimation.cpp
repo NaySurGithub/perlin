@@ -238,12 +238,32 @@ namespace perlin::entity {
                 v.limbInit = true;
                 v.tickPos = v.tickPosPrev = v.pos;
                 v.cloak = v.cloakPrev = v.pos;
+                v.bedrockWalk.Reset(e.jumpSerial);
+                v.walkSamplePos = v.pos;
+                v.walkSampleYaw = v.yaw;
             }
             v.limbAcc += dt;
             int ticks = 0;
             while (v.limbAcc >= 0.05 && ticks < 8) {
                 v.limbAcc -= 0.05;
                 ticks++;
+                if (e.isPlayer && !e.javaEdition && dt > 0) {
+                    const double fraction = std::clamp(1.0 - v.limbAcc / dt, 0.0, 1.0);
+                    const auto position = glm::mix(v.lastPos, v.pos, fraction);
+                    const auto step = position - v.walkSamplePos;
+                    const float horizontal = static_cast<float>(std::hypot(step.x, step.z));
+                    const float yaw =
+                        prevYaw + math::WrapDegrees(v.yaw - prevYaw) * static_cast<float>(fraction);
+                    if (horizontal <= 8.0f) {
+                        const float turn = math::WrapDegrees(yaw - v.walkSampleYaw);
+                        v.bedrockWalk.Tick(e, horizontal, turn,
+                                           v.hurtTimer > 0 || e.hurtSerial != v.hurtSerial);
+                    } else {
+                        v.bedrockWalk.Reset(e.jumpSerial);
+                    }
+                    v.walkSamplePos = position;
+                    v.walkSampleYaw = yaw;
+                }
                 if (remotePlayer)
                     v.remotePlayerSwing.Tick(in.bedrockAnimations && !e.javaEdition
                                                  ? perlin::bedrock::BaseSwingTicks(

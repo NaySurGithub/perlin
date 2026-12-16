@@ -184,6 +184,7 @@ namespace perlin::entity {
         uint32_t javaMotionSerial = 0;
         double javaKnockbackResistance = 0;
         uint32_t hurtSerial = 0;
+        uint32_t jumpSerial = 0;
         bool dying = false;
         uint32_t swingSerial = 0;
         perlin::bedrock::SpearRecoil spearRecoil, offhandSpearRecoil;
@@ -383,6 +384,7 @@ namespace perlin::entity {
         void SetVehicle(int64_t riderUid, int64_t vehicleUid,
                         std::optional<JavaPassengerSeat> seat = std::nullopt);
         void Hurt(uint64_t rid);
+        void Jump(uint64_t rid);
         void Die(uint64_t rid);
         void Swing(uint64_t rid);
         void SpearHit(uint64_t rid);

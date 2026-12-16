@@ -49,6 +49,37 @@ int main() {
               bedrock::CapeFlapAmount({0, 2, -8}, 0) == 1,
           "vertical cape lift and the horizontal and combined caps follow Bedrock");
     Check(Close(bedrock::WalkStep(2, true, false) * bedrock::kWalkDistanceScale, 1.2f), "grounded distance");
+    Entity walker;
+    bedrock::WalkCycle gait;
+    gait.Tick(walker, 0.1f, 90, false);
+    Check(Close(gait.Sample(0).distance, 0) && Close(gait.Sample(0.5f).distance, 0.08f) &&
+              Close(gait.Sample(0.5f).speed, 0.08f) && Close(gait.Sample(1).speed, 0.16f),
+          "walk speed and phase interpolate between Bedrock ticks and ignore turn while moving");
+    gait.Tick(walker, 0.3f, 0, false);
+    Check(Close(gait.Sample(1).speed, 0.496f) && Close(gait.Sample(1).distance, 0.656f),
+          "faster travel caps the input to the walk cycle at 0.4 per tick");
+    gait.Tick(walker, 0, -6, false);
+    Check(Close(gait.Sample(1).speed, 0.4176f), "turning in place adds a limb step even when not moving");
+    gait.Tick(walker, 0, 0, false);
+    Check(Close(gait.Sample(1).speed, 0.25056f), "walking momentum fades when the player stops");
+
+    gait.Reset(0);
+    walker.jumpSerial = 1;
+    gait.Tick(walker, 0.1f, 0, false);
+    walker.onGround = false;
+    gait.Tick(walker, 0.2f, 0, false);
+    Check(Close(gait.Sample(1).speed, 0.208f), "a pending jump reduces the gait input once airborne");
+    walker.onGround = true;
+    gait.Tick(walker, 0.2f, 0, false);
+    Check(Close(gait.Sample(1).speed, 0.4448f), "landing restores the grounded gait input");
+    walker.SetFlag(flag::Onfire);
+    gait.Tick(walker, 0.2f, 0, true);
+    Check(Close(gait.Sample(1).speed, 0.74688f), "fire and damage share the same gait boost");
+    const float finalStep = gait.Sample(1).distance;
+    walker.vehicleUid = 12;
+    gait.Tick(walker, 0.2f, 90, false);
+    Check(Close(gait.Sample(1).distance, finalStep) && Close(gait.Sample(0.5f).speed, 0),
+          "a passenger holds its walk phase while the vehicle moves");
     Check(bedrock::WalkStep(2, false, false) == 0 && bedrock::WalkStep(2, true, true) == 0 &&
               bedrock::WalkStep(9, true, false) == 0,
           "air travel, sneaking and teleports do not advance the walk phase");

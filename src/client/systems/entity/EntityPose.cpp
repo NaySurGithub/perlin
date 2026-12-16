@@ -177,6 +177,7 @@ namespace perlin::entity {
         const ClientEntityDef* def = assets.Entity(e.type);
         if (!def)
             return false;
+        const bool builtinPlayer = e.isPlayer && bedrock::UsePlayerPose(false, v.fp, in.bedrockAnimations);
         EntityHost host;
         host.e = &e;
         host.dt = v.dt;
@@ -188,6 +189,11 @@ namespace perlin::entity {
             host.swingDuration = in.ownSwingDuration;
         host.limbSwing = v.limbSwing;
         host.limbAmount = v.limbAmount;
+        if (builtinPlayer && !e.javaEdition) {
+            const auto walk = v.bedrockWalk.Sample(static_cast<float>(v.limbAcc / 0.05));
+            host.limbSwing = walk.distance;
+            host.limbAmount = walk.speed;
+        }
         host.groundSpeed = v.groundSpeed;
         host.verticalSpeed = v.verticalSpeed;
         host.capeFlap = v.capeFlap;
@@ -399,7 +405,6 @@ namespace perlin::entity {
         const bool classicRig = ClassicRig(e, bindGeometry);
         const bool nativePlayer =
             e.isPlayer && bedrock::UsePlayerPose(classicRig, v.fp, in.bedrockAnimations);
-        const bool builtinPlayer = nativePlayer && in.bedrockAnimations;
         v.spearAttachment = {};
         if (nativePlayer) {
             if (v.fp && fp) {
