@@ -1,5 +1,7 @@
 #include "client/systems/entity/BedrockAnimation.hpp"
 #include "client/systems/attachable/AnimationStyle.hpp"
+#include "client/systems/player/OffhandRules.hpp"
+#include "client/systems/sprites/ItemData.hpp"
 #include "client/systems/attachable/Geometry.hpp"
 #include "util/Angles.hpp"
 #include "world/movement/PerlinSineTable.hpp"
@@ -320,6 +322,14 @@ namespace perlin::entity::bedrock {
 
     WalkSample WalkCycle::Sample(float partialTick) const {
         return {distance - speed * (1.0f - partialTick), std::lerp(previousSpeed, speed, partialTick)};
+    }
+
+    bool RemoteUseOffhand(const Entity& player, bool parity) {
+        const auto& item = player.offHand;
+        return parity && offhand::MainIdle(player.mainHand) &&
+               (item == "minecraft:bow" || item == "minecraft:crossbow" || item == "minecraft:trident" ||
+                item == "minecraft:spyglass" || item == "minecraft:brush" || item == "minecraft:goat_horn" ||
+                ui::IsFood(item) || perlin::bedrock::FindSpear(item));
     }
 
 }

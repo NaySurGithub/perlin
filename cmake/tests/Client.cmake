@@ -201,6 +201,7 @@ add_test(NAME helddestroy_selftest COMMAND helddestroy_selftest)
 
 add_executable(bedrock_animation_selftest tests/bedrock_animation_selftest.cpp
     src/client/systems/entity/BedrockAnimation.cpp
+    src/client/systems/sprites/ItemData.cpp
     src/client/systems/attachable/BedrockHandAnimation.cpp
     src/client/systems/attachable/Geometry.cpp
     src/client/systems/attachable/Animation.cpp ${PERLIN_MOLANG_SOURCES} src/util/JsonValue.cpp)

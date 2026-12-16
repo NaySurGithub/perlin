@@ -6,6 +6,17 @@
 
 namespace perlin::entity::bedrock {
     bool UsePlayerPose(bool standardRig, bool firstPerson, bool bedrockAnimations);
+    bool RemoteUseOffhand(const Entity& player, bool parity);
+
+    struct HeldItemUse {
+        float ticks = -1.0f;
+        bool offhand = false;
+
+        float TicksFor(bool mainHand) const {
+            return mainHand != offhand ? ticks : -1.0f;
+        }
+    };
+
     molang::Scope PlayerRenderScope(const QueryContext& context, float attackTime, bool paperDoll);
     float CapeFlapAmount(glm::vec3 lag, float bodyYaw);
     void HoldCrossbow(attachable::Pose& pose, const QueryContext& c, bool leftHanded);

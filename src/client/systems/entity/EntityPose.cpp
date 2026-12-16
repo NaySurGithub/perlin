@@ -1,6 +1,5 @@
 #include "world/movement/java/1.20.1/Physics.hpp"
 #include "client/systems/entity/EntityView.hpp"
-#include "client/systems/player/OffhandRules.hpp"
 #include "client/systems/entity/EntityHost.hpp"
 #include "client/systems/entity/BedrockAnimation.hpp"
 #include "client/systems/model/ProjectileMotion.hpp"
@@ -220,13 +219,9 @@ namespace perlin::entity {
         host.firstPerson = v.fp;
         host.offhandParity = in.bedrockOffhandParity;
         {
-            host.useOffhand =
-                e.isSelf ? in.ownUseOffhand && !e.offHand.empty()
-                         : e.isPlayer && in.bedrockAnimations && !host.classic && !e.javaEdition &&
-                               host.offhandParity &&
-                               (e.offHand == "minecraft:brush" || e.offHand == "minecraft:goat_horn" ||
-                                ui::IsFood(e.offHand) || perlin::bedrock::FindSpear(e.offHand)) &&
-                               offhand::MainIdle(e.mainHand);
+            host.useOffhand = e.isSelf ? in.ownUseOffhand && !e.offHand.empty()
+                                       : builtinPlayer && !e.javaEdition &&
+                                             bedrock::RemoteUseOffhand(e, host.offhandParity);
             const std::string& usedItem = host.useOffhand ? e.offHand : e.mainHand;
             const bool consumable = ui::IsFood(usedItem);
             float maxUse = usedItem.empty() || usedItem == "minecraft:air" ? 0.0f : 72000.0f;
@@ -284,6 +279,7 @@ namespace perlin::entity {
             }
         }
         v.blockingShield = host.blocking;
+        v.nativeItemUse = {host.using_ ? host.usedTicks : -1.0f, host.useOffhand};
         host.timeOfDay = std::fmod(in.worldTicks, 24000.0) / 24000.0;
         host.day = std::floor(in.worldTicks / 24000.0);
         // Native poses only need a fresh render scope. Keep any pack variables
