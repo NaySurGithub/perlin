@@ -43,6 +43,7 @@ namespace perlin::session {
         uint32_t signFormSerial = 0;
         std::map<int, std::map<int, int>> windowData;
         std::map<int64_t, MapView> maps;
+        std::map<int64_t, std::chrono::steady_clock::time_point> mapRequests;
         std::deque<NpcDialogueView> npcDialogues;
         std::optional<TradeView> pendingTrade;
         mutable std::mutex mutex;
