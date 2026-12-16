@@ -134,6 +134,7 @@ namespace perlin::worldview {
             HandRenderer::FrameIn handFrame;
             handFrame.javaEdition = live && live->IsJava();
             handFrame.bedrockAnimations = options.bedrockAnimations;
+            handFrame.equippedOffhand = hudState.offhand.name;
             if (live && !handFrame.javaEdition && handFrame.bedrockAnimations) {
                 handFrame.map = [this, live](int64_t id) -> HandRenderer::FrameIn::MapPaper {
                     auto map = live->Map(id);

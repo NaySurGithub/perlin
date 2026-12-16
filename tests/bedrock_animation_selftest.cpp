@@ -140,6 +140,17 @@ int main() {
     Check(Close(bedrock::CameraBob(0, 0.1f, 30)[3].z, -0.0525f), "camera offset follows pitch");
     Check(bedrock::CameraBob(70000.5f, 0.1f, 0) == cameraStep, "camera phase wraps before index overflow");
 
+    const glm::vec2 swap(0.6f, 0.4f);
+    Check(bedrock::FirstPersonSwapOffsets(swap, "minecraft:stick", false) == swap &&
+              bedrock::FirstPersonSwapOffsets(swap, "minecraft:stick", true) == swap,
+          "ordinary Bedrock items follow their hand's equip height");
+    Check(bedrock::FirstPersonSwapOffsets(swap, "minecraft:filled_map", false) == glm::vec2(0.6f, 0) &&
+              bedrock::FirstPersonSwapOffsets(swap, "minecraft:shield", false) == glm::vec2(0.6f, 0),
+          "the normal Bedrock swap keeps an offhand map or shield in place");
+    Check(bedrock::FirstPersonSwapOffsets(swap, "minecraft:shield", true) == glm::vec2(0, 0.4f) &&
+              bedrock::FirstPersonSwapOffsets(swap, "minecraft:filled_map", true) == swap,
+          "blocking with an offhand shield holds the main hand at its current stance");
+
     const auto fullMap = bedrock::FirstPersonMapPose(65, 0, 0, true, false, false);
     const auto loweredMap = bedrock::FirstPersonMapPose(0, 0, 0, true, false, false);
     const auto sideMap = bedrock::FirstPersonMapPose(65, 0, 0, false, false, false);
