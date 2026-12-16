@@ -1,6 +1,6 @@
 #pragma once
 #include "client/systems/attachable/Attachable.hpp"
-#include "client/systems/attachable/BedrockHandAnimation.hpp"
+#include "client/systems/entity/BedrockAnimation.hpp"
 #include "client/systems/entity/EntityRenderer.hpp"
 #include "client/systems/entity/JavaAnimation.hpp"
 #include "client/systems/entity/CapePhysics.hpp"
@@ -43,6 +43,7 @@ namespace perlin::entity {
         bool flightKnown = false;
 
         bool headingPending = false;
+        bedrock::SwimBlend swimBlend;
         float swimTime = 0;
         float glideTime = 0, yawSpeed = 0, standAmount = 0, sitAmount = 0, swimAmount = 0, lieAmount = 0,
               swellAmount = 0;

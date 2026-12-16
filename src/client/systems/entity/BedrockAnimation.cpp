@@ -14,7 +14,7 @@ namespace perlin::entity::bedrock {
     namespace {
         constexpr float pi = std::numbers::pi_v<float>;
 
-        void Swim(attachable::Pose& pose, const QueryContext& c) {
+        void Swim(attachable::Pose& pose, const QueryContext& c, bool leftSpear, bool rightSpear) {
             const bool crawl = c.e->crawling;
             const float amount = c.swimAmount;
             const float pitch = crawl ? 0.0f : c.pitch;
@@ -22,8 +22,8 @@ namespace perlin::entity::bedrock {
             root.rotation.x = amount * (90.0f + pitch);
             root.position = amount * glm::vec3(0, 5 + 17 * std::sin(glm::radians(pitch)),
                                                17 * std::cos(glm::radians(pitch)));
-            auto& head = pose["head"].rotation;
-            head.x = std::lerp(c.pitch, -45.0f, amount);
+            if (crawl || c.e->Has(flag::Swimming) || c.e->javaEdition)
+                pose["head"].rotation.x = std::lerp(c.pitch, -45.0f, amount);
 
             // Crawling follows distance, so stopping mid-stride holds the arms in place.
             const float phase = std::fmod(crawl ? c.limbSwing / 15.0f : c.swimTime, 1.3f);
@@ -34,11 +34,16 @@ namespace perlin::entity::bedrock {
             for (const bool left : {false, true}) {
                 const float side = left ? -1.0f : 1.0f;
                 auto& leg = pose[left ? "leftleg" : "rightleg"].rotation;
-                leg.x = std::lerp(leg.x, side * kick, amount);
+                if (c.e->javaEdition)
+                    leg.x = std::lerp(leg.x, side * kick, amount);
+                else
+                    leg = {side * kick * amount, side * 0.1f, side * 0.1f};
+                if (left ? leftSpear : rightSpear)
+                    continue;
                 auto& arm = pose[left ? "leftarm" : "rightarm"].rotation;
-                // Fold the half-turns on Y and Z into X so the transition
-                // does not twist the forearm about its length.
-                arm = glm::mix(arm, glm::vec3(-180 + 90 * (reach - recover), 0, -side * sweep), amount);
+                // The authored Y and Z half-turns compose to one half-turn on X.
+                const glm::vec3 stroke(-180 + 90 * (reach - recover), 0, -side * sweep);
+                arm = c.e->javaEdition ? glm::mix(arm, stroke, amount) : stroke;
             }
         }
 
@@ -94,6 +99,16 @@ namespace perlin::entity::bedrock {
         return (bedrockAnimations || standardRig) &&
                !(firstPerson ? anim::ClassicFirstPerson(bedrockAnimations)
                              : anim::ClassicThirdPerson(bedrockAnimations));
+    }
+
+    void SwimBlend::Tick(const Entity& entity) {
+        previous = current;
+        const bool horizontal = entity.Has(flag::Swimming) || entity.crawling;
+        current = std::clamp(current + (horizontal ? 0.1f : -0.1f), 0.0f, 1.0f);
+    }
+
+    float SwimBlend::Sample(float partialTick) const {
+        return std::lerp(previous, current, partialTick);
     }
 
     float CapeFlapAmount(glm::vec3 lag, float bodyYaw) {
@@ -196,8 +211,9 @@ namespace perlin::entity::bedrock {
             pose["head"].position.y = -1;
             pose["head"].rotation.x -= 28;
         }
-        if (c.swimAmount > 0)
-            Swim(pose, c);
+        if (c.swimAmount > 0 || (!e.javaEdition && e.crawling))
+            Swim(pose, c, leftHanded ? mainSpear != nullptr : offSpear != nullptr,
+                 leftHanded ? offSpear != nullptr : mainSpear != nullptr);
         if (e.sleeping)
             pose["head"].rotation = {30, 0, 0};
         if (attack > 0 && attack < 1 && !(offhandSwing ? offSpear : mainSpear)) {

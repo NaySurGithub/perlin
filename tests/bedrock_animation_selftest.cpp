@@ -494,6 +494,53 @@ int main() {
     c.usedTicks = 4;
     Check(Close(pose(0, false, true).at("rightarm").rotation.x, -78), "lift food");
     c.using_ = false;
+    Entity swimmer;
+    bedrock::SwimBlend swimBlend;
+    swimmer.crawling = true;
+    swimBlend.Tick(swimmer);
+    Check(Close(swimBlend.Sample(0), 0) && Close(swimBlend.Sample(0.5f), 0.05f) &&
+              Close(swimBlend.Sample(1), 0.1f),
+          "crawl starts the ten-tick swim blend and interpolates between ticks");
+    for (int tick = 0; tick < 4; ++tick)
+        swimBlend.Tick(swimmer);
+    Check(Close(swimBlend.Sample(1), 0.5f), "crawl reaches half tilt after five ticks");
+    swimmer.crawling = false;
+    swimmer.SetFlag(flag::Swimming);
+    for (int tick = 0; tick < 7; ++tick)
+        swimBlend.Tick(swimmer);
+    Check(Close(swimBlend.Sample(0), 1) && Close(swimBlend.Sample(1), 1),
+          "swimming continues the crawl blend and clamps at full tilt");
+    swimmer.flags = 0;
+    for (int tick = 0; tick < 5; ++tick)
+        swimBlend.Tick(swimmer);
+    Check(Close(swimBlend.Sample(1), 0.5f), "standing up recovers half the tilt after five ticks");
+    for (int tick = 0; tick < 7; ++tick)
+        swimBlend.Tick(swimmer);
+    Check(Close(swimBlend.Sample(0), 0) && Close(swimBlend.Sample(1), 0), "swim blend settles at zero");
+
+    QueryContext transition;
+    transition.e = &swimmer;
+    transition.pitch = 30;
+    transition.limbAmount = 1;
+    transition.swimAmount = 0.25f;
+    transition.swimTime = 0.7f;
+    swimmer.SetFlag(flag::Swimming);
+    const auto enteringWater = bedrock::PlayerPose(transition, 0, false, false);
+    Check(Close(enteringWater.at("root").rotation.x, 30) &&
+              Close(enteringWater.at("head").rotation.x, 11.25f) &&
+              Close(enteringWater.at("rightarm").rotation.z, -107.2f) &&
+              Close(enteringWater.at("rightleg").rotation.x, 4.3f),
+          "the stroke uses its full angle while the trunk, head, and kick ease into swimming");
+    swimmer.flags = 0;
+    Check(Close(bedrock::PlayerPose(transition, 0, false, false).at("head").rotation.x, 30),
+          "the swimmer looks ahead again as the body returns upright");
+    swimmer.crawling = true;
+    transition.swimAmount = 0;
+    transition.limbSwing = 10.5f;
+    const auto startingCrawl = bedrock::PlayerPose(transition, 0, false, false);
+    Check(Close(startingCrawl.at("root").rotation.x, 0) &&
+              Close(startingCrawl.at("rightarm").rotation.z, -107.2f),
+          "crawl starts the distance-driven arm stroke before the first full tick");
     c.swimAmount = 1;
     c.pitch = 30;
     Check(Close(pose().at("root").rotation.x, 120), "swim follows pitch");

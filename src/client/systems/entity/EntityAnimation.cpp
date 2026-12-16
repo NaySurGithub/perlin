@@ -135,6 +135,8 @@ namespace perlin::entity {
             v.hurtSerial = e.hurtSerial;
             v.swingSerial = e.swingSerial;
             v.remotePlayerSwing = {};
+            v.swimBlend = {};
+            v.swimTime = 0.0f;
         }
         const bool projectile = motion::Profile(e.type).has_value();
 
@@ -226,6 +228,8 @@ namespace perlin::entity {
             v.verticalSpeed = static_cast<float>(step.y) / dt;
         }
         const bool remotePlayer = e.isPlayer && !e.isSelf;
+        const bool nativeBedrockPlayer = e.isPlayer && !e.javaEdition && in.bedrockAnimations &&
+                                         !anim::ClassicThirdPerson(in.bedrockAnimations);
         const bool newSwing = e.swingSerial != v.swingSerial;
         if (remotePlayer && newSwing) {
             const bool offSpear = in.bedrockAnimations && !e.javaEdition && in.bedrockOffhandParity &&
@@ -244,6 +248,8 @@ namespace perlin::entity {
             while (v.limbAcc >= 0.05 && ticks < 8) {
                 v.limbAcc -= 0.05;
                 ticks++;
+                if (e.isPlayer && !e.javaEdition)
+                    v.swimBlend.Tick(e);
                 if (remotePlayer)
                     v.remotePlayerSwing.Tick(in.bedrockAnimations && !e.javaEdition
                                                  ? perlin::bedrock::BaseSwingTicks(
@@ -303,8 +309,6 @@ namespace perlin::entity {
             const double pd = static_cast<double>(p);
             const glm::dvec3 cl = v.cloakPrev + (v.cloak - v.cloakPrev) * pd;
             const glm::dvec3 ps = v.tickPosPrev + (v.tickPos - v.tickPosPrev) * pd;
-            const bool nativeBedrockPlayer = e.isPlayer && !e.javaEdition && in.bedrockAnimations &&
-                                             !anim::ClassicThirdPerson(in.bedrockAnimations);
             v.capeFlap = nativeBedrockPlayer ? bedrock::CapeFlapAmount(glm::vec3(cl - ps), v.yaw)
                                              : std::clamp(v.groundSpeed / 7.0f, 0.0f, 1.0f) * 0.25f;
             const double dx = cl.x - ps.x, dy = cl.y - ps.y, dz = cl.z - ps.z;
@@ -366,7 +370,9 @@ namespace perlin::entity {
         };
         ease(v.standAmount, e.Has(flag::Rearing), 0.5f);
         ease(v.sitAmount, e.Has(flag::Sitting), 0.3f);
-        v.swimTime = v.swimAmount > 0.0f ? v.swimTime + dt : 0.0f;
+        const float swimAmount =
+            nativeBedrockPlayer ? v.swimBlend.Sample(static_cast<float>(v.limbAcc / 0.05)) : v.swimAmount;
+        v.swimTime = swimAmount > 0.0f ? v.swimTime + dt : 0.0f;
         ease(v.swimAmount, e.Has(flag::Swimming), 0.4f);
         ease(v.lieAmount, e.Has(flag::LayingDown), 0.4f);
         v.glideTime = e.Has(flag::Gliding) ? v.glideTime + dt : 0.0f;
