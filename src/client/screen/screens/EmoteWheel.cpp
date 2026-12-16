@@ -70,15 +70,18 @@ namespace perlin::ui {
         // browse row under it: [<] [Browse Emotes] [>], together as wide as the wheel.
         const int fit = std::max(0, std::min(extent / 4, (extent - 24) * 2 / 7));
         constexpr int kRow = 20, kMargin = 6;
+        // The "Page 1" line under the row, dropped on screens too short for it.
+        const int kPage = (h - (22 + kRow + 14 + 2 * kMargin)) * 2 / 7 >= 24 ? 14 : 0;
+        showPage = kPage > 0;
         // The wheel is 3.5 slots tall; leave room for the browse row on short screens (its gap
         // clears the bottom row's slot numbers, which sit max(6, side / 9) below the slots).
-        const int roomy = std::max(0, (h - (22 + kRow + 2 * kMargin)) * 2 / 7);
+        const int roomy = std::max(0, (h - (22 + kRow + kPage + 2 * kMargin)) * 2 / 7);
         side = std::min({fit, std::max(40, fit / 2), roomy});
         const int rowGap = std::max(6, side / 9) + 12;
         const int pitch = side + side / 4;
         const int reach = pitch + side - side / 2; // centre to the wheel's lower edge
         // Keep the wheel centred unless the browse row would leave the screen.
-        cy = std::min(h / 2, h - kMargin - kRow - rowGap - reach);
+        cy = std::min(h / 2, h - kMargin - kPage - kRow - rowGap - reach);
         Tiles(slots, cx, cy, side, pitch);
         int left = slots[0].x, right = slots[0].x + slots[0].w, bottom = 0;
         for (const Box& slot : slots) {
@@ -94,7 +97,7 @@ namespace perlin::ui {
 
         // The gallery panel, a little larger than before.
         const int pw = std::clamp(w - 12, 176, 356), ph = std::clamp(h - 12, 136, 228);
-        panel = {cx - pw / 2, cy - ph / 2, pw, ph};
+        panel = {cx - pw / 2, h / 2 - ph / 2, pw, ph}; // centred on the screen, not the wheel
         const int half = pw / 2;
         const int content = ph - 56;
         const int mid = panel.y + 22 + content / 2;
@@ -237,10 +240,11 @@ namespace perlin::ui {
             Label(b, box.MidX() + cols[i] * (side / 2 + gap), box.MidY() + rows[i] * (side / 2 + gap), side,
                   std::to_string(i + 1));
             if (highlighted && clip)
-                Label(b, cx, cy - 6, side * 3 / 2, std::string(clip->name));
+                Label(b, cx, cy, side * 3 / 2, std::string(clip->name));
         }
-        // The centre shows the page (the first is the only one for now: its arrows are off).
-        Label(b, cx, cy + 6, side, "1");
+        // The page shows under the browse row (the first is the only one for now: its arrows are off).
+        if (showPage)
+            Label(b, cx, browse.y + browse.h + 9, browse.w, "Page 1");
         Button(b, prev, "emote.prev", "<", false);
         Button(b, next, "emote.next", ">", false);
         Button(b, browse, "emote.browse", browse.w >= 82 ? "Browse Emotes" : "Browse");

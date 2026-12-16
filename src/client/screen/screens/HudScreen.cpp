@@ -680,11 +680,14 @@ namespace perlin::screen {
         const auto [scale, guiW, guiH] = ui::OverlayViewport(*hud, fbW, fbH);
         // The vanilla HUD control animates its position. Keep the actual doll anchored
         // instead, and make the former 135% scale the new 100% baseline.
-        const float requested = 22.f * std::clamp(options.paperDollScale, .5f, 2.5f);
-        const float block =
-            std::min({requested, std::max(1.f, (guiW - 4.f) / 1.2f), std::max(1.f, (guiH - 4.f) / 2.05f)});
+        // 100% is the size the former 75% had.
+        const float requested = 16.5f * std::clamp(options.paperDollScale, .5f, 2.5f);
+        // Pushed 15 screen pixels right and down from the corner.
+        const float push = 15.f / static_cast<float>(std::max(scale, 1));
+        const float block = std::min({requested, std::max(1.f, (guiW - 4.f - push) / 1.2f),
+                                      std::max(1.f, (guiH - 4.f - push) / 2.05f)});
         // Leave space on the left for the hand as the arm passes horizontal.
-        const float cx = 3.f + block * (waving ? 1.1f : .55f), feetY = 3.f + block * 2.05f;
+        const float cx = 3.f + push + block * (waving ? 1.1f : .55f), feetY = 3.f + push + block * 2.05f;
         entity::Entity doll = *dollSelf;
         doll.runtimeId = 0xFFFFFFFFFFFF0004ull;
         doll.isSelf = true;

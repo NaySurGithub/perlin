@@ -44,6 +44,7 @@ namespace perlin::ui {
         // Gallery rows at scroll 0 (one emote per row); Card() places them for a scroll position.
         std::array<Box, emotes::kCatalog.size()> cards;
         int rowHeight = 0, visibleRows = 0;
+        bool showPage = true; // "Page 1" under the browse row
 
         EmoteWheel(int w, int h);
         EmoteTarget Hit(float x, float y, const EmoteMenu& menu, const emotes::Slots& assigned) const;

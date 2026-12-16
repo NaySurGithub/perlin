@@ -131,9 +131,13 @@ namespace perlin::screen {
             if (!hud.Overlay().SetOverlay(wheel.Build(menu, slots, hover), error)) {
                 Log("ui", "emote screen: {}", error);
                 CloseOverlay(host, hud, *this);
+                return Claim::Frame;
             }
-            hud.UpdateOverlay(frame.fbW, frame.fbH, host.options.guiScale);
         }
+        // The pointer drives the native buttons' hover look (Browse, arrows, Clear slot, Done); the
+        // overlay only redraws when the hovered control changes.
+        hud.Overlay().MouseMove(gui.ToGui(host.input.MouseX()), gui.ToGui(host.input.MouseY()));
+        hud.UpdateOverlay(frame.fbW, frame.fbH, host.options.guiScale);
         return Claim::Frame;
     }
 
