@@ -126,6 +126,8 @@ namespace perlin {
                 info.color = parsed.color;
                 info.enchants = parsed.enchants;
                 info.lore = parsed.lore;
+                if (info.name == "minecraft:filled_map")
+                    info.mapId = parsed.mapId;
                 info.chargedItemName = parsed.chargedItemName;
                 info.chargedItemCount = parsed.chargedItemCount;
                 if (info.name == "minecraft:crossbow") {

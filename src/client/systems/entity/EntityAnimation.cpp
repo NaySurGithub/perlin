@@ -300,11 +300,13 @@ namespace perlin::entity {
             const float p = static_cast<float>(v.limbAcc / 0.05);
             v.limbAmount = v.limbSpdPrev + (v.limbSpd - v.limbSpdPrev) * p;
             v.limbSwing = v.limbPosPrev + (v.limbPos - v.limbPosPrev) * p;
-            v.capeFlap = std::clamp(v.groundSpeed / 7.0f, 0.0f, 1.0f) * 0.25f;
-
             const double pd = static_cast<double>(p);
             const glm::dvec3 cl = v.cloakPrev + (v.cloak - v.cloakPrev) * pd;
             const glm::dvec3 ps = v.tickPosPrev + (v.tickPos - v.tickPosPrev) * pd;
+            const bool nativeBedrockPlayer = e.isPlayer && !e.javaEdition && in.bedrockAnimations &&
+                                             !anim::ClassicThirdPerson(in.bedrockAnimations);
+            v.capeFlap = nativeBedrockPlayer ? bedrock::CapeFlapAmount(glm::vec3(cl - ps), v.yaw)
+                                             : std::clamp(v.groundSpeed / 7.0f, 0.0f, 1.0f) * 0.25f;
             const double dx = cl.x - ps.x, dy = cl.y - ps.y, dz = cl.z - ps.z;
             const float rad = v.yaw * 0.017453292f;
             const double sn = std::sin(rad), cs = std::cos(rad);

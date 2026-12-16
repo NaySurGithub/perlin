@@ -430,6 +430,23 @@ namespace perlin {
         return it->second;
     }
 
+    void GameSession::RequestMapIfMissing(int64_t id) {
+        if (IsJava())
+            return;
+        {
+            std::lock_guard lock(worldExtraMutex);
+            const auto map = serverUi.maps.find(id);
+            if (map != serverUi.maps.end() && !map->second.pixels.empty())
+                return;
+            const auto now = std::chrono::steady_clock::now();
+            auto& nextRequest = serverUi.mapRequests[id];
+            if (now < nextRequest)
+                return;
+            nextRequest = now + std::chrono::seconds(1);
+        }
+        Send(proto::MapInfoRequestPacket{id, {}});
+    }
+
     GameSession::TitleText GameSession::GetTitleText() const {
         std::lock_guard lock(statusMutex);
         return serverUi.titleText.Snapshot(TitleText::Clock::now());

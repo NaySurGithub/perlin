@@ -221,7 +221,9 @@ add_test(NAME entity_animation_selftest COMMAND entity_animation_selftest
 add_executable(attachable_selftest tests/attachable_selftest.cpp
     ${PERLIN_MOLANG_SOURCES}
     src/client/systems/attachable/Animation.cpp
+    src/client/systems/attachable/Attachable.cpp
     src/client/systems/attachable/Geometry.cpp
+    src/client/systems/resources/ServerPackRegistry.cpp
     src/util/JsonValue.cpp)
 target_include_directories(attachable_selftest PRIVATE src "${glm_SOURCE_DIR}")
 target_compile_features(attachable_selftest PRIVATE cxx_std_23)

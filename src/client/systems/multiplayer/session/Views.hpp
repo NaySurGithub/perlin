@@ -4,6 +4,7 @@
 
 #include "network/java/JavaPlayState.hpp"
 #include "client/systems/model/EntityTracker.hpp"
+#include "client/systems/model/MapMarker.hpp"
 #include "client/systems/multiplayer/MovementSpeedEffect.hpp"
 #include "network/java/JavaWindows.hpp"
 #include "network/java/JavaWorldEvents.hpp"
@@ -244,6 +245,7 @@ namespace perlin::session {
         std::vector<std::string> canDestroy;
         int networkId = 0;
         std::string headTexture;
+        std::optional<int64_t> mapId;
         bool Empty() const {
             return name.empty() || count <= 0;
         }
@@ -379,6 +381,7 @@ namespace perlin::session {
         uint64_t revision = 0;
         std::vector<java::MapIcon> javaIcons;
         uint8_t javaScale = 0;
+        std::vector<MapMarker> markers;
     };
 
     struct NpcDialogueView {

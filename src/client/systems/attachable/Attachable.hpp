@@ -11,13 +11,15 @@
 #include <vector>
 
 namespace perlin::attachable {
+    enum class ItemPose { Pack, BindPose, Native };
+
     struct ItemState {
         std::string identifier;
         bool mainHand = true;
         bool firstPerson = true;
         bool enchanted = false;
         bool blocking = false;
-        bool bindPose = false;
+        ItemPose pose = ItemPose::Pack;
         bool using_ = false;
         float usedTicks = 0;
         float maxUseTicks = 72000;
@@ -68,6 +70,7 @@ namespace perlin::attachable {
         };
 
         Entry* Load(const std::string& identifier);
+        Frame BuildFrame(const Entry& entry, molang::Scope& scope, const Pose& pose, bool enchanted);
         void LoadSupport(Entry& entry);
         bool ReadFile(const std::string& rel, std::string& out) const;
 

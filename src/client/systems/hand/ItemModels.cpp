@@ -38,7 +38,7 @@ namespace perlin {
         bool SameItem(const ui::HudItem& a, const ui::HudItem& b) {
             if (a.Empty() || b.Empty())
                 return a.Empty() && b.Empty();
-            return a.name == b.name && (a.maxDamage > 0 || a.aux == b.aux);
+            return a.name == b.name && (a.maxDamage > 0 || a.aux == b.aux) && a.mapId == b.mapId;
         }
 
     }

@@ -55,6 +55,20 @@ namespace perlin {
                 p += 4;
                 return v;
             }
+            int64_t I64() {
+                if (net) {
+                    const uint64_t v = Var(10);
+                    return static_cast<int64_t>((v >> 1) ^ (uint64_t{0} - (v & 1)));
+                }
+                if (p + 8 > b.size()) {
+                    fail = true;
+                    return 0;
+                }
+                int64_t v;
+                std::memcpy(&v, &b[p], 8);
+                p += 8;
+                return v;
+            }
             void Skip(size_t n) {
                 if (p + n > b.size()) {
                     fail = true;
@@ -294,6 +308,8 @@ namespace perlin {
                     } else if (t == 3 && name == "customColor") {
                         info.color = r.I32();
                         info.hasColor = true;
+                    } else if (t == 4 && name == "map_uuid") {
+                        info.mapId = r.I64();
                     } else if (t == 9 && (name == "ench" || name == "StoredEnchantments"))
                         Enchants(name == "ench");
                     else if (readBook && t == 9 && name == "pages")

@@ -134,6 +134,18 @@ namespace perlin::worldview {
             HandRenderer::FrameIn handFrame;
             handFrame.javaEdition = live && live->IsJava();
             handFrame.bedrockAnimations = options.bedrockAnimations;
+            if (live && !handFrame.javaEdition && handFrame.bedrockAnimations) {
+                handFrame.map = [this, live](int64_t id) -> HandRenderer::FrameIn::MapPaper {
+                    auto map = live->Map(id);
+                    if ((!map || map->pixels.empty()) && !live->IsReplay())
+                        live->RequestMapIfMissing(id);
+                    if (!map)
+                        return {};
+                    return {
+                        entityRenderer.MapTexture(id, map->width, map->height, map->pixels, map->revision),
+                        std::move(map->markers)};
+                };
+            }
             handFrame.spinAttack = fpSelf && fpSelf->Has(entity::flag::SpinAttack);
             handFrame.lifeSeconds = f.gameSeconds;
             if (fpSelf && handFrame.bedrockAnimations) {
