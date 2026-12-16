@@ -218,6 +218,7 @@ void AppPlatform_SDL::SetTouchMode(bool on) {
     }
 #else
     if (on) {
+        cursorReturn.reset();
         if (window && SDL_GetWindowRelativeMouseMode(window))
             SDL_SetWindowRelativeMouseMode(window, false);
         SyncNativeCursorCapture();
@@ -342,6 +343,7 @@ void AppPlatform_SDL::OnFocusLost(const SDL_Event& e, perlin::Input* input) {
 #ifdef PERLIN_UWP
     SyncUwpCursor();
 #else
+    cursorReturn.reset();
     if (window && SDL_GetWindowRelativeMouseMode(window))
         SDL_SetWindowRelativeMouseMode(window, false);
     SyncNativeCursorCapture();

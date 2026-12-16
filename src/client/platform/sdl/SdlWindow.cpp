@@ -217,11 +217,32 @@ void AppPlatform_SDL::ApplyNativeCursorRequest() {
     if (!window || !game || args.hidden || !SDL_IsMainThread())
         return;
     auto& input = game->GetInput();
-    const bool want = perlin::platform::WantsNativeCapture(
-        cursorRequested.load(std::memory_order_acquire), WindowFocused(), WindowMinimized(), input.TextMode(),
-        touchMode, input.FreeCursor(), input.FocusPausePending());
-    if (want != SDL_GetWindowRelativeMouseMode(window))
-        SDL_SetWindowRelativeMouseMode(window, want);
+    const bool focused = WindowFocused(), minimized = WindowMinimized();
+    const bool want = perlin::platform::WantsNativeCapture(cursorRequested.load(std::memory_order_acquire),
+                                                           focused, minimized, input.TextMode(), touchMode,
+                                                           input.FreeCursor(), input.FocusPausePending());
+    if (want != SDL_GetWindowRelativeMouseMode(window)) {
+        std::optional<perlin::platform::CursorPosition> position;
+        if (perlin::platform::kDesktop && want && SDL_GetMouseFocus() == window) {
+            position.emplace();
+            SDL_GetMouseState(&position->x, &position->y);
+        }
+        if (SDL_SetWindowRelativeMouseMode(window, want) && perlin::platform::kDesktop) {
+            if (want) {
+                cursorReturn = position;
+            } else {
+                // SDL's stored pointer follows relative motion and is used when relative mode ends.
+                // Restore the position from before capture once SDL has released the mouse.
+                int width = 0, height = 0;
+                SDL_GetWindowSize(window, &width, &height);
+                if (const auto restore = perlin::platform::TakeCursorReturnPosition(
+                        cursorReturn, focused && !minimized && !touchMode, width, height)) {
+                    SDL_WarpMouseInWindow(window, restore->x, restore->y);
+                    SyncPointer(restore->x, restore->y, input);
+                }
+            }
+        }
+    }
     SyncNativeCursorCapture();
 }
 

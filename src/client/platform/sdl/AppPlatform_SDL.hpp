@@ -3,6 +3,7 @@
 #include "client/platform/Application.hpp"
 #include "client/systems/input/TouchControls.hpp"
 #include "client/platform/AppPlatform.hpp"
+#include "client/platform/sdl/CursorCapturePolicy.hpp"
 #include "client/platform/sdl/DisplayMetrics.hpp"
 #include "client/platform/sdl/AndroidSurfaceState.hpp"
 
@@ -106,6 +107,7 @@ private:
     void SyncNativeCursorCapture();
     void ApplyNativeCursorRequest();
     std::atomic<bool> cursorRequested{false};
+    std::optional<perlin::platform::CursorPosition> cursorReturn;
 #endif
     bool textActive = false;
     bool keyboardShown = false;

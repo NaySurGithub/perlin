@@ -742,9 +742,7 @@ void AppPlatform_SDL::PumpFrame() {
             // Keep the most recent screen/gameplay capture request. Ending
             // text entry in a menu must not forcibly grab the physical mouse.
             SyncUwpCursor();
-#else
-            ApplyNativeCursorRequest();
-#ifndef PERLIN_MOBILE
+#elif !defined(PERLIN_MOBILE)
             if (!touchMode) {
                 if (text)
                     SDL_StartTextInput(window);
@@ -752,9 +750,11 @@ void AppPlatform_SDL::PumpFrame() {
                     SDL_StopTextInput(window);
             }
 #endif
-#endif
         }
 
+#ifndef PERLIN_UWP
+        ApplyNativeCursorRequest();
+#endif
         if (in.TakeCursorCenter() && !cursorCaptured && !touchMode && !args.hidden) {
 #ifdef PERLIN_UWP
             // WinRT does not implement pointer warping. Center only the
@@ -812,8 +812,6 @@ void AppPlatform_SDL::PumpFrame() {
 
 #ifdef PERLIN_UWP
     SyncUwpCursor();
-#else
-    ApplyNativeCursorRequest();
 #endif
 }
 

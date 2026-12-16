@@ -54,6 +54,17 @@ int main() {
         CHECK(platform::WantsNativeCapture(bits & 1, bits & 2, bits & 4, bits & 8, bits & 16, bits & 32,
                                            bits & 64) == (bits == 3));
     }
+    std::optional<platform::CursorPosition> savedCursor = platform::CursorPosition{70, 50};
+    auto menuCursor = platform::TakeCursorReturnPosition(savedCursor, true, 320, 200);
+    CHECK(menuCursor && menuCursor->x == 70 && menuCursor->y == 50);
+    CHECK(!savedCursor && !platform::TakeCursorReturnPosition(savedCursor, true, 320, 200));
+    savedCursor = platform::CursorPosition{70, 50};
+    CHECK(!platform::TakeCursorReturnPosition(savedCursor, false, 320, 200) && !savedCursor);
+    savedCursor = platform::CursorPosition{70, 50};
+    menuCursor = platform::TakeCursorReturnPosition(savedCursor, true, 30, 20);
+    CHECK(menuCursor && menuCursor->x == 29 && menuCursor->y == 19);
+    savedCursor = platform::CursorPosition{70, 50};
+    CHECK(!platform::TakeCursorReturnPosition(savedCursor, true, 0, 0) && !savedCursor);
     namespace tex = gpu::ui_texture;
     CHECK(tex::ValidBinding(0, false) && !tex::ValidBinding(7, false) && tex::ValidBinding(7, true));
     CHECK(tex::ValidUpdate(16, 16, 0, 0, 16, 16, 0));
