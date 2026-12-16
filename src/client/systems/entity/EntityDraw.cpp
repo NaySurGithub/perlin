@@ -561,6 +561,14 @@ namespace perlin::entity {
                 const bool raised = v.blockingShield && name == "minecraft:shield" &&
                                     (main || e.mainHand != "minecraft:shield");
                 glm::mat4 grip = model * arm;
+                if (builtinPlayer && !e.javaEdition && main && name == "minecraft:heavy_core" &&
+                    (left ? v.hasItemL : v.hasItemR)) {
+                    // The generic block pose starts at the shoulder. Apply the heavy core's
+                    // held-item animation around the wrist before drawing that same pose.
+                    const glm::mat4& wrist = left ? v.itemL : v.itemR;
+                    grip = model * wrist * bedrock::HeavyCoreAttachmentTransform(left) * glm::inverse(wrist) *
+                           arm;
+                }
                 if (e.isPlayer && !e.javaEdition && in.bedrockAnimations && !classic &&
                     name == "minecraft:goat_horn" && (left ? v.hasItemL : v.hasItemR)) {
                     const glm::mat4& itemBone = left ? v.itemL : v.itemR;

@@ -950,7 +950,7 @@ namespace perlin::entity {
         if (itemRenderer && e.isPlayer && !e.spectator && !v.fp) {
             const bool swapHands = e.isSelf && in.ownLeftHanded;
             const auto bind = [&](const std::string& name, const std::string& headTexture,
-                                  const glm::mat4& boneWorld, bool left) {
+                                  const glm::mat4& wrist, bool left) {
                 if (name.empty() || !headTexture.empty())
                     return;
                 if (builtinPlayer && !e.javaEdition && name == "minecraft:crossbow")
@@ -983,6 +983,10 @@ namespace perlin::entity {
                 item.offHandItem = e.offHand;
                 if (!itemRenderer->PlayerAttachable(item, v.heldAnimation[left], frame))
                     return;
+                const glm::mat4 boneWorld =
+                    builtinPlayer && !e.javaEdition && item.mainHand && name == "minecraft:heavy_core"
+                        ? wrist * bedrock::HeavyCoreAttachmentTransform(left)
+                        : wrist;
                 for (const attachable::Part& part : frame.parts) {
                     Layer layer;
                     layer.texture = part.texture;

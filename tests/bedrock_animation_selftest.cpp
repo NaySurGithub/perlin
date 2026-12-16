@@ -215,6 +215,12 @@ int main() {
     const auto loweredHorn = bedrock::FirstPersonGoatHornTransform(1, false) * bell;
     Check(loweredHorn.y < rightHornBell.y, "the horn follows the equipment transition");
 
+    const auto core = bedrock::HeavyCoreAttachmentTransform(false);
+    const auto leftCore = bedrock::HeavyCoreAttachmentTransform(true);
+    Check(core[3] == glm::vec4(-1, 0, -2, 1) && leftCore[3] == glm::vec4(1, 0, -2, 1) &&
+              glm::mat3(core) == glm::mat3(0.7f) && glm::mat3(leftCore) == glm::mat3(core),
+          "the Bedrock heavy core scales down and its wrist offset mirrors with the main hand");
+
     const auto brushRest = bedrock::BrushGrip(-1, false);
     const auto brushFirstStroke = bedrock::BrushGrip(3, false);
     const auto brushSecondStroke = bedrock::BrushGrip(7, false);
