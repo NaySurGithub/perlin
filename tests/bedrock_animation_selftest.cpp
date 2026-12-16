@@ -457,6 +457,24 @@ int main() {
     player.mainHand = "minecraft:stick";
     Check(Close(pose().at("rightarm").rotation.x, -46.65f), "reduce stride with a held item");
     c.limbAmount = 0;
+    for (const char* tool : {"minecraft:brush", "minecraft:spyglass"}) {
+        player.mainHand = tool;
+        player.offHand = "minecraft:stick";
+        const float restingRoll = pose().at("leftarm").rotation.z;
+        Check(restingRoll < 0, "holding a brush or spyglass keeps the idle sway");
+        c.using_ = c.useOffhand = true;
+        Check(Close(pose().at("leftarm").rotation.z, restingRoll),
+              "using the other hand keeps the idle sway");
+        c.useOffhand = false;
+        Check(Close(pose().at("leftarm").rotation.z, 0), "using a brush or spyglass steadies the free arm");
+        c.classic = true;
+        Check(Close(pose().at("leftarm").rotation.z, restingRoll), "classic animations keep the idle sway");
+        c.classic = false;
+        std::swap(player.mainHand, player.offHand);
+        c.useOffhand = true;
+        Check(Close(pose().at("rightarm").rotation.z, 0), "using the tool offhand steadies the main arm");
+        c.using_ = c.useOffhand = false;
+    }
     player.mainHand = "minecraft:goat_horn";
     player.offHand = player.mainHand;
     player.molangVariables["is_tooting_goat_horn"] = 1;

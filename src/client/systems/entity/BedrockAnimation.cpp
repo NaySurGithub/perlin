@@ -190,9 +190,12 @@ namespace perlin::entity::bedrock {
         const float moveSpeed =
             std::min(c.limbAmount, 1.0f) * (!e.javaEdition && e.Has(flag::Baby) ? 1.5f : 1.0f);
         const float stride = std::cos(glm::radians(38.17f * c.limbSwing)) * moveSpeed * 57.3f;
-        const bool tooting =
-            !e.javaEdition && c.using_ && (c.useOffhand ? e.offHand : e.mainHand) == "minecraft:goat_horn";
-        const float idle = tooting ? 0.0f : 2.865f * (1 + std::cos(glm::radians(c.life * 103.2f)));
+        const auto& activeItem = c.useOffhand ? e.offHand : e.mainHand;
+        const bool suppressIdle =
+            !e.javaEdition && c.using_ &&
+            (activeItem == "minecraft:goat_horn" ||
+             (!c.classic && (activeItem == "minecraft:spyglass" || activeItem == "minecraft:brush")));
+        const float idle = suppressIdle ? 0.0f : 2.865f * (1 + std::cos(glm::radians(c.life * 103.2f)));
         pose["head"].rotation = {e.Has(flag::Gliding) ? -45.0f : c.pitch, yaw, 0};
         for (const bool left : {false, true}) {
             const float side = left ? -1.0f : 1.0f;
