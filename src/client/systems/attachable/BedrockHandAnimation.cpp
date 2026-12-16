@@ -194,6 +194,10 @@ namespace perlin::entity::bedrock {
                glm::translate(glm::mat4(1), glm::vec3(-0.875f, -0.375f, -0.5f));
     }
 
+    glm::mat4 HeavyCoreAttachmentTransform(bool left) {
+        return glm::scale(glm::translate(glm::mat4(1), glm::vec3(left ? 1 : -1, 0, -2)), glm::vec3(0.7f));
+    }
+
     namespace {
         float BrushStroke(float usedTicks) {
             if (usedTicks < 0)
