@@ -63,6 +63,7 @@ namespace {
         BlockLightFlicker blockLight;
         std::unique_ptr<FrameLoop> loop = std::make_unique<FrameLoop>(options);
         int hudTicks = 0;
+        int heldItemTicks = -1;
         ModHost modHost{ModHost::Deps{selftest::G().modManager,
                                       window,
                                       uiRequest,
@@ -112,25 +113,15 @@ namespace {
                                       },
                                       {},
                                       {}}};
-        worldview::GameTick tick{worldview::GameTick::Deps{modHost,
-                                                           input,
-                                                           inputManager,
-                                                           hudState,
-                                                           handRenderer,
-                                                           sounds,
-                                                           camera,
-                                                           player,
-                                                           blockLight,
-                                                           tickDebt,
-                                                           rainLevel,
-                                                           previousRain,
-                                                           thunderLevel,
-                                                           previousThunder,
-                                                           loop,
-                                                           [this] {
-                                                               hudTicks++;
-                                                           },
-                                                           {}}};
+        worldview::GameTick tick{worldview::GameTick::Deps{
+            modHost, input, inputManager, hudState, handRenderer, sounds, camera, player, blockLight,
+            tickDebt, rainLevel, previousRain, thunderLevel, previousThunder, loop,
+            [this] {
+                hudTicks++;
+            },
+            [this] {
+                return heldItemTicks;
+            }}};
 
         FrameContext Frame(float dt, bool live) {
             FrameContext f;
@@ -178,6 +169,31 @@ namespace perlin::selftest {
             f.localPaused = false;
             r.tick.TickGame(f);
             c.Equal(r.hudTicks, 4, "resume advances normally without catching up paused time");
+        }
+
+        {
+            Rig r;
+            r.hudState.hotbar[0].name = "minecraft:cooked_beef";
+            r.hudState.hotbar[0].count = 1;
+            r.hudState.food = 10;
+            r.input.SetCaptured(true);
+            r.input.OnMouseDown(Mouse::Right);
+            r.inputManager.Poll();
+            FrameContext f = r.Frame(0.05f, true);
+            r.tick.TickGame(f);
+            c.Check(r.handRenderer.ConsumeTicks(0.5f) < 0, "an unaccepted press leaves the food lowered");
+            r.heldItemTicks = 4;
+            r.tick.TickGame(f);
+            c.Check(r.handRenderer.ConsumeTicks(0.5f) == 4.5f,
+                    "the render pose interpolates from the accepted use clock");
+            r.heldItemTicks = 0;
+            r.tick.TickGame(f);
+            c.Check(r.handRenderer.ConsumeTicks(0.5f) == 0.5f,
+                    "the next accepted use restarts the pose with the same item and button still held");
+            r.heldItemTicks = -1;
+            r.tick.TickGame(f);
+            c.Check(r.handRenderer.ConsumeTicks(0.5f) < 0,
+                    "a server stop lowers the food during a held press");
         }
 
         {

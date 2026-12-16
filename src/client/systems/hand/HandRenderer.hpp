@@ -47,6 +47,7 @@ namespace perlin {
             bool sneaking = false;
             bool useHeld = false;
             bool eating = false;
+            int consumeTicks = -1;
             bool useOff = false;
             bool javaEdition = false;
             bool java1122 = false;
@@ -99,6 +100,7 @@ namespace perlin {
             bool mainRigRendered = false;
             float partial = 0;
             float yaw = 0, pitch = 0;
+            float aspect = 16.0f / 9.0f;
             glm::vec3 light{1.0f};
             bool slimArm = false;
             bool leftSleeve = true, rightSleeve = true;
@@ -156,6 +158,7 @@ namespace perlin {
         };
         RigState Rig(float partial) const;
         float RangedUseTicks(float partial) const;
+        float ConsumeTicks(float partial) const;
         bool WantsRig(bool bedrockAnimations, const HandSettings& settings) const;
 
         bool ArmorAttachable(const std::string& identifier, std::string& geometry, std::string& texture);
@@ -258,6 +261,7 @@ namespace perlin {
         std::unordered_map<std::string, uint32_t> attachableTextures;
         bool useHeld = false;
         int eatTicks = 0;
+        int consumeTicks = -1;
         bool eatLatched = false;
         int usedTicks = 0;
         std::string usedItemName;

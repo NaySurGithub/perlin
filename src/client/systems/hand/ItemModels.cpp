@@ -182,6 +182,7 @@ namespace perlin {
         } else {
             eatTicks = 0;
         }
+        consumeTicks = in.consumeTicks;
         {
             const auto is = [](const ui::HudItem& i, const char* n) {
                 return i.name == n;

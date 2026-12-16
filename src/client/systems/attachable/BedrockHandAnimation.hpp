@@ -15,6 +15,8 @@ namespace perlin::entity::bedrock {
     attachable::BoneXform FirstPersonArm(float attack, float equip);
     glm::mat4 ArmTransform(float attack, float equip, bool left, bool slim);
     glm::mat4 ItemTransform(float attack, float equip, bool left);
+    glm::mat4 FirstPersonConsumeTransform(float usedTicks, float duration, float equip, float aspect,
+                                          bool left);
     glm::mat4 FirstPersonGoatHornTransform(float equip, bool left);
     glm::mat4 GoatHornAttachmentTransform(bool left);
     attachable::BoneXform BrushGrip(float usedTicks, bool left);

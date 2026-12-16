@@ -367,6 +367,8 @@ namespace perlin::selftest {
                 r.Frame();
             t.Check(r.attempts == 2 && r.interactionPlayer.usingItem,
                     "held golden apple: the second air use starts the next apple");
+            t.Check(r.interactionPlayer.HeldItemUseTicks() > 0 && r.interactionPlayer.HeldItemUseTicks() < 10,
+                    "the second apple starts its own animation clock while use stays held");
 
             for (int tick = 0; tick < 3; ++tick) {
                 serverFlags(7, false);
@@ -389,6 +391,8 @@ namespace perlin::selftest {
             r.Frame(false);
             t.Check(!r.interactionPlayer.usingItem && r.releases == 0,
                     "the server clearing UsingItem stops the local use without a release");
+            t.Check(r.interactionPlayer.HeldItemUseTicks() == -1,
+                    "a server stop clears the animation clock before the next bite starts");
             interaction::InteractionTestAccess::ReadyUseRepeat(r.interactionPlayer);
             r.Frame();
             t.Check(r.attempts == 3 && r.interactionPlayer.usingItem,

@@ -52,6 +52,29 @@ int main() {
     Check(Close(bedrock::CameraBob(0, 0.1f, 30)[3].z, -0.0525f), "camera offset follows pitch");
     Check(bedrock::CameraBob(70000.5f, 0.1f, 0) == cameraStep, "camera phase wraps before index overflow");
 
+    constexpr float aspect = 16.0f / 9.0f;
+    const auto consume = [](float elapsed, float duration, bool left = false, float width = aspect) {
+        return bedrock::FirstPersonConsumeTransform(elapsed, duration, 0, width, left);
+    };
+    const auto consumeRest = consume(0, 32);
+    const auto earlyBite = consume(4, 32);
+    const auto fastFood = consume(4, 16);
+    const auto regularBite = consume(12, 32);
+    const auto openMouth = consume(14, 32);
+    const auto otherHandBite = consume(12, 32, true);
+    Check(Close(consumeRest[3].x, 0.56f) && Close(consumeRest[3].y, -0.52f) &&
+              Close(consumeRest[3].z, -0.72f) && std::abs(earlyBite[3].x) < consumeRest[3].x,
+          "the consumable moves from the resting hand toward the center");
+    Check(fastFood[3].y > earlyBite[3].y && regularBite[3].y - openMouth[3].y > 0.09f &&
+              Close(consume(16, 32)[3].y, regularBite[3].y),
+          "short use durations start bobbing sooner and bites repeat every four ticks");
+    const glm::vec4 sample(0.25f, 0.5f, 0, 1);
+    const auto rightBite = regularBite * sample;
+    const auto leftBite = otherHandBite * sample;
+    Check(Close(rightBite.x, -leftBite.x) && Close(rightBite.y, leftBite.y) &&
+              Close(rightBite.z, leftBite.z) && consume(12, 32, false, 21.0f / 9.0f)[3].y < regularBite[3].y,
+          "the eating pose mirrors horizontally and drops on ultrawide screens");
+
     const glm::vec4 bell(0.25f, 13.0f / 16, 0.5f, 1);
     const auto rightHornBell = bedrock::FirstPersonGoatHornTransform(0, false) * bell;
     const auto leftHornBell = bedrock::FirstPersonGoatHornTransform(0, true) * bell;

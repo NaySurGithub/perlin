@@ -219,14 +219,15 @@ namespace perlin::entity {
                          : e.isPlayer && in.bedrockAnimations && !host.classic && !e.javaEdition &&
                                host.offhandParity &&
                                (e.offHand == "minecraft:brush" || e.offHand == "minecraft:goat_horn" ||
-                                perlin::bedrock::FindSpear(e.offHand)) &&
+                                ui::IsFood(e.offHand) || perlin::bedrock::FindSpear(e.offHand)) &&
                                offhand::MainIdle(e.mainHand);
             const std::string& usedItem = host.useOffhand ? e.offHand : e.mainHand;
+            const bool consumable = ui::IsFood(usedItem);
             float maxUse = usedItem.empty() || usedItem == "minecraft:air" ? 0.0f : 72000.0f;
             if (usedItem == "minecraft:crossbow")
                 maxUse = static_cast<float>(bedrock::CrossbowChargeTicks(
                     (host.useOffhand ? e.offHandCrossbow : e.mainHandCrossbow).quickCharge));
-            else if (ui::IsFood(usedItem))
+            else if (consumable)
                 maxUse = 32.0f;
             else if (usedItem == "minecraft:spyglass")
                 maxUse = 1200.0f;
@@ -251,6 +252,10 @@ namespace perlin::entity {
                     usedItem == "minecraft:spyglass") {
                     host.using_ = in.ownSpyglassScope;
                     host.usedTicks = 0.0f;
+                }
+                if (e.isSelf && in.bedrockAnimations && !host.classic && !e.javaEdition && consumable) {
+                    host.using_ = in.ownConsumeTicks >= 0.0f;
+                    host.usedTicks = std::max(0.0f, in.ownConsumeTicks);
                 }
                 if (e.javaEdition && in.javaProtocol != 0) {
                     // Java raises a shield only while that hand is the active hand; holding one

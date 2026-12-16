@@ -181,6 +181,7 @@ namespace perlin::entity {
             float ownAttackTime = -1.0f;
             float ownSwingDuration = 0.3f;
             float ownRangedUseTicks = -1.0f;
+            float ownConsumeTicks = -1.0f;
             bool ownAttackOffhand = false;
             bool ownUseOffhand = false;
             bool ownSpyglassScope = false;
