@@ -546,6 +546,35 @@ int main() {
 
     player.flags = flag::Sneaking;
     Check(Close(pose().at("root").rotation.x, 28), "crouch at the root");
+    perlin::attachable::Geometry aimRig;
+    aimRig.bones.resize(3);
+    aimRig.bones[0].name = "root";
+    aimRig.bones[1].name = "body";
+    aimRig.bones[1].parent = 0;
+    auto& headBone = aimRig.bones[2];
+    headBone.name = "head";
+    headBone.parent = 1;
+    headBone.pivot.y = 24;
+    c.pitch = 20;
+    const auto crouchingAttack = pose(peakTwist);
+    perlin::attachable::BoneMatrixMemo memo;
+    std::vector<glm::mat4> aimBones;
+    perlin::attachable::ComputeBoneMatrices(aimRig, crouchingAttack, nullptr, nullptr, aimBones, &memo);
+    const auto look = perlin::attachable::EulerZYX({20, 10, 0});
+    for (glm::length_t axis = 0; axis < 3; ++axis)
+        Check(glm::length(aimBones[2][axis] - look[axis]) < 0.0001f,
+              "crouching and swinging keep the Bedrock head aligned with the look direction");
+    const glm::vec4 neck(headBone.pivot, 1);
+    const glm::vec4 movedNeck(headBone.pivot + crouchingAttack.at("head").position, 1);
+    Check(glm::length(aimBones[2] * neck - aimBones[1] * movedNeck) < 0.0001f,
+          "the aim keeps the neck attached to the crouching torso");
+    perlin::attachable::BoneWorlds armorBones;
+    perlin::attachable::ComputeBoneWorlds(aimRig, crouchingAttack, armorBones);
+    Check(armorBones.at("head") == aimBones[2], "armor and skin use the same head orientation");
+    c.classic = true;
+    Check(!pose().at("head").entityRelativeRotation, "classic head poses keep parent-relative rotation");
+    c.classic = false;
+    c.pitch = 0;
     player.flags = flag::Riding;
     Check(Close(pose().at("leftleg").rotation.y, -18), "riding leg spread");
     player.flags = 0;

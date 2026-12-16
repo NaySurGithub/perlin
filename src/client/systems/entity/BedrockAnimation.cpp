@@ -247,6 +247,12 @@ namespace perlin::entity::bedrock {
             lead.y += side * (90 * windup - 30);
             pose[attackLeft ? "rightarm" : "leftarm"].rotation.x -= 10 * strike;
         }
+        // The default look animation is entity-relative. The special poses face with the body.
+        if (!e.javaEdition && !c.classic && !e.sleeping && !e.Has(flag::Gliding) && !e.Has(flag::Swimming)) {
+            auto& head = pose["head"];
+            head.rotation = {c.pitch, yaw, 0};
+            head.entityRelativeRotation = true;
+        }
         for (const bool left : {false, true}) {
             const bool main = left == leftHanded;
             const auto* spear = main ? mainSpear : offSpear;
