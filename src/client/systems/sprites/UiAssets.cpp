@@ -208,6 +208,30 @@ namespace perlin::ui {
         return false;
     }
 
+    bool UiAssets::FindImageSize(const std::string& rel, int& w, int& h) const {
+        const auto candidates = UiImageCandidates(rel);
+        const auto dirs = ServerPacks::Instance().Directories();
+        for (auto it = dirs.rbegin(); it != dirs.rend(); ++it)
+            for (const auto& name : candidates)
+                if (ProbeTextureSize(*it + "/" + name, w, h))
+                    return true;
+        auto& pack = TexturePack::Instance();
+        if (pack.Active()) {
+            Texture t; // packs can be archives: decode as FindImage does
+            if (pack.LoadCandidates(candidates, t)) {
+                w = t.width;
+                h = t.height;
+                return true;
+            }
+        }
+        if (!root.empty())
+            for (const auto& name : candidates)
+                if (ProbeTextureSize(root + "/" + name, w, h))
+                    return true;
+        w = h = 0;
+        return false;
+    }
+
     bool UiAssets::Image(const std::string& rel, Texture& out) {
         std::lock_guard lock(mutex);
         return FindImage(rel, out);
@@ -252,14 +276,13 @@ namespace perlin::ui {
                 return w > 0 && h > 0;
             }
         }
-        Texture t;
-        if (!FindImage(rel, t)) {
+        // Only the header is read: decoding every image to learn its size made the first layout of
+        // an icon-heavy server form take hundreds of milliseconds.
+        if (!FindImageSize(rel, w, h)) {
             w = h = 0;
             sizeCache[rel] = {0, 0};
             return false;
         }
-        w = t.width;
-        h = t.height;
         sizeCache[rel] = {w, h};
         return true;
     }

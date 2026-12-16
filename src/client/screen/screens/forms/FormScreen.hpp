@@ -74,8 +74,13 @@ namespace perlin::ui {
             return revision;
         }
         bool WaitReady(int timeoutMs);
+        // True when the last Build found the evaluated layout and the edit fields unchanged since
+        // the scene it last emitted: `doc` was left empty and the current overlay is still right.
+        bool LastBuildUnchanged() const {
+            return lastBuildUnchanged;
+        }
         bool Build(const FormModel& form, int guiW, int guiH, float scroll, SceneDoc& doc,
-                   float& contentHeight, float& viewHeight);
+                   float& contentHeight, float& viewHeight, bool reuseUnchanged = false);
         const std::string& Problem() const {
             return problem;
         }
@@ -133,6 +138,8 @@ namespace perlin::ui {
         UiLibrary library;
         std::unique_ptr<Node> tree, modalTree;
         EvaluationCache evalCache;
+        uint64_t lastBuildDigest = 0, pendingDigest = 0;
+        bool lastBuildUnchanged = false;
         SceneEmitter emitter;
         FormContentGate buttonValidation, textValidation;
         UiServices services;

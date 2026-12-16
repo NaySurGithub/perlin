@@ -166,6 +166,8 @@ namespace perlin {
         void RenderThreadMain();
         void InitRenderThread();
         void RecordFrameStats(bool submitted);
+        // One [perf] line every 10 s: fps, frame, cpu, gpu, bound, 1% low, resolution, renderer.
+        void RecordPerfLine(const FrameContext& f, bool submitted);
         void FrameStep();
         bool PumpBatch();
         bool batchStarted = false;

@@ -1,6 +1,7 @@
 #pragma once
 #include <unordered_set>
 #include "client/systems/text/FontTexture.hpp"
+#include <future>
 #include <optional>
 #include <span>
 #include "client/systems/particle/DataParticles.hpp"
@@ -342,6 +343,13 @@ namespace perlin::entity {
         bool assetsReady = false;
         std::unordered_map<uint64_t, std::unique_ptr<View>> views;
         std::unordered_map<std::string, uint32_t> textures;
+        // Entity textures decoded (and colour-masked / emissive-split) off the render thread; a
+        // layer whose texture is still decoding is skipped until it is ready.
+        struct DecodedTexture {
+            Texture texture;
+            bool found = false, upload = false;
+        };
+        std::unordered_map<std::string, std::future<DecodedTexture>> decoding;
         struct DynamicMapTexture {
             uint32_t texture = 0;
             uint64_t revision = 0;

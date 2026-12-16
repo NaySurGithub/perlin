@@ -321,7 +321,7 @@ namespace perlin::screen {
             std::string error;
             float contentH = 0.0f, viewH = 0.0f;
             const auto buildStart = std::chrono::steady_clock::now();
-            if (engine && !ui.Build(model, gui.w, gui.h, scroll, doc, contentH, viewH)) {
+            if (engine && !ui.Build(model, gui.w, gui.h, scroll, doc, contentH, viewH, true)) {
                 Log("form", "json ui build failed: {}, using the built-in layout", ui.Problem());
                 engine = false;
                 engineFailed = true;
@@ -342,7 +342,9 @@ namespace perlin::screen {
 
             if (PERLIN_ENV("PERLIN_UI_DUMP") || PERLIN_ENV("PERLIN_PREVIEW_FORM"))
                 DumpGenerated("last_form.txt", ui::DumpScene(doc));
-            if (!hud.Overlay().SetOverlay(doc, error)) {
+            if (engine && ui.LastBuildUnchanged() && hud.Overlay().HasOverlay()) {
+                // Nothing visible changed: the uploaded overlay is still exact.
+            } else if (!hud.Overlay().SetOverlay(doc, error)) {
                 Log("form", "{}", error);
                 if (!engine)
                     return respondAndClose(nullptr);

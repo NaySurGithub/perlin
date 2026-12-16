@@ -6,6 +6,8 @@
 #include "client/ui/GuiViewport.hpp"
 #include "util/Log.hpp"
 
+#include <algorithm>
+
 namespace perlin::screen {
     Claim EmoteScreen::Update(Frame& frame) {
         const bool opening = !IsOpen();
@@ -97,6 +99,20 @@ namespace perlin::screen {
         const auto previous = menu;
         const auto before = slots;
         const auto play = cancel ? emotes::Id::None : menu.Activate(action, slots);
+        // The gallery's emote list scrolls one row per wheel notch.
+        if (menu.browsing) {
+            if (const float wheelSteps = host.inputManager.Scroll(); wheelSteps != 0.0f)
+                menu.scroll = std::clamp(menu.scroll - (wheelSteps > 0 ? 1 : -1), 0, wheel.MaxScroll());
+            // Keyboard selection keeps the chosen emote in view.
+            if (menu.selected != emotes::Id::None) {
+                const auto at = std::ranges::find_if(emotes::kCatalog, [&](const auto& clip) {
+                    return clip.id == menu.selected;
+                });
+                const int index = static_cast<int>(at - emotes::kCatalog.begin());
+                if (index < static_cast<int>(emotes::kCatalog.size()) && previous.selected != menu.selected)
+                    menu.scroll = std::clamp(menu.scroll, index - wheel.visibleRows + 1, index);
+            }
+        }
         if (cancel || play != emotes::Id::None) {
             CloseOverlay(host, hud, *this);
             if (!cancel)
@@ -128,7 +144,9 @@ namespace perlin::screen {
             const auto* animation = menu.browsing ? &emotes::kCatalog[i] : emotes::Find(slots[i]);
             if (!animation)
                 continue;
-            const auto preview = wheel.Preview(i, menu.browsing);
+            const auto preview = wheel.Preview(i, menu.browsing, menu.scroll);
+            if (preview.w <= 0)
+                continue; // scrolled out of the list
             const int size = preview.w * scale;
             const int clip[4] = {preview.x * scale, preview.y * scale, size, size};
             entity::Entity doll;

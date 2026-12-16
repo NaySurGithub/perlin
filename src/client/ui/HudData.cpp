@@ -201,6 +201,15 @@ namespace perlin::ui {
             a.Push(N(1));
             return set(std::move(a));
         }
+        if (name == "#perlin_java_item_name_offset") {
+            // Java (Gui.extractSelectedItemName): the held item name's top is 59 px above the bottom
+            // of the screen, 14 px lower when the player cannot be hurt. In survival the vanilla
+            // item_name_text_root adds its 17 px survival buffer (bound to #show_survival_ui).
+            json::Value a = json::Value::MakeArray();
+            a.Push(N(0));
+            a.Push(N(survival ? -23 : -26));
+            return set(std::move(a));
+        }
         if (name == "#item_text")
             return set(json::Value(s.itemName));
         if (name == "#item_name_alpha")

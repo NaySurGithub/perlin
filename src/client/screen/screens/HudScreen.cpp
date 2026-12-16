@@ -672,11 +672,11 @@ namespace perlin::screen {
         if (!hudState.visible || !dollSelf || !hud || screens.AnyCoveringOpen() || pause.IsOpen() ||
             hudState.mode == ui::GameMode::Spectator)
             return;
-        // Show the wave in first person without changing the player's camera or settings.
-        const bool waving = camera.mode == PerspectiveMode::FirstPerson &&
-                            dollSelf->emote.id != emotes::Id::None && dollSelf->emote.Active(SimClock::Now());
-        if (!hudState.paperDoll && !waving)
+        // The paper doll follows its own options only: emoting never brings it up (in first
+        // person it used to appear to preview the emote, even with the paper doll turned off).
+        if (!hudState.paperDoll)
             return;
+        const bool waving = dollSelf->emote.id != emotes::Id::None && dollSelf->emote.Active(SimClock::Now());
         const auto [scale, guiW, guiH] = ui::OverlayViewport(*hud, fbW, fbH);
         // The vanilla HUD control animates its position. Keep the actual doll anchored
         // instead, and make the former 135% scale the new 100% baseline.

@@ -11,6 +11,7 @@ namespace perlin::ui {
     using jsonui::engine::LNode;
 
     using jsonui::engine::EvaluationCache;
+    using jsonui::engine::LayoutDigest;
 
     struct UiServices : jsonui::engine::UiServices {};
 

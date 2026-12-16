@@ -127,6 +127,9 @@ namespace perlin::ui {
         std::string dataDir, vanillaRoot;
         SceneDoc lastDoc;
         uint64_t lastSignature = 0;
+        // What the last emitted scene was made from: an evaluation whose layout digest and HUD
+        // state are the same emits the same scene, so the previous draw data is kept.
+        uint64_t lastEmitDigest = 0, lastEmitSignature = 0;
         uint64_t lastIncomingSignature = 0;
         uint32_t lastItemNameSerial = 0;
         int scale = 1;

@@ -245,6 +245,7 @@ namespace perlin::entity {
         particleSheet = 0;
         armorGlintTexture = 0;
         particleSheetTried = false;
+        decoding.clear(); // waits for decodes in flight: their results belong to the old packs
         textures.clear();
         mapTextures.clear();
         skinTextures.clear();

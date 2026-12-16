@@ -418,6 +418,7 @@ namespace perlin::ui {
         ++revision;
         key.clear();
         evalCache.Reset();
+        lastBuildDigest = 0;
         tree.reset();
         modalTree.reset();
         library = UiLibrary{};
@@ -445,6 +446,7 @@ namespace perlin::ui {
         if (worker.joinable())
             worker.join();
         evalCache.Reset();
+        lastBuildDigest = 0;
         anim = AnimHost{};
         key = wanted;
         ++revision;
@@ -513,7 +515,8 @@ namespace perlin::ui {
     }
 
     bool FormUi::Build(const FormModel& form, int guiW, int guiH, float scroll, SceneDoc& doc,
-                       float& contentHeight, float& viewHeight) {
+                       float& contentHeight, float& viewHeight, bool reuseUnchanged) {
+        lastBuildUnchanged = false;
         if (state.load() != 2 || !tree)
             return false;
         problem.clear();
@@ -538,6 +541,30 @@ namespace perlin::ui {
         if (!root) {
             Log("form", "evaluate failed for '{}'", form.title);
             return false;
+        }
+        // Same layout and same edit fields (which the emitter reads from the model): the scene
+        // last emitted is still exact, so skip emitting it and re-uploading its draw data.
+        {
+            uint64_t digest = LayoutDigest(*root);
+            const auto mix = [&](uint64_t v) {
+                digest ^= v + 0x9e3779b97f4a7c15ull + (digest << 6) + (digest >> 2);
+            };
+            mix(static_cast<uint64_t>(guiW) << 32 | static_cast<uint32_t>(guiH));
+            mix(static_cast<uint64_t>(form.focus + 1));
+            mix(wantModal ? 1 : 0);
+            for (const FormElement& e : form.elements) {
+                mix(std::hash<std::string>{}(e.value));
+                mix(std::hash<std::string>{}(e.placeholder));
+            }
+            lastBuildUnchanged = reuseUnchanged && digest == lastBuildDigest;
+            if (lastBuildUnchanged) {
+                contentHeight = emitter.ContentHeight();
+                viewHeight = emitter.ViewportHeight();
+                return true;
+            }
+            // Recorded once this build succeeds (validation can still reject it below).
+            lastBuildDigest = 0;
+            pendingDigest = digest;
         }
         emitter.SetEditText(
             [&form](const LNode& n, std::string& text, std::string& placeholder, bool& focused) {
@@ -612,8 +639,10 @@ namespace perlin::ui {
             if (buttonState == FormContentState::Missing && ServerStyled() &&
                 form.type == FormModel::Type::Simple && FormRowsAreInformational(doc, form.buttons))
                 buttonState = FormContentState::Present;
-            if (buttonValidation.Accept(buttonState))
+            if (buttonValidation.Accept(buttonState)) {
+                lastBuildDigest = pendingDigest;
                 return true;
+            }
             problem = "form buttons were not produced by the ui files";
             Log("form", "no buttons in the scene for '{}' (modal={} hasModalTree={})", form.title, wantModal,
                 (modalTree != nullptr));
@@ -626,6 +655,7 @@ namespace perlin::ui {
             }
             return false;
         }
+        lastBuildDigest = pendingDigest;
         return true;
     }
 }

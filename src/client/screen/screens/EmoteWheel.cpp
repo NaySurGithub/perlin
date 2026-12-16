@@ -31,16 +31,9 @@ namespace perlin::ui {
             kit::Rect(b, x + 1, y + 1, w - 2, h - 2, fill, "auto", {}, id);
         }
 
-        void Button(SceneBuilder& b, Box box, const char* id, const std::string& text, bool hot,
-                    bool enabled = true) {
-            Frame(b, box, hot && enabled ? "#ffffffff" : "#0a0a0cff",
-                  !enabled ? "#25252afa"
-                  : hot    ? "#36842dff"
-                           : "#51535df5",
-                  id);
-            kit::Rect(b, box.x + 1, box.y + 1, box.w - 2, 1, "#ffffff42");
-            kit::Rect(b, box.x + 1, box.y + box.h - 3, box.w - 2, 2, "#00000062");
-            Label(b, box.MidX(), box.MidY() - 1, box.w, text, enabled ? "#ffffff" : "#95969c");
+        // A native game button: vanilla button sprites, hover, click sound and a centred label.
+        void Button(SceneBuilder& b, Box box, const char* id, const std::string& text, bool enabled = true) {
+            kit::Button(b, id, box.x, box.y, box.w, kit::Plain(text), !enabled);
         }
     }
 
@@ -73,25 +66,55 @@ namespace perlin::ui {
 
     EmoteWheel::EmoteWheel(int w, int h) : width(w), height(h), cx(w / 2), cy(h / 2) {
         const int extent = std::min(w, h);
-        side = std::max(0, std::min(extent / 4, (extent - 24) * 2 / 7));
+        // The wheel is about 60% smaller than its fit-the-screen size, still centred. Slots stay at
+        // least 40 gui px so the centre (page arrows, "Browse") still fits between them.
+        const int fit = std::max(0, std::min(extent / 4, (extent - 24) * 2 / 7));
+        side = std::min(fit, std::max(40, fit * 2 / 5));
         Tiles(slots, cx, cy, side, side + side / 4);
-        const int bw = side >= 60 ? 86 : 44;
-        browse = {cx - bw / 2, cy + std::max(6, side / 7), bw, 17};
+        // Centre row: [<] [Browse] [>] as game buttons (20 px tall, like every vanilla button),
+        // inside the gap between the left and right slots.
+        // On the smallest screens (slots under 40 px) there is no room for the arrows or the page
+        // number: the browse button alone takes the centre.
+        const int inner = side * 3 / 4; // centre to the inner edge of a side slot
+        const bool compact = side < 40;
+        const int arrow = compact ? 0 : inner >= 36 ? 12 : 9, gap = compact ? 0 : 1;
+        const int bw = std::clamp(2 * inner - 4 - 2 * (arrow + gap), 20, 86);
+        const int row = cy - 4;
+        browse = {cx - bw / 2, row, bw, 20};
+        if (!compact) {
+            prev = {browse.x - gap - arrow, row, arrow, 20};
+            next = {browse.x + bw + gap, row, arrow, 20};
+        }
 
-        const int pw = std::clamp(w - 12, 164, 312), ph = std::clamp(h - 12, 126, 198);
+        // The gallery panel, a little larger than before.
+        const int pw = std::clamp(w - 12, 176, 356), ph = std::clamp(h - 12, 136, 228);
         panel = {cx - pw / 2, cy - ph / 2, pw, ph};
         const int half = pw / 2;
-        const int content = ph - 52;
+        const int content = ph - 56;
         const int mid = panel.y + 22 + content / 2;
         const int cell = std::min((half - 20) / 3, (content - 6) / 3);
         Tiles(assignments, cx + half / 2, mid, cell, cell + 3);
-        const int columns = std::min<int>(2, emotes::kCatalog.size());
-        const int tile = std::min((half - 12) / columns - 3, content - 16);
+        // Left half: a scrolling list, one emote per row (preview, name, slot).
+        list = {panel.x + 7, panel.y + 22, half - 10, content};
+        rowHeight = 30;
+        visibleRows = std::max(1, list.h / rowHeight);
         for (int i = 0; i < static_cast<int>(cards.size()); ++i)
-            cards[i] = {cx - half / 2 - (columns * (tile + 3) - 3) / 2 + i % columns * (tile + 3),
-                        mid - (tile + 16) / 2 + i / columns * (tile + 19), tile, tile + 16};
-        clear = {panel.x + 7, panel.y + ph - 24, half - 10, 18};
-        done = {cx + 3, clear.y, half - 10, 18};
+            cards[i] = Card(i, 0);
+        clear = {panel.x + 7, panel.y + ph - 27, half - 10, 20};
+        done = {cx + 3, clear.y, half - 10, 20};
+    }
+
+    int EmoteWheel::MaxScroll() const {
+        return std::max(0, static_cast<int>(cards.size()) - visibleRows);
+    }
+
+    EmoteWheel::Box EmoteWheel::Card(int index, int scroll) const {
+        const int row = index - scroll;
+        if (row < 0 || row >= visibleRows)
+            return {};
+        // Leave room for the scrollbar when the list scrolls.
+        const int bar = MaxScroll() > 0 ? 8 : 0;
+        return {list.x, list.y + row * rowHeight, list.w - bar, rowHeight - 2};
     }
 
     EmoteTarget EmoteWheel::Hit(float x, float y, const EmoteMenu& menu,
@@ -103,7 +126,7 @@ namespace perlin::ui {
                 std::ranges::find(assigned, menu.selected) != assigned.end())
                 return {Part::Clear};
             for (int i = 0; i < static_cast<int>(cards.size()); ++i)
-                if (cards[i].Contains(x, y))
+                if (Card(i, menu.scroll).Contains(x, y))
                     return {Part::Card, i};
         } else if (browse.Contains(x, y))
             return {Part::Browse};
@@ -115,8 +138,14 @@ namespace perlin::ui {
         return {};
     }
 
-    EmoteWheel::Box EmoteWheel::Preview(std::size_t index, bool browsing) const {
-        Box box = browsing ? cards[index] : slots[index];
+    EmoteWheel::Box EmoteWheel::Preview(std::size_t index, bool browsing, int scroll) const {
+        if (browsing) {
+            const Box row = Card(static_cast<int>(index), scroll);
+            if (row.w <= 0)
+                return {};
+            return {row.x + 1, row.y + 1, row.h - 2, row.h - 2};
+        }
+        const Box box = slots[index];
         return {box.x + 1, box.y + 1, box.w - 2, box.w - 2};
     }
 
@@ -134,24 +163,42 @@ namespace perlin::ui {
             Label(b, left, panel.y + 11, clear.w, "My Emotes");
             Label(b, right, panel.y + 11, done.w,
                   menu.selected == Id::None ? "Pick an emote" : "Pick a slot");
+            // The emote list: an inset well with one item row per emote.
+            Frame(b, {list.x - 1, list.y - 1, list.w + 2, list.h + 2}, "#000000ff", "#0d0e12d0");
             for (int i = 0; i < static_cast<int>(cards.size()); ++i) {
+                const auto box = Card(i, menu.scroll);
+                if (box.w <= 0)
+                    continue;
                 const auto& clip = emotes::kCatalog[i];
-                const auto box = cards[i];
                 const bool selected = clip.id == menu.selected;
                 Frame(b, box,
                       hot(Part::Card, i) ? "#ffffffff"
                       : selected         ? "#94ef68ff"
-                                         : "#686c78ff",
+                                         : "#5d606cff",
                       selected             ? "#29432bff"
                       : hot(Part::Card, i) ? "#434855ff"
-                                           : "#30333eff",
+                                           : "#2a2d37ff",
                       "emote.card." + std::string(clip.key));
+                // Preview square (the doll is drawn into it), then the name and its slot.
+                const Box thumb{box.x + 1, box.y + 1, box.h - 2, box.h - 2};
+                kit::Rect(b, thumb.x, thumb.y, thumb.w, thumb.h, "#00000055");
+                const int text = thumb.x + thumb.w + 5;
+                kit::Label(b, text, box.MidY() - 4, box.x + box.w - text - 4, "nowrap",
+                           kit::Plain(std::string(clip.name)));
                 const auto slot = std::ranges::find(assigned, clip.id);
                 if (slot != assigned.end())
-                    Label(b, box.x + 9, box.y + 9, 14, std::to_string(slot - assigned.begin() + 1),
-                          "#acf88c");
-                kit::Rect(b, box.x + 1, box.y + box.w, box.w - 2, 15, "#00000070");
-                Label(b, box.MidX(), box.y + box.w + 7, box.w, std::string(clip.name));
+                    kit::Label(b, box.x + box.w - 22, box.MidY() - 4, 18, "ctr nowrap",
+                               kit::Plain(std::to_string(slot - assigned.begin() + 1), "#acf88c"));
+            }
+            if (const int most = MaxScroll(); most > 0) {
+                // Vanilla-style scrollbar: dark track, grey bevelled thumb.
+                const Box track{list.x + list.w - 6, list.y, 6, list.h};
+                kit::Rect(b, track.x, track.y, track.w, track.h, "#000000ff");
+                const int total = static_cast<int>(cards.size());
+                const int thumbH = std::max(8, track.h * visibleRows / total);
+                const int thumbY = track.y + (track.h - thumbH) * std::clamp(menu.scroll, 0, most) / most;
+                kit::Rect(b, track.x, thumbY, track.w, thumbH, "#808080ff");
+                kit::Rect(b, track.x, thumbY, track.w - 1, thumbH - 1, "#c0c0c0ff");
             }
             for (int i = 0; i < static_cast<int>(assignments.size()); ++i) {
                 const auto box = assignments[i];
@@ -170,8 +217,8 @@ namespace perlin::ui {
             }
             const bool equipped =
                 menu.selected != Id::None && std::ranges::find(assigned, menu.selected) != assigned.end();
-            Button(b, clear, "emote.clear", "Clear slot", hot(Part::Clear), equipped);
-            Button(b, done, "emote.done", "Done", hot(Part::Done));
+            Button(b, clear, "emote.clear", "Clear slot", equipped);
+            Button(b, done, "emote.done", "Done");
             return doc;
         }
         const int gap = std::max(6, side / 9);
@@ -184,21 +231,15 @@ namespace perlin::ui {
             Label(b, box.MidX() + cols[i] * (side / 2 + gap), box.MidY() + rows[i] * (side / 2 + gap), side,
                   std::to_string(i + 1));
             if (highlighted && clip)
-                Label(b, cx, cy - std::max(12, side / 4), side, std::string(clip->name));
+                Label(b, cx, browse.y - (prev.w > 0 ? 20 : 10), side * 2, std::string(clip->name));
         }
-        // The first page is the only one for now.
-        const int radius = std::clamp(side / 16, 3, 7);
-        for (int sign : {-1, 1}) {
-            for (int shadow : {1, 0}) {
-                for (int i = 0; i <= radius; ++i) {
-                    const int x = cx + sign * (side / 2 - i);
-                    kit::Rect(b, x + shadow, cy - i + shadow, 1, 2 * i + 1,
-                              shadow ? "#16161999" : "#c2c2c2a0");
-                }
-            }
+        // The first page is the only one for now: the arrows are shown, but off.
+        if (prev.w > 0) {
+            Label(b, cx, browse.y - 8, side, "1");
+            Button(b, prev, "emote.prev", "<", false);
+            Button(b, next, "emote.next", ">", false);
         }
-        Label(b, cx, cy, side, "1");
-        Button(b, browse, "emote.browse", browse.w > 50 ? "Browse Emotes" : "Browse", hot(Part::Browse));
+        Button(b, browse, "emote.browse", browse.w >= 82 ? "Browse Emotes" : "Browse");
         return doc;
     }
 }

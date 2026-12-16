@@ -434,7 +434,63 @@ namespace perlin {
             benchmarkTelemetry.packedVertexBytes = work.packedVertexBytes;
         }
         RecordFrameStats(submitted);
+        RecordPerfLine(f, submitted);
         PaceFrame(f);
+    }
+
+    void Perlin::RecordPerfLine(const FrameContext& f, bool submitted) {
+        struct Window {
+            std::vector<float> frameMs; // reused: no allocation once warm
+            std::chrono::steady_clock::time_point start{}, last{};
+            double cpuStart = 0, gpuSum = 0;
+            uint32_t gpuFrames = 0;
+        };
+        static Window w;
+        const auto now = std::chrono::steady_clock::now();
+        if (w.last.time_since_epoch().count() == 0) {
+            w.start = w.last = now;
+            w.cpuStart = performance::CurrentThreadCpuMilliseconds();
+            w.frameMs.reserve(4096);
+            return;
+        }
+        w.frameMs.push_back(static_cast<float>(std::chrono::duration<double, std::milli>(now - w.last).count()));
+        w.last = now;
+        if (submitted) {
+            if (const double gpu = renderer->LastGpuMs(); gpu >= 0.0) {
+                w.gpuSum += gpu;
+                ++w.gpuFrames;
+            }
+        }
+        const double seconds = std::chrono::duration<double>(now - w.start).count();
+        if (seconds < 10.0 || w.frameMs.size() < 2)
+            return;
+        const double cpuNow = performance::CurrentThreadCpuMilliseconds();
+        const auto frames = static_cast<double>(w.frameMs.size());
+        double total = 0;
+        for (float v : w.frameMs)
+            total += v;
+        // 1% low: the frame rate of the slowest 1% of frames.
+        const size_t worst = std::max<size_t>(1, w.frameMs.size() / 100);
+        std::nth_element(w.frameMs.begin(), w.frameMs.end() - static_cast<std::ptrdiff_t>(worst), w.frameMs.end());
+        double slowest = 0;
+        for (auto it = w.frameMs.end() - static_cast<std::ptrdiff_t>(worst); it != w.frameMs.end(); ++it)
+            slowest += *it;
+        slowest /= static_cast<double>(worst);
+        const double frameMs = total / frames;
+        const double cpuMs = (cpuNow - w.cpuStart) / frames;
+        const double gpuMs = w.gpuFrames ? w.gpuSum / w.gpuFrames : -1.0;
+        const char* bound = gpuMs < 0 ? "unknown" : gpuMs >= cpuMs * 0.9 ? "gpu" : "cpu";
+        // Log checks its format string at compile time: numbers are rounded here, not with {:.1f}.
+        char line[256];
+        std::snprintf(line, sizeof line, "fps %.1f frame %.2f ms cpu %.2f ms gpu %.2f ms bound %s low1%% %.1f res %dx%d",
+                      frames / seconds, frameMs, cpuMs, gpuMs, bound, slowest > 0 ? 1000.0 / slowest : 0.0,
+                      f.width, f.height);
+        Log("perf", "{} renderer {}", line, renderer->RendererName());
+        w.frameMs.clear();
+        w.gpuSum = 0;
+        w.gpuFrames = 0;
+        w.start = now;
+        w.cpuStart = cpuNow;
     }
 
     void Perlin::RecordFrameStats(bool submitted) {

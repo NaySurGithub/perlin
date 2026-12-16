@@ -162,6 +162,7 @@ namespace perlin::ui {
         state = HudState{};
         lastDoc = SceneDoc{};
         lastSignature = lastIncomingSignature = 0;
+        lastEmitDigest = 0;
         cursorValid = false;
         reloadRequested = true;
     }
@@ -296,6 +297,7 @@ namespace perlin::ui {
         });
         cursorValid = false;
         lastSignature = 0;
+        lastEmitDigest = 0;
         animCache.clear();
         animHost.recs.clear();
         animHost.bindingRecs.clear();
@@ -361,6 +363,7 @@ namespace perlin::ui {
                          ? animHost.recs.erase(it)
                          : std::next(it);
             lastSignature = 0;
+            lastEmitDigest = 0;
         }
 
         scale = JavaGuiScale(fbW, fbH, guiScaleOption);
@@ -449,6 +452,15 @@ namespace perlin::ui {
             return scale;
         {
             frame::ProfileScope profile(frame::Profiler::HudScene);
+            // An animation tick that changed nothing visible (settled tracks, transparent
+            // loading bars): keep last frame's scene and its uploaded draw data.
+            const uint64_t digest = LayoutDigest(*evaluated);
+            if (!rebuilt && !resized && dumped && digest == lastEmitDigest && signature == lastEmitSignature) {
+                backend.Update();
+                return scale;
+            }
+            lastEmitDigest = digest;
+            lastEmitSignature = signature;
             lastDoc = emitter.Emit(*evaluated, guiW, guiH);
             AppendScreenAnimation(state, lastDoc);
         }
