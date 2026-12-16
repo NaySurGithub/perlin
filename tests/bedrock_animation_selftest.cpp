@@ -646,7 +646,27 @@ int main() {
     c.pitch = 0;
     player.flags = flag::Riding;
     Check(Close(pose().at("leftleg").rotation.y, -18), "riding leg spread");
+    for (const auto* mount :
+         {"minecraft:boat", "minecraft:chest_boat", "minecraft:minecart", "minecraft:strider"}) {
+        player.riderRootYOffset = bedrock::RiderRootYOffset(mount);
+        const auto seated = pose();
+        Check(Close(seated.at("root").position.y, -3) && Close(seated.at("rightleg").rotation.x, -81) &&
+                  Close(seated.at("leftarm").rotation.x, -36),
+              "Bedrock lowers the mounted pose for a boat, minecart or strider");
+    }
+    Check(Close(bedrock::RiderRootYOffset("minecraft:horse"), 0), "a horse uses the normal riding height");
+    BedrockRiderRotation seatTurn{true, 35, -90};
+    Check(Close(seatTurn.BodyYaw(100, 25), 10) && Close(seatTurn.ViewYaw(100, 100, 0), 45) &&
+              Close(seatTurn.ViewYaw(100, -90, 0), -25),
+          "a locked seat fixes the torso and limits the view symmetrically around its heading");
+    Check(Close(seatTurn.ViewYaw(-80, -178, 15), -163),
+          "a turning mount carries the rider's view across the yaw wrap");
+    seatTurn.Merge({false, {}, {}});
+    Check(Close(seatTurn.BodyYaw(100, 25), 25) && Close(seatTurn.ViewYaw(100, 25, 30), 25),
+          "an unlocked seat follows the rider and leaves the view free");
     player.flags = 0;
+    Check(!pose().contains("root"), "dismounting stops the rider's root offset");
+    player.riderRootYOffset = 0;
     c.using_ = true;
     player.mainHand = "minecraft:bow";
     c.maxUseTicks = 72000;

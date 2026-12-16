@@ -5,6 +5,7 @@
 #include <array>
 
 namespace perlin::entity::bedrock {
+    float RiderRootYOffset(std::string_view mountType);
     bool UsePlayerPose(bool standardRig, bool firstPerson, bool bedrockAnimations);
     bool RemoteUseOffhand(const Entity& player, bool parity);
 

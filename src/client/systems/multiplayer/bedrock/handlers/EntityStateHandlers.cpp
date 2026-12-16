@@ -341,18 +341,21 @@ namespace perlin {
         });
 
         game.On<SetEntityLinkPacket>([&game](const SetEntityLinkPacket& p) {
-            auto& motion = game.motionState;
-
-            const int64_t rider =
-                p.link.riderEntityId == 0 ? static_cast<int64_t>(motion.uniqueId) : p.link.riderEntityId;
-            game.entities.SetVehicle(rider, p.link.type == 0 ? 0 : p.link.riddenEntityId);
-            if (rider == static_cast<int64_t>(motion.uniqueId)) {
-                motion.ridingUid = p.link.type == 0 ? 0 : p.link.riddenEntityId;
-                motion.ridingDriver = p.link.type == 1;
-            }
-            if (PERLIN_ENV("PERLIN_NETWORK_DEBUG"))
-                Log("bedrock", "link rider={} vehicle={} type={}", rider, p.link.riddenEntityId,
-                    int(p.link.type));
+            ApplyEntityLink(game, p.link);
         });
+    }
+
+    void bedrock::Handlers::ApplyEntityLink(GameSession& game, const Link& link) {
+        auto& motion = game.motionState;
+        const int64_t rider = link.riderEntityId == 0 ? motion.uniqueId : link.riderEntityId;
+        const int64_t vehicle = link.type == 0 ? 0 : link.riddenEntityId;
+        if (rider == motion.uniqueId && rider != 0) {
+            motion.ridingUid = vehicle;
+            motion.ridingDriver = link.type == 1;
+        } else if (rider != 0) {
+            game.entities.SetBedrockVehicle(rider, vehicle);
+        }
+        if (PERLIN_ENV("PERLIN_NETWORK_DEBUG"))
+            Log("bedrock", "link rider={} vehicle={} type={}", rider, vehicle, int(link.type));
     }
 }

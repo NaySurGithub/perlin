@@ -1,5 +1,6 @@
 #include "client/systems/entity/EntityView.hpp"
 #include "client/systems/entity/BedrockAnimation.hpp"
+#include "client/systems/model/EntityMotion.hpp"
 #include "client/systems/model/ProjectileMotion.hpp"
 #include "client/systems/entity/GeometryPolicy.hpp"
 #include <string_view>
@@ -83,7 +84,7 @@ namespace perlin::entity {
                glm::dvec3(0.0, sy + lift, 0.0);
     }
 
-    void EntityRenderer::ResolveSeats(std::vector<Entity>& entities) const {
+    void EntityRenderer::ResolveSeats(std::vector<Entity>& entities, bool bedrockAnimations) const {
         ridden.clear();
         for (const Entity& e : entities)
             if (e.vehicleUid != 0)
@@ -97,6 +98,7 @@ namespace perlin::entity {
         byUid.reserve(entities.size());
         for (size_t i = 0; i < entities.size(); i++)
             byUid[entities[i].uniqueId] = i;
+        const bool nativePlayers = bedrock::UsePlayerPose(false, false, bedrockAnimations);
         for (Entity& e : entities) {
             if (e.vehicleUid == 0)
                 continue;
@@ -105,6 +107,7 @@ namespace perlin::entity {
                 continue;
             const Entity& v = entities[it->second];
             const bool rails = v.type.contains("boat") || v.type.contains("minecart");
+            const bool nativeRider = nativePlayers && e.isPlayer && !e.javaEdition;
 
             float turn = 0;
             if (e.javaSeat && (v.type == "minecraft:boat" || v.type == "minecraft:chest_boat")) {
@@ -128,6 +131,14 @@ namespace perlin::entity {
                 const double height = rider.shulker && v.type == "minecraft:minecart" ? 0.1875 : rider.offset;
                 e.pos = v.pos + glm::dvec3(0, height, 0);
                 e.prevPos = v.prevPos + glm::dvec3(0, height, 0);
+            } else if (nativeRider) {
+                e.riderRootYOffset = bedrock::RiderRootYOffset(v.type);
+                e.yaw = e.riderRotation.BodyYaw(v.yaw, e.headYaw);
+                e.prevYaw = e.riderRotation.BodyYaw(v.prevYaw, e.prevHeadYaw);
+                if (e.riderSeatOffset) {
+                    e.pos = motion::BedrockPlayerSeat(v.pos, v.yaw, *e.riderSeatOffset);
+                    e.prevPos = motion::BedrockPlayerSeat(v.prevPos, v.prevYaw, *e.riderSeatOffset);
+                }
             } else {
                 e.pos = SeatPosition(v, e.isPlayer, v.pos, v.yaw);
                 e.prevPos = SeatPosition(v, e.isPlayer, v.prevPos, v.prevYaw);
@@ -135,7 +146,7 @@ namespace perlin::entity {
 
             e.flags |= flag::Riding;
             e.onGround = true;
-            if (rails) {
+            if (rails && !nativeRider) {
                 e.yaw = v.yaw + turn;
                 e.prevYaw = v.prevYaw + turn;
             }

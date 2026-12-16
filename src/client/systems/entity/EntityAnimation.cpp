@@ -221,7 +221,7 @@ namespace perlin::entity {
         const bool rider = e.Has(flag::Riding) || e.vehicleUid != 0;
         const bool nativeBody = nativeBedrockPlayer && !rider;
         const float facing = v.yaw;
-        if (e.isPlayer && !nativeBody)
+        if (e.isPlayer && !nativeBedrockPlayer)
             TickPlayerBody(e, v, dt, prevYaw, classic);
 
         const glm::dvec3 step = v.pos - v.lastPos;

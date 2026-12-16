@@ -120,6 +120,11 @@ namespace perlin {
         return motionState.ownSeatOffset;
     }
 
+    entity::BedrockRiderRotation GameSession::OwnRiderRotation() const {
+        std::lock_guard lock(playerState.attrMutex);
+        return motionState.ownRiderRotation;
+    }
+
     void GameSession::SetPredictedVehicle(uint64_t runtime) {
         motionState.predictedVehicleRuntime = runtime;
     }
