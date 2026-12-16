@@ -19,6 +19,7 @@
 #include "util/Env.hpp"
 #include "client/systems/diagnostics/ProfileSettings.hpp"
 #include "util/Paths.hpp"
+#include "util/SimClock.hpp"
 #include "client/systems/entity/EntityQuery.hpp"
 #include "client/systems/entity/EntityScale.hpp"
 #include "client/systems/entity/JavaAnimation.hpp"
@@ -227,11 +228,24 @@ namespace perlin::entity {
         }
         const bool remotePlayer = e.isPlayer && !e.isSelf;
         const bool newSwing = e.swingSerial != v.swingSerial;
+        const bool bedrockSwing = in.bedrockAnimations && !e.javaEdition;
+        const auto swingTicks = [&](bool offhand) {
+            if (!bedrockSwing)
+                return 6;
+            const auto now = SimClock::Now();
+            const int fast = std::max(e.swingHaste.AmplifierAt(now), e.swingConduit.AmplifierAt(now));
+            return hand::ModifiedSwingTicks(perlin::bedrock::BaseSwingTicks(offhand ? e.offHand : e.mainHand),
+                                            fast, e.swingFatigue.AmplifierAt(now));
+        };
         if (remotePlayer && newSwing) {
-            const bool offSpear = in.bedrockAnimations && !e.javaEdition && in.bedrockOffhandParity &&
-                                  (e.mainHand.empty() || e.mainHand == "minecraft:air") &&
-                                  perlin::bedrock::FindSpear(e.offHand);
-            v.remotePlayerSwing.Start(offSpear);
+            bool offhand = false;
+            if (bedrockSwing) {
+                offhand = e.swingOffhand.value_or(in.bedrockOffhandParity &&
+                                                  (e.mainHand.empty() || e.mainHand == "minecraft:air") &&
+                                                  perlin::bedrock::FindSpear(e.offHand));
+                v.remotePlayerSwing.duration = swingTicks(v.remotePlayerSwing.offhand);
+            }
+            v.remotePlayerSwing.Start(offhand);
         }
         {
             if (!v.limbInit) {
@@ -245,10 +259,7 @@ namespace perlin::entity {
                 v.limbAcc -= 0.05;
                 ticks++;
                 if (remotePlayer)
-                    v.remotePlayerSwing.Tick(in.bedrockAnimations && !e.javaEdition
-                                                 ? perlin::bedrock::BaseSwingTicks(
-                                                       v.remotePlayerSwing.offhand ? e.offHand : e.mainHand)
-                                                 : 6);
+                    v.remotePlayerSwing.Tick(swingTicks(v.remotePlayerSwing.offhand));
                 v.tickPosPrev = v.tickPos;
                 v.tickPos = v.pos;
                 const glm::dvec3 moved = v.tickPos - v.tickPosPrev;

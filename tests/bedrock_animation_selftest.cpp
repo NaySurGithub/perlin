@@ -453,6 +453,22 @@ int main() {
     Check(offhand.at("leftarm").rotation == mirrored.at("leftarm").rotation &&
               leftHandedOffhand.at("rightarm").rotation == attack.at("rightarm").rotation,
           "offhand attacks lead with the opposite arm for either handedness");
+    constexpr float peakTwist = 0.0625f;
+    Check(Close(pose(peakTwist).at("body").rotation.y, 10) &&
+              Close(pose(peakTwist, true).at("body").rotation.y, -10) &&
+              Close(bedrock::PlayerPose(c, peakTwist, false, false, true).at("body").rotation.y, -10),
+          "Bedrock melee twists the torso by ten degrees toward the attacking hand");
+    player.javaEdition = true;
+    Check(Close(pose(peakTwist).at("body").rotation.y, 5), "the Java fallback keeps its prior twist");
+    player.javaEdition = false;
+    player.mainHand = "minecraft:diamond_sword";
+    player.offHand = "minecraft:diamond_spear";
+    const auto offhandJab = bedrock::PlayerPose(c, peakTwist, false, false, true, &jabGrip);
+    Check(Close(offhandJab.at("body").rotation.y, -10) && jabGrip[true].reach < 0 &&
+              offhandJab.at("rightarm").rotation == pose().at("rightarm").rotation,
+          "an offhand spear jab extends its own grip without restarting the sword arm");
+    player.mainHand.clear();
+    player.offHand.clear();
     Check(pose(1).at("rightarm").rotation == pose().at("rightarm").rotation,
           "finished swing returns to idle");
 

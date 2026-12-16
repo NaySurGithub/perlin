@@ -132,6 +132,15 @@ namespace perlin::entity {
         bool multiple = false;
     };
 
+    struct SwingEffect {
+        int amplifier = -1;
+        std::chrono::steady_clock::time_point expires{};
+
+        int AmplifierAt(std::chrono::steady_clock::time_point now) const {
+            return now < expires ? amplifier : -1;
+        }
+    };
+
     struct Entity {
         uint64_t runtimeId = 0;
         uint64_t spawnSerial = 0;
@@ -186,6 +195,8 @@ namespace perlin::entity {
         uint32_t hurtSerial = 0;
         bool dying = false;
         uint32_t swingSerial = 0;
+        std::optional<bool> swingOffhand;
+        SwingEffect swingHaste, swingConduit, swingFatigue;
         perlin::bedrock::SpearRecoil spearRecoil, offhandSpearRecoil;
         ServerAnimations serverAnimations;
         emotes::Playback emote;
@@ -384,7 +395,8 @@ namespace perlin::entity {
                         std::optional<JavaPassengerSeat> seat = std::nullopt);
         void Hurt(uint64_t rid);
         void Die(uint64_t rid);
-        void Swing(uint64_t rid);
+        void Swing(uint64_t rid, std::optional<bool> offhand = std::nullopt);
+        void SetSwingEffect(uint64_t rid, int effectId, int amplifier, std::optional<int32_t> duration);
         void SpearHit(uint64_t rid);
         void LocalSpearHit(std::string_view item, int slot);
         perlin::bedrock::SpearRecoil LocalSpearRecoil(std::string_view item, int slot) const;

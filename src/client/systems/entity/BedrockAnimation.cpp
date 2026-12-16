@@ -237,7 +237,8 @@ namespace perlin::entity::bedrock {
             const float square = remaining * remaining;
             const float windup = std::sin(pi * square * square);
             const float strike = std::sin(pi * attack) + 1.2f * windup;
-            pose["body"].rotation.y = side * 5 * std::sin(2 * pi * std::sqrt(attack));
+            const float twist = e.javaEdition ? 5.0f : 10.0f;
+            pose["body"].rotation.y = side * twist * std::sin(2 * pi * std::sqrt(attack));
             auto& lead = pose[attackLeft ? "leftarm" : "rightarm"].rotation;
             lead.x -= 30 * strike;
             lead.y += side * (90 * windup - 30);
