@@ -49,6 +49,7 @@ namespace perlin::entity::bedrock {
             auto& other = pose[left ? "rightarm" : "leftarm"];
             const float side = left ? -1.0f : 1.0f;
             const float crouch = e.Has(flag::Sneaking) ? 15.0f : 0.0f;
+            const bool nativeLayers = !e.javaEdition && !c.classic;
             if (item == "minecraft:bow") {
                 if (c.usedTicks <= 0 || c.usedTicks >= c.maxUseTicks)
                     return;
@@ -71,12 +72,15 @@ namespace perlin::entity::bedrock {
                 arm.rotation = {0.5f * arm.rotation.x - 143.5f - 22.5f * charge, 0,
                                 arm.rotation.z - side * idle};
             } else if (item == "minecraft:spyglass") {
-                arm.rotation = {std::clamp(c.pitch - 105 - crouch, -170.0f, 180.0f),
-                                side * std::clamp(side * yaw - 15, -60.0f, 90.0f), side * 5};
+                const glm::vec3 aim(std::clamp(c.pitch - 105 - crouch, -170.0f, 180.0f),
+                                    side * std::clamp(side * yaw - 15, -60.0f, 90.0f), side * 5);
+                arm.rotation = nativeLayers ? arm.rotation + aim : aim;
             } else if (item == "minecraft:goat_horn" || item == "minecraft:brush") {
                 const bool horn = item == "minecraft:goat_horn";
-                arm.rotation = {std::clamp(c.pitch, -43.0f, 14.0f) - (horn ? 75 : 50),
-                                side * (std::clamp(side * yaw, -37.0f, 43.0f) - (horn ? 30 : 0)), side * 5};
+                const glm::vec3 aim(std::clamp(c.pitch, -43.0f, 14.0f) - (horn ? 75 : 50),
+                                    side * (std::clamp(side * yaw, -37.0f, 43.0f) - (horn ? 30 : 0)),
+                                    side * 5);
+                arm.rotation = nativeLayers ? arm.rotation + aim : aim;
                 if (horn && !e.javaEdition) {
                     auto& grip = pose[left ? "leftitem" : "rightitem"];
                     grip.rotation = {15, 0, side * 100};
@@ -173,6 +177,9 @@ namespace perlin::entity::bedrock {
         const auto& e = *c.e;
         const auto* mainSpear = spearMotion ? perlin::bedrock::FindSpear(e.mainHand) : nullptr;
         const auto* offSpear = spearMotion ? perlin::bedrock::FindSpear(e.offHand) : nullptr;
+        const bool activeLeft = leftHanded != c.useOffhand;
+        const bool nativeSpyglass = c.using_ && !c.classic && !e.javaEdition &&
+                                    (c.useOffhand ? e.offHand : e.mainHand) == "minecraft:spyglass";
         const bool attackLeft = leftHanded != offhandSwing;
         attachable::Pose pose;
         const float yaw = math::WrapDegrees(c.headYaw - c.bodyYaw);
@@ -195,6 +202,9 @@ namespace perlin::entity::bedrock {
             arm = {-side * stride - (riding ? 36 : 0), 0, side * idle};
             if (!item.empty() && item != "minecraft:air")
                 arm.x = arm.x * 0.5f - 18;
+            // Spyglass aim precedes the swim and attack layers.
+            if (nativeSpyglass && left == activeLeft)
+                UseItem(pose, c, left, false, yaw);
             if (crouch) {
                 arm.x -= 5.7f;
                 leg.x -= 28;
@@ -268,8 +278,8 @@ namespace perlin::entity::bedrock {
             grip.rotation.x = motion.thirdPitch;
             (*spearMotion)[left] = {grip, kSpearMotionScale * motion.thirdReach, side * motion.thirdRoll};
         }
-        if (c.using_)
-            UseItem(pose, c, leftHanded != c.useOffhand, eating, yaw);
+        if (c.using_ && !nativeSpyglass)
+            UseItem(pose, c, activeLeft, eating, yaw);
         return pose;
     }
 

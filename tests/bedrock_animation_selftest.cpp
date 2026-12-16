@@ -437,7 +437,7 @@ int main() {
     c.using_ = true;
     c.pitch = -50;
     const auto horn = pose();
-    Check(horn.at("rightarm").rotation == glm::vec3(-118, -20, 5) &&
+    Check(horn.at("rightarm").rotation == glm::vec3(-136, -20, 5) &&
               horn.at("rightitem").position == glm::vec3(4, 0, 1) &&
               horn.at("rightitem").rotation == glm::vec3(15, 0, 100) && !horn.contains("leftitem") &&
               Close(horn.at("leftarm").rotation.z, 0),
@@ -450,6 +450,35 @@ int main() {
     c.using_ = c.useOffhand = false;
     c.pitch = 0;
     player.offHand.clear();
+
+    c.using_ = true;
+    for (const char* tool : {"minecraft:brush", "minecraft:goat_horn", "minecraft:spyglass"}) {
+        player.mainHand = tool;
+        const float idlePitch = pose().at("rightarm").rotation.x;
+        c.limbAmount = 1;
+        Check(Close(pose().at("rightarm").rotation.x, idlePitch - 28.65f) &&
+                  Close(pose(0, true).at("leftarm").rotation.x, idlePitch + 28.65f),
+              "Bedrock tool use retains the held-item walk motion in either hand");
+        c.limbAmount = 0;
+        c.classic = true;
+        Check(Close(pose().at("rightarm").rotation.x, idlePitch + 18),
+              "classic tool poses retain their previous fixed aim");
+        c.classic = false;
+        player.flags = flag::Sneaking;
+        const float expectedDrop = player.mainHand == "minecraft:spyglass" ? 20.7f : 5.7f;
+        Check(Close(pose().at("rightarm").rotation.x, idlePitch - expectedDrop),
+              "Bedrock tool use layers over crouching");
+        player.flags = 0;
+    }
+    player.mainHand = "minecraft:spyglass";
+    player.flags = flag::Swimming;
+    c.swimAmount = 1;
+    const auto aimingInWater = pose().at("rightarm").rotation;
+    c.using_ = false;
+    Check(aimingInWater == pose().at("rightarm").rotation,
+          "the swim stroke takes precedence over spyglass aim");
+    c.swimAmount = 0;
+    player.flags = 0;
     player.mainHand = "minecraft:wooden_spear";
     std::array<bedrock::SpearAttachmentMotion, 2> holdGrip, jabGrip;
     const auto spearHold = bedrock::PlayerPose(c, 0, false, false, false, &holdGrip);
