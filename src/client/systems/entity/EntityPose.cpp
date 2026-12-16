@@ -400,6 +400,9 @@ namespace perlin::entity {
         const bool nativePlayer =
             e.isPlayer && bedrock::UsePlayerPose(classicRig, v.fp, in.bedrockAnimations);
         const bool builtinPlayer = nativePlayer && in.bedrockAnimations;
+        const bool nativeElytra = builtinPlayer && !e.javaEdition && e.armor[1] == "minecraft:elytra";
+        if (!nativeElytra)
+            v.elytra = {};
         v.spearAttachment = {};
         if (nativePlayer) {
             if (v.fp && fp) {
@@ -1028,33 +1031,6 @@ namespace perlin::entity {
                     }
                     continue;
                 }
-                attachable::Pose elytraPose;
-                const attachable::Pose* meshPose = &pose;
-                if (item == "minecraft:elytra") {
-                    elytraPose = pose;
-                    elytraPose["body"].scale *= 1.067f;
-                    glm::vec3 pl{4.5f, 4.0f, -2.0f}, rl{15.0f, 0.0f, -13.0f};
-                    if (e.Has(flag::Gliding)) {
-                        float ratio = 1.0f;
-                        const float vy = v.verticalSpeed;
-                        const float len = std::sqrt(v.groundSpeed * v.groundSpeed + vy * vy);
-                        if (vy < 0.0f && len > 1e-4f)
-                            ratio = 1.0f - std::pow(std::min(1.0f, -vy / len), 1.5f);
-                        pl = {2.0f, 2.0f, -2.0f};
-                        rl = {15.0f + 5.0f * ratio, 0.0f, -15.0f - 75.0f * ratio};
-                    } else if (e.Has(flag::Swimming)) {
-                        pl = {5.0f, 2.0f, -2.0f};
-                        rl = {v.swimAmount * 15.0f, 0.0f, -15.0f};
-                    } else if (e.Has(flag::Sneaking)) {
-                        pl = {2.0f, 3.0f, -2.0f};
-                        rl = {20.0f, -15.0f, -45.0f};
-                    }
-                    const glm::vec3 pr{-pl.x, pl.y, pl.z};
-                    const glm::vec3 rr{rl.x, -rl.y, -rl.z};
-                    elytraPose["left_wing"] = {pl, rl, glm::vec3(1.0f, 1.0f, 2.0f)};
-                    elytraPose["right_wing"] = {pr, rr, glm::vec3(1.0f, 1.0f, 2.0f)};
-                    meshPose = &elytraPose;
-                }
                 glm::mat4 rootWorld(1.0f);
                 glm::vec3 rootPivot(0.0f);
                 bool haveRoot = false;
@@ -1062,6 +1038,38 @@ namespace perlin::entity {
                     haveRoot = attachable::BoneWorld(*bindGeometry, pose, "root", rootWorld, rootPivot);
                 if (bindGeometry && e.isPlayer && wornBones.empty())
                     attachable::ComputeBoneWorlds(*bindGeometry, pose, wornBones);
+                attachable::Pose elytraPose;
+                const attachable::Pose* meshPose = &pose;
+                if (item == "minecraft:elytra") {
+                    attachable::BoneXform wing;
+                    const auto body = wornBones.find("body");
+                    if (nativeElytra) {
+                        if (body != wornBones.end()) {
+                            rootWorld = body->second;
+                            haveRoot = true;
+                        } else {
+                            elytraPose = pose;
+                        }
+                        wing = v.elytra.Sample(host,
+                                               {glm::length(glm::vec2(v.glideVelocity.x, v.glideVelocity.z)),
+                                                v.glideVelocity.y});
+                    } else {
+                        using enum bedrock::ElytraMode;
+                        const auto mode = e.Has(flag::Gliding)    ? Gliding
+                                          : e.Has(flag::Swimming) ? Swimming
+                                          : e.Has(flag::Sneaking) ? Sneaking
+                                                                  : Resting;
+                        elytraPose = pose;
+                        wing = bedrock::ElytraWingPose(mode, {v.groundSpeed, v.verticalSpeed}, v.swimAmount);
+                    }
+                    elytraPose["body"].scale *= 1.067f;
+                    elytraPose["left_wing"] = wing;
+                    wing.position.x = -wing.position.x;
+                    wing.rotation.y = -wing.rotation.y;
+                    wing.rotation.z = -wing.rotation.z;
+                    elytraPose["right_wing"] = wing;
+                    meshPose = &elytraPose;
+                }
                 const bool attach = !wornBones.empty() && item != "minecraft:elytra";
                 std::vector<glm::mat4> bones;
                 const size_t shownBones = attachable::SkinBones(
