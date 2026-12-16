@@ -39,6 +39,36 @@ int main() {
     Check(!bedrock::UsePlayerPose(true, true, true) && bedrock::UsePlayerPose(true, false, true),
           "first-person override leaves third person alone");
     perlin::anim::gFirstPersonStyle.store(0);
+
+    Entity renderPlayer;
+    renderPlayer.molangVariables = {{"map_face_icon", 1}, {"is_first_person", 0}, {"pack_state", 1}};
+    renderPlayer.mainHand = "minecraft:filled_map";
+    renderPlayer.offHand = "minecraft:air";
+    QueryContext view;
+    view.e = &renderPlayer;
+    view.firstPerson = true;
+    auto render = bedrock::PlayerRenderScope(view, 0.25f, false);
+    Check(render.NumberVariable("is_first_person") == 1 && render.NumberVariable("is_paperdoll") == 0 &&
+              render.NumberVariable("attack_time") == 0.25 && render.NumberVariable("map_face_icon") == 0 &&
+              render.NumberVariable("pack_state") == 0,
+          "native rendering starts with live view variables and ignores the entity's Molang overrides");
+    Check(render.NumberVariable("two_handed_map") == 1 && render.NumberVariable("helmet_layer_visible") == 1,
+          "the native render scope shows the appropriate hands and head layer");
+    renderPlayer.offHand = "minecraft:photo_item";
+    renderPlayer.armor[0] = "minecraft:iron_helmet";
+    view.using_ = true;
+    view.usedTicks = 5;
+    view.maxUseTicks = 20;
+    render = bedrock::PlayerRenderScope(view, 0, true);
+    Check(render.NumberVariable("is_paperdoll") == 1 && render.NumberVariable("offhand_map_or_photo") == 1 &&
+              render.NumberVariable("two_handed_map") == 0 &&
+              render.NumberVariable("helmet_layer_visible") == 0 &&
+              render.NumberVariable("item_use_normalized") == 0.75,
+          "the native render scope follows current equipment and use progress");
+    view.useOffhand = true;
+    Check(bedrock::PlayerRenderScope(view, 0, false).NumberVariable("item_use_normalized") == 0,
+          "offhand use does not raise the main-hand render progress");
+
     Check(Close(bedrock::CapeFlapAmount({}, 0), 6.0f / 126), "an idle cape keeps its resting tilt");
     Check(Close(bedrock::CapeFlapAmount({0, 0, -0.5f}, 0), 31.0f / 126) &&
               Close(bedrock::CapeFlapAmount({0, 0, -0.5f}, 180), 6.0f / 126) &&
@@ -51,6 +81,56 @@ int main() {
               Close(bedrock::CapeFlapAmount({0, 0, -8}, 0), 96.0f / 126) &&
               bedrock::CapeFlapAmount({0, 2, -8}, 0) == 1,
           "vertical cape lift and the horizontal and combined caps follow Bedrock");
+
+    Check(Close(bedrock::WalkStep(2, true, false) * bedrock::kWalkDistanceScale, 1.2f), "grounded distance");
+    Entity walker;
+    Check(Close(bedrock::PlayerBodyYaw(0, 45, {0, 0}, false), 0) &&
+              Close(bedrock::PlayerBodyYaw(0, 60, {0, 0}, false), 7.5f) &&
+              Close(bedrock::PlayerBodyYaw(0, -130, {0, 0}, false), -73.75f),
+          "the Bedrock torso turns only when a stationary player looks past 50 degrees");
+    Check(Close(bedrock::PlayerBodyYaw(0, 0, {-0.03f, 0}, false), 0) &&
+              Close(bedrock::PlayerBodyYaw(0, 0, {-0.2f, 0}, false), 27) &&
+              Close(bedrock::PlayerBodyYaw(0, 0, {0, -0.2f}, false), -51),
+          "movement drives the torso into a strafe or backstep once it exceeds the step threshold");
+    Check(Close(bedrock::PlayerBodyYaw(0, 40, {-0.2f, 0}, true), 12) &&
+              Close(bedrock::PlayerBodyYaw(179, -175, {0, 0}, true), -179.2f),
+          "an attack turns the torso toward the actor's look direction across the yaw boundary");
+    bedrock::WalkCycle gait;
+    gait.Tick(walker, 0, bedrock::PlayerBodyYaw(0, 55, {0, 0}, false), false);
+    Check(Close(gait.Sample(1).speed, 0.075f), "turning in place uses the Bedrock torso's actual turn");
+    gait.Reset(0);
+    gait.Tick(walker, 0.1f, 90, false);
+    Check(Close(gait.Sample(0).distance, 0) && Close(gait.Sample(0.5f).distance, 0.08f) &&
+              Close(gait.Sample(0.5f).speed, 0.08f) && Close(gait.Sample(1).speed, 0.16f),
+          "walk speed and phase interpolate between Bedrock ticks and ignore turn while moving");
+    gait.Tick(walker, 0.3f, 0, false);
+    Check(Close(gait.Sample(1).speed, 0.496f) && Close(gait.Sample(1).distance, 0.656f),
+          "faster travel caps the input to the walk cycle at 0.4 per tick");
+    gait.Tick(walker, 0, -6, false);
+    Check(Close(gait.Sample(1).speed, 0.4176f), "turning in place adds a limb step even when not moving");
+    gait.Tick(walker, 0, 0, false);
+    Check(Close(gait.Sample(1).speed, 0.25056f), "walking momentum fades when the player stops");
+
+    gait.Reset(0);
+    walker.jumpSerial = 1;
+    gait.Tick(walker, 0.1f, 0, false);
+    walker.onGround = false;
+    gait.Tick(walker, 0.2f, 0, false);
+    Check(Close(gait.Sample(1).speed, 0.208f), "a pending jump reduces the gait input once airborne");
+    walker.onGround = true;
+    gait.Tick(walker, 0.2f, 0, false);
+    Check(Close(gait.Sample(1).speed, 0.4448f), "landing restores the grounded gait input");
+    walker.SetFlag(flag::Onfire);
+    gait.Tick(walker, 0.2f, 0, true);
+    Check(Close(gait.Sample(1).speed, 0.74688f), "fire and damage share the same gait boost");
+    const float finalStep = gait.Sample(1).distance;
+    walker.vehicleUid = 12;
+    gait.Tick(walker, 0.2f, 90, false);
+    Check(Close(gait.Sample(1).distance, finalStep) && Close(gait.Sample(0.5f).speed, 0),
+          "a passenger holds its walk phase while the vehicle moves");
+    Check(bedrock::WalkStep(2, false, false) == 0 && bedrock::WalkStep(2, true, true) == 0 &&
+              bedrock::WalkStep(9, true, false) == 0,
+          "air travel, sneaking and teleports do not advance the walk phase");
     Entity sleeper;
     sleeper.sleeping = true;
     QueryContext sleepingView;
@@ -114,10 +194,6 @@ int main() {
               bedrock::SleepingFade(5.5f) == 0,
           "the sleep tint fades in for five seconds and clears in half a second");
 
-    Check(Close(bedrock::WalkStep(2, true, false) * bedrock::kWalkDistanceScale, 1.2f), "grounded distance");
-    Check(bedrock::WalkStep(2, false, false) == 0 && bedrock::WalkStep(2, true, true) == 0 &&
-              bedrock::WalkStep(9, true, false) == 0,
-          "air travel, sneaking and teleports do not advance the walk phase");
     Check(Close(bedrock::CameraBobAmount(0, 0.3f, true), 0.008f), "camera bob caps step speed");
     Check(Close(bedrock::CameraBobAmount(0, 0.05f, true), 0.004f), "camera bob uses low step speed");
     Check(Close(bedrock::CameraBobAmount(0.1f, 0.3f, false), 0.092f), "camera bob decays in the air");
@@ -488,6 +564,22 @@ int main() {
     Check(offhand.at("leftarm").rotation == mirrored.at("leftarm").rotation &&
               leftHandedOffhand.at("rightarm").rotation == attack.at("rightarm").rotation,
           "offhand attacks lead with the opposite arm for either handedness");
+    constexpr float peakTwist = 0.0625f;
+    Check(Close(pose(peakTwist).at("body").rotation.y, 10) &&
+              Close(pose(peakTwist, true).at("body").rotation.y, -10) &&
+              Close(bedrock::PlayerPose(c, peakTwist, false, false, true).at("body").rotation.y, -10),
+          "Bedrock melee twists the torso by ten degrees toward the attacking hand");
+    player.javaEdition = true;
+    Check(Close(pose(peakTwist).at("body").rotation.y, 5), "the Java fallback keeps its prior twist");
+    player.javaEdition = false;
+    player.mainHand = "minecraft:diamond_sword";
+    player.offHand = "minecraft:diamond_spear";
+    const auto offhandJab = bedrock::PlayerPose(c, peakTwist, false, false, true, &jabGrip);
+    Check(Close(offhandJab.at("body").rotation.y, -10) && jabGrip[true].reach < 0 &&
+              offhandJab.at("rightarm").rotation == pose().at("rightarm").rotation,
+          "an offhand spear jab extends its own grip without restarting the sword arm");
+    player.mainHand.clear();
+    player.offHand.clear();
     Check(pose(1).at("rightarm").rotation == pose().at("rightarm").rotation,
           "finished swing returns to idle");
 
