@@ -5,6 +5,7 @@
 #include "client/systems/model/SpearTiming.hpp"
 #include <glm/mat4x4.hpp>
 #include <optional>
+#include <string_view>
 
 namespace perlin::entity::bedrock {
     constexpr float kWalkDistanceScale = 0.6f;
@@ -14,6 +15,11 @@ namespace perlin::entity::bedrock {
     attachable::BoneXform FirstPersonArm(float attack, float equip);
     glm::mat4 ArmTransform(float attack, float equip, bool left, bool slim);
     glm::mat4 ItemTransform(float attack, float equip, bool left);
+    bool ShieldBlocksInHand(std::string_view mainItem, std::string_view offItem, bool mainHand,
+                            bool preferMain = false);
+    glm::mat4 FirstPersonShieldTransform(bool mainHand, bool left, bool slim, float attack, float equip,
+                                         float blockTicks, bool drawingBow, float bob);
+    glm::mat4 ShieldAttachmentTransform(bool mainHand, bool left);
     glm::mat4 FirstPersonTridentTransform(float usedTicks, float attack, float equip, bool left, bool slim,
                                           bool riptide, float bob, double life);
     glm::mat4 TridentAttachmentTransform(bool raised, bool left);

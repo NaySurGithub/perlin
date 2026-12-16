@@ -124,8 +124,8 @@ namespace perlin {
         void DrawHeldItem(const ui::HudItem& item, const glm::mat4& arm, bool left, const glm::vec3& light,
                           float bowUseTicks = -1.0f, bool raised = false, bool javaEdition = false,
                           bool bedrockAnimations = false);
-        bool DrawBedrockPolearm(const ui::HudItem& item, const glm::mat4& model, const glm::vec3& light,
-                                bool thirdPerson);
+        bool DrawBedrockHeld(const ui::HudItem& item, const glm::mat4& model, const glm::vec3& light,
+                             bool thirdPerson);
         bool DrawBedrockRanged(const ui::HudItem& item, const glm::mat4& model, const glm::vec3& light,
                                float usedTicks, bool thirdPerson);
         void SetWorldShadowOnly(bool on) {
@@ -202,7 +202,7 @@ namespace perlin {
         const Model& ItemModel(const ui::HudItem& item,
                                itemdisplay::Context context = itemdisplay::Context::Hand,
                                int crossbowFrame = -1);
-        const Model& BedrockPolearmModel(const ui::HudItem& item);
+        const Model& BedrockHeldModel(const ui::HudItem& item);
         bool BuildSpecialModel(const ui::HudItem& item, const itemdisplay::Entry& display,
                                ui::UiAssets& assets, Model& out);
         void DrawItemModel(const Model& model, const glm::mat4& m, const glm::vec3& light, bool glint,
@@ -262,6 +262,7 @@ namespace perlin {
         std::string usedItemName;
         int usedItemSlot = -1;
         bool blocking = false;
+        int shieldBlockTicks = 0;
         bool swordBlocking = false; // Java 1.8.9 EnumAction.BLOCK of a held sword
         bool javaItems = false;     // the frame draws Java 1.8.9 held items
         bool scoping = false;

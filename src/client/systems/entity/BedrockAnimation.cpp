@@ -141,9 +141,27 @@ namespace perlin::entity::bedrock {
                 arm.x -= 5.7f;
                 leg.x -= 28;
             }
-            if (item == "minecraft:shield" && (c.blocking || (!c.offhandParity && crouch)) &&
-                (!c.offhandParity || !e.isSelf || main != c.useOffhand))
+            const bool shieldRaised =
+                e.javaEdition ? item == "minecraft:shield" && (c.blocking || (!c.offhandParity && crouch)) &&
+                                    (!c.offhandParity || !e.isSelf || main != c.useOffhand)
+                              : c.blocking && ShieldBlocksInHand(e.mainHand, e.offHand, main,
+                                                                 c.offhandParity && !c.useOffhand);
+            if (shieldRaised) {
                 arm += glm::vec3(-20, side * (main ? -30 : -20), -side * (main ? 25 : 20));
+                if (!e.javaEdition) {
+                    auto& grip = pose[left ? "leftitem" : "rightitem"];
+                    const bool loaded = !main && e.mainHand == "minecraft:crossbow" &&
+                                        e.mainHandCrossbow.projectile != CrossbowState::Projectile::None;
+                    grip.position = {-side * (loaded ? 2.5f : 1.0f), loaded ? -2.0f : -3.0f, 0};
+                    grip.rotation = {loaded ? 30.0f : 0.0f,
+                                     -side * (main     ? 60
+                                              : loaded ? 10
+                                                       : 70),
+                                     -side * (main     ? 45
+                                              : loaded ? 50
+                                                       : 65)};
+                }
+            }
         }
         if (crouch) {
             pose["root"].position = {0, 1.25f, 9};
