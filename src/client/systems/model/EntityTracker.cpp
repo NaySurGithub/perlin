@@ -7,6 +7,7 @@
 #include "client/systems/model/SpearTiming.hpp"
 #include "util/Angles.hpp"
 #include "util/SimClock.hpp"
+#include "world/movement/PerlinStatusEffect.hpp"
 
 #include <optional>
 
@@ -567,16 +568,70 @@ namespace perlin::entity {
         }
     }
 
+    void EntityTracker::Jump(uint64_t rid) {
+        std::lock_guard lock(mutex);
+        if (auto* entity = FindLocked(rid); entity && entity->isPlayer)
+            entity->jumpSerial++;
+    }
+
     void EntityTracker::Hurt(uint64_t rid) {
         std::lock_guard lock(mutex);
         if (auto* entity = FindLocked(rid))
             entity->hurtSerial++;
     }
 
-    void EntityTracker::Swing(uint64_t rid) {
+    void EntityTracker::Swing(uint64_t rid, std::optional<bool> offhand) {
         std::lock_guard lock(mutex);
-        if (auto* entity = FindLocked(rid))
+        if (auto* entity = FindLocked(rid)) {
             entity->swingSerial++;
+            entity->swingOffhand = offhand;
+        }
+    }
+
+    void EntityTracker::SetSwingEffect(uint64_t rid, int effectId, int amplifier,
+                                       std::optional<int32_t> duration) {
+        SwingEffect Entity::* effect;
+        switch (effectId) {
+        case 3:
+            effect = &Entity::swingHaste;
+            break;
+        case 4:
+            effect = &Entity::swingFatigue;
+            break;
+        case 26:
+            effect = &Entity::swingConduit;
+            break;
+        default:
+            return;
+        }
+        std::lock_guard lock(mutex);
+        auto* entity = FindLocked(rid);
+        if (!entity || !entity->isPlayer)
+            return;
+
+        auto& current = entity->*effect;
+        if (!duration) {
+            current = {};
+            return;
+        }
+        if (*duration < -1 || *duration == 0 || amplifier < 0)
+            return;
+
+        amplifier = std::min(amplifier, 255);
+
+        using EffectTicks = std::chrono::duration<int32_t, std::ratio<1, 20>>;
+        const auto now = SimClock::Now();
+        const auto forever = SimClock::clock::time_point::max();
+        const physics::bds::StatusEffectValue incoming{amplifier, *duration};
+        if (current.AmplifierAt(now) >= 0) {
+            const auto remaining = current.expires == forever
+                                       ? -1
+                                       : std::chrono::ceil<EffectTicks>(current.expires - now).count();
+            const physics::bds::StatusEffectValue active{current.amplifier, remaining};
+            if (physics::bds::MergeStatusEffect(active, incoming) == active)
+                return;
+        }
+        current = {amplifier, *duration == -1 ? forever : now + EffectTicks(*duration)};
     }
 
     void EntityTracker::SpearHit(uint64_t rid) {

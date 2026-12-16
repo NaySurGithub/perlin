@@ -146,15 +146,21 @@ namespace perlin {
         game.On<MobEffectPacket>([&game](const MobEffectPacket& p) {
             auto& player = game.playerState;
 
-            if (game.motionState.runtimeId == 0 || p.runtimeEntityId != game.motionState.runtimeId)
-                return;
             if (p.eventId != MobEffectPacketEventId::Add && p.eventId != MobEffectPacketEventId::Update &&
                 p.eventId != MobEffectPacketEventId::Remove)
                 return;
+            const bool on = p.eventId != MobEffectPacketEventId::Remove;
+            if (game.motionState.runtimeId == 0 || p.runtimeEntityId != game.motionState.runtimeId) {
+                // The local input tick cannot date an effect on another actor.
+                const auto duration = on ? std::optional<int32_t>{p.duration} : std::nullopt;
+                game.entities.SetSwingEffect(p.runtimeEntityId, p.effectId, p.amplifier, duration);
+                return;
+            }
+            const uint64_t now = game.motionState.LastAuthTick();
+            const uint64_t stamp = p.tick != 0 ? p.tick : now;
             if (PERLIN_ENV("PERLIN_BLOCK_DEBUG"))
                 Log("effect", "id={} event={} duration={} serverTick={} afterAuthTick={}", p.effectId,
-                    static_cast<int>(p.eventId), p.duration, p.tick, game.motionState.LastAuthTick());
-            const bool on = p.eventId != MobEffectPacketEventId::Remove;
+                    static_cast<int>(p.eventId), p.duration, p.tick, now);
             std::lock_guard lock(game.statusMutex);
             player.pendingEffectUpdates.push_back(
                 {p.tick, p.effectId, p.amplifier, on, p.duration, p.ambient, p.particles});
@@ -168,8 +174,6 @@ namespace perlin {
                 return;
             }
 
-            const uint64_t now = game.motionState.LastAuthTick();
-            const uint64_t stamp = p.tick != 0 ? p.tick : now;
             physics::bds::StatusEffectValue value{p.amplifier,
                                                   physics::bds::StatusEffectTicksAt(p.duration, stamp, now),
                                                   p.ambient, p.particles};

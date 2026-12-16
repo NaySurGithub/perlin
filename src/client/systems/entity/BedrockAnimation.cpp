@@ -103,6 +103,37 @@ namespace perlin::entity::bedrock {
                              : anim::ClassicThirdPerson(bedrockAnimations));
     }
 
+    molang::Scope PlayerRenderScope(const QueryContext& c, float attackTime, bool paperDoll) {
+        using molang::Value;
+        molang::Scope scope;
+        auto& vars = scope.variables;
+        const Entity& player = *c.e;
+        const auto empty = [](std::string_view item) {
+            return item.empty() || item == "minecraft:air";
+        };
+        const auto mapOrPhoto = [](std::string_view item) {
+            return item == "minecraft:filled_map" || item == "minecraft:photo_item";
+        };
+        const bool mainMap = mapOrPhoto(player.mainHand);
+        vars["is_first_person"] = Value::Num(c.firstPerson);
+        vars["is_paperdoll"] = Value::Num(paperDoll);
+        vars["attack_time"] = Value::Num(attackTime);
+        vars["player_x_rotation"] = Value::Num(c.pitch);
+        vars["swim_amount"] = Value::Num(c.swimAmount);
+        vars["helmet_layer_visible"] = Value::Num(empty(player.armor[0]));
+        vars["chest_layer_visible"] = Value::Num(1);
+        vars["leg_layer_visible"] = Value::Num(1);
+        vars["boot_layer_visible"] = Value::Num(1);
+        vars["mainhand_map_or_photo"] = Value::Num(mainMap);
+        vars["offhand_map_or_photo"] = Value::Num(mapOrPhoto(player.offHand));
+        vars["two_handed_map"] = Value::Num(mainMap && empty(player.offHand));
+        const float remaining = c.using_ && !c.useOffhand && c.maxUseTicks > 0
+                                    ? 1 - std::clamp(c.usedTicks / c.maxUseTicks, 0.0f, 1.0f)
+                                    : 0.0f;
+        vars["item_use_normalized"] = Value::Num(remaining);
+        return scope;
+    }
+
     float CapeFlapAmount(glm::vec3 lag, float bodyYaw) {
         const float vertical = std::clamp((lag.y * 40.0f + 6.0f) / 126.0f, 0.0f, 1.0f);
         const float distance = glm::length(glm::vec2(lag.x, lag.z));
@@ -154,8 +185,9 @@ namespace perlin::entity::bedrock {
         const float yaw = math::WrapDegrees(c.headYaw - c.bodyYaw);
         const bool riding = e.Has(flag::Riding);
         const bool crouch = e.Has(flag::Sneaking) && !riding && !e.sleeping;
-        const float stride =
-            std::cos(glm::radians(38.17f * c.limbSwing)) * std::min(c.limbAmount, 1.0f) * 57.3f;
+        const float moveSpeed =
+            std::min(c.limbAmount, 1.0f) * (!e.javaEdition && e.Has(flag::Baby) ? 1.5f : 1.0f);
+        const float stride = std::cos(glm::radians(38.17f * c.limbSwing)) * moveSpeed * 57.3f;
         const bool tooting =
             !e.javaEdition && c.using_ && (c.useOffhand ? e.offHand : e.mainHand) == "minecraft:goat_horn";
         const float idle = tooting ? 0.0f : 2.865f * (1 + std::cos(glm::radians(c.life * 103.2f)));
@@ -215,7 +247,8 @@ namespace perlin::entity::bedrock {
             const float square = remaining * remaining;
             const float windup = std::sin(pi * square * square);
             const float strike = std::sin(pi * attack) + 1.2f * windup;
-            pose["body"].rotation.y = side * 5 * std::sin(2 * pi * std::sqrt(attack));
+            const float twist = e.javaEdition ? 5.0f : 10.0f;
+            pose["body"].rotation.y = side * twist * std::sin(2 * pi * std::sqrt(attack));
             auto& lead = pose[attackLeft ? "leftarm" : "rightarm"].rotation;
             lead.x -= 30 * strike;
             lead.y += side * (90 * windup - 30);
@@ -247,6 +280,55 @@ namespace perlin::entity::bedrock {
         if (c.using_)
             UseItem(pose, c, leftHanded != c.useOffhand, eating, yaw);
         return pose;
+    }
+
+    float PlayerBodyYaw(float body, float facing, glm::vec2 movement, bool swinging) {
+        float target = body;
+        if (swinging)
+            target = facing;
+        else if (glm::length(movement) > 0.05f)
+            target = glm::degrees(std::atan2(movement.y, movement.x)) - 90.0f;
+        body += 0.3f * math::WrapDegrees(target - body);
+        const float gap = std::clamp(math::WrapDegrees(facing - body), -75.0f, 75.0f);
+        const float excess = std::max(std::abs(gap) - 50.0f, 0.0f);
+        return math::WrapDegrees(facing - gap + std::copysign(excess * 0.75f, gap));
+    }
+
+    void WalkCycle::Reset(uint32_t lastJump) {
+        *this = {};
+        jumpSerial = lastJump;
+    }
+
+    void WalkCycle::Tick(const Entity& e, float horizontal, float bodyTurn, bool hurt) {
+        if (e.Has(flag::Riding) || e.vehicleUid != 0) {
+            previousSpeed = speed = 0;
+            jumpSerial = e.jumpSerial;
+            jumpWait = 0;
+            jumping = false;
+            return;
+        }
+        if (e.jumpSerial != jumpSerial) {
+            jumpSerial = e.jumpSerial;
+            // A server can send the jump event before the position leaves the ground.
+            jumpWait = 5;
+        }
+        if (e.onGround) {
+            jumping = false;
+            jumpWait = std::max(0, jumpWait - 1);
+        } else if (jumpWait > 0) {
+            jumping = true;
+            jumpWait = 0;
+        }
+        const float input =
+            horizontal > 0 ? std::min(0.4f, horizontal * 1.6f) : std::min(0.2f, std::abs(bodyTurn) * 0.02f);
+        const float modifier = (hurt || e.Has(flag::Onfire) ? 1.5f : 1.0f) * (jumping ? 0.35f : 1.0f);
+        previousSpeed = speed;
+        speed = speed * 0.6f + modifier * input;
+        distance += speed;
+    }
+
+    WalkSample WalkCycle::Sample(float partialTick) const {
+        return {distance - speed * (1.0f - partialTick), std::lerp(previousSpeed, speed, partialTick)};
     }
 
 }
