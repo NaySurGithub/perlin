@@ -461,6 +461,22 @@ int main() {
               jabGrip[true].reach < 0 && Close(holdGrip[false].reach, 0),
           "third-person jab keeps the left-hand anchor and extends the spear from it");
     Check(!pose().contains("rightitem"), "spear pose requires Bedrock Animations");
+    const auto spearPitch = [&] {
+        return bedrock::PlayerPose(c, 0, false, false, false, &holdGrip).at("rightarm").rotation.x;
+    };
+    c.pitch = 25;
+    c.swimAmount = 0.5f;
+    Check(Close(spearPitch(), -5), "the spear returns to standing aim as the swim pose fades out");
+    c.swimAmount = 0;
+    player.flags = flag::Swimming;
+    Check(Close(spearPitch(), -115), "swimming sets spear pitch as soon as the swim starts");
+    player.flags = flag::Gliding;
+    Check(Close(spearPitch(), -115), "gliding holds the spear at a fixed pitch");
+    player.flags = 0;
+    player.crawling = true;
+    Check(Close(spearPitch(), -90), "crawling aims the spear with the head");
+    player.crawling = false;
+    c.pitch = 0;
     player.offHand = player.mainHand;
     const auto bothSpears = bedrock::PlayerPose(c, 0, false, false, false, &holdGrip);
     const auto mainJab = bedrock::PlayerPose(c, 0.2f / 0.65f, false, false, false, &jabGrip);

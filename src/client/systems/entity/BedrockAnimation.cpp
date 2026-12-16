@@ -254,8 +254,9 @@ namespace perlin::entity::bedrock {
             const bool usingSpear = c.using_ && main != c.useOffhand;
             const float jab = left == attackLeft ? attack : 0.0f;
             const auto motion = SampleSpear(*spear, jab, usingSpear ? c.usedTicks : -1.0f);
-            const bool horizontal = e.crawling || c.swimAmount > 0 || e.Has(flag::Gliding);
-            const float aim = horizontal ? -115 + (e.crawling ? c.pitch : 0) : c.pitch - 30;
+            // The broad swim predicate also matches crawling, which has its own aim.
+            const bool swimmingOrGliding = (e.flags & (flag::Swimming | flag::Gliding)) != 0;
+            const float aim = swimmingOrGliding ? -115 : c.pitch - (e.crawling ? 115 : 30);
             const float twist =
                 !usingSpear && jab > 0 && jab < 1 ? side * 10 * std::sin(2 * pi * std::sqrt(jab)) : 0.0f;
             pose["body"].rotation.y += twist;
