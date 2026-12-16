@@ -966,7 +966,7 @@ namespace perlin::entity {
                 item.usedTicks = host.usedTicks;
                 item.maxUseTicks = host.maxUseTicks;
                 item.blocking = host.blocking;
-                item.bindPose = builtinPlayer;
+                item.pose = builtinPlayer ? attachable::ItemPose::Native : attachable::ItemPose::Pack;
                 item.mainHandItem = e.mainHand;
                 item.offHandItem = e.offHand;
                 if (!itemRenderer->PlayerAttachable(item, v.heldAnimation[left], frame))

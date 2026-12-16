@@ -1,10 +1,14 @@
 #include "client/systems/attachable/Animation.hpp"
+#include "client/systems/attachable/Attachable.hpp"
 #include "client/systems/attachable/Geometry.hpp"
 #include "client/systems/attachable/Molang.hpp"
 #include "util/FileIo.hpp"
 
 #include <cmath>
+#include <chrono>
+#include <filesystem>
 #include <iostream>
+#include <limits>
 #include <random>
 #include <bit>
 
@@ -54,7 +58,74 @@ struct TestHost : molang::Host {
     }
 };
 
+static void CheckNativeItemPose() {
+    namespace fs = std::filesystem;
+    using attachable::ItemPose;
+    const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+    const fs::path root = fs::temp_directory_path() / ("perlin-attachable-" + std::to_string(suffix));
+    CHECK(file::Write(root / "attachables/scope_probe.json", R"({
+        "minecraft:attachable": {"description": {
+            "identifier": "test:scope_probe",
+            "textures": {"default": "rest", "scripted": "scripted", "enchanted": "enchanted"},
+            "geometry": {"default": "geometry.scope_probe", "alternate": "geometry.scope_probe.alternate"},
+            "animations": {"offset": "animation.scope_probe.offset"},
+            "scripts": {
+                "initialize": ["v.did_init = 1;"],
+                "pre_animation": ["v.did_update = 1;"],
+                "animate": ["offset"]
+            },
+            "render_controllers": ["controller.render.scope_probe"]
+        }}
+    })"));
+    CHECK(file::Write(root / "models/entity/scope_probe.geo.json", R"({
+        "format_version": "1.8.0",
+        "geometry.scope_probe": {"bones": [{"name": "probe", "cubes": [{"origin": [0, 0, 0], "size": [2, 2, 2], "uv": [0, 0]}]}]},
+        "geometry.scope_probe.alternate": {"bones": [{"name": "probe", "cubes": [{"origin": [5, 0, 0], "size": [2, 2, 2], "uv": [0, 0]}]}]}
+    })"));
+    CHECK(file::Write(root / "animations/scope_probe.animation.json", R"({
+        "animations": {"animation.scope_probe.offset": {"loop": true, "bones": {"probe": {"position": [8, 0, 0]}}}}
+    })"));
+    CHECK(file::Write(root / "render_controllers/scope_probe.render_controllers.json", R"({
+        "render_controllers": {"controller.render.scope_probe": {
+            "geometry": "q.get_animation_frame == 1 ? Geometry.alternate : Geometry.default",
+            "textures": ["v.pass = v.pass + 1; return (v.did_init && v.did_update) || v.pass > 1 ? Texture.scripted : (v.is_enchanted ? Texture.enchanted : Texture.default);"]
+        }}
+    })"));
+
+    attachable::Attachables attachables([](const std::string&, Texture&) {
+        return false;
+    });
+    attachables.Configure(root.string());
+    std::shared_ptr<attachable::Attachables::Instance> instance;
+    attachable::ItemState item;
+    item.identifier = "test:scope_probe";
+    const auto checkPose = [&](ItemPose mode, std::string_view texture, float expectedX) {
+        item.pose = mode;
+        item.lifeSeconds += 0.05;
+        const auto frame = attachables.Evaluate(item, instance);
+        CHECK(frame.valid && frame.parts.size() == 1 && frame.glint == item.enchanted);
+        if (frame.parts.size() == 1) {
+            CHECK(frame.parts.front().texture == texture);
+            float minX = std::numeric_limits<float>::max();
+            for (const auto& quad : frame.parts.front().quads)
+                for (const auto& point : quad.p)
+                    minX = std::min(minX, point.x);
+            CHECK(std::abs(minX - expectedX) < 0.001f);
+        }
+    };
+    checkPose(ItemPose::Pack, "scripted", 8);
+    checkPose(ItemPose::BindPose, "scripted", 0);
+    checkPose(ItemPose::Native, "rest", 0);
+    checkPose(ItemPose::Native, "rest", 0);
+    item.enchanted = true;
+    item.animationFrame = 1;
+    checkPose(ItemPose::Native, "enchanted", 5);
+    checkPose(ItemPose::Pack, "scripted", 13);
+    fs::remove_all(root);
+}
+
 int main(int argc, char** argv) {
+    CheckNativeItemPose();
     {
         attachable::GeometryLibrary library;
         library.Load(R"({"format_version": "1.8.0",

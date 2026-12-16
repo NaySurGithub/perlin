@@ -380,8 +380,9 @@ namespace perlin {
         if (!renderer || item.Empty())
             return;
         const bool classic = anim::ClassicThirdPerson(bedrockAnimations) && !ModernItem(item.name);
-        const bool bedrockCrossbow = item.name == "minecraft:crossbow" && bedrockAnimations && !javaEdition &&
-                                     !anim::ClassicThirdPerson(bedrockAnimations);
+        const bool nativePose =
+            bedrockAnimations && !javaEdition && !anim::ClassicThirdPerson(bedrockAnimations);
+        const bool bedrockCrossbow = item.name == "minecraft:crossbow" && nativePose;
         ui::HudItem renderedItem = item;
         if (!bedrockCrossbow && item.name == "minecraft:crossbow" && bowUseTicks >= 0.0f &&
             !anim::ClassicThirdPerson(bedrockAnimations)) {
@@ -446,7 +447,7 @@ namespace perlin {
             const glm::mat4 base =
                 arm * Rx(-90.0f) * Ry(180.0f) * T(side / 16.0f, 2.0f / 16.0f, -10.0f / 16.0f);
             worldPass = true;
-            const bool drawn = DrawGeometryItem(item, base, left, false, light);
+            const bool drawn = DrawGeometryItem(item, base, left, false, nativePose, light);
             worldPass = false;
             if (drawn)
                 return;
@@ -666,12 +667,10 @@ namespace perlin {
         const bool activeHand = mainHand != useOffhandAnim;
         const bool isBow = item.name == "minecraft:bow", isTrident = item.name == "minecraft:trident",
                    isCrossbow = item.name == "minecraft:crossbow";
-        const auto* spear =
-            in.bedrockAnimations && !in.javaEdition && !anim::ClassicFirstPerson(in.bedrockAnimations)
-                ? bedrock::FindSpear(item.name)
-                : nullptr;
-        const bool bedrockCrossbow = isCrossbow && in.bedrockAnimations && !in.javaEdition &&
-                                     !anim::ClassicFirstPerson(in.bedrockAnimations);
+        const bool nativePose =
+            in.bedrockAnimations && !in.javaEdition && !anim::ClassicFirstPerson(in.bedrockAnimations);
+        const auto* spear = nativePose ? bedrock::FindSpear(item.name) : nullptr;
+        const bool bedrockCrossbow = isCrossbow && nativePose;
         const bool loaded = bedrockCrossbow && item.crossbow.projectile != CrossbowState::Projectile::None;
         const bool displayedUseItem =
             !bedrockCrossbow || (usedItemName == item.name && (useOffhandAnim || mainSlot == usedItemSlot));
@@ -832,7 +831,7 @@ namespace perlin {
         const itemdisplay::Context context =
             ShieldRaised(item, rightArm, s) ? itemdisplay::Context::HandUse : itemdisplay::Context::Hand;
         if (item.name == "minecraft:trident" && s.attachables &&
-            DrawGeometryItem(item, m, !rightArm, true, in.light))
+            DrawGeometryItem(item, m, !rightArm, true, nativePose, in.light))
             return;
         ui::HudItem pulled;
         if (useAnim && (isBow || (isCrossbow && !bedrockCrossbow))) {
@@ -883,7 +882,7 @@ namespace perlin {
     }
 
     bool HandRenderer::DrawGeometryItem(const ui::HudItem& item, const glm::mat4& base, bool leftHand,
-                                        bool firstPerson, const glm::vec3& light) {
+                                        bool firstPerson, bool nativePose, const glm::vec3& light) {
         currentItem = item.name;
         const itemdisplay::Entry& display =
             itemdisplay::Lookup(item.name, item.aux, itemdisplay::Context::Hand);
@@ -899,7 +898,7 @@ namespace perlin {
         st.mainHand = true;
         st.firstPerson = firstPerson;
         st.enchanted = item.enchanted;
-        st.bindPose = true;
+        st.pose = nativePose ? attachable::ItemPose::Native : attachable::ItemPose::BindPose;
         const attachable::Frame frame = attachables.Evaluate(st, firstPerson ? 2 : 3);
         if (!frame.valid || frame.parts.empty())
             return false;
