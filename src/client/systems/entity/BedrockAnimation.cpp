@@ -96,6 +96,37 @@ namespace perlin::entity::bedrock {
                              : anim::ClassicThirdPerson(bedrockAnimations));
     }
 
+    molang::Scope PlayerRenderScope(const QueryContext& c, float attackTime, bool paperDoll) {
+        using molang::Value;
+        molang::Scope scope;
+        auto& vars = scope.variables;
+        const Entity& player = *c.e;
+        const auto empty = [](std::string_view item) {
+            return item.empty() || item == "minecraft:air";
+        };
+        const auto mapOrPhoto = [](std::string_view item) {
+            return item == "minecraft:filled_map" || item == "minecraft:photo_item";
+        };
+        const bool mainMap = mapOrPhoto(player.mainHand);
+        vars["is_first_person"] = Value::Num(c.firstPerson);
+        vars["is_paperdoll"] = Value::Num(paperDoll);
+        vars["attack_time"] = Value::Num(attackTime);
+        vars["player_x_rotation"] = Value::Num(c.pitch);
+        vars["swim_amount"] = Value::Num(c.swimAmount);
+        vars["helmet_layer_visible"] = Value::Num(empty(player.armor[0]));
+        vars["chest_layer_visible"] = Value::Num(1);
+        vars["leg_layer_visible"] = Value::Num(1);
+        vars["boot_layer_visible"] = Value::Num(1);
+        vars["mainhand_map_or_photo"] = Value::Num(mainMap);
+        vars["offhand_map_or_photo"] = Value::Num(mapOrPhoto(player.offHand));
+        vars["two_handed_map"] = Value::Num(mainMap && empty(player.offHand));
+        const float remaining = c.using_ && !c.useOffhand && c.maxUseTicks > 0
+                                    ? 1 - std::clamp(c.usedTicks / c.maxUseTicks, 0.0f, 1.0f)
+                                    : 0.0f;
+        vars["item_use_normalized"] = Value::Num(remaining);
+        return scope;
+    }
+
     float CapeFlapAmount(glm::vec3 lag, float bodyYaw) {
         const float vertical = std::clamp((lag.y * 40.0f + 6.0f) / 126.0f, 0.0f, 1.0f);
         const float distance = glm::length(glm::vec2(lag.x, lag.z));

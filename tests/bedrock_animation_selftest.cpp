@@ -36,6 +36,36 @@ int main() {
     Check(!bedrock::UsePlayerPose(true, true, true) && bedrock::UsePlayerPose(true, false, true),
           "first-person override leaves third person alone");
     perlin::anim::gFirstPersonStyle.store(0);
+
+    Entity renderPlayer;
+    renderPlayer.molangVariables = {{"map_face_icon", 1}, {"is_first_person", 0}, {"pack_state", 1}};
+    renderPlayer.mainHand = "minecraft:filled_map";
+    renderPlayer.offHand = "minecraft:air";
+    QueryContext view;
+    view.e = &renderPlayer;
+    view.firstPerson = true;
+    auto render = bedrock::PlayerRenderScope(view, 0.25f, false);
+    Check(render.NumberVariable("is_first_person") == 1 && render.NumberVariable("is_paperdoll") == 0 &&
+              render.NumberVariable("attack_time") == 0.25 && render.NumberVariable("map_face_icon") == 0 &&
+              render.NumberVariable("pack_state") == 0,
+          "native rendering starts with live view variables and ignores the entity's Molang overrides");
+    Check(render.NumberVariable("two_handed_map") == 1 && render.NumberVariable("helmet_layer_visible") == 1,
+          "the native render scope shows the appropriate hands and head layer");
+    renderPlayer.offHand = "minecraft:photo_item";
+    renderPlayer.armor[0] = "minecraft:iron_helmet";
+    view.using_ = true;
+    view.usedTicks = 5;
+    view.maxUseTicks = 20;
+    render = bedrock::PlayerRenderScope(view, 0, true);
+    Check(render.NumberVariable("is_paperdoll") == 1 && render.NumberVariable("offhand_map_or_photo") == 1 &&
+              render.NumberVariable("two_handed_map") == 0 &&
+              render.NumberVariable("helmet_layer_visible") == 0 &&
+              render.NumberVariable("item_use_normalized") == 0.75,
+          "the native render scope follows current equipment and use progress");
+    view.useOffhand = true;
+    Check(bedrock::PlayerRenderScope(view, 0, false).NumberVariable("item_use_normalized") == 0,
+          "offhand use does not raise the main-hand render progress");
+
     Check(Close(bedrock::CapeFlapAmount({}, 0), 6.0f / 126), "an idle cape keeps its resting tilt");
     Check(Close(bedrock::CapeFlapAmount({0, 0, -0.5f}, 0), 31.0f / 126) &&
               Close(bedrock::CapeFlapAmount({0, 0, -0.5f}, 180), 6.0f / 126) &&
@@ -48,6 +78,7 @@ int main() {
               Close(bedrock::CapeFlapAmount({0, 0, -8}, 0), 96.0f / 126) &&
               bedrock::CapeFlapAmount({0, 2, -8}, 0) == 1,
           "vertical cape lift and the horizontal and combined caps follow Bedrock");
+
     Check(Close(bedrock::WalkStep(2, true, false) * bedrock::kWalkDistanceScale, 1.2f), "grounded distance");
     Check(bedrock::WalkStep(2, false, false) == 0 && bedrock::WalkStep(2, true, true) == 0 &&
               bedrock::WalkStep(9, true, false) == 0,
@@ -80,8 +111,7 @@ int main() {
               swappingMap.paper[3].y < fullMap.paper[3].y && swappingMap.leftArm[3].y < fullMap.leftArm[3].y,
           "the map and hands follow attacks and equipment changes");
 
-    constexpr float aspect = 16.0f / 9.0f;
-    const auto consume = [](float elapsed, float duration, bool left = false, float width = aspect) {
+    const auto consume = [](float elapsed, float duration, bool left = false, float width = 16.0f / 9.0f) {
         return bedrock::FirstPersonConsumeTransform(elapsed, duration, 0, width, left);
     };
     const auto consumeRest = consume(0, 32);

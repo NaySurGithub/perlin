@@ -6,6 +6,7 @@
 
 namespace perlin::entity::bedrock {
     bool UsePlayerPose(bool standardRig, bool firstPerson, bool bedrockAnimations);
+    molang::Scope PlayerRenderScope(const QueryContext& context, float attackTime, bool paperDoll);
     float CapeFlapAmount(glm::vec3 lag, float bodyYaw);
     void HoldCrossbow(attachable::Pose& pose, const QueryContext& c, bool leftHanded);
     attachable::Pose PlayerPose(const QueryContext& context, float attack, bool leftHanded, bool eating,
