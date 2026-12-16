@@ -247,6 +247,7 @@ namespace perlin {
 
             if (motion.runtimeId != 0 && p.runtimeEntityId == motion.runtimeId) {
                 std::lock_guard lk(player.attrMutex);
+                const bool wasSleeping = player.SleepingLocked();
                 for (const MetadataDictionaryEntry& m : p.metadata) {
                     int64_t integer = 0;
                     if (m.key == MetadataDictionaryEntryKey::Flags ||
@@ -270,6 +271,10 @@ namespace perlin {
                                 player.ownNameTag = *str;
                         continue;
                     }
+                    if (const auto bed = MetaBedPosition(m)) {
+                        player.ownBedPosition = *bed;
+                        continue;
+                    }
                     double n = 0;
                     if (!MetaNumber(m, n))
                         continue;
@@ -284,6 +289,8 @@ namespace perlin {
                     else if (m.key == MetadataDictionaryEntryKey::BoundingboxHeight)
                         player.ownHeight = static_cast<float>(n);
                 }
+                if (wasSleeping && !player.SleepingLocked())
+                    player.ownBedPosition.reset();
                 return;
             }
             ApplyMetadata(game.entities, p.runtimeEntityId, p.metadata);

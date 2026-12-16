@@ -98,7 +98,8 @@ namespace perlin::entity {
         static const glm::vec3 l0 = glm::normalize(glm::vec3(0.2f, 1.0f, -0.7f));
         static const glm::vec3 l1 = glm::normalize(glm::vec3(-0.2f, 1.0f, 0.7f));
         const ClientEntityDef* bd = assets.Entity(e.type);
-        const bool billboard = bd && bd->billboard;
+        const bool bedrockSleep = e.isPlayer && !v.fp && !e.javaEdition && e.sleeping && e.bedDirection >= 0;
+        const bool billboard = !bedrockSleep && bd && bd->billboard;
         const bool faceCamera = !fpModel && (billboard || FacesCamera(e.type));
 
         float toCameraYaw = 0.0f, toCameraPitch = 0.0f;
@@ -126,7 +127,8 @@ namespace perlin::entity {
             model = glm::translate(model, glm::vec3(0, 0.0f, 0));
             model = glm::rotate(model, f * 90.0f * kDeg, glm::vec3(0, 0, 1));
         }
-        const float bodyPitch = e.isPlayer ? java::PlayerBodyPitch(e.sleeping, v.glideTime, v.pitch) : 0.0f;
+        const float bodyPitch =
+            e.isPlayer && !bedrockSleep ? java::PlayerBodyPitch(e.sleeping, v.glideTime, v.pitch) : 0.0f;
         if (bodyPitch != 0.0f)
             model = glm::rotate(model, bodyPitch * kDeg, glm::vec3(1, 0, 0));
         if (e.isSelf && (in.ownPose.x != 0.0f || in.ownPose.y != 0.0f || in.ownPose.z != 0.0f)) {

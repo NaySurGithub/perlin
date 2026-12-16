@@ -388,6 +388,40 @@ namespace perlin::selftest {
             using namespace perlin;
             using namespace proto;
             GameSession session;
+            session.BeginReplayMode("sleeping", 7, kBedrockProtocol);
+            session.Entities().AddPlayer(9, 90, "sleeping-player", "Sleeper", {}, 0, 0, 0, 0, "");
+            SetEntityDataPacket update;
+            MetadataDictionaryEntry bed;
+            bed.key = MetadataDictionaryEntryKey::PlayerBedPosition;
+            bed.type = MetadataDictionaryEntryType::Vec3I;
+            bed.value.emplace<4>().emplace<Vec3I>(Vec3I{-3, 64, 12});
+            MetadataDictionaryEntry flags;
+            flags.key = MetadataDictionaryEntryKey::FlagsExtended;
+            flags.type = MetadataDictionaryEntryType::Long;
+            flags.value.emplace<2>(static_cast<int64_t>(FlagsMetadataFlags2::Sleeping));
+            update.metadata = {bed, flags};
+            update.runtimeEntityId = 7;
+            Inject(session, update);
+            update.runtimeEntityId = 9;
+            Inject(session, update);
+            entity::Entity actor;
+            const glm::ivec3 expected{-3, 64, 12};
+            Check(session.Player().Sleeping() && session.Player().BedPosition() == expected &&
+                      session.Entities().Find(9, actor) && actor.sleeping && actor.bedPosition == expected,
+                  "sleeping metadata preserves the same bed coordinates for local and remote players");
+            flags.value.emplace<2>(0);
+            update.metadata = {flags, bed};
+            Inject(session, update);
+            update.runtimeEntityId = 7;
+            Inject(session, update);
+            Check(!session.Player().Sleeping() && !session.Player().BedPosition() &&
+                      session.Entities().Find(9, actor) && !actor.sleeping && !actor.bedPosition,
+                  "waking clears the bed association for local and remote players");
+        }
+        {
+            using namespace perlin;
+            using namespace proto;
+            GameSession session;
             AddPlayerPacket spawn;
             spawn.runtimeId = 91;
             spawn.uniqueId = 910;

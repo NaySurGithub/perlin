@@ -112,6 +112,13 @@ namespace perlin::entity::bedrock {
         return std::min(vertical + horizontal / 126.0f, 1.0f);
     }
 
+    glm::dvec3 SleepingAnchor(glm::ivec3 bedHead, bool strawBed) {
+        const double eyeY = strawBed ? 19.0 / 32.0 : 29.0 / 32.0;
+        constexpr double eyeOffset = 0.2;
+        constexpr double modelOffset = 1.0 / 128.0;
+        return glm::dvec3(bedHead) + glm::dvec3(0.5, eyeY - eyeOffset + modelOffset, 0.5);
+    }
+
     void HoldCrossbow(attachable::Pose& pose, const QueryContext& c, bool leftHanded) {
         const auto& e = *c.e;
         const bool mainLoaded = e.mainHand == "minecraft:crossbow" &&
@@ -198,8 +205,18 @@ namespace perlin::entity::bedrock {
         }
         if (c.swimAmount > 0)
             Swim(pose, c);
-        if (e.sleeping)
+        if (e.sleeping) {
             pose["head"].rotation = {30, 0, 0};
+            if (!e.javaEdition && e.bedDirection >= 0) {
+                constexpr std::array<float, 4> rotations = {90, 0, 270, 180};
+                const float bed = rotations[e.bedDirection & 3];
+                const float yaw = bed + c.bodyYaw;
+                const float radians = glm::radians(yaw);
+                auto& root = pose["root"];
+                root.position = {24 * std::cos(radians), 0, 24 * std::sin(radians)};
+                root.rotation = {-90, 270 - yaw, 0};
+            }
+        }
         if (attack > 0 && attack < 1 && !(offhandSwing ? offSpear : mainSpear)) {
             const float side = attackLeft ? -1.0f : 1.0f;
             const float remaining = 1 - attack;

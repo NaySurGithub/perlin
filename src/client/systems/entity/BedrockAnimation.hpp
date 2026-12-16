@@ -7,6 +7,7 @@
 namespace perlin::entity::bedrock {
     bool UsePlayerPose(bool standardRig, bool firstPerson, bool bedrockAnimations);
     float CapeFlapAmount(glm::vec3 lag, float bodyYaw);
+    glm::dvec3 SleepingAnchor(glm::ivec3 bedHead, bool strawBed);
     void HoldCrossbow(attachable::Pose& pose, const QueryContext& c, bool leftHanded);
     attachable::Pose PlayerPose(const QueryContext& context, float attack, bool leftHanded, bool eating,
                                 bool offhandSwing = false,

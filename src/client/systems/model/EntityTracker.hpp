@@ -203,6 +203,8 @@ namespace perlin::entity {
         glm::vec2 flightAngles{0.0f}, prevFlightAngles{0.0f};
         int arrowShakeTicks = 0, fuseTicks = -1;
         bool sleeping = false, sleepExt = false, sleepPlayer = false;
+        std::optional<glm::ivec3> bedPosition;
+        int bedDirection = -1;
         bool simulated = false;
         // Falling blocks and primed TNT fly on the client from their motion between the server's
         // corrections (a vanilla server sends their position only every few ticks).
@@ -334,6 +336,8 @@ namespace perlin::entity {
         void SetFuseLength(uint64_t rid, int ticks);
         void ArrowShake(uint64_t rid);
         void SetSleeping(uint64_t rid, bool sleeping, bool playerFlag = false);
+        void SetBedState(uint64_t rid, std::optional<bool> actorAsleep, std::optional<bool> playerAsleep,
+                         std::optional<glm::ivec3> position);
 
         using ItemCollider = std::function<bool(double, double, double, double, double, double)>;
         void SetItemCollider(ItemCollider hit);
