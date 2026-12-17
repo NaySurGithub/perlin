@@ -302,7 +302,7 @@ namespace perlin {
         virtual double LastGpuMs() const {
             return -1.0;
         }
-        virtual double TakeGeneratedGpuMs() {
+        virtual double TakeGeneratedGpuMs(bool = false) {
             return -1.0;
         }
         struct GpuWork {

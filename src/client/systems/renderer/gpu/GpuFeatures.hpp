@@ -12,6 +12,54 @@
 
 namespace perlin::gpu {
 
+    // Only for display. Backend IDs in settings and cache keys stay stable.
+    inline std::string RendererLabel(conduit::api backend, const conduit::device_caps& caps) {
+        using conduit::api;
+        const uint32_t v = caps.adapter.api_version;
+        std::string label = conduit::api_name(backend);
+        switch (backend) {
+        case api::gles:
+#ifdef __EMSCRIPTEN__
+            return "WebGL 2.0";
+#endif
+            [[fallthrough]];
+        case api::opengl:
+        case api::vulkan:
+            if (v)
+                return label + " " + std::to_string((v >> 22) & 127) + "." +
+                       std::to_string((v >> 12) & 1023) + "." + std::to_string(v & 4095);
+            break;
+        case api::d3d11:
+        case api::d3d12:
+            if (v)
+                return label + " (FL " + std::to_string(v >> 12) + "_" + std::to_string((v >> 8) & 15) + ")";
+            break;
+        case api::metal:
+            if (v > 1000 && v < 2000)
+                return label + " (Apple" + std::to_string(v - 1000) + ")";
+            if (v > 2000 && v < 3000)
+                return label + " (Mac" + std::to_string(v - 2000) + ")";
+            break;
+        case api::webgpu:
+            // Older browser implementations may expose only limits.
+#ifdef __EMSCRIPTEN__
+            if (v == 1)
+                return label + " (core)";
+#else
+            if (v)
+                return label + " (wgpu-native " + std::to_string(v >> 24) + "." +
+                       std::to_string((v >> 16) & 255) + "." + std::to_string((v >> 8) & 255) + "." +
+                       std::to_string(v & 255) + ")";
+#endif
+            if (!caps.limits.max_texture2d)
+                break;
+            return label + " (max 2D " + std::to_string(caps.limits.max_texture2d) + ")";
+        default:
+            return label;
+        }
+        return label + " (version unavailable)";
+    }
+
     class GpuFeatures {
     public:
         enum Feature : uint8_t { GpuCull, Occlusion, FaceCull, ShadowCull, EntityCull, GpuUi, kFeatureCount };
@@ -47,7 +95,7 @@ namespace perlin::gpu {
         void GpuBegin(conduit::device& dev, conduit::command_list& list, uint32_t slot, uint32_t slots,
                       OcclusionSample sample = {}, TerrainTimingSample terrainSample = {},
                       TunerSample tunerSample = {});
-        void GpuEnd(conduit::command_list& list, double cpuMs = -1);
+        void GpuEnd(conduit::command_list& list, double cpuMs = -1, bool repeat = false);
         void Mark(conduit::command_list& list, const char* label);
         void Release(conduit::device& dev);
         void TimeEveryFrame(bool on, bool details = true) {
@@ -57,9 +105,10 @@ namespace perlin::gpu {
         double LastGpuMs() const {
             return lastGpuMs;
         }
-        double TakeGpuSample() {
-            const double ms = peakSampleMs;
-            peakSampleMs = -1.0;
+        double TakeGpuSample(bool repeat = false) {
+            double& value = repeat ? repeatSampleMs : peakSampleMs;
+            const double ms = value;
+            value = -1.0;
             return ms;
         }
         bool TimingActive() const {
@@ -94,6 +143,7 @@ namespace perlin::gpu {
         conduit::query_set_handle queries;
         std::vector<conduit::buffer_handle> readback;
         struct Pending {
+            bool repeat = false;
             bool valid = false;
             uint32_t used = 2;
             OcclusionSample sample{};
@@ -118,7 +168,7 @@ namespace perlin::gpu {
         TunerSample tunerFrameSample{};
         TunerTiming tunerTiming{};
         bool everyFrame = false, detailed = false;
-        double lastGpuMs = -1.0, peakSampleMs = -1.0;
+        double lastGpuMs = -1.0, peakSampleMs = -1.0, repeatSampleMs = -1.0;
         double period = 1.0;
     };
 

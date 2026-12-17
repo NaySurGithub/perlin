@@ -142,6 +142,9 @@ bool traceSource(vec2 uv, float seed, bool history, out vec2 src, out float raw)
     for (int i = 0; i < 3; ++i)
     {
         raw = history ? previousDepth(src) : rawDepth(src);
+        // With identical depth the inverse projection already solves the
+        // forward consistency equation. Very common for the sky and flat walls.
+        if (i == 0 && raw == seed) return true;
         vec2 mapped;
         bool projected;
         if (history) projected = projectClip(u_genPrevToNext, src, raw, mapped);
@@ -237,7 +240,8 @@ vec4 estimateMotion(vec2 src)
     }
     // Ambiguous matches at distant positions must not drive extrapolation.
     if (!(best < 0.14 && initial - best > 0.025 && second - best > 0.012)) return invalid;
-    for (int pass = 0; pass < 3; ++pass) {
+    // A zero-cost match cannot improve. Keep the coarse uniqueness test.
+    for (int pass = 0; pass < 3 && best > 0.0; ++pass) {
         vec2 center = winner;
         float step = pass == 0 ? 2.0 : pass == 1 ? 1.0 : 0.5;
         for (int i = 0; i < 8; ++i) {
@@ -248,7 +252,9 @@ vec4 estimateMotion(vec2 src)
         }
     }
     if (!(best < 0.035 && initial - best > 0.025)) return invalid;
-    return vec4(0.5 + winner / (2.0 * u_genFlow.z), 1.0, 1.0);
+    // All search offsets are multiples of half a pixel, within +/-24.
+    // Encode them losslessly in RG8, including an exact zero on either axis.
+    return vec4((winner * 2.0 + 128.0) / 255.0, 1.0, 1.0);
 }
 
 #else
@@ -265,7 +271,7 @@ bool matchHistory(vec2 src, float raw, vec2 residual, float threshold)
 
 vec2 flowResidual(vec4 flow)
 {
-    return (flow.xy - 0.5) * (2.0 * u_genFlow.z) / u_genSize.xy;
+    return (round(flow.xy * 255.0) - 128.0) * 0.5 / u_genSize.xy;
 }
 
 bool refineMotion(vec2 src, float raw, out vec2 refined)
@@ -350,7 +356,10 @@ void stageMain()
 {
     vec2 uv = v_texcoord0;
 #ifdef PERLIN_FRAMEGEN_MOTION
-    gl_FragColor = estimateMotion(uv);
+    // Match texel centers. Even-sized tiles otherwise put all three taps on
+    // nearest-filter boundaries and tiny projection errors change the winner.
+    vec2 center = (floor(uv * u_genSize.xy) + vec2_splat(0.5)) / u_genSize.xy;
+    gl_FragColor = estimateMotion(center);
 #else
     vec3 shown = texture2DLod(s_final, uv, 0.0).rgb;
     vec3 world = texture2DLod(s_world, uv, 0.0).rgb;

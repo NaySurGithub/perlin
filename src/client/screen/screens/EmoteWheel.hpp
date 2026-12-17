@@ -4,6 +4,7 @@
 #include "client/ui/Scene.hpp"
 
 #include <array>
+#include <algorithm>
 #include <tuple>
 
 namespace perlin::ui {
@@ -29,13 +30,24 @@ namespace perlin::ui {
 
     struct EmoteMenu {
         int page = 0;
+        int pageCount = 1;
+        void SyncPages(const emotes::Pages& pages) {
+            // Keep saved wheels reachable even if a slot on an earlier wheel is cleared.
+            int last = emotes::kPageCount - 1;
+            while (last > 0 && pages[last] == emotes::Slots{})
+                --last;
+            const bool full = std::ranges::find(pages[last], emotes::Id::None) == pages[last].end();
+            pageCount = std::min(emotes::kPageCount, last + 1 + int(full));
+            page = std::clamp(page, 0, pageCount - 1);
+        }
         void TurnPage(int delta) {
-            page = (page + delta % emotes::kPageCount + emotes::kPageCount) % emotes::kPageCount;
+            page = (page + delta % pageCount + pageCount) % pageCount;
         }
         void CloseGallery() {
-            const int keep = page;
+            const int keep = page, unlocked = pageCount;
             *this = {};
             page = keep;
+            pageCount = unlocked;
         }
         bool browsing = false;
         emotes::Id selected = emotes::Id::None;
@@ -53,8 +65,8 @@ namespace perlin::ui {
         int Index() const;
         void Navigate(int delta, int rows);
         auto State() const {
-            return std::tuple{page,     browsing, selected,       scroll,      searching,
-                              revision, caret,    selectionStart, selectionEnd};
+            return std::tuple{page,      pageCount, browsing, selected,       scroll,
+                              searching, revision,  caret,    selectionStart, selectionEnd};
         }
 
         // Only a populated slot on the play wheel can request network playback.

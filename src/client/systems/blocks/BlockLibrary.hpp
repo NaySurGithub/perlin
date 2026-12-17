@@ -153,6 +153,10 @@ namespace perlin {
         TileAlpha AlphaOf(int tile) const;
         float SaturationOf(int tile) const;
         std::string TilePathOf(int tile) const;
+        // Both maps grow until Reset, which also changes CacheIdentity.
+        size_t TileFlagSources() const {
+            return tileByPng.size() + tileByFlipbook.size();
+        }
         std::vector<uint8_t> FoliageFlags() const;
         static constexpr auto kAnimationTick = std::chrono::milliseconds(50);
         void PollAnimation(uint64_t tick, const std::function<void(int tile, const uint8_t* rgba)>& emit);

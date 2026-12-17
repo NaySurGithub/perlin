@@ -177,7 +177,8 @@ namespace perlin::gpu {
                 const uint32_t last = p.used - 1;
                 if (t[last] > t[0]) {
                     lastGpuMs = static_cast<double>(t[last] - t[0]) * period * 1e-6;
-                    peakSampleMs = std::max(peakSampleMs, lastGpuMs);
+                    auto& peak = p.repeat ? repeatSampleMs : peakSampleMs;
+                    peak = std::max(peak, lastGpuMs);
                     if (p.sample)
                         occlusionTiming = {p.sample, lastGpuMs};
                     if (p.terrainSample)
@@ -232,7 +233,7 @@ namespace perlin::gpu {
         frameLabels.push_back(label);
     }
 
-    void GpuFeatures::GpuEnd(conduit::command_list& list, double cpuMs) {
+    void GpuFeatures::GpuEnd(conduit::command_list& list, double cpuMs, bool repeat) {
         if (!frameTimed)
             return;
         list.write_timestamp(queries, curSlot * kQueriesPerSlot + used);
@@ -240,6 +241,7 @@ namespace perlin::gpu {
         list.resolve_queries(queries, curSlot * kQueriesPerSlot, used, readback[curSlot], 0);
         Pending& p = pending[curSlot];
         p.valid = true;
+        p.repeat = repeat;
         p.used = used;
         p.labels = frameLabels;
         p.sample = frameSample;
@@ -259,7 +261,7 @@ namespace perlin::gpu {
             dev.destroy(queries);
         queries = {};
         frameTimed = false;
-        lastGpuMs = peakSampleMs = -1.0;
+        lastGpuMs = peakSampleMs = repeatSampleMs = -1.0;
         frameSample = {};
         occlusionTiming = {};
         terrainFrameSample = {};

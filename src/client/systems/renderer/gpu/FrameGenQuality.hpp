@@ -21,6 +21,10 @@ namespace perlin::gpu {
         return seconds < 0.005 ? 8.0f : seconds < 0.010 ? 16.0f : 24.0f;
     }
 
+    constexpr bool FrameGenHistoryUsable(bool packScene, bool moving, bool historyValid) {
+        return historyValid || (moving && !packScene);
+    }
+
     // Temporal reconstruction has limited motion and visibility information.
     // Prefer real frames on camera or history discontinuities.
     inline bool FrameGenMotionContinuous(double angleRadians, double blocks, double projectionChange) {

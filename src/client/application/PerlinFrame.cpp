@@ -375,7 +375,9 @@ namespace perlin {
         if (!frameGenSafe)
             fgActive = 1;
         frameParams.BuildFrameParams(f);
-        f.params.frameGenRequested = frameGenSafe && f.params.frameGenRequested;
+        f.params.frameGenRequested = frameGenSafe && f.params.frameGenRequested && renderer &&
+                                     renderer->CanGenerateFrames() &&
+                                     fgPacer.CaptureHistory(f.params.frameGen);
         {
             frame::ProfileScope p(frame::Profiler::Prep);
             // Publish new CPU asset snapshots before any frame draw can retain
@@ -719,6 +721,7 @@ namespace perlin {
             const double gpuMs = renderer->LastGpuMs();
             const double renderCost = std::isfinite(gpuMs) && gpuMs > 0.0 ? std::max(work, gpuMs) : work;
             fgPacer.ObserveGeneratedGpuMs(renderer->TakeGeneratedGpuMs());
+            fgPacer.ObserveGeneratedGpuMs(renderer->TakeGeneratedGpuMs(true), true);
             fgPacer.RealFrame(realEnd, canGenerate ? f.params.frameGen : 1, renderCost);
             if (canGenerate)
                 fgPacer.Pump(
@@ -800,6 +803,7 @@ namespace perlin {
             if (loop->frameMsCount >= 120) {
                 static thread_local std::vector<float> recent;
                 recent.clear();
+                recent.reserve(loop->frameMsCount);
                 float span = 0.0f;
                 for (size_t i = 0; i < loop->frameMsCount && span < 20000.0f; i++) {
                     const float ms = loop->frameMs[(loop->frameMsHead + loop->frameMs.size() - 1 - i) %
@@ -811,8 +815,8 @@ namespace perlin {
                     const double share = static_cast<double>(recent.size()) / 100.0;
                     const size_t whole = static_cast<size_t>(share);
                     const size_t take = std::min(recent.size(), whole + 1);
-                    std::partial_sort(recent.begin(), recent.begin() + static_cast<std::ptrdiff_t>(take),
-                                      recent.end(), std::greater<float>());
+                    std::nth_element(recent.begin(), recent.begin() + static_cast<std::ptrdiff_t>(whole),
+                                     recent.end(), std::greater<float>());
                     double sum = 0.0;
                     for (size_t i = 0; i < whole; i++)
                         sum += 1000.0 / recent[i];

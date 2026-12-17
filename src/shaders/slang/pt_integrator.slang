@@ -182,7 +182,14 @@ vec3 ptTraceRadiance(vec3 origin, vec3 direction, vec2 seed, float sky, int maxB
                 radiance += throughput * m.albedo * (m.emission * 3.5 * u_packSettings[1].y);
         }
         radiance += throughput * ptDirect(rel, hit.normal, -direction, m, false);
-        if (bounce+1 >= maxBounces) break;
+        if (bounce+1 >= maxBounces) {
+            // Close a truncated path with diffuse skylight. Unlit sides
+            // in low-budget reflections used to go completely black.
+            float hemi = 0.16 + 0.12*hit.normal.y;
+            radiance += throughput * m.albedo * sky * hemi * (1.0-m.metallic) *
+                        ptDaylight() * u_packSettings[1].x * vec3(0.75,0.86,1.0);
+            break;
+        }
         seed = fract(seed + vec2(0.754877666,0.569840296));
         specular = m.metallic > 0.5;
         if (m.polished > 0.5) {
@@ -216,7 +223,10 @@ vec3 ptSurface(vec3 rel, vec3 n, PtMaterial m, vec2 light) {
     if (light.x > 0.01 && range < 30.0 && m.metallic < 0.5)
         local = ptBlockLight(rel,n,local,sampledCell);
     local = max(local,warm*(held*held*held))*u_packSettings[1].y;
-    vec3 base = ptEnvironment(n) * sky;
+    // Hemispherical irradiance, rather than the radiance of one sky
+    // direction. Vertical faces no longer pick up the bright horizon band.
+    vec3 base = mix(ptEnvironment(vec3(0.0,1.0,0.0)),vec3_splat(0.52)*ptDaylight()*u_packSettings[1].x,0.65)
+                * sky * (0.62+0.38*n.y);
     vec3 incoming = base;
     float strength = clamp(u_packEffects.z,0.0,1.0);
     float edge = u_rayGrid.w > 0.5 ? 1.0-smoothstep(20.0,30.0,range) : 0.0;
@@ -230,10 +240,22 @@ vec3 ptSurface(vec3 rel, vec3 n, PtMaterial m, vec2 light) {
             vec2 seed = fract(rotation + vec2(float(i)/float(samples),float(i%2)*0.5 + float(i/2)*0.25));
             float travel;
             bool hit;
-            total += ptTraceRadiance(rel+n*0.012,ptCosineSample(n,seed),seed,sky,depth,
-                                     false,sampledCell,travel,hit);
+            vec3 path = ptTraceRadiance(rel+n*0.012,ptCosineSample(n,seed),seed,sky,depth,
+                                        false,sampledCell,travel,hit);
+            // On an unobstructed diffuse path most of the sky integral is
+            // known. Limit variance from occasional bright horizon samples.
+            total += hit ? path : mix(base, path, 0.24);
         }
-        incoming = mix(base,total/float(samples),strength*edge);
+        vec3 indirect = total/float(samples);
+        // Suppress rare bright indirect hits without clipping primary emitters.
+        // Temporal resolves accumulate a larger share of the traced estimate.
+        float peak = ptLuminance(indirect);
+        float knee = 0.35 + ptLuminance(base);
+        indirect *= (knee + 0.16*max(peak-knee,0.0)) / max(knee,peak);
+        // Native one-sample shading has no temporal filter. Use the
+        // hemispherical estimate as a prior until more paths are available.
+        float confidence = u_raySeed.w > 0.0 ? 0.78 : float(samples)/(float(samples)+2.4);
+        incoming = mix(base,indirect,strength*edge*confidence);
     }
     vec3 diffuse = m.albedo * (incoming + local) * (1.0-m.metallic);
     if (m.metallic+m.polished > 0.5) {
@@ -252,7 +274,7 @@ vec3 ptSurface(vec3 rel, vec3 n, PtMaterial m, vec2 light) {
 
 vec3 ptAerial(vec3 display,vec3 rel) {
     float d = length(rel);
-    float a = clamp((d-u_fogEnv.x)/max(u_fogEnv.y-u_fogEnv.x,0.001),0.0,1.0)*u_fogColor.a;
+    float a = smoothstep(0.0,1.0,(d-u_fogEnv.x)/max(u_fogEnv.y-u_fogEnv.x,0.001))*u_fogColor.a;
     if (a <= 0.0) return display;
     return mix(display,ptDisplay(ptEnvironment(normalize(rel+vec3(0.0,0.0001,0.0)))),a);
 }

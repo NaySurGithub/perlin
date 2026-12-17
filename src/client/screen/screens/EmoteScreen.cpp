@@ -42,6 +42,7 @@ namespace perlin::screen {
         }
         if (opening) {
             menu.CloseGallery();
+            menu.SyncPages(pages);
             host.screens.Open(*this);
             openedAt = SimClock::Now();
             host.input.SetTextMode(true);
@@ -194,8 +195,10 @@ namespace perlin::screen {
                 live->PlayEmote(play);
             return Claim::Frame;
         }
-        if (slots != before)
+        if (slots != before) {
+            menu.SyncPages(pages);
             save();
+        }
         if (previous != menu.State())
             pressed = {};
         const auto hover = hit(host.input.MouseX(), host.input.MouseY());

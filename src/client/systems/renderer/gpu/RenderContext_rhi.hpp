@@ -141,16 +141,15 @@ namespace perlin {
         double LastGpuMs() const override {
             return features.LastGpuMs();
         }
-        double TakeGeneratedGpuMs() override {
-            return generatedFeatures.TakeGpuSample();
+        double TakeGeneratedGpuMs(bool repeat = false) override {
+            return generatedFeatures.TakeGpuSample(repeat);
         }
         GpuWork LastGpuWork() const override {
             return lastGpuWork;
         }
         bool PresentGenerated(int index, int total, double phase) override;
         bool CanGenerateFrames() const override {
-            return initialized && !offscreen && !fgenBlocked && !packActive &&
-                   ProgramIndex(Program::FrameGen) >= 0;
+            return initialized && !offscreen && !fgenBlocked && ProgramIndex(Program::FrameGen) >= 0;
         }
         bool CanPresentGenerated() const override {
             return fgen.valid;

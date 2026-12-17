@@ -176,14 +176,15 @@ namespace perlin {
 
     std::vector<uint8_t> BlockLibrary::FoliageFlags() const {
         std::vector<uint8_t> flags;
-        const auto has = [](const std::string& s, const char* part) {
+        const auto has = [](std::string_view s, const char* part) {
             return s.contains(part);
         };
         const auto mark = [&](const std::string& path, int tile) {
             if (tile < 0)
                 return;
             const size_t slash = path.rfind('/');
-            const std::string name = path.substr(slash == std::string::npos ? 0 : slash + 1);
+            const std::string_view name =
+                std::string_view(path).substr(slash == std::string::npos ? 0 : slash + 1);
             uint8_t kind = 0;
             if (has(name, "leaves") || name.starts_with("vine") || has(name, "cave_vines") ||
                 has(name, "weeping_vines") || has(name, "twisting_vines"))

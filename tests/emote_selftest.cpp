@@ -124,10 +124,22 @@ namespace {
         ui::EmoteWheel wheel(320, 180);
         const auto click = [&](const auto& box) {
             auto& slots = pages[menu.page];
-            return menu.Activate(wheel.Hit(box.MidX(), box.MidY(), menu, slots), slots);
+            auto result = menu.Activate(wheel.Hit(box.MidX(), box.MidY(), menu, slots), slots);
+            menu.SyncPages(pages);
+            return result;
         };
         click(wheel.prev);
-        Check(menu.page == emotes::kPageCount - 1, "wrap to final wheel");
+        menu.TurnPage(5);
+        Check(menu.page == 0 && menu.pageCount == 1, "locked wheel ignores arrows and scroll");
+        for (int i = 0; i < 7; ++i)
+            pages[0][i] = emotes::kCatalog[i + 10].id;
+        pages[0][0] = Id::Wave;
+        menu.SyncPages(pages);
+        Check(menu.pageCount == 1, "seven slots stay on one wheel");
+        pages[0][7] = Id::Robot;
+        menu.SyncPages(pages);
+        click(wheel.prev);
+        Check(menu.page == 1 && menu.pageCount == 2, "eighth slot unlocks one more wheel");
         click(wheel.browse);
         menu.query = "guitar";
         menu.Refilter();
@@ -143,6 +155,16 @@ namespace {
         click(wheel.next);
         Check(click(wheel.slots[0]) == Id::Wave && click(wheel.slots[3]) == Id::AirGuitar,
               "independent pages");
+        pages[0][0] = Id::None;
+        menu.SyncPages(pages);
+        Check(menu.pageCount == 2, "preserve populated later wheels");
+        pages[1] = {};
+        menu.SyncPages(pages);
+        Check(menu.pageCount == 1 && !menu.page, "relock unused trailing wheel");
+        pages.back()[3] = Id::Wave;
+        menu.SyncPages(pages);
+        Check(menu.pageCount == 20, "legacy sparse assignments remain accessible");
+        pages = {};
         for (size_t i = 0; i < emotes::kCatalog.size(); ++i)
             pages[i / 8][i % 8] = emotes::kCatalog[i].id;
         Check(emotes::LoadPages(emotes::SavePages(pages)) == pages, "all pages survive restart");

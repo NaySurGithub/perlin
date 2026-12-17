@@ -229,7 +229,7 @@ namespace perlin {
         nativeWindow = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(native.window));
         nativeDisplay = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(native.display));
         adapterName = gpu.Caps().adapter.name;
-        rendererName = conduit::api_name(gpu.Api());
+        rendererName = gpu::RendererLabel(gpu.Api(), gpu.Caps());
         caveCulling = !PERLIN_ENV("PERLIN_NO_CAVECULL");
         Log("render", "{} on {}", rendererName, adapterName);
         features.Init(gpu.Caps().adapter, gpu.Caps().features, paths::DataDir());
@@ -506,7 +506,7 @@ namespace perlin {
         initialized = true;
         width = static_cast<int>(settings.width);
         height = static_cast<int>(settings.height);
-        rendererName = conduit::api_name(gpu.Api());
+        rendererName = gpu::RendererLabel(gpu.Api(), gpu.Caps());
         adapterName = gpu.Caps().adapter.name;
         features.Init(gpu.Caps().adapter, gpu.Caps().features, paths::DataDir());
         meshes.Init(gpu);
@@ -837,7 +837,7 @@ namespace perlin {
         }
 
         adapterName = gpu.Caps().adapter.name;
-        rendererName = conduit::api_name(gpu.Api());
+        rendererName = gpu::RendererLabel(gpu.Api(), gpu.Caps());
 
         cam = CameraHistory{};
         frameOpen = false;

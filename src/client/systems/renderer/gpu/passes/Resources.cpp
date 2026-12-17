@@ -124,6 +124,8 @@ namespace perlin {
         shaderReloadPending = false;
         const bool wantRay = want && pack.Flag("softwareRayTracing", false);
         if (want != packActive || wantRay != softwareRayRequested) {
+            fgen.valid = fgen.historyValid = false;
+            fgen.captureTime = 0.0;
             packActive = want;
             softwareRayRequested = wantRay;
             softwareRayTracing = wantRay;

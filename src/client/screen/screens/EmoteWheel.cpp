@@ -204,9 +204,9 @@ namespace perlin::ui {
 
     EmoteTarget EmoteWheel::Hit(float x, float y, const EmoteMenu& menu,
                                 const emotes::Slots& assigned) const {
-        if ((menu.browsing ? galleryPrev : prev).Contains(x, y))
+        if (menu.pageCount > 1 && (menu.browsing ? galleryPrev : prev).Contains(x, y))
             return {Part::PrevPage};
-        if ((menu.browsing ? galleryNext : next).Contains(x, y))
+        if (menu.pageCount > 1 && (menu.browsing ? galleryNext : next).Contains(x, y))
             return {Part::NextPage};
         if (menu.browsing) {
             if (done.Contains(x, y))
@@ -254,7 +254,7 @@ namespace perlin::ui {
         const auto hot = [&](Part part, int i = 0) {
             return hover == EmoteTarget{part, i};
         };
-        const auto number = std::to_string(menu.page + 1) + "/" + std::to_string(emotes::kPageCount);
+        const auto number = std::to_string(menu.page + 1) + "/" + std::to_string(menu.pageCount);
         if (menu.browsing) {
             kit::Dim(b, width, height, 104);
             Frame(b, panel, "#09090bff", "#191b22ee");
@@ -285,8 +285,10 @@ namespace perlin::ui {
                 Label(b, reset.MidX(), reset.MidY(), reset.w, "x",
                       hot(Part::ResetSearch) ? "#ffffff" : "#a2a7b4");
             const auto* pick = emotes::Find(menu.selected);
-            Button(b, galleryPrev, "emote.prev", "<");
-            Button(b, galleryNext, "emote.next", ">");
+            if (menu.pageCount > 1) {
+                Button(b, galleryPrev, "emote.prev", "<");
+                Button(b, galleryNext, "emote.next", ">");
+            }
             const int pageWidth = done.w - galleryPrev.w * 2 - 2;
             Label(b, done.MidX(), search.MidY(), pageWidth, pageWidth >= 66 ? "Page " + number : number);
             Frame(b, {list.x - 1, list.y - 1, list.w + 2, list.h + 2}, "#000000ff", "#0d0e12d0");
@@ -373,8 +375,10 @@ namespace perlin::ui {
             Label(b, cx, browse.y + browse.h + 9, browse.w, "Page " + number);
         else if (hover.part != Part::Slot)
             Label(b, cx, cy, side, number);
-        Button(b, prev, "emote.prev", "<");
-        Button(b, next, "emote.next", ">");
+        if (menu.pageCount > 1) {
+            Button(b, prev, "emote.prev", "<");
+            Button(b, next, "emote.next", ">");
+        }
         Button(b, browse, "emote.browse", browse.w >= 82 ? "Browse Emotes" : "Browse");
         return doc;
     }

@@ -586,18 +586,24 @@ namespace perlin::worldview {
         auto& startedAt = loop->startedAt;
         auto& frameCounter = loop->frameCounter;
         {
-            if ((tileScan++ % 120) == 0 && levelRenderer->Blocks().Ready()) {
-                const auto readLiquidTiles = [&](const char* name, float& top, float& side) {
-                    const auto* app = levelRenderer->Blocks().LookByName(name);
-                    top = app && app->top ? static_cast<float>(app->top) : -1.0f;
-                    side = app && app->side ? static_cast<float>(app->side) : -1.0f;
-                };
-                readLiquidTiles("minecraft:water", waterTile, flowTile);
-                readLiquidTiles("minecraft:lava", lavaTile, lavaFlowTile);
-                std::vector<uint8_t> foliage = levelRenderer->Blocks().FoliageFlags();
-                if (foliage != lastFoliage) {
-                    renderer->UploadTileFlags(foliage);
-                    lastFoliage = std::move(foliage);
+            if (levelRenderer) {
+                const auto& blocks = levelRenderer->Blocks();
+                if (blocks.Ready() &&
+                    (tileLibrary != blocks.CacheIdentity() || tileSources != blocks.TileFlagSources())) {
+                    tileLibrary = blocks.CacheIdentity();
+                    tileSources = blocks.TileFlagSources();
+                    const auto readLiquidTiles = [&](const char* name, float& top, float& side) {
+                        const auto* app = levelRenderer->Blocks().LookByName(name);
+                        top = app && app->top ? static_cast<float>(app->top) : -1.0f;
+                        side = app && app->side ? static_cast<float>(app->side) : -1.0f;
+                    };
+                    readLiquidTiles("minecraft:water", waterTile, flowTile);
+                    readLiquidTiles("minecraft:lava", lavaTile, lavaFlowTile);
+                    std::vector<uint8_t> foliage = levelRenderer->Blocks().FoliageFlags();
+                    if (foliage != lastFoliage) {
+                        renderer->UploadTileFlags(foliage);
+                        lastFoliage = std::move(foliage);
+                    }
                 }
             }
             params.waterTile = waterTile;

@@ -1,6 +1,7 @@
 #include "client/screen/screens/forms/FormValues.hpp"
 #include "client/ui/GuiViewport.hpp"
 #include "client/screen/screens/forms/FormScreen.hpp"
+#include "client/screen/screens/forms/FormRoutes.hpp"
 #include "client/screen/screens/ScreenSupport.hpp"
 #include "client/systems/multiplayer/GameSession.hpp"
 #include "client/systems/config/Options.hpp"
@@ -489,6 +490,7 @@ namespace perlin::ui {
                 return;
             }
 
+            WarmFormFactories(library, *tree, report);
             Vars modalVars = EngineRootVariables();
             for (const char* flag :
                  {"$no_buttons_visible", "$single_button_visible", "$single_button_checkbox_visible",

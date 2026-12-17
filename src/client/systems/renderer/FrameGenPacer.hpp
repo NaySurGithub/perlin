@@ -15,9 +15,18 @@ namespace perlin {
         // Requested multipliers are ceilings. A zero targetHz means uncapped presentation.
         // realCapHz is the existing real-frame limiter, not a presentation limiter.
         static int BudgetTotal(int requested, double realMs, double generatedMs, double targetHz,
-                               double realCapHz = 0.0);
+                               double realCapHz = 0.0, double repeatMs = -1.0);
         int RecommendTotal(int requested, double targetHz, double realCapHz = 0.0) const;
-        void ObserveGeneratedGpuMs(double ms);
+        void ObserveGeneratedGpuMs(double ms, bool repeat = false);
+        double RepeatMs() const {
+            return repeatMs > 0 || repeatGpuMs > 0 ? std::max(repeatMs, repeatGpuMs) : PredictedGeneratedMs();
+        }
+        bool CaptureHistory(int planned) const {
+            // Keep a lead-in for warmup and retry. Avoid two full-size copies
+            // per real frame when generation cannot use either texture.
+            return planned > 1 || samples < 4 || (cooldown && cooldown <= 2) ||
+                   (!cooldown && framesSinceGenerated % retryPeriod >= retryPeriod - 2);
+        }
         double PredictedGeneratedMs() const {
             return std::max(generatedMs, generatedGpuMs);
         }
@@ -58,6 +67,9 @@ namespace perlin {
     private:
         void NoteShown(Clock::time_point t);
         int total = 1, next = 0;
+        static constexpr unsigned retryPeriod = 10;
+        unsigned blocked = 0;
+        double repeatMs = 0.0, repeatGpuMs = 0.0;
         unsigned samples = 0, cooldown = 0, framesSinceGenerated = 0;
         uint64_t generatedShown = 0, busySkips = 0, refusedPresents = 0;
         bool tracking = false;

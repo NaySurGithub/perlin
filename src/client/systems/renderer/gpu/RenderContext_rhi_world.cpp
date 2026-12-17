@@ -1,4 +1,5 @@
 #include "client/systems/renderer/gpu/PackVisibilityPolicy.hpp"
+#include "client/systems/renderer/gpu/PostEffects.hpp"
 #include "client/systems/renderer/gpu/SafeMode.hpp"
 #include "client/systems/renderer/SoftwareRayVolume.hpp"
 #include "client/systems/renderer/gpu/RenderContext_rhi.hpp"
@@ -228,10 +229,13 @@ namespace perlin {
 
         SetMatrix(mvp);
         if (!javaActive) {
-            const glm::mat4 relative =
+            glm::mat4 relative =
                 frame.hasRelativeViewProjection
                     ? ReverseDepth(glm::make_mat4(frame.relativeViewProjection))
                     : glm::translate(glm::make_mat4(mvp), glm::make_vec3(frame.cameraPosition));
+            // The translated fallback already includes the jitter applied to mvp.
+            if (frame.hasRelativeViewProjection && plan.temporal)
+                gpu::ApplyJitter(glm::value_ptr(relative), plan.jitter[0], plan.jitter[1]);
             uni.Mat4("u_terrainClipFromRelative", glm::value_ptr(relative));
         }
         BindAtlas();

@@ -222,9 +222,11 @@ namespace perlin::screen {
                 }
             Log("form", "opened form {} '{}'", sf.id, model.title);
             if (!ddui) {
-                DumpGenerated("last_form.json", sf.json);
-                if (const std::string name = FormDumpName(model.title); !name.empty())
-                    DumpGenerated("forms/" + name + ".json", sf.json);
+                if (PERLIN_ENV("PERLIN_UI_DUMP") || PERLIN_ENV("PERLIN_PREVIEW_FORM")) {
+                    DumpGenerated("last_form.json", sf.json);
+                    if (const std::string name = FormDumpName(model.title); !name.empty())
+                        DumpGenerated("forms/" + name + ".json", sf.json);
+                }
                 ui.Warm(host.serverPackDirectories());
                 // Warm is asynchronous; never block the game thread on pack compilation.
             }
@@ -306,14 +308,21 @@ namespace perlin::screen {
             bar, engine && ui.Thumb().horizontal, viewH, gui.ToGui(host.input.MouseX()),
             gui.ToGui(host.input.MouseY()), down && !leftDown && hud.Overlay().HasOverlay(), down, scroll);
         // Edits, slider changes and clicks invalidate the signature at their mutation sites.
-        const std::string signature = str::Key(
-            model.id, model.focus, model.openDropdown, ui::FormImageVersion(), i18n::Lang::Get().Version(),
-            ui::UiAssets::Instance().Generation(), ui::McFont::Instance().Version(), ui::TenFont::Revision(),
-            gui.w, gui.h, engine ? "e" : "b");
+        const FormStamp stamp{model.id,
+                              model.focus,
+                              model.openDropdown,
+                              ui::FormImageVersion(),
+                              i18n::Lang::Get().Version(),
+                              ui::UiAssets::Instance().Generation(),
+                              ui::McFont::Instance().Version(),
+                              ui::TenFont::Revision(),
+                              gui.w,
+                              gui.h,
+                              engine};
 
         // Native hit testing supplies the exact control instance, even for factory rows.
         // Rebuild on hover entry/exit as well as while an authored track is running.
-        if (engine && hud.Overlay().HasOverlay()) {
+        if (engine && ui.HasAnimatedWidgets() && hud.Overlay().HasOverlay()) {
             hud.Overlay().MouseMove(gui.ToGui(host.input.MouseX()), gui.ToGui(host.input.MouseY()));
             if (ui.SetWidgetInput(hud.Overlay().OverlayHoveredAnimatedWidget(), host.input.IsMouseDown(0)))
                 this->signature.clear();
@@ -324,10 +333,11 @@ namespace perlin::screen {
             this->signature.clear();
             lastAnim = now;
         }
-        const bool same = signature == this->signature && hud.Overlay().HasOverlay();
+        const bool same = !signature.empty() && stamp == lastFormStamp && hud.Overlay().HasOverlay();
         if (!same || scroll != presentedScroll) {
             presentedScroll = scroll;
-            this->signature = signature;
+            lastFormStamp = stamp;
+            signature = "form";
             ui::SceneDoc doc;
             std::string error;
             float contentH = 0.0f, viewH = 0.0f;

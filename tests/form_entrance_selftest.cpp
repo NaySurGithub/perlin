@@ -1,4 +1,5 @@
 #include "client/ui/SceneEmit.hpp"
+#include "client/screen/screens/forms/FormRoutes.hpp"
 #include "client/systems/text/McFont.hpp"
 #include <iostream>
 
@@ -44,6 +45,25 @@ namespace {
 }
 int main() {
     McFont::Instance().UseBuiltin();
+    {
+        auto root = Make("root", "panel", "{}");
+        auto panel = Make("route", "panel", R"({"visible":false,"enabled":false})");
+        panel->bindings.push_back(Parse(R"({"binding_name":"#title_text"})"));
+        panel->bindings.push_back(Parse(
+            R"json({"binding_type":"view","source_property_name":"(#title_text = 'show')","target_property_name":"#visible"})json"));
+        panel->bindings.push_back(Parse(
+            R"json({"binding_type":"view","source_property_name":"(#title_text = 'show')","target_property_name":"#enabled"})json"));
+        panel->children.push_back(Button());
+        root->children.push_back(std::move(panel));
+        PrepareFormRoutes(*root);
+        CHECK(root->children[0]->deferDisabledPanel);
+        auto observer = Make("observer", "panel", "{}");
+        observer->bindings.push_back(Parse(
+            R"({"source_control_name":"button","source_property_name":"#enabled","target_property_name":"#visible"})"));
+        root->children.push_back(std::move(observer));
+        PrepareFormRoutes(*root);
+        CHECK(!root->children[0]->deferDisabledPanel);
+    }
     {
         SceneDoc cards;
         const std::vector<FormButton> rows{{.text = "24 party size\n+4 clan capacity"},
