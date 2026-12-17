@@ -37,6 +37,50 @@ int main() {
           "first-person override leaves third person alone");
     perlin::anim::gFirstPersonStyle.store(0);
 
+    {
+        using namespace perlin::attachable;
+        for (int count : {0, 6, 16, 48}) {
+            Geometry rig, layer;
+            Pose pose;
+            for (int i = 0; i < count; ++i) {
+                Bone& b = rig.bones.emplace_back();
+                b.name = i == 0 || i == 15 ? "root" : i % 5 == 0 ? "arm" : "joint" + std::to_string(i);
+                b.pivot = {float(i), 4.5f, 0.25f};
+                b.parent = i - 1;
+                b.rotation = {0, float(i - 3), 0};
+                auto& x = pose[b.name];
+                x.position = {0, 0.125f, 0};
+                x.rotation = {float(i), 0, 0};
+                x.scale = {1.01f, 0.99f, 1};
+                x.entityRelativeRotation = (i % 7) == 2;
+            }
+            for (auto name : {"root", "arm", "joint2", "trim"}) {
+                Bone& b = layer.bones.emplace_back();
+                b.name = name;
+                b.parent = int(layer.bones.size()) - 2;
+                b.cubes.emplace_back();
+            }
+            glm::mat4 root(1);
+            glm::vec3 pivot(0);
+            bool hasRoot = BoneWorld(rig, pose, "root", root, pivot);
+            BoneWorlds byName;
+            ComputeBoneWorlds(rig, pose, byName);
+            std::vector<glm::mat4> matrices, actual, expected;
+            ComputeBoneMatrices(rig, pose, nullptr, nullptr, matrices);
+            WornPose captured, fallback;
+            captured.Capture(rig, matrices);
+            MaskSkinBones(rig, {}, matrices);
+            fallback.Ensure(rig, pose);
+            for (bool wings : {false, true}) {
+                SkinBones(layer, pose, {}, hasRoot ? &root : nullptr, wings ? nullptr : &byName, expected);
+                for (const auto* worn : {&captured, &fallback}) {
+                    worn->Skin(layer, pose, wings, actual);
+                    Check(actual == expected, "unmasked armor transforms match named attachments and elytra");
+                }
+            }
+        }
+    }
+
     Entity itemUser;
     itemUser.mainHand = "minecraft:stick";
     for (const char* item :
@@ -67,6 +111,19 @@ int main() {
           "native rendering starts with live view variables and ignores the entity's Molang overrides");
     Check(render.NumberVariable("two_handed_map") == 1 && render.NumberVariable("helmet_layer_visible") == 1,
           "the native render scope shows the appropriate hands and head layer");
+    {
+        using namespace perlin::molang;
+        auto expression = Expr::Parse("v.attack_time + v.particle_age + v.two_handed_map");
+        Check(expression && expression->Number(render) == 1.25, "compiled native defaults");
+        render.variables["attack_time"] = Value::Num(4);
+        Check(expression->Number(render) == 5 && render.ReadVariable("attack_time").n == 4,
+              "pack writes override the native defaults");
+        VariableTable base{{"attack_time", Value::Num(7)}};
+        std::array<double, 12> slots{};
+        slots[6] = 2;
+        render.BorrowParticleVariables(base, slots);
+        Check(expression->Number(render) == 9, "shared expressions distinguish particle and player slots");
+    }
     renderPlayer.offHand = "minecraft:photo_item";
     renderPlayer.armor[0] = "minecraft:iron_helmet";
     view.using_ = true;

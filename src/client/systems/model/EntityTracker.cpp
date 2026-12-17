@@ -6,6 +6,7 @@
 #include "client/systems/model/ProjectileMotion.hpp"
 #include "client/systems/model/SpearTiming.hpp"
 #include "util/Angles.hpp"
+#include "util/ThreadPool.hpp"
 #include "util/SimClock.hpp"
 #include "world/movement/PerlinStatusEffect.hpp"
 
@@ -23,6 +24,9 @@ namespace perlin::entity {
 
     void EntityTracker::Clear() {
         std::lock_guard lock(mutex);
+        InvalidateOrderLocked();
+        std::vector<const Entity*>().swap(snapshotOrder);
+        std::vector<const Entity*>().swap(collisionCandidates);
         entities.clear();
         byUnique.clear();
         pendingBedrockRides.clear();
@@ -111,6 +115,7 @@ namespace perlin::entity {
     void EntityTracker::EraseActorLocked(uint64_t rid) {
         if (const auto it = entities.find(rid); it != entities.end()) {
             UnindexLocked(it->second);
+            InvalidateOrderLocked();
             entities.erase(it);
         }
         deaths.erase(rid);
@@ -120,6 +125,7 @@ namespace perlin::entity {
 
     Entity& EntityTracker::PrepareSpawnLocked(uint64_t rid, int64_t uid, const std::string& type,
                                               const std::string& uuid) {
+        collisionDirty = true;
         if (const auto previous = byUnique.find(uid); previous != byUnique.end() && previous->second != rid)
             EraseActorLocked(previous->second);
         // A retained corpse has already been unindexed by Remove(). A new spawn
@@ -274,6 +280,7 @@ namespace perlin::entity {
         const bool fresh = it == entities.end() || it->second.type != actor.type;
         Entity& e = entities[rid];
         if (fresh) {
+            collisionDirty = true;
             e = Entity{};
             e.spawnSerial = NextSpawnSerial();
         }
@@ -345,6 +352,7 @@ namespace perlin::entity {
             corpses.insert(rid);
             return;
         }
+        InvalidateOrderLocked();
         entities.erase(rid);
         deaths.erase(rid);
     }
@@ -368,6 +376,7 @@ namespace perlin::entity {
         for (auto it = corpses.begin(); it != corpses.end();) {
             const auto died = deaths.find(*it);
             if (died == deaths.end() || now >= died->second + kDeathMs) {
+                InvalidateOrderLocked();
                 entities.erase(*it);
                 if (died != deaths.end())
                     deaths.erase(died);
@@ -431,6 +440,8 @@ namespace perlin::entity {
     void EntityTracker::SetFlags(uint64_t rid, uint64_t flags) {
         std::lock_guard lock(mutex);
         if (auto* entity = FindLocked(rid)) {
+            if ((entity->flags ^ flags) & flag::Stackable)
+                collisionDirty = true;
             entity->flags = flags;
             entity->flagsKnown = true;
         }
@@ -765,6 +776,7 @@ namespace perlin::entity {
             const double t = (now - it->second.startMs) / kPickupMs;
             if (t >= 1.0) {
                 UnindexLocked(item->second);
+                InvalidateOrderLocked();
                 entities.erase(item);
                 it = pickups.erase(it);
                 continue;
@@ -789,14 +801,35 @@ namespace perlin::entity {
             visit(e);
     }
 
-    void EntityTracker::Snapshot(std::vector<Entity>& out) const {
+    void EntityTracker::RefreshSnapshotOrderLocked() const {
+        if (snapshotOrder.size() == entities.size())
+            return;
+        InvalidateOrderLocked();
+        snapshotOrder.reserve(entities.size());
+        for (const auto& [rid, e] : entities)
+            snapshotOrder.push_back(&e);
+    }
+
+    void EntityTracker::Snapshot(std::vector<Entity>& out, ThreadPool* helpers) const {
         std::lock_guard lock(mutex);
         StepPickupsLocked(nullptr);
         StepCorpsesLocked();
         out.resize(entities.size());
-        size_t i = 0;
-        for (const auto& [rid, e] : entities)
-            out[i++] = e;
+        if (!helpers || out.size() < 512) {
+            size_t i = 0;
+            for (const auto& [rid, e] : entities)
+                out[i++] = e;
+            return;
+        }
+        RefreshSnapshotOrderLocked();
+        // No worker takes the tracker lock or modifies the map. The caller
+        // drains ranges too, even if the pool is occupied with startup work.
+        helpers->ParallelFor(
+            out.size(),
+            [&](size_t i) {
+                out[i] = *snapshotOrder[i];
+            },
+            (out.size() + 511) / 512);
     }
 
     void EntityTracker::SnapshotCollision(std::vector<CollisionActor>& out, bool includeMobs) const {
@@ -804,11 +837,29 @@ namespace perlin::entity {
         StepPickupsLocked(nullptr);
         StepCorpsesLocked();
         size_t i = 0;
-        for (const auto& [rid, e] : entities) {
+        const auto copy = [&](const Entity& e) {
             if (i == out.size())
                 out.emplace_back();
             if (CopyCollisionActor(e, out[i], includeMobs))
                 ++i;
+        };
+        if (entities.size() < 64) {
+            for (const auto& [rid, e] : entities)
+                copy(e);
+        } else {
+            RefreshSnapshotOrderLocked();
+            // Retain a conservative subset for ordinary movement. Read positions,
+            // dimensions, edition and death state live. Riptide needs every mob.
+            if (!includeMobs && collisionDirty) {
+                collisionCandidates.clear();
+                for (const Entity* e : snapshotOrder)
+                    if (e->Has(flag::Stackable) || e->type == "minecraft:falling_block" ||
+                        e->type == "minecraft:cushion" || e->type == "minecraft:boat")
+                        collisionCandidates.push_back(e);
+                collisionDirty = false;
+            }
+            for (const Entity* e : includeMobs ? snapshotOrder : collisionCandidates)
+                copy(*e);
         }
         out.resize(i);
     }

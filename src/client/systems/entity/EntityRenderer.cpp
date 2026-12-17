@@ -17,6 +17,7 @@
 
 #include <cstdio>
 #include "util/Env.hpp"
+#include "util/ThreadPool.hpp"
 #include "client/systems/diagnostics/ProfileSettings.hpp"
 #include "util/Paths.hpp"
 #include "client/systems/entity/EntityQuery.hpp"
@@ -655,14 +656,8 @@ namespace perlin::entity {
         drawn++;
     }
 
-    void EntityRenderer::RenderEntity(const Entity& e, const FrameIn& in) {
-        EntityProfileScope profile(2);
+    EntityRenderer::PreparedActor EntityRenderer::PrepareActor(const Entity& e, const FrameIn& in) {
         const bool shadowOnlySelf = e.isSelf && in.firstPerson;
-        const bool hiddenSelf = shadowOnlySelf && (!in.selfShadow || e.spectator);
-        if (!hiddenSelf) {
-            shadowOnlyPass = shadowOnlySelf;
-            considered++;
-        }
         const bool modelHidden = e.HiddenByMetadata();
         const auto equipped = [](const auto& item) {
             return !item.empty() && item != "minecraft:air";
@@ -679,26 +674,41 @@ namespace perlin::entity {
                                                                  e.alwaysShowNameTag.value_or(false)))
                                                : (e.NameAllowedByMetadata() && !e.NameTagText().empty()));
             if (!namePossible)
-                return;
+                return {};
         }
-        if (e.type == "minecraft:painting") {
-            if (!modelHidden)
-                DrawPainting(e, in);
-            return;
-        }
-        if (e.type == "minecraft:item_frame" || e.type == "minecraft:glow_item_frame") {
-            DrawItemFrame(e, in);
-            return;
-        }
+        if (e.type == "minecraft:painting" || e.type == "minecraft:item_frame" ||
+            e.type == "minecraft:glow_item_frame")
+            return {nullptr, modelHidden, equipmentVisible, true};
         auto& slot = views[e.runtimeId];
         if (!slot)
             slot = std::make_unique<View>();
-        View& v = *slot;
+        return {slot.get(), modelHidden, equipmentVisible, false};
+    }
+
+    void EntityRenderer::RenderEntity(const Entity& e, const FrameIn& in, PreparedActor actor,
+                                      bool advanced) {
+        const bool shadowOnlySelf = e.isSelf && in.firstPerson;
+        const bool hiddenSelf = shadowOnlySelf && (!in.selfShadow || e.spectator);
+        if (!hiddenSelf) {
+            shadowOnlyPass = shadowOnlySelf;
+            considered++;
+        }
+        const bool modelHidden = actor.hidden, equipmentVisible = actor.equipment;
+        if (!actor.view) {
+            if (actor.special) {
+                if (e.type != "minecraft:painting")
+                    DrawItemFrame(e, in);
+                else if (!modelHidden)
+                    DrawPainting(e, in);
+            }
+            return;
+        }
+        View& v = *actor.view;
         v.lastSeen = in.time;
         if (shadowOnlySelf)
             v.hurtTimer = 0.0f;
         // the hidden first-person body keeps being tracked so pose transitions are current in third person
-        if (!(in.paused && v.init))
+        if (!advanced && !(in.paused && v.init))
             Track(e, v, in);
         if (hiddenSelf) {
             v.hurtSerial = e.hurtSerial;
@@ -752,15 +762,56 @@ namespace perlin::entity {
         if (!BeginFrame())
             return {};
         bool hasHooks = false, hasBolts = false;
-        for (const Entity& e : entities) {
-            // Check while the entity is hot. Both optional passes otherwise scan the entire world.
-            hasHooks = hasHooks || (e.ownerUid != 0 && e.type == "minecraft:fishing_hook");
-            hasBolts = hasBolts || e.type == "minecraft:lightning_bolt";
-            RenderEntity(e, in);
-        }
+        const auto draw = [&](std::span<const Entity> actors, bool world) {
+            if (actors.empty())
+                return;
+            EntityProfileScope profile(2);
+            const auto prepare = [&](const Entity& e) {
+                if (world) {
+                    hasHooks = hasHooks || (e.ownerUid != 0 && e.type == "minecraft:fishing_hook");
+                    hasBolts = hasBolts || e.type == "minecraft:lightning_bolt";
+                }
+                return PrepareActor(e, in);
+            };
+            if (!in.frameWorkers || in.paused || actors.size() < 512) {
+                for (const Entity& e : actors)
+                    RenderEntity(e, in, prepare(e), false);
+                return;
+            }
+            // Resolve and allocate views before dispatch. A duplicate runtime ID
+            // needs the original sequential update/draw order for the whole span.
+            ++trackingBatch;
+            preparedActors.resize(actors.size());
+            bool unique = true;
+            size_t eligible = 0;
+            const auto parallel = [&](size_t i) {
+                return preparedActors[i].view && !actors[i].isSelf && !actors[i].dying;
+            };
+            for (size_t i = 0; i < actors.size(); ++i) {
+                auto& actor = preparedActors[i];
+                actor = prepare(actors[i]);
+                if (actor.view) {
+                    if (actor.view->trackingBatch == trackingBatch)
+                        unique = false;
+                    actor.view->trackingBatch = trackingBatch;
+                    eligible += parallel(i);
+                }
+            }
+            const bool advance = unique && eligible >= 512;
+            if (advance)
+                in.frameWorkers->ParallelFor(
+                    actors.size(),
+                    [&](size_t i) {
+                        if (parallel(i))
+                            AdvanceView(actors[i], *preparedActors[i].view, in);
+                    },
+                    (eligible + 511) / 512);
+            for (size_t i = 0; i < actors.size(); ++i)
+                RenderEntity(actors[i], in, preparedActors[i], advance && parallel(i));
+        };
+        draw(entities, true);
         const auto beforeConsidered = considered, beforeDrawn = drawn;
-        for (const auto& actor : sceneActors)
-            RenderEntity(actor, in);
+        draw(sceneActors, false);
         const SceneCounts counts{considered - beforeConsidered, drawn - beforeDrawn};
         shadowOnlyPass = false;
         {

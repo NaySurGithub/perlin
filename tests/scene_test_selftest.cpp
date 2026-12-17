@@ -26,6 +26,8 @@ int main() {
         const auto parsed = parse();
         assert(parsed.error.empty() && parsed.id == preset.id);
         assert(names.insert(preset.name).second);
+        if (parsed.id == Scene::Armor32)
+            assert(parsed.distance == 32 && parsed.actors == 1000);
         env = {{"PERLIN_SCENE_TEST", preset.name}};
         assert(parse().id == parsed.id);
         Settings s;
@@ -62,8 +64,11 @@ int main() {
                        std::isfinite(actor.pos.z));
                 if (parsed.id == Scene::Items)
                     assert(actor.isItem && !actor.itemName.empty());
-                if (parsed.id == Scene::Armor)
-                    assert(actor.isPlayer && !actor.armor[3].empty());
+                if (parsed.id == Scene::Armor || parsed.id == Scene::Armor32) {
+                    assert(actor.isPlayer && !actor.mainHand.empty() && !actor.offHand.empty());
+                    for (size_t slot = 0; slot < 4; ++slot)
+                        assert(!actor.armor[slot].empty());
+                }
                 if (parsed.id == Scene::Labels)
                     assert(!actor.NameTagText().empty());
             }
@@ -73,7 +78,11 @@ int main() {
         report.settings = s;
         report.stats = Compute(driver.Current().FrameTimes());
         report.telemetry.scenePeakDrawn = 37;
+        report.telemetry.samples = 4;
+        report.telemetry.selectionMs = 2.5;
         const auto json = ToJson(report);
+        assert(json.find("\"mean_selection_ms\": 0.625") != std::string::npos);
+        assert(json.find("\"mean_gpu_ms\": null") != std::string::npos);
         assert(json.find("\"peak_drawn\": 37") != std::string::npos);
         assert(json.find("\"path\": \"" + std::string(preset.name) + "\"") != std::string::npos);
     }

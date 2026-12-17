@@ -49,6 +49,9 @@ namespace perlin::bench {
     Pose ScenePose(Scene id, double t);
 
     struct Telemetry {
+        size_t frameWorkers = 0, gpuSamples = 0;
+        double beginAcquireMs = 0, selectionMs = 0, entityMs = 0, submitMs = 0, presentMs = 0, pacingMs = 0,
+               gpuMs = 0;
         size_t samples = 0, unfocusedFrames = 0, resolutionChanges = 0, shaderNotReadyFrames = 0;
         int firstWidth = 0, firstHeight = 0, minEffectiveDistance = 0, minGrantedDistance = 0;
         float minScale = 1.0f, maxScale = 1.0f;

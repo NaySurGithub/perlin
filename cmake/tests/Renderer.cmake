@@ -325,6 +325,10 @@ perlin_selftest(scene_test_selftest tests/scene_test_selftest.cpp
     src/client/systems/diagnostics/Benchmark.cpp src/client/systems/diagnostics/BenchmarkDriver.cpp)
 target_include_directories(scene_test_selftest PRIVATE "${glm_SOURCE_DIR}")
 
+perlin_selftest(parallel_snapshot_selftest tests/parallel_snapshot_selftest.cpp ${PERLIN_ENTITY_TRACKER_SOURCES})
+target_include_directories(parallel_snapshot_selftest PRIVATE "${glm_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/generated")
+target_link_libraries(parallel_snapshot_selftest PRIVATE Threads::Threads)
+
 add_executable(perlin_entity_scene tools/scene_test/Entities.cpp ${PERLIN_ENTITY_TRACKER_SOURCES})
 target_include_directories(perlin_entity_scene PRIVATE src "${glm_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(perlin_entity_scene PRIVATE Threads::Threads)

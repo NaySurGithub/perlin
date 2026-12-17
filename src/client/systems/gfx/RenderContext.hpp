@@ -112,6 +112,7 @@ namespace perlin {
         float skyViewProjection[16];
         float relativeViewProjection[16]{};
         bool hasRelativeViewProjection = false;
+        bool measureFrameStages = false;
         float cameraPosition[3];
         float fogColor[4];
         float environmentalFogStart;
@@ -318,6 +319,7 @@ namespace perlin {
             bool nearFirst = false;
             uint32_t parallelDrawPasses = 0;
             uint64_t parallelDrawCommands = 0;
+            double beginAcquireMs = 0, selectionMs = 0, submitMs = 0, presentMs = 0;
         };
         virtual GpuWork LastGpuWork() const {
             return {};

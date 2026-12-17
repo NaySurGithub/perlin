@@ -681,6 +681,11 @@ namespace perlin::entity {
             v.axisScale[axis] = std::clamp(a, -64.0f, 64.0f);
         }
 
+        attachable::WornPose armorPose;
+        const bool bindArmor = itemRenderer && e.isPlayer && bindGeometry && !v.fp && !e.spectator &&
+                               std::ranges::any_of(e.armor, [](const auto& item) {
+                                   return !item.empty();
+                               });
         const auto addLayer = [&](const std::string& controllerId, bool allowCapeOnly) {
             (void)allowCapeOnly;
             const RenderControllerDef* rc = assets.RenderController(controllerId, builtinPlayer);
@@ -764,6 +769,8 @@ namespace perlin::entity {
             std::vector<glm::mat4> layerWorlds;
             attachable::ComputeBoneMatrices(*geometry, *layerPose, nullptr, nullptr, layerWorlds,
                                             &v.boneMemo);
+            if (bindArmor && !armorPose.Ready() && geometry == bindGeometry && layerPose == &pose)
+                armorPose.Capture(*geometry, layerWorlds);
             if (!allowCapeOnly && !v.hasArmR && !v.hasArmL) {
                 const glm::mat4 toJava = glm::scale(glm::mat4(1.0f), glm::vec3(16.0f, -16.0f, 16.0f));
                 glm::mat4 w;
@@ -1025,7 +1032,6 @@ namespace perlin::entity {
         }
         if (itemRenderer && !layers.empty() && !v.fp && !e.spectator) {
             static const int kOrder[4] = {0, 1, 2, 3};
-            attachable::BoneWorlds wornBones;
             for (int slot : kOrder) {
                 const std::string& item = e.armor[slot];
                 if (item.empty())
@@ -1079,18 +1085,11 @@ namespace perlin::entity {
                     elytraPose["right_wing"] = {pr, rr, glm::vec3(1.0f, 1.0f, 2.0f)};
                     meshPose = &elytraPose;
                 }
-                glm::mat4 rootWorld(1.0f);
-                glm::vec3 rootPivot(0.0f);
-                bool haveRoot = false;
-                if (bindGeometry && e.isPlayer)
-                    haveRoot = attachable::BoneWorld(*bindGeometry, pose, "root", rootWorld, rootPivot);
-                if (bindGeometry && e.isPlayer && wornBones.empty())
-                    attachable::ComputeBoneWorlds(*bindGeometry, pose, wornBones);
-                const bool attach = !wornBones.empty() && item != "minecraft:elytra";
+                if (bindArmor)
+                    armorPose.Ensure(*bindGeometry, pose);
                 std::vector<glm::mat4> bones;
-                const size_t shownBones = attachable::SkinBones(
-                    *geometry, *meshPose, attachable::BoneFilter(), haveRoot ? &rootWorld : nullptr,
-                    attach ? &wornBones : nullptr, bones);
+                const size_t shownBones =
+                    armorPose.Skin(*geometry, *meshPose, item == "minecraft:elytra", bones);
                 std::shared_ptr<SkinCache> skin = SkinFor(*geometry, true);
                 if (PERLIN_ENV("PERLIN_ARMOR_DEBUG"))
                     Log("armor", "  quads={} bones={} shown={}", skin->vertices.size() / 4,

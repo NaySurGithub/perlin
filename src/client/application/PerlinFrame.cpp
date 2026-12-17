@@ -298,6 +298,7 @@ namespace perlin {
 #endif
         replayStudio.PumpAutomation();
         FrameContext f;
+        f.frameWorkers = workers.get();
         BeginFrame(f);
         f.localPaused = SyncEmbeddedPause();
         if (f.localPaused)
@@ -394,6 +395,7 @@ namespace perlin {
         if (!frameGenSafe)
             fgActive = 1;
         frameParams.BuildFrameParams(f);
+        f.params.measureFrameStages = benchmark && benchmark->Current().Current() == bench::Phase::Recording;
         f.params.frameGenRequested = frameGenSafe && f.params.frameGenRequested && renderer &&
                                      renderer->CanGenerateFrames() &&
                                      fgPacer.CaptureHistory(f.params.frameGen);
@@ -409,7 +411,12 @@ namespace perlin {
 #endif
         levelPass.RenderLevel(f);
         levelPass.HandleLiveScreenshot(f);
+        const auto entityStart = f.params.measureFrameStages ? Clock::now() : Clock::time_point{};
         entityPass.RenderEntities(f);
+        const double entityMs =
+            f.params.measureFrameStages
+                ? std::chrono::duration<double, std::milli>(Clock::now() - entityStart).count()
+                : 0;
         levelPass.RenderHand(f);
 #if defined(_WIN32) || defined(PERLIN_UWP)
         if (startupTrace)
@@ -431,8 +438,8 @@ namespace perlin {
             Log("render", "first game frame: end returned (submitted={})", submitted);
 #endif
         replayStudio.PublishAutomation();
-        if (submitted && benchmark && benchmark->Current().Current() == bench::Phase::Recording &&
-            levelRenderer) {
+        const bool measure = submitted && f.params.measureFrameStages && levelRenderer;
+        if (measure) {
             benchmarkTelemetry.Observe(
                 f.width, f.height, f.params.renderScale, levelRenderer->EffectiveDistance(),
                 session && session.get() == f.live ? session->Loading().GrantedRadius() : 0,
@@ -447,6 +454,16 @@ namespace perlin {
                 benchmarkTelemetry.sceneEmptyFrames += f.sceneDrawn == 0;
             }
             const auto work = renderer->LastGpuWork();
+            benchmarkTelemetry.beginAcquireMs += work.beginAcquireMs;
+            benchmarkTelemetry.selectionMs += work.selectionMs;
+            benchmarkTelemetry.submitMs += work.submitMs;
+            benchmarkTelemetry.presentMs += work.presentMs;
+            benchmarkTelemetry.entityMs += entityMs;
+            const double gpuMs = renderer->LastGpuMs();
+            if (gpuMs > 0 && std::isfinite(gpuMs)) {
+                benchmarkTelemetry.gpuMs += gpuMs;
+                ++benchmarkTelemetry.gpuSamples;
+            }
             benchmarkTelemetry.gpuCullFrames += work.gpuCull;
             benchmarkTelemetry.occlusionFrames += work.occlusion;
             benchmarkTelemetry.reusedCullFrames += work.reusedCull;
@@ -463,7 +480,11 @@ namespace perlin {
         }
         RecordFrameStats(submitted);
         RecordPerfLine(f, submitted);
+        const auto paceStart = measure ? Clock::now() : Clock::time_point{};
         PaceFrame(f);
+        if (measure)
+            benchmarkTelemetry.pacingMs +=
+                std::chrono::duration<double, std::milli>(Clock::now() - paceStart).count();
     }
 
     void Perlin::RecordPerfLine(const FrameContext& f, bool submitted) {

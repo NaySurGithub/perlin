@@ -11,7 +11,7 @@ namespace perlin::bench {
         const bool swarm = settings.scene == Scene::Swarm;
         const bool labels = settings.scene == Scene::Labels;
         const bool items = settings.scene == Scene::Items;
-        const bool armor = settings.scene == Scene::Armor;
+        const bool armor = settings.scene == Scene::Armor || settings.scene == Scene::Armor32;
         const bool mixed = settings.scene == Scene::Combined;
         const bool init = actors.size() != static_cast<size_t>(settings.sceneActors);
         if (init)

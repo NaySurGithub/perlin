@@ -374,10 +374,15 @@ namespace perlin::molang {
                 n.varKind = Node::VFalse;
             else
                 n.varKind = Node::VOther;
-            if (n.varKind == Node::VVariable)
+            if (n.varKind == Node::VVariable) {
                 for (size_t i = 0; i < ParticleVariableNames.size(); ++i)
-                    if (n.key == ParticleVariableNames[i])
-                        n.particleSlot = static_cast<int8_t>(i);
+                    if (n.key == ParticleVariableNames[i]) {
+                        n.fixedSlot = static_cast<int8_t>(i);
+                        return;
+                    }
+                if (const int player = PlayerSlot(n.key); player >= 0)
+                    n.fixedSlot = static_cast<int8_t>(PlayerSlotBase + player);
+            }
         }
 
         void PrepareNode(Node& n) {

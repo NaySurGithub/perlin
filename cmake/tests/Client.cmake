@@ -203,15 +203,22 @@ target_include_directories(helddestroy_selftest PRIVATE src "${glm_SOURCE_DIR}")
 target_compile_features(helddestroy_selftest PRIVATE cxx_std_23)
 add_test(NAME helddestroy_selftest COMMAND helddestroy_selftest)
 
-add_executable(bedrock_animation_selftest tests/bedrock_animation_selftest.cpp
+set(PERLIN_BEDROCK_POSE_SOURCES
     src/client/systems/entity/BedrockAnimation.cpp
     src/client/systems/sprites/ItemData.cpp
     src/client/systems/attachable/BedrockHandAnimation.cpp
     src/client/systems/attachable/Geometry.cpp
     src/client/systems/attachable/Animation.cpp ${PERLIN_MOLANG_SOURCES} src/util/JsonValue.cpp)
+add_executable(bedrock_animation_selftest tests/bedrock_animation_selftest.cpp ${PERLIN_BEDROCK_POSE_SOURCES})
 target_include_directories(bedrock_animation_selftest PRIVATE src "${glm_SOURCE_DIR}")
 target_compile_features(bedrock_animation_selftest PRIVATE cxx_std_23)
 add_test(NAME bedrock_animation_selftest COMMAND bedrock_animation_selftest)
+
+add_executable(perlin_armor_scene tools/scene_test/Armor.cpp ${PERLIN_BEDROCK_POSE_SOURCES})
+target_include_directories(perlin_armor_scene PRIVATE src "${glm_SOURCE_DIR}")
+target_compile_features(perlin_armor_scene PRIVATE cxx_std_23)
+add_test(NAME armor_scene_smoke COMMAND perlin_armor_scene)
+set_tests_properties(armor_scene_smoke PROPERTIES ENVIRONMENT "PERLIN_SCENE_TEST_ENTITIES=1000;PERLIN_SCENE_TEST_STEPS=3")
 
 add_executable(entity_animation_selftest tests/entity_animation_selftest.cpp
     $<TARGET_OBJECTS:perlin_test_emotes>

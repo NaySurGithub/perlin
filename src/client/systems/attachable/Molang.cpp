@@ -215,7 +215,7 @@ namespace perlin::molang {
                 return n.number;
             case Node::Var:
                 if (n.varKind == Node::VVariable)
-                    return s.NumberVariable(n.key, n.particleSlot);
+                    return s.NumberVariable(n.key, n.fixedSlot);
                 if (n.varKind == Node::VTemp) {
                     const auto it = s.temps.find(n.key);
                     return it == s.temps.end() ? 0.0 : it->second.n;
@@ -274,7 +274,7 @@ namespace perlin::molang {
             case Node::Var: {
                 switch (n.varKind) {
                 case Node::VVariable: {
-                    return s.ReadVariable(n.key, n.particleSlot);
+                    return s.ReadVariable(n.key, n.fixedSlot);
                 }
                 case Node::VTemp: {
                     const auto it = s.temps.find(n.key);

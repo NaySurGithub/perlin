@@ -1,6 +1,7 @@
 #include "world/level/chunk/ViewDistance.hpp"
 #include "client/systems/renderer/gpu/ChunkMeshStore.hpp"
 #include "util/Env.hpp"
+#include "client/systems/renderer/gpu/TerrainDistanceSort.hpp"
 #include "client/systems/renderer/gpu/TerrainVertexPacking.hpp"
 #include "client/systems/renderer/gpu/TerrainGather.hpp"
 #include "client/systems/renderer/gpu/TerrainFaceSplit.hpp"
@@ -102,32 +103,22 @@ namespace perlin::gpu {
         }
         const int cullCx = static_cast<int>(std::floor(camX / 16.0f)),
                   cullCz = static_cast<int>(std::floor(camZ / 16.0f));
-        const auto consider = [&](const Chunk& g) {
-            if (g.page < 0 || g.sections.empty())
-                return;
-            if (cullRadius > 0) {
-                if (!InJavaViewDistance(cullCx, cullCz, g.cx, g.cz, cullRadius))
-                    return;
-            }
-            const float x0 = g.cx * 16.0f, z0 = g.cz * 16.0f;
+        for (const Candidate& c : translucentOnly ? blended : candidates) {
+            if (cullRadius > 0 && !InJavaViewDistance(cullCx, cullCz, c.cx, c.cz, cullRadius))
+                continue;
+            const float x0 = c.cx * 16.0f, z0 = c.cz * 16.0f;
             const uint8_t mask =
-                FrustumPlaneMask(frustum.planes, x0, g.minY, z0, x0 + 16.0f, g.maxY, z0 + 16.0f);
+                FrustumPlaneMask(frustum.planes, x0, c.minY, z0, x0 + 16.0f, c.maxY, z0 + 16.0f);
             if (mask == kFrustumOutside)
-                return;
+                continue;
+            const Chunk& g = *c.chunk;
+            if (g.page < 0 || g.sections.empty())
+                continue;
             const float dx = x0 + 8.0f - camX, dz = z0 + 8.0f - camZ;
             visible.push_back({&g, dx * dx + dz * dz, mask && g.size != 16 ? kAllFrustumPlanes : mask});
-        };
-        if (translucentOnly) {
-            for (const Chunk* chunk : blended)
-                consider(*chunk);
-        } else {
-            for (const auto& entry : chunks)
-                consider(entry.second);
         }
 
-        std::ranges::sort(visible, [](const Visible& x, const Visible& y) {
-            return x.distance < y.distance;
-        });
+        SortTerrainDistances(visible);
         const size_t realCount = visible.size();
         for (const auto& [gkey, group] : lodGroups) {
             const auto groupResult =
@@ -415,7 +406,7 @@ namespace perlin::gpu {
         for (auto& entry : chunks) {
             Chunk& g = entry.second;
             g.secVis = ~0u;
-            if (g.conn.empty()) {
+            if (!g.conn.count) {
                 allData = false;
                 continue;
             }
@@ -424,7 +415,7 @@ namespace perlin::gpu {
             minZ = std::min(minZ, g.cz);
             maxZ = std::max(maxZ, g.cz);
             minS = std::min(minS, g.visMin);
-            maxS = std::max(maxS, g.visMin + static_cast<int>(g.conn.size()) - 1);
+            maxS = std::max(maxS, g.visMin + static_cast<int>(g.conn.count) - 1);
         }
         caveGeneration = generation;
         caveCam[0] = ccx;
@@ -445,16 +436,12 @@ namespace perlin::gpu {
             caveGrid[static_cast<size_t>(entry.second.cz - minZ) * W + (entry.second.cx - minX)] =
                 &entry.second;
 
-        const auto reached = caveTraversal.Walk(W, D, H, ccx - minX, ccz - minZ, csy - minS,
-                                                [&](size_t column, int section) -> uint16_t {
-                                                    const Chunk* g = caveGrid[column];
-                                                    if (!g)
-                                                        return 0x7fffu;
-                                                    const int i = section + minS - g->visMin;
-                                                    if (i < 0 || i >= static_cast<int>(g->conn.size()))
-                                                        return 0x7fffu;
-                                                    return g->conn[static_cast<size_t>(i)];
-                                                });
+        const auto reached =
+            caveTraversal.Walk(W, D, H, ccx - minX, ccz - minZ, csy - minS, [&](size_t column) {
+                const Chunk* g = caveGrid[column];
+                return g ? CaveColumnView{&g->conn, static_cast<unsigned>(g->visMin - minS)}
+                         : CaveColumnView{};
+            });
         for (auto& entry : chunks) {
             Chunk& g = entry.second;
             const uint32_t col = reached[static_cast<size_t>(g.cz - minZ) * W + (g.cx - minX)];

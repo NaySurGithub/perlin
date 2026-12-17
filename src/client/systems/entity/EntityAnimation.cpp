@@ -115,6 +115,12 @@ namespace perlin::entity {
     }
 
     void EntityRenderer::Track(const Entity& e, View& v, const FrameIn& in) {
+        if (AdvanceView(e, v, in) && particleRequests.size() < 256)
+            particleRequests.push_back({{}, v.pos + glm::dvec3(0.0, 0.5, 0.0), {}, kDeathPoofEvent});
+    }
+
+    // Isolated to one view. Effects, input callbacks and draws stay in actor order.
+    bool EntityRenderer::AdvanceView(const Entity& e, View& v, const FrameIn& in) {
         const float dt = std::clamp(in.dt, in.replay ? 0.0f : 0.001f, 0.25f);
         v.dt = dt;
         if (v.init && (in.time < v.now || in.time - v.now > 0.25)) {
@@ -400,13 +406,12 @@ namespace perlin::entity {
             v.hurtTimer = 0.5f;
         }
         v.hurtTimer = std::max(0.0f, v.hurtTimer - dt);
+        bool deathPoof = false;
         if (e.dying) {
             const bool fallen = v.deathTime >= 1.0f;
             v.deathTime = std::min(v.deathTime + dt, 1.0f);
             v.hurtTimer = 0.5f;
-            if (!fallen && v.deathTime >= 1.0f && !(e.isSelf && in.firstPerson) &&
-                particleRequests.size() < 256)
-                particleRequests.push_back({{}, v.pos + glm::dvec3(0.0, 0.5, 0.0), {}, kDeathPoofEvent});
+            deathPoof = !fallen && v.deathTime >= 1.0f && !(e.isSelf && in.firstPerson);
         } else
             v.deathTime = 0.0f;
         const auto ease = [&](float& value, bool on, float seconds) {
@@ -422,6 +427,7 @@ namespace perlin::entity {
         ease(v.lieAmount, e.Has(flag::LayingDown), 0.4f);
         v.glideTime = e.Has(flag::Gliding) ? v.glideTime + dt : 0.0f;
         ease(v.swellAmount, e.Has(flag::Ignited), 1.5f);
+        return deathPoof;
     }
 
     bool EntityRenderer::RunAnimations(const Entity& e, View& v, const ClientEntityDef& def, Pose& pose,

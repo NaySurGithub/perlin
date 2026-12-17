@@ -28,6 +28,10 @@
 #include <unordered_set>
 #include <vector>
 
+namespace perlin {
+    class ThreadPool;
+}
+
 namespace perlin::physics {
     struct Box;
 }
@@ -499,7 +503,7 @@ namespace perlin::entity {
         std::vector<Entity> Snapshot() const;
         // Reads every entity under the lock without copying them.
         void Visit(const std::function<void(const Entity&)>& visit) const;
-        void Snapshot(std::vector<Entity>& out) const;
+        void Snapshot(std::vector<Entity>& out, ThreadPool* helpers = nullptr) const;
         void SnapshotCollision(std::vector<CollisionActor>& out, bool includeMobs = true) const;
         void SnapshotJavaCollisionBoxes(int64_t ridingUid, std::vector<physics::Box>& out,
                                         java::Version version) const;
@@ -530,6 +534,17 @@ namespace perlin::entity {
         motion::Terrain terrain;
         mutable std::mutex mutex;
         mutable std::unordered_map<uint64_t, Entity> entities;
+        // Valid under mutex. Inserts change size and erases invalidate the order,
+        // including a despawn and respawn within one frame.
+        mutable std::vector<const Entity*> snapshotOrder;
+        mutable std::vector<const Entity*> collisionCandidates;
+        mutable bool collisionDirty = true;
+        void RefreshSnapshotOrderLocked() const;
+        void InvalidateOrderLocked() const {
+            snapshotOrder.clear();
+            collisionCandidates.clear();
+            collisionDirty = true;
+        }
         mutable std::unordered_map<int64_t, uint64_t> byUnique;
         std::unordered_map<int64_t, int64_t> pendingBedrockRides;
         mutable std::unordered_map<uint64_t, PickupState> pickups;

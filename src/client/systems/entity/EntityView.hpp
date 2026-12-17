@@ -10,6 +10,7 @@
 
 namespace perlin::entity {
     struct EntityRenderer::View {
+        uint64_t trackingBatch = 0;
         bool init = false;
         glm::dvec3 pos{0.0}, lastPos{0.0};
         float yaw = 0, headYaw = 0, pitch = 0;

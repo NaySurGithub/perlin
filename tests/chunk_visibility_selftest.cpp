@@ -47,7 +47,8 @@ namespace perlin::gpu {
                     chunk.minY = 0;
                     chunk.maxY = 128;
                     chunk.visMin = 0;
-                    chunk.conn.assign(8, 0x7FFF);
+                    for (int layer = 0; layer < 8; ++layer)
+                        chunk.conn.Append(0x7FFF);
                     for (int layer = 0; layer < kRenderLayerCount; layer++) {
                         chunk.iOff[layer] = static_cast<uint32_t>(
                             ((z + radius) * (radius * 2 + 1) + x + radius) * 300 + layer * 48);
@@ -64,7 +65,7 @@ namespace perlin::gpu {
                     }
                     chunk.PrepareLayerRanges();
                     auto& stored = store.chunks[ChunkMeshStore::Key(x, z)] = std::move(chunk);
-                    store.blended.insert(&stored);
+                    store.IndexChunk(stored);
                 }
             store.meshEpoch++;
             store.generation++;

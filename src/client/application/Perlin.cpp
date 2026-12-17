@@ -210,6 +210,8 @@ namespace perlin {
             return false;
 
         workers = std::make_unique<ThreadPool>(DefaultRenderWorkers().general, false, "perlin-work");
+        Log("performance", "logical_cpus={} frame_workers={} vsync={} foreground_cap={}", HardwareThreads(),
+            workers->Size(), options.vsync, options.EffectiveFpsCap());
         connectionWorker = std::make_unique<ThreadPool>(1, false, "perlin-connect");
         if (!args.headless && args.replayPath.empty() && args.server.empty() &&
             !PERLIN_ENV("PERLIN_PREVIEW")) {

@@ -796,6 +796,7 @@ namespace perlin {
         void SaveDeviceTuner();
         uint64_t TunerSceneKey() const;
         double terrainPreparationMs = 0;
+        double beginAcquireMs = 0, selectionMs = 0;
         gpu::GpuChunkCull fixedCull;
         bool fixedCullFrame = false;
         gpu::GpuFeatures features, generatedFeatures;

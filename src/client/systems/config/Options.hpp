@@ -79,8 +79,10 @@ namespace perlin {
 
     struct Options {
         bool webTuned = false;
-        int maxFps = 120;
-        bool vsync = true;
+        static constexpr int kDefaultFpsCap = platform::kDesktop ? 0 : 120;
+        static constexpr bool kDefaultVsync = !platform::kDesktop;
+        int maxFps = kDefaultFpsCap;
+        bool vsync = kDefaultVsync;
         bool fullscreen = false;
         display::FullscreenMode fullscreenMode;
         bool centerCursor = false;

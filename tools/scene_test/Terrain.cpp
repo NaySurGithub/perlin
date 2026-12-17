@@ -92,7 +92,7 @@ int main() {
         const auto& entry = traits.Entry(static_cast<uint16_t>(i));
         opaque[i] = opaque[i | 0x8000] = entry.full && !entry.transparent;
     }
-    std::vector<uint16_t> masks(w * w * kSections, sectionvis::kAllConnections);
+    std::vector<gpu::CaveColumn> masks(w * w);
     std::vector<double> ingest, gather, walks;
     std::vector<perlin::Chunk> client(positions.size());
     std::array<uint16_t, kCells> flat{}, decoded{};
@@ -117,7 +117,7 @@ int main() {
         const auto p = positions[i];
         start = Clock::now();
         for (int sy = 0; sy < kSections; ++sy) {
-            auto& mask = masks[index(p.x, p.z) * kSections + sy];
+            uint16_t mask;
             uint16_t id;
             if (client[i].SectionUniform(sy, id))
                 mask = opaque[id] ? 0 : sectionvis::kAllConnections;
@@ -129,6 +129,7 @@ int main() {
                     solid[k] = opaque[decoded[k]];
                 mask = sectionvis::Compute(solid);
             }
+            masks[index(p.x, p.z)].Append(mask);
             hash = hash * 1099511628211ull + mask;
         }
         gather.push_back(Ms(start));
@@ -141,8 +142,8 @@ int main() {
         start = Clock::now();
         const auto reached =
             traversal.Walk(w, w, kSections, r + i % (r + 1) - r / 2, r + (i / 3) % (r + 1) - r / 2,
-                           i % 4 == 0 ? 3 : 9, [&](size_t col, int section) {
-                               return masks[col * kSections + section];
+                           i % 4 == 0 ? 3 : 9, [&](size_t col) {
+                               return gpu::CaveColumnView{&masks[col], 0};
                            });
         walks.push_back(Ms(start));
         for (auto bits : reached)

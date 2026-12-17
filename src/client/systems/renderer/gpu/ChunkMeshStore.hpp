@@ -53,7 +53,8 @@ namespace perlin::gpu {
             int cx = 0, cz = 0;
             int size = 16;
             int visMin = 0;
-            std::vector<uint16_t> conn;
+            CaveColumn conn;
+            size_t cullIndex = SIZE_MAX, blendIndex = SIZE_MAX;
             uint32_t secVis = ~0u;
             // Set once on upload. A complete layer can be issued as one range when
             // no section or face is excluded. Keep sparse and reordered meshes exact.
@@ -309,7 +310,16 @@ namespace perlin::gpu {
         uint32_t patternQuads = 0;
         std::vector<std::pair<Arena, int>> retiredPatterns;
         std::unordered_map<int64_t, Chunk> chunks;
-        std::unordered_set<const Chunk*> blended;
+        // Scan compact bounds before dereferencing mesh data. Bounds stay
+        // constant for the lifetime of an upload.
+        struct Candidate {
+            Chunk* chunk;
+            int cx, cz;
+            float minY, maxY;
+        };
+        std::vector<Candidate> candidates, blended;
+        void IndexChunk(Chunk& chunk);
+        void UnindexChunk(Chunk& chunk);
         std::unordered_map<int64_t, Chunk> lods;
         // The renderer alternates all-terrain and translucent-only queries when GPU culling or its
         // CPU fallback/statistics is used. Retain only those two CPU descriptions, never frame handles.

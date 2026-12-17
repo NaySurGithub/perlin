@@ -63,6 +63,7 @@ namespace perlin::entity {
         void PrepareAssets();
 
         struct FrameIn {
+            ThreadPool* frameWorkers = nullptr;
             bool bedrockAnimations = false;
             bool damageTint = true;
             float HurtTint(float remaining) const {
@@ -291,7 +292,15 @@ namespace perlin::entity {
         uint32_t TextureFor(const Entity& e, const std::string& key);
         void Track(const Entity& e, View& v, const FrameIn& in);
         bool BeginFrame();
-        void RenderEntity(const Entity& e, const FrameIn& in);
+        struct PreparedActor {
+            View* view = nullptr;
+            bool hidden = false, equipment = false, special = false;
+        };
+        PreparedActor PrepareActor(const Entity& e, const FrameIn& in);
+        static bool AdvanceView(const Entity& e, View& v, const FrameIn& in);
+        void RenderEntity(const Entity& e, const FrameIn& in, PreparedActor actor, bool advanced);
+        std::vector<PreparedActor> preparedActors;
+        uint64_t trackingBatch = 0;
         bool OutsideFrustum(const Entity& e, const View& v, const FrameIn& in);
         void QueueBlobShadow(const Entity& e, const View& v, bool modelHidden, const FrameIn& in);
         void QueueNameTag(const Entity& e, const View& v, const FrameIn::ModStyle* style,
@@ -310,7 +319,7 @@ namespace perlin::entity {
         void QueueChunkBorders(const FrameIn& in);
         void QueueFishingLines(const std::vector<Entity>& entities, const FrameIn& in);
         void QueueLightning(const std::vector<Entity>& entities, const FrameIn& in);
-        void TickPlayerBody(const Entity& e, View& v, float dt, float prevYaw, bool classic);
+        static void TickPlayerBody(const Entity& e, View& v, float dt, float prevYaw, bool classic);
         void DrawShadow(const glm::dvec3& pos, float radius, float strength, const FrameIn& in);
         uint32_t shadowTexture = 0;
         struct Tag {

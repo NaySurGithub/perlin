@@ -1,5 +1,6 @@
 #pragma once
 #include <array>
+#include <algorithm>
 #include <cstdint>
 #include <string_view>
 #include <functional>
@@ -93,17 +94,45 @@ namespace perlin::molang {
         "emitter_random_3",  "emitter_random_4",  "particle_age",      "particle_lifetime",
         "particle_random_1", "particle_random_2", "particle_random_3", "particle_random_4"};
 
+    inline constexpr std::array<std::string_view, 13> PlayerVariableNames = {
+        "is_first_person",    "is_paperdoll",          "attack_time",          "player_x_rotation",
+        "swim_amount",        "helmet_layer_visible",  "chest_layer_visible",  "leg_layer_visible",
+        "boot_layer_visible", "mainhand_map_or_photo", "offhand_map_or_photo", "two_handed_map",
+        "item_use_normalized"};
+    constexpr int PlayerSlot(std::string_view name) {
+        for (size_t i = 0; i < PlayerVariableNames.size(); ++i)
+            if (PlayerVariableNames[i] == name)
+                return static_cast<int>(i);
+        return -1;
+    }
+    consteval size_t NativePlayerSlot(std::string_view name) {
+        const int slot = PlayerSlot(name);
+        if (slot < 0)
+            throw "Unknown player variable";
+        return static_cast<size_t>(slot);
+    }
+    // One expression can run in either kind of scope. Keep their parsed
+    // indices disjoint, but reuse the numeric storage inside each scope.
+    inline constexpr int PlayerSlotBase = static_cast<int>(ParticleVariableNames.size());
     struct Scope {
         Host* host = nullptr;
         VariableTable variables;
         // Borrowed only during a synchronous particle evaluation. Writes and
         // curve results remain local and override the fixed slots/base table.
         const VariableTable* particleBase = nullptr;
-        std::array<double, 12> particleSlots{};
+        bool playerDefaults = false;
+        std::array<double, PlayerVariableNames.size()> fixedSlots{};
+        static_assert(PlayerVariableNames.size() >= ParticleVariableNames.size());
+        double PlayerNumber(const std::string& name, int slot) const {
+            const int index = slot < 0 ? PlayerSlot(name) : slot - PlayerSlotBase;
+            return static_cast<size_t>(index) < fixedSlots.size() ? fixedSlots[static_cast<size_t>(index)]
+                                                                  : 0;
+        }
         void BorrowParticleVariables(const VariableTable& base, const std::array<double, 12>& slots) {
             variables.clear();
             particleBase = &base;
-            particleSlots = slots;
+            playerDefaults = false;
+            std::copy(slots.begin(), slots.end(), fixedSlots.begin());
         }
         Value ReadVariable(const std::string& name, int slot = -1) const {
             if (!variables.empty()) {
@@ -111,9 +140,11 @@ namespace perlin::molang {
                 if (it != variables.end())
                     return it->second;
             }
+            if (playerDefaults)
+                return Value::Num(PlayerNumber(name, slot));
             if (particleBase) {
-                if (slot >= 0)
-                    return Value::Num(particleSlots[static_cast<size_t>(slot)]);
+                if (slot >= 0 && slot < PlayerSlotBase)
+                    return Value::Num(fixedSlots[static_cast<size_t>(slot)]);
                 const auto it = particleBase->find(name);
                 if (it != particleBase->end())
                     return it->second;
@@ -126,9 +157,11 @@ namespace perlin::molang {
                 if (it != variables.end())
                     return it->second.n;
             }
+            if (playerDefaults)
+                return PlayerNumber(name, slot);
             if (particleBase) {
-                if (slot >= 0)
-                    return particleSlots[static_cast<size_t>(slot)];
+                if (slot >= 0 && slot < PlayerSlotBase)
+                    return fixedSlots[static_cast<size_t>(slot)];
                 const auto it = particleBase->find(name);
                 if (it != particleBase->end())
                     return it->second.n;

@@ -625,6 +625,16 @@ namespace perlin {
             key.occlusion = features.On(gpu::GpuFeatures::Occlusion) && OcclusionTarget(dw, dh);
             key.rgss = frame.rgss;
         }
+        const auto selectTerrain = [&](const auto&... args) {
+            if (!frame.measureFrameStages) {
+                meshes.Select(args...);
+                return;
+            }
+            const auto start = std::chrono::steady_clock::now();
+            meshes.Select(args...);
+            selectionMs +=
+                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+        };
         const bool cpuTerrain = terrainCrossover.Select(key, trialEligible, baselineCpu);
         terrainTimingSample = terrainCrossover.Sample();
         const bool wantGpu = !cpuTerrain && !pack && terrain.Ready() && UseMultiDraw() &&
@@ -650,8 +660,8 @@ namespace perlin {
                     fixedCullFrame = fixedCull.Prepare(meshes, terrainFrustum, camX, camZ, chunkCullRadius, false);
             }
             // The compute pass handles opaque visibility. Only sort transparent geometry on the CPU.
-            meshes.Select(terrainFrustum, camX, frame.cameraPosition[1], camZ, chunkCullRadius,
-                          false, frame.timeSeconds, fixedCullFrame);
+            selectTerrain(terrainFrustum, camX, frame.cameraPosition[1], camZ, chunkCullRadius, false,
+                          frame.timeSeconds, fixedCullFrame);
             jpack->SetViewFrustum(terrainFrustum, chunkCullRadius);
             jpack->GatherGeometry(fixedCullFrame ? &fixedCull : nullptr);
             jpackGathered = true;
@@ -660,8 +670,8 @@ namespace perlin {
             DrawScreenTint();
             return;
         }
-        meshes.Select(terrainFrustum, camX, frame.cameraPosition[1], camZ, chunkCullRadius,
-                      caveCulling, frame.timeSeconds, wantGpu || wantFixed);
+        selectTerrain(terrainFrustum, camX, frame.cameraPosition[1], camZ, chunkCullRadius, caveCulling,
+                      frame.timeSeconds, wantGpu || wantFixed);
         gpuCullFrame = fixedCullFrame = false;
         if (wantGpu) {
             gpu::GpuTerrain::FrameInput in;
@@ -698,7 +708,7 @@ namespace perlin {
         if (!gpuCullFrame && wantFixed)
             fixedCullFrame = fixedCull.Prepare(meshes, frustum, camX, camZ, chunkCullRadius, caveCulling);
         if (!gpuCullFrame && !fixedCullFrame && (wantGpu || wantFixed))
-            meshes.Select(frustum, camX, frame.cameraPosition[1], camZ, chunkCullRadius, caveCulling,
+            selectTerrain(frustum, camX, frame.cameraPosition[1], camZ, chunkCullRadius, caveCulling,
                           frame.timeSeconds);
         {
             ViewData& early = views[static_cast<size_t>(View::World)];

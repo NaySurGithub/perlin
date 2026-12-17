@@ -1,6 +1,7 @@
 // Measure the real tracker, including locking, property churn and snapshot
 // copies. The client scenes separately measure animation, submission and FPS.
 #include "Samples.hpp"
+#include "util/ThreadPool.hpp"
 #include "client/systems/model/EntityTracker.hpp"
 
 int main() {
@@ -10,6 +11,12 @@ int main() {
     const int steps = Setting("PERLIN_SCENE_TEST_STEPS", 120, 1, 10000);
     const int fields = Setting("PERLIN_SCENE_TEST_FIELDS", 4, 0, 16);
     const int churn = Setting("PERLIN_SCENE_TEST_CHURN", 5, 0, 100);
+    const int helpers =
+        Setting("PERLIN_SCENE_TEST_WORKERS", int(perlin::DefaultRenderWorkers().general), 0, 16);
+    std::unique_ptr<perlin::ThreadPool> pool;
+    if (helpers)
+        pool = std::make_unique<perlin::ThreadPool>(helpers, false, "scene-copy");
+    std::printf("workers=%d\n", helpers);
     EntityTracker tracker;
     for (int i = 1; i <= count; ++i) {
         const glm::dvec3 pos(i % 128, 64, i / 128);
@@ -46,7 +53,7 @@ int main() {
         if (frame >= 0)
             update.push_back(Ms(start));
         start = Clock::now();
-        tracker.Snapshot(entities);
+        tracker.Snapshot(entities, pool.get());
         if (frame >= 0)
             full.push_back(Ms(start));
         if (entities.size() != size_t(count))

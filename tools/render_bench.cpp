@@ -278,6 +278,7 @@ int main(int argc, char** argv) {
     for (int i = 0; i < 8; i++)
         skins.push_back(ctx.UiCreateTexture(16, 16, tile.data(), false));
     uint64_t gpuIndices = 0, gpuFaceIndices = 0, cpuIndices = 0, gpuCommands = 0;
+    double acquireMs = 0, selectionMs = 0, submitMs = 0;
     size_t cursor = 0;
     const int warmup = pt ? 60 : 20;
     for (int i = 0; i < frames + warmup; i++) {
@@ -311,6 +312,7 @@ int main(int argc, char** argv) {
             ctx.UpdateChunkMesh(b.cx, b.cz, b.tess, version++);
         }
         const auto f0 = std::chrono::steady_clock::now();
+        f.measureFrameStages = true;
         ctx.BeginFrame(f);
         if (pt) {
             if (!ctx.WantsRayVolume()) {
@@ -343,6 +345,10 @@ int main(int argc, char** argv) {
         const auto f1 = std::chrono::steady_clock::now();
         if (i < warmup)
             continue;
+        const auto work = ctx.LastGpuWork();
+        acquireMs += work.beginAcquireMs;
+        selectionMs += work.selectionMs;
+        submitMs += work.submitMs;
         totalMs.push_back(std::chrono::duration<double, std::milli>(f1 - u0).count());
         updateMs.push_back(std::chrono::duration<double, std::milli>(f0 - u0).count());
         frameMs.push_back(std::chrono::duration<double, std::milli>(f1 - f0).count());
@@ -373,6 +379,9 @@ int main(int argc, char** argv) {
     const Summary fs = Summarize(frameMs), us = Summarize(updateMs), ds = Summarize(drawMs),
                   es = Summarize(endMs);
     std::printf("terrain cull+build ms: mean %.3f  p99 %.3f  worst %.3f\n", ds.mean, ds.p99, ds.worst);
+    std::printf(
+        "mean CPU ms for frame begin/acquire %.4f, terrain selection %.4f, graphics flush/submit %.4f\n",
+        acquireMs / frames, selectionMs / frames, submitMs / frames);
     std::printf("record+submit ms: mean %.3f  p99 %.3f  worst %.3f\n", es.mean, es.p99, es.worst);
     if (actors)
         std::printf("animated proxies/frame %d, total compute %zu, CPU %zu including warmup\n", actors,

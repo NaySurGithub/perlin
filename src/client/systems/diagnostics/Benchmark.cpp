@@ -270,7 +270,18 @@ namespace perlin::bench {
         j += "  \"slowest_1_percent_fps\": " + Num(s.slowest1Fps) + ",\n";
         j += "  \"slowest_0_1_percent_fps\": " + Num(s.slowest01Fps) + ",\n";
         const auto& t = r.telemetry;
+        const auto average = [&](double total) {
+            return Num(t.samples ? total / t.samples : 0, 4);
+        };
         j += "  \"telemetry\": {\"samples\": " + std::to_string(t.samples) +
+             ", \"frame_workers\": " + std::to_string(t.frameWorkers) +
+             ", \"mean_begin_acquire_ms\": " + average(t.beginAcquireMs) +
+             ", \"mean_selection_ms\": " + average(t.selectionMs) +
+             ", \"mean_entity_ms\": " + average(t.entityMs) + ", \"mean_submit_ms\": " + average(t.submitMs) +
+             ", \"mean_present_ms\": " + average(t.presentMs) +
+             ", \"mean_pacing_ms\": " + average(t.pacingMs) +
+             ", \"gpu_samples\": " + std::to_string(t.gpuSamples) +
+             ", \"mean_gpu_ms\": " + (t.gpuSamples ? Num(t.gpuMs / t.gpuSamples, 4) : "null") +
              ", \"unfocused_frames\": " + std::to_string(t.unfocusedFrames) +
              ", \"resolution_changes\": " + std::to_string(t.resolutionChanges) +
              ", \"shader_not_ready_frames\": " + std::to_string(t.shaderNotReadyFrames) +

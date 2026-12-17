@@ -11,13 +11,15 @@ import subprocess
 import sys
 
 SCENES = ("horizon", "flight", "stream", "spin", "warp", "dive", "storm",
-          "crowd", "swarm", "items", "armor", "labels", "combined")
+          "crowd", "swarm", "items", "armor", "armor32", "labels", "combined")
 FIELDS = ("scene", "run", "status", "average_fps", "slowest_1_percent_fps",
           "slowest_0_1_percent_fps", "p50_ms", "p95_ms", "p99_ms", "worst_ms",
           "hitches", "frames", "requested_distance", "min_granted_distance",
           "min_effective_distance", "meshed_at_start", "meshed_at_end", "peak_pending",
           "actors", "mean_drawn", "peak_drawn", "empty_frames", "unfocused_frames",
           "shader_not_ready_frames", "generated_frames", "seed", "renderer", "gpu",
+          "frame_workers", "mean_begin_acquire_ms", "mean_selection_ms", "mean_entity_ms",
+          "mean_submit_ms", "mean_present_ms", "mean_pacing_ms", "gpu_samples", "mean_gpu_ms",
           "shader_pack", "resolution", "render_scale", "vsync", "max_fps", "report")
 
 

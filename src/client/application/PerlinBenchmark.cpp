@@ -148,7 +148,8 @@ namespace perlin {
         report.height = h;
         report.renderDistance = options.renderDistance;
         report.vsync = options.vsync;
-        report.maxFps = options.maxFps;
+        report.maxFps = modHost.ModFrameLimit(options.EffectiveFpsCap());
+        report.telemetry.frameWorkers = workers ? workers->Size() : 0;
         report.frameGen = std::max(1, fgActive);
         const std::string json = bench::ToJson(report);
         std::string file = report.settings.output;

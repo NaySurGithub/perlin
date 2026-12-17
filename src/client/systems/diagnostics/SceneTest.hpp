@@ -23,6 +23,7 @@ namespace perlin::bench {
         Swarm,
         Items,
         Armor,
+        Armor32,
         Labels,
         Combined
     };
@@ -44,6 +45,7 @@ namespace perlin::bench {
         {Scene::Swarm, "swarm", "PERLIN_SCENE_TEST_SWARM", 16, 10000},
         {Scene::Items, "items", "PERLIN_SCENE_TEST_ITEMS", 16, 8192},
         {Scene::Armor, "armor", "PERLIN_SCENE_TEST_ARMOR", 16, 1536},
+        {Scene::Armor32, "armor32", "PERLIN_SCENE_TEST_ARMOR32", 32, 1000},
         {Scene::Labels, "labels", "PERLIN_SCENE_TEST_LABELS", 16, 2048},
         {Scene::Combined, "combined", "PERLIN_SCENE_TEST_COMBINED", 64, 4096}};
     inline std::string_view SceneName(Scene id) {

@@ -34,7 +34,7 @@ namespace perlin::molang {
             VOther
         };
         mutable int8_t varKind = VUnset;
-        int8_t particleSlot = -1;
+        int8_t fixedSlot = -1;
         mutable int8_t cacheable = -1;
         bool isMath = false;
         enum MathOp : uint8_t {

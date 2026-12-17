@@ -61,7 +61,7 @@ namespace perlin {
             frameLocals.collisionActors.clear();
             if (frameLocals.collisionActors.capacity() > 512)
                 std::vector<entity::CollisionActor>().swap(frameLocals.collisionActors);
-            previewEntities.Snapshot(frameEntities);
+            previewEntities.Snapshot(frameEntities, workers.get());
         }
         modHost.PumpMods(live, live ? &live->NetLevel() : previewLevel.get(), hud.get(), dt);
         if (!live)
@@ -70,7 +70,7 @@ namespace perlin {
         live->chunkPipeline.PumpRequests(256);
         if (f.localPaused) {
             // Drain network/terrain updates without advancing player physics.
-            live->Entities().Snapshot(frameEntities);
+            live->Entities().Snapshot(frameEntities, workers.get());
             return;
         }
         UpdateRiding(*live, frameLocals.collisionActors);
@@ -100,7 +100,7 @@ namespace perlin {
                           });
         }
 
-        live->Entities().Snapshot(frameEntities);
+        live->Entities().Snapshot(frameEntities, workers.get());
     }
 
     void Perlin::UpdateRiding(GameSession& live, const std::vector<entity::CollisionActor>& frameEntities) {
