@@ -66,7 +66,8 @@ target_compile_features(terrain_prepass_gpu_selftest PRIVATE cxx_std_23)
 target_link_libraries(terrain_prepass_gpu_selftest PRIVATE conduit::conduit)
 add_dependencies(terrain_prepass_gpu_selftest perlin_shader_pack)
 add_test(NAME terrain_prepass_gpu_selftest COMMAND terrain_prepass_gpu_selftest "${PERLIN_SHADER_PACK}")
-set_tests_properties(terrain_prepass_gpu_selftest PROPERTIES SKIP_RETURN_CODE 77)
+add_test(NAME pt_prepass_gpu_selftest COMMAND terrain_prepass_gpu_selftest "${PERLIN_SHADER_PACK}" --pt)
+set_tests_properties(terrain_prepass_gpu_selftest pt_prepass_gpu_selftest PROPERTIES SKIP_RETURN_CODE 77)
 
 add_executable(renderer_cost_selftest tests/renderer_cost_selftest.cpp)
 target_include_directories(renderer_cost_selftest PRIVATE src)
@@ -281,6 +282,11 @@ target_include_directories(distant_terrain_order_selftest PRIVATE src)
 add_test(NAME distant_terrain_order_selftest COMMAND distant_terrain_order_selftest)
 
 add_test(NAME terrain_atlas_sampling_selftest COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/terrain_atlas_sampling_selftest.py")
+
+add_executable(ray_materials_selftest tests/ray_materials_selftest.cpp src/util/Json.cpp)
+target_include_directories(ray_materials_selftest PRIVATE src)
+target_link_libraries(ray_materials_selftest PRIVATE glaze::glaze)
+add_test(NAME ray_materials_selftest COMMAND ray_materials_selftest)
 
 add_executable(software_ray_volume_selftest tests/software_ray_volume_selftest.cpp
     src/client/systems/resources/BundledShaderPack.cpp)

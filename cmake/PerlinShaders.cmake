@@ -92,6 +92,11 @@ if(PERLIN_BUILD_INDEXED_ATLAS AND (CONDUIT_VULKAN OR CONDUIT_D3D12))
                      vv_shadow vv_shadow_cutout vv_shadow_glass)
         list(APPEND _atlas_variants --variant "${_program}:_indexed_atlas:PERLIN_INDEXED_ATLAS:spirv,dxil")
     endforeach()
+    if(PERLIN_BUILD_SOFTWARE_RT)
+        foreach(_program pt_terrain_solid pt_terrain_cutout pt_terrain_translucent pt_shadow_cutout pt_shadow_glass)
+            list(APPEND _atlas_variants --optional-variant "${_program}:_indexed_atlas:PERLIN_INDEXED_ATLAS:spirv,dxil")
+        endforeach()
+    endif()
 endif()
 
 # The path tracer has standalone programs, independent from Vibrant Visuals.

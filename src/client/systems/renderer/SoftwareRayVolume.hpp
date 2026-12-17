@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 
 namespace perlin::rayvolume {
     inline constexpr int kSide = 64;
@@ -17,7 +18,9 @@ namespace perlin::rayvolume {
     inline constexpr int kTextureHeight = static_cast<int>(kPixels / kTextureSize);
     inline constexpr size_t kBytes = kPixels * 4;
     static_assert(kPixels % kTextureSize == 0);
-    constexpr size_t MaterialIndex(uint16_t id) { return kCells + size_t{id} * kMaterialTexels; }
+    constexpr size_t MaterialIndex(uint16_t id) {
+        return kCells + size_t{id} * kMaterialTexels;
+    }
     static_assert(kTextureSize * kTextureSize == kCells);
 
     // EmptyBrick is emitted only after checking all 64 cells of a 4^3 region.
@@ -33,6 +36,12 @@ namespace perlin::rayvolume {
         Foliage = 224,
         Solid = 255
     };
+    // Air and fully transmissive cells both pass through the opaque-ray
+    // traversal. A bitwise OR also tests a complete group of four cells.
+    constexpr bool ClearForRays(uint8_t kind) {
+        return kind == static_cast<uint8_t>(CellKind::Empty) ||
+               kind == static_cast<uint8_t>(CellKind::Transmissive);
+    }
     inline constexpr int kBrick = 4;
     using Cell = std::array<uint8_t, 4>;
     constexpr size_t Index(int x, int y, int z) {
@@ -77,28 +86,73 @@ namespace perlin::rayvolume {
         }
     }
 
+    // Each independently mutable region can be uploaded with one pitched
+    // copy. Rows outside these ranges are already resident on the device.
+    struct RowRange {
+        int first = kTextureHeight, end = 0;
+        void Include(size_t at, size_t count) {
+            first = std::min(first, static_cast<int>(at / kTextureSize));
+            end = std::max(end, static_cast<int>((at + count + kTextureSize - 1) / kTextureSize));
+        }
+        int Count() const {
+            return std::max(0, end - first);
+        }
+    };
+    struct Changes {
+        RowRange geometry, materials, lights;
+    };
+
+    // Shift only overlapping rows, in memmove order. Offsets are multiples
+    // of sixteen, so existing empty-brick tags and section boundaries survive.
+    inline void MoveOverlap(Cell* pixels, LightGrid& lights, int dx, int dy, int dz) {
+        const int x0 = std::max(0, -dx), x1 = std::min(kSide, kSide - dx);
+        const int y0 = std::max(0, -dy), y1 = std::min(kSide, kSide - dy);
+        const int z0 = std::max(0, -dz), z1 = std::min(kSide, kSide - dz);
+        LightGrid moved{};
+        if (x0 < x1 && y0 < y1 && z0 < z1) {
+            const bool reverse = dx + kSide * (dz + kSide * dy) < 0;
+            for (int iy = y0; iy < y1; ++iy) {
+                const int y = reverse ? y1 - 1 - (iy - y0) : iy;
+                for (int iz = z0; iz < z1; ++iz) {
+                    const int z = reverse ? z1 - 1 - (iz - z0) : iz;
+                    std::memmove(pixels + Index(x0, y, z), pixels + Index(x0 + dx, y + dy, z + dz),
+                                 (x1 - x0) * sizeof(Cell));
+                }
+            }
+            for (const auto& light : lights) {
+                const int x = light[0] - dx, y = light[1] - dy, z = light[2] - dz;
+                if (light[3] && x >= 0 && x < kSide && y >= 0 && y < kSide && z >= 0 && z < kSide)
+                    moved[LightIndex(x / 4, y / 4, z / 4)] = {
+                        static_cast<uint8_t>(x), static_cast<uint8_t>(y), static_cast<uint8_t>(z), light[3]};
+            }
+        }
+        lights = moved;
+    }
+
     // Columns are 16 blocks wide and aligned to the brick lattice. The
     // caller overwrites all cells of each dirty column before marking it.
-    inline size_t MarkEmptyBricks(Cell* pixels, int x0, int z0) {
+    inline size_t MarkEmptyBricks(Cell* pixels, int x0, int z0, int y0 = 0, int y1 = kSide) {
         size_t empty = 0;
-        for (int y = 0; y < kSide; y += kBrick)
+        for (int y = y0; y < y1; y += kBrick)
             for (int z = z0; z < z0 + 16; z += kBrick)
                 for (int x = x0; x < x0 + 16; x += kBrick) {
                     bool clear = true;
                     for (int dy = 0; dy < kBrick && clear; ++dy)
                         for (int dz = 0; dz < kBrick; ++dz) {
                             const auto* row = pixels + Index(x, y + dy, z + dz);
-                            if (row[0][3] | row[1][3] | row[2][3] | row[3][3]) {
+                            if (!ClearForRays(row[0][3] | row[1][3] | row[2][3] | row[3][3])) {
                                 clear = false;
                                 break;
                             }
                         }
-                    if (!clear) continue;
+                    if (!clear)
+                        continue;
                     ++empty;
                     for (int dy = 0; dy < kBrick; ++dy)
                         for (int dz = 0; dz < kBrick; ++dz)
                             for (int dx = 0; dx < kBrick; ++dx)
-                                pixels[Index(x+dx,y+dy,z+dz)][3] = static_cast<uint8_t>(CellKind::EmptyBrick);
+                                pixels[Index(x + dx, y + dy, z + dz)][3] =
+                                    static_cast<uint8_t>(CellKind::EmptyBrick);
                 }
         return empty;
     }

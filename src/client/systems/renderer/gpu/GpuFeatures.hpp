@@ -105,6 +105,13 @@ namespace perlin::gpu {
         double LastGpuMs() const {
             return lastGpuMs;
         }
+        // Independent of the frame generator's timing consumer. Never
+        // present an interpolated frame or a reused timestamp as headroom.
+        double TakeRaySample() {
+            const double ms = raySampleMs;
+            raySampleMs = -1.0;
+            return ms;
+        }
         double TakeGpuSample(bool repeat = false) {
             double& value = repeat ? repeatSampleMs : peakSampleMs;
             const double ms = value;
@@ -168,6 +175,7 @@ namespace perlin::gpu {
         TunerSample tunerFrameSample{};
         TunerTiming tunerTiming{};
         bool everyFrame = false, detailed = false;
+        double raySampleMs = -1.0;
         double lastGpuMs = -1.0, peakSampleMs = -1.0, repeatSampleMs = -1.0;
         double period = 1.0;
     };

@@ -38,8 +38,11 @@ namespace perlin::worldview {
         const auto updateRayVolume = [&](const Level& level) {
             if (renderer->WantsRayVolume() && levelRenderer->Blocks().Complete()) {
                 frame::ProfileScope p(frame::Profiler::RayVolume);
-                rayScene.Update(*renderer, level, levelRenderer->Blocks(), params.cameraPosition[0],
-                                params.cameraPosition[1], params.cameraPosition[2]);
+                const auto& blocks = levelRenderer->Blocks();
+                const auto& materials = blocks.RayMaterials();
+                renderer->SetRayMaterials(blocks.CacheIdentity(), materials.Count(), materials.Bytes());
+                rayScene.Update(*renderer, level, blocks, params.cameraPosition[0], params.cameraPosition[1],
+                                params.cameraPosition[2]);
             } else
                 rayScene.Reset();
         };

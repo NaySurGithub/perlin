@@ -76,20 +76,27 @@ namespace perlin {
             uint64_t meshBytes = r.mesh->Vertices().size() * sizeof(Vertex) + r.mesh->packVertices.size();
             for (int layer = 0; layer < kRenderLayerCount; ++layer)
                 meshBytes += r.mesh->Indices(static_cast<RenderLayer>(layer)).size() * sizeof(uint32_t);
-            if (!CanUploadMesh(bytes, meshBytes, byteBudget, uploaded) ||
-                (uploaded && (RemainingMs() <= 0 || std::chrono::duration<double, std::milli>(
-                                                        std::chrono::steady_clock::now() - uploadStart)
-                                                            .count() >= uploadBudgetMs)))
+            if (!CanUploadMesh(bytes, meshBytes, byteBudget, uploaded))
                 break;
+            const auto u0 = std::chrono::steady_clock::now();
+            // Always admit one valid result to guarantee progress for large meshes.
+            if (uploaded) {
+                using Ms = std::chrono::duration<double, std::milli>;
+                const double remaining = std::min(Ms(maintenanceDeadline - u0).count(),
+                                                  uploadBudgetMs - Ms(u0 - uploadStart).count());
+                if (!streamingPacer.Fits(meshBytes, remaining))
+                    break;
+            }
             inFlight.erase(r.pos);
             if (wantKey.contains(r.pos))
                 queueForce = true;
-            const auto u0 = std::chrono::steady_clock::now();
             context.UpdateChunkMesh(r.pos.x, r.pos.z, *r.mesh, r.key);
             shown.insert(r.pos);
-            loadProfile.uploaded++;
-            loadProfile.uploadMs +=
+            const double elapsed =
                 std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - u0).count();
+            streamingPacer.RecordUpload(meshBytes, elapsed);
+            loadProfile.uploaded++;
+            loadProfile.uploadMs += elapsed;
             if (r.mesh->Specials().empty())
                 specials.erase(r.pos);
             else
@@ -117,6 +124,9 @@ namespace perlin {
         wantKey.clear();
         inFlight.clear();
         demandView = {};
+        streamingPacer.Reset();
+        dirtyDeferrals = 0;
+        evictionPending = true;
         queue.clear();
         queueHead = 0;
         queueForce = true;
@@ -212,7 +222,13 @@ namespace perlin {
 
     void LevelRenderer::ApplyDirty(Level& level) {
         drained.clear();
-        level.DrainDirty(drained);
+        // Leave the queue intact when the world is busy. Bound the deferral
+        // even when streaming writers keep reacquiring the lock.
+        if (!level.DrainDirty(drained, dirtyDeferrals >= 2)) {
+            ++dirtyDeferrals;
+            return;
+        }
+        dirtyDeferrals = 0;
         if (drained.empty())
             return;
         touchedPositions.clear();
@@ -287,6 +303,7 @@ namespace perlin {
             return;
         const MeshDemandView previous = demandView;
         demandView = next;
+        evictionPending = true;
         // Retained network columns are not pending mesh work. A one-column
         // camera movement only visits the newly admitted row spans.
         std::erase_if(wantKey, [&](const auto& e) {
@@ -338,17 +355,22 @@ namespace perlin {
     }
 
     void LevelRenderer::EvictFarMeshes(bool force) {
+        // Installations already check Retain. Only a change to the view
+        // can move a retained column outside its bounds.
+        if (!force && !evictionPending)
+            return;
         const auto now = std::chrono::steady_clock::now();
         if (!force && now - lastEvict < std::chrono::milliseconds(750))
             return;
         lastEvict = now;
+        evictionPending = false;
         farPositions.clear();
         // The GPU may still contain a visible old mesh during an asset rebuild.
         for (const ChunkPos& pos : shown)
             if (!demandView.Retain(pos.x, pos.z))
                 farPositions.push_back(pos);
         for (const auto& [pos, key] : meshKey)
-            if (!shown.contains(pos) && !demandView.Retain(pos.x, pos.z))
+            if (!demandView.Retain(pos.x, pos.z) && !shown.contains(pos))
                 farPositions.push_back(pos);
         for (const ChunkPos& pos : farPositions) {
             if (const auto job = inFlight.find(pos); job != inFlight.end())

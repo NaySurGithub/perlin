@@ -529,8 +529,12 @@ namespace perlin {
             Touch(pos, chunk);
     }
 
-    void Level::DrainDirty(std::vector<DirtyChunk>& out) {
-        std::lock_guard lock(mutex);
+    bool Level::DrainDirty(std::vector<DirtyChunk>& out, bool wait) {
+        std::unique_lock lock(mutex, std::defer_lock);
+        if (wait)
+            lock.lock();
+        else if (!lock.try_lock())
+            return false;
         for (const ChunkPos& pos : dirty) {
             const auto it = chunks.find(pos);
             DirtyChunk d;
@@ -548,6 +552,7 @@ namespace perlin {
             out.push_back(d);
         }
         dirty.clear();
+        return true;
     }
 
     bool Level::PromoteLodOnly(int cx, int cz) {

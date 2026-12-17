@@ -19,6 +19,9 @@
 #include <vector>
 
 namespace perlin {
+    namespace rayvolume {
+        struct Changes;
+    }
     class Tessellator;
     struct Options;
 
@@ -262,7 +265,9 @@ namespace perlin {
         virtual bool WantsRayVolume() const {
             return false;
         }
-        virtual void SetRayVolume(const std::array<int, 3>&, uint64_t, std::span<const uint8_t>) {}
+        virtual void SetRayMaterials(uint64_t, int, std::span<const uint8_t>) {}
+        virtual void SetRayVolume(const std::array<int, 3>&, uint64_t, std::span<const uint8_t>,
+                                  const rayvolume::Changes* = nullptr) {}
         virtual bool PackShadowsActive() const {
             return false;
         }

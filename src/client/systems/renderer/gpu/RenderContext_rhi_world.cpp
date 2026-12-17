@@ -2,6 +2,7 @@
 #include "client/systems/renderer/gpu/PostEffects.hpp"
 #include "client/systems/renderer/gpu/SafeMode.hpp"
 #include "client/systems/renderer/SoftwareRayVolume.hpp"
+#include "client/systems/blocks/RayMaterials.hpp"
 #include "client/systems/renderer/gpu/RenderContext_rhi.hpp"
 #include "client/systems/renderer/gpu/CullWorkPolicy.hpp"
 #include "client/systems/diagnostics/ProfileSettings.hpp"
@@ -86,8 +87,26 @@ namespace perlin {
             meshes.Remove(false, cx, cz);
     }
 
+    void RenderContext_rhi::SetRayMaterials(uint64_t library, int count, std::span<const uint8_t> bytes) {
+        using namespace raymaterials;
+        if (!WantsRayVolume() || (rayMaterialLibrary == library && rayMaterialCount == count &&
+                                  rayMaterialTex.used == (count > 0)))
+            return;
+        FreeTexture(rayMaterialTex);
+        rayMaterialLibrary = library;
+        rayMaterialCount = count;
+        post.upHistoryValid = false;
+        if (count < 1 || count > kTiles)
+            return;
+        const int rows = kHeader + (count + kPerRow - 1) / kPerRow * kSide * 2;
+        if (bytes.size() == size_t(rows) * kWidth * 4 &&
+            MakeTexture(rayMaterialTex, kWidth, rows, 1, 1, conduit::format::rgba8_unorm,
+                        gpu::SamplerKind::PointClamp, "ray material maps"))
+            gpu.WriteTexture(rayMaterialTex.handle, 0, 0, 0, kWidth, rows, bytes.data());
+    }
+
     void RenderContext_rhi::SetRayVolume(const std::array<int, 3>& origin, uint64_t revision,
-                                         std::span<const uint8_t> pixels) {
+                                         std::span<const uint8_t> pixels, const rayvolume::Changes* changes) {
         if (!WantsRayVolume() || pixels.size() != rayvolume::kBytes)
             return;
         const bool create = !rayVolumeTex.used;
@@ -96,17 +115,30 @@ namespace perlin {
                                    "software ray volume"))
             return;
         if (create || rayVolumeRevision != revision) {
-            gpu.WriteTexture(rayVolumeTex.handle, 0, 0, 0, rayvolume::kTextureSize,
-                             rayvolume::kTextureHeight, pixels.data());
+            const auto upload = [&](rayvolume::RowRange rows) {
+                if (rows.Count() > 0 && rows.first >= 0 && rows.end <= rayvolume::kTextureHeight)
+                    gpu.WriteTexture(rayVolumeTex.handle, 0, 0, rows.first, rayvolume::kTextureSize,
+                                     rows.Count(),
+                                     pixels.data() + size_t(rows.first) * rayvolume::kTextureSize * 4);
+            };
+            if (create || !changes || revision != rayVolumeRevision + 1 ||
+                changes->geometry.Count() + changes->materials.Count() + changes->lights.Count() ==
+                    rayvolume::kTextureHeight)
+                upload({0, rayvolume::kTextureHeight});
+            else {
+                upload(changes->geometry);
+                upload(changes->materials);
+                upload(changes->lights);
+            }
             rayVolumeRevision = revision;
             // Existing temporal upscaler history must not mix different voxel scenes.
             post.upHistoryValid = false;
         }
         uni.Vec4("u_rayGrid", static_cast<float>(origin[0]) - frame.cameraPosition[0],
                  static_cast<float>(origin[1]) - frame.cameraPosition[1],
-                 static_cast<float>(origin[2]) - frame.cameraPosition[2], 1.0f);
+                 static_cast<float>(origin[2]) - frame.cameraPosition[2], rayMaterialTex.used ? 2.0f : 1.0f);
         rayVolumeReadyThisFrame = true;
-        const int quality = rayQuality.Select(frame.packSettings[35], features.LastGpuMs());
+        const int quality = rayQuality.Select(frame.packSettings[35], features.TakeRaySample());
         if (quality != lastRayQuality) {
             lastRayQuality = quality;
             post.upHistoryValid = false;
@@ -122,6 +154,7 @@ namespace perlin {
 
     void RenderContext_rhi::UnloadLevelResources() {
         post.packLowValid = post.packWaiting = false;
+        FreeTexture(rayMaterialTex);
         FreeTexture(rayVolumeTex);
         rayVolumeRevision = 0;
         rayQuality.Reset();
@@ -248,8 +281,11 @@ namespace perlin {
         BindShadowSampling();
         // colortex15 is unused by the bundled terrain passes; sharing its binding
         // avoids increasing the descriptor count on legacy/mobile/web devices.
-        if (softwareRayTracing && !javaActive && rayVolumeTex.used)
+        if (softwareRayTracing && !javaActive && rayVolumeTex.used) {
             BindTexture("s_colortex15", rayVolumeTex.handle, gpu::SamplerKind::PointClamp);
+            if (rayMaterialTex.used)
+                BindTexture("s_colortex14", rayMaterialTex.handle, gpu::SamplerKind::PointClamp);
+        }
         if (javaActive)
             BindJavaExtras();
         if (javaActive && ordered && post.sceneValid) {
@@ -271,7 +307,7 @@ namespace perlin {
         // for equal depth without writing it, so each visible pixel is shaded
         // once. A layout whose depth pipeline is unavailable keeps the normal
         // single-pass state for its draws.
-        const bool prepass = !softwareRayTracing && terrainPrepass && layer == RenderLayer::Solid && view == View::World && !late &&
+        const bool prepass = terrainPrepass && layer == RenderLayer::Solid && view == View::World && !late &&
                              ProgramIndex(Program::TerrainDepth) >= 0;
         const size_t drawsBegin = views[static_cast<size_t>(view)].draws.size();
         DrawCall templates[3], depthTemplates[3];
@@ -680,18 +716,21 @@ namespace perlin {
             gpu::GpuFeatures::Profile profile;
             profile.vendor = adapter.vendor_id;
             profile.api = gpu.Api();
-            // Only the stock Vulkan path has a native pixel-equivalence test.
-            // Keep the single-pass renderer on D3D12 and other unverified paths
-            // until their depth and colour coverage has been validated on GPU.
-            const bool supported = gpu.Api() == conduit::api::vulkan && !javaActive && !packActive &&
-                                   !PackRunning() && ProgramIndex(Program::TerrainDepth) >= 0 &&
+            // PT and terrain_depth share the same precise clip expression.
+            // Keep their measurements separate from the much cheaper stock shader.
+            const bool nativeRay =
+                softwareRayTracing && (gpu.Api() == conduit::api::d3d12 || gpu.Api() == conduit::api::vulkan);
+            const bool supported = (nativeRay || (gpu.Api() == conduit::api::vulkan && !packActive)) &&
+                                   !javaActive && !PackRunning() &&
+                                   ProgramIndex(Program::TerrainDepth) >= 0 &&
                                    gpu::SafeModeLevel().load() == 0;
             const bool canMeasure =
                 supported && gpu.Caps().features.timestamp_queries && !terrainCrossover.TrialActive() &&
                 !(gpuCullFrame && terrain.OcclusionTrialBusy()) && !frame.frameGenRequested;
-            tuner.SetBucket(gpu::DeviceTuner::BucketFor(views[static_cast<size_t>(View::World)].w,
+            tuner.SetBucket((nativeRay ? 64u : 0u) |
+                            gpu::DeviceTuner::BucketFor(views[static_cast<size_t>(View::World)].w,
                                                         views[static_cast<size_t>(View::World)].h));
-            tuner.BeginFrame(TunerSceneKey(), canMeasure);
+            tuner.BeginFrame(canMeasure ? TunerSceneKey() : 0, canMeasure);
             terrainPrepass =
                 tuner.Choose(gpu::Tunable::TerrainPrepass, supported, !gpu::GpuFeatures::TileBased(profile));
             tunerSample = tuner.Sample();

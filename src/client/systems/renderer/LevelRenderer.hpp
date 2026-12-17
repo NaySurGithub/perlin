@@ -140,6 +140,8 @@ namespace perlin {
         // Learns how much upload work per frame this machine absorbs without spikes.
         StreamingPacer streamingPacer;
         bool uploadedLastFrame = false;
+        bool evictionPending = true;
+        int dirtyDeferrals = 0;
         struct FillProbeState {
             std::chrono::steady_clock::time_point start{};
             int cx = 0, cz = 0;

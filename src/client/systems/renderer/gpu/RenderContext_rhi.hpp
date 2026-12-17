@@ -68,8 +68,10 @@ namespace perlin {
         bool WantsRayVolume() const override {
             return packActive && softwareRayTracing && frameOpen && frame.sky.enabled && !PackRunning() && !javaActive;
         }
+        void SetRayMaterials(uint64_t library, int count, std::span<const uint8_t> bytes) override;
         void SetRayVolume(const std::array<int, 3>& origin, uint64_t revision,
-                          std::span<const uint8_t> pixels) override;
+                          std::span<const uint8_t> pixels,
+                          const rayvolume::Changes* changes = nullptr) override;
         bool PackShadowsActive() const override {
             return packActive || javaActive || (PackRunning() && jpack->ShadowsEnabled());
         }
@@ -862,6 +864,9 @@ namespace perlin {
         bool packActive = false;
         bool softwareRayTracing = false, softwareRayRequested = false, rayVolumeReadyThisFrame = false;
         uint64_t rayVolumeRevision = 0;
+        uint64_t rayMaterialLibrary = 0;
+        int rayMaterialCount = 0;
+        TexRec rayMaterialTex;
         rayvolume::AdaptiveQuality rayQuality;
         int lastRayQuality = -1;
         bool shaderReloadPending = false;

@@ -14,6 +14,7 @@
 #include <unordered_set>
 #include <vector>
 #include "client/systems/blocks/BlockGeometry.hpp"
+#include "client/systems/blocks/RayMaterials.hpp"
 #include "client/systems/blocks/BlockTextureReadCache.hpp"
 #include "client/systems/blocks/BlockModels.hpp"
 #include "client/systems/resources/ServerBlocks.hpp"
@@ -137,6 +138,9 @@ namespace perlin {
         const std::vector<uint8_t>& AtlasPixels() const {
             return atlas;
         }
+        const raymaterials::Atlas& RayMaterials() const {
+            return rayMaterials;
+        }
         int TilesLoaded() const {
             return nextTile;
         }
@@ -213,7 +217,9 @@ namespace perlin {
         };
         int FetchTile(const std::string& pngRelPath, const std::string& vanillaRpRoot,
                       const Flipbook* flipbook);
-        int StoreTile(const std::string& path, const Texture& source, const Flipbook* flipbook);
+        raymaterials::Atlas rayMaterials;
+        int StoreTile(const std::string& path, const Texture& source, const Flipbook* flipbook,
+                      const raymaterials::Maps* maps = nullptr);
         struct AnimSrc {
             std::vector<uint8_t> pixels;
             std::vector<int> order;

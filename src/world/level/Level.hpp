@@ -225,7 +225,8 @@ namespace perlin {
             uint64_t generation = 0;
             uint64_t incarnation = 0;
         };
-        void DrainDirty(std::vector<DirtyChunk>& out);
+        // A failed nonblocking attempt leaves both the queue and output untouched.
+        bool DrainDirty(std::vector<DirtyChunk>& out, bool wait = true);
         void MarkAllDirty();
         static uint64_t NowMs();
 

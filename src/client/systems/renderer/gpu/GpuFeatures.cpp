@@ -177,6 +177,8 @@ namespace perlin::gpu {
                 const uint32_t last = p.used - 1;
                 if (t[last] > t[0]) {
                     lastGpuMs = static_cast<double>(t[last] - t[0]) * period * 1e-6;
+                    if (!p.repeat)
+                        raySampleMs = lastGpuMs;
                     auto& peak = p.repeat ? repeatSampleMs : peakSampleMs;
                     peak = std::max(peak, lastGpuMs);
                     if (p.sample)
@@ -261,7 +263,7 @@ namespace perlin::gpu {
             dev.destroy(queries);
         queries = {};
         frameTimed = false;
-        lastGpuMs = peakSampleMs = repeatSampleMs = -1.0;
+        raySampleMs = lastGpuMs = peakSampleMs = repeatSampleMs = -1.0;
         frameSample = {};
         occlusionTiming = {};
         terrainFrameSample = {};

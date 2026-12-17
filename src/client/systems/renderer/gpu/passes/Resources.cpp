@@ -92,6 +92,8 @@ namespace perlin {
         mix(chunkCullRadius);
         mix(frame.rgss);
         mix(frame.shadowQuality);
+        if (softwareRayTracing)
+            mix(lastRayQuality);
         return h;
     }
 
@@ -137,6 +139,7 @@ namespace perlin {
             gpu.Dev().wait_idle();
             gpu.ClearPipelines();
             if (!softwareRayTracing) {
+                FreeTexture(rayMaterialTex);
                 FreeTexture(rayVolumeTex);
                 rayVolumeRevision = 0;
             }
@@ -288,9 +291,9 @@ namespace perlin {
         cloudCulledSerial = ~0u;
         cloudCulledState.clear();
         cloudBuilt = false;
-        for (TexRec* t :
-             {&lightmap, &sunTex, &moonTex, &endSkyTex, &cloudMapTex, &tileFlagsTex, &crosshair, &javaNoise,
-              &javaNormalDef, &javaSpecDef, &javaBlack, &javaCloudWater, &javaMaterials, &rayVolumeTex})
+        for (TexRec* t : {&lightmap, &sunTex, &moonTex, &endSkyTex, &cloudMapTex, &tileFlagsTex, &crosshair,
+                          &javaNoise, &javaNormalDef, &javaSpecDef, &javaBlack, &javaCloudWater,
+                          &javaMaterials, &rayMaterialTex, &rayVolumeTex})
             FreeTexture(*t);
         FreeCustomSkyVb();
         for (TexRec& t : customSkyTex)
