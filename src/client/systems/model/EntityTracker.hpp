@@ -36,9 +36,7 @@ namespace perlin::physics {
     struct Box;
 }
 
-namespace perlin::molang {
-    class Expr;
-}
+#include "client/systems/attachable/Molang.hpp"
 
 namespace perlin::entity {
     struct ServerAnimation {

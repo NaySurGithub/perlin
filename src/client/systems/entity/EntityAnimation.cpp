@@ -493,9 +493,12 @@ namespace perlin::entity {
                 return;
             if (weight == 0.0f || depth > 4)
                 return;
+            // Keys are built in a reused buffer; map references stay valid.
+            thread_local std::string scratchKey;
             if (const auto* controller = assets.animations.FindController(id)) {
                 attachable::StateTimeGuard restore{scope};
-                auto& cs = v.ctrl[path + id];
+                scratchKey.assign(path).append(id);
+                auto& cs = v.ctrl[scratchKey];
                 const std::string stateBefore = cs.state;
                 const bool startedBefore = cs.started;
                 attachable::StartController(*controller, scope, cs.state, cs.entered, cs.started, now);
@@ -547,7 +550,8 @@ namespace perlin::entity {
             const Animation* a = findAnimation(id);
             if (!a)
                 return;
-            auto& stamp = activate(path + id);
+            scratchKey.assign(path).append(id);
+            auto& stamp = activate(scratchKey);
             const double since = stamp.clock.Update(*a, scope, now, host->animTime);
             if (!a->particles.empty()) {
                 const double prev = stamp.last;

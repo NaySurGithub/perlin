@@ -32,9 +32,12 @@ namespace perlin::attachable {
         void SetItem(const ItemState& item, molang::Scope& scope) {
             state = &item;
             scope.host = this;
-            scope.variables["is_first_person"] = Value::Num(item.firstPerson);
-            scope.variables["is_enchanted"] = Value::Num(item.enchanted);
-            scope.variables["is_patterned"] = Value::Num(0);
+            static const molang::Symbol kFirstPerson = molang::Intern("is_first_person"),
+                                        kEnchanted = molang::Intern("is_enchanted"),
+                                        kPatterned = molang::Intern("is_patterned");
+            scope.variables.SetNumber(kFirstPerson, item.firstPerson);
+            scope.variables.SetNumber(kEnchanted, item.enchanted);
+            scope.variables.SetNumber(kPatterned, 0);
         }
 
         bool Query(const std::string& name, const molang::Args& args, Value& out) override {

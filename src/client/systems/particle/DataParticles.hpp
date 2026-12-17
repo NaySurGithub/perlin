@@ -60,6 +60,7 @@ namespace perlin::particle {
 
         struct Curve {
             std::string name;
+            molang::Symbol symbol = molang::NoSymbol;
             std::string type;
             ExprPtr input, range;
             std::vector<ExprPtr> nodes;
@@ -133,7 +134,7 @@ namespace perlin::particle {
             bool done = false;
             bool fired = false;
             float random[4] = {0, 0, 0, 0};
-            std::unordered_map<std::string, molang::Value> variables;
+            molang::VariableTable variables;
             int alive = 0;
         };
 
@@ -156,6 +157,12 @@ namespace perlin::particle {
         void LoadFile(const std::string& path);
         void LoadDirectory(const std::string& dir);
         void Prepare(molang::Scope& scope, const Emitter& e, const Particle* p) const;
+        // Evaluates expressions for particles of one definition as
+        // structure-of-arrays batches. Returns false when the definition must
+        // use per-particle scopes (variable writes or random numbers); lanes
+        // whose inputs are not plain numbers are flagged in `scalarLanes`.
+        bool EvaluateGroup(const Def& d, std::span<const uint32_t> indices, std::span<const ExprPtr* const> exprs,
+                           std::vector<std::vector<double>>& results, std::vector<uint8_t>& scalarLanes) const;
         void SpawnOne(Live& live);
         double Rand() const;
 

@@ -304,53 +304,80 @@ namespace perlin::entity {
         v.hasArmR = v.hasArmL = false;
         v.hasItemR = v.hasItemL = v.hasHeadItem = false;
         if (!builtinPlayer) {
+            // Interned once: per-frame variable updates use symbols, not strings.
+            static const molang::Symbol kAttackTime = molang::Intern("attack_time"),
+                                        kGlidingSpeed = molang::Intern("gliding_speed_value"),
+                                        kFirstPerson = molang::Intern("is_first_person"),
+                                        kArmHeight = molang::Intern("player_arm_height"),
+                                        kBob = molang::Intern("bob_animation"),
+                                        kShortArmRight = molang::Intern("short_arm_offset_right"),
+                                        kShortArmLeft = molang::Intern("short_arm_offset_left"),
+                                        kVr = molang::Intern("is_using_vr"),
+                                        kVerticalSplit = molang::Intern("is_vertical_splitscreen"),
+                                        kHorizontalSplit = molang::Intern("is_horizontal_splitscreen"),
+                                        kMapFace = molang::Intern("map_face_icon"),
+                                        kXRotation = molang::Intern("player_x_rotation"),
+                                        kPaperDoll = molang::Intern("is_paperdoll"),
+                                        kSpear = molang::Intern("is_brandishing_spear"),
+                                        kSwim = molang::Intern("swim_amount"),
+                                        kHoldingRight = molang::Intern("is_holding_right"),
+                                        kHoldingLeft = molang::Intern("is_holding_left"),
+                                        kSpyglass = molang::Intern("is_holding_spyglass"),
+                                        kGoatHorn = molang::Intern("is_tooting_goat_horn"),
+                                        kBrush = molang::Intern("is_using_brush");
             auto& vars = scope.variables;
             for (const auto& name : v.localVariableNames)
                 if (!e.molangVariables.contains(name))
                     vars.erase(name);
             v.localVariableNames.clear();
-            for (const auto& [name, value] : e.molangVariables)
+            // Server-provided overrides, resolved to symbols once per frame and
+            // reapplied after each script stage.
+            thread_local std::vector<std::pair<molang::Symbol, double>> overrides;
+            overrides.clear();
+            for (const auto& [name, value] : e.molangVariables) {
                 v.localVariableNames.push_back(name);
-            vars["attack_time"] = Value::Num(v.attackTime);
-            vars["gliding_speed_value"] = Value::Num(1.0);
-            vars["is_first_person"] = Value::Num(v.fp ? 1 : 0);
-            if (v.fp && fp) {
-                vars["attack_time"] = Value::Num(fp->attackTime);
-                vars["player_arm_height"] = Value::Num(fp->armHeight);
-                vars["bob_animation"] = Value::Num(fp->bob ? 1 : 0);
-                vars["short_arm_offset_right"] = Value::Num(0);
-                vars["short_arm_offset_left"] = Value::Num(0);
-                vars["is_using_vr"] = Value::Num(0);
-                vars["is_vertical_splitscreen"] = Value::Num(0);
-                vars["is_horizontal_splitscreen"] = Value::Num(0);
+                overrides.emplace_back(molang::Intern(name), value);
             }
-            vars["map_face_icon"] = Value::Num(0);
-            vars["player_x_rotation"] = Value::Num(v.pitch);
-            vars["is_paperdoll"] = Value::Num(paperDoll);
-            vars["is_brandishing_spear"] = Value::Num(0);
-            for (const auto& [name, value] : e.molangVariables)
-                vars[name] = Value::Num(value);
+            const auto applyOverrides = [&] {
+                for (const auto& [id, value] : overrides)
+                    vars.SetNumber(id, value);
+            };
+            vars.SetNumber(kAttackTime, v.attackTime);
+            vars.SetNumber(kGlidingSpeed, 1.0);
+            vars.SetNumber(kFirstPerson, v.fp ? 1 : 0);
+            if (v.fp && fp) {
+                vars.SetNumber(kAttackTime, fp->attackTime);
+                vars.SetNumber(kArmHeight, fp->armHeight);
+                vars.SetNumber(kBob, fp->bob ? 1 : 0);
+                vars.SetNumber(kShortArmRight, 0);
+                vars.SetNumber(kShortArmLeft, 0);
+                vars.SetNumber(kVr, 0);
+                vars.SetNumber(kVerticalSplit, 0);
+                vars.SetNumber(kHorizontalSplit, 0);
+            }
+            vars.SetNumber(kMapFace, 0);
+            vars.SetNumber(kXRotation, v.pitch);
+            vars.SetNumber(kPaperDoll, paperDoll);
+            vars.SetNumber(kSpear, 0);
+            applyOverrides();
             if (!v.initialised) {
                 v.initialised = true;
+                scope.random.Seed(e.runtimeId ^ (static_cast<uint64_t>(e.uniqueId) << 1));
                 for (const auto& s : def->initialize)
                     s->Eval(scope);
             }
-            for (const auto& [name, value] : e.molangVariables)
-                vars[name] = Value::Num(value);
+            applyOverrides();
             for (const auto& s : def->preAnimation)
                 s->Eval(scope);
-            for (const auto& [name, value] : e.molangVariables)
-                vars[name] = Value::Num(value);
+            applyOverrides();
             if (e.isPlayer) {
-                vars["swim_amount"] = Value::Num(v.swimAmount);
-                vars["is_holding_right"] = Value::Num(e.mainHand.empty() ? 0.0 : 1.0);
-                vars["is_holding_left"] = Value::Num(e.offHand.empty() ? 0.0 : 1.0);
-                vars["is_holding_spyglass"] =
-                    Value::Num(e.Has(flag::UsingItem) && e.mainHand == "minecraft:spyglass" ? 1.0 : 0.0);
-                vars["is_tooting_goat_horn"] =
-                    Value::Num(e.Has(flag::UsingItem) && e.mainHand == "minecraft:goat_horn" ? 1.0 : 0.0);
-                vars["is_using_brush"] =
-                    Value::Num(e.Has(flag::UsingItem) && e.mainHand == "minecraft:brush" ? 1.0 : 0.0);
+                const bool usingItem = e.Has(flag::UsingItem);
+                vars.SetNumber(kSwim, v.swimAmount);
+                vars.SetNumber(kHoldingRight, e.mainHand.empty() ? 0.0 : 1.0);
+                vars.SetNumber(kHoldingLeft, e.offHand.empty() ? 0.0 : 1.0);
+                vars.SetNumber(kSpyglass, usingItem && e.mainHand == "minecraft:spyglass" ? 1.0 : 0.0);
+                vars.SetNumber(kGoatHorn, usingItem && e.mainHand == "minecraft:goat_horn" ? 1.0 : 0.0);
+                vars.SetNumber(kBrush, usingItem && e.mainHand == "minecraft:brush" ? 1.0 : 0.0);
             }
         }
 

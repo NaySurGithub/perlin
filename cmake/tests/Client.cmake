@@ -248,6 +248,12 @@ target_include_directories(particle_selftest PRIVATE src "${glm_SOURCE_DIR}")
 target_compile_features(particle_selftest PRIVATE cxx_std_23)
 add_test(NAME particle_selftest COMMAND particle_selftest)
 
+add_executable(particle_batch_selftest tests/particle_batch_selftest.cpp src/client/systems/particle/DataParticles.cpp
+    ${PERLIN_MOLANG_SOURCES} src/util/JsonValue.cpp)
+target_include_directories(particle_batch_selftest PRIVATE src "${glm_SOURCE_DIR}")
+target_compile_features(particle_batch_selftest PRIVATE cxx_std_23)
+add_test(NAME particle_batch_selftest COMMAND particle_batch_selftest)
+
 add_executable(audio_selftest
     tests/audio_selftest.cpp
     src/client/systems/audio/AudioEngine.cpp

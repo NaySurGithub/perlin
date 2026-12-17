@@ -125,8 +125,21 @@ namespace perlin::entity::bedrock {
     }
 
     molang::Scope PlayerRenderScope(const QueryContext& c, float attackTime, bool paperDoll) {
+        // Interned once; setting variables by symbol avoids string hashing per frame.
+        static const molang::Symbol kFirstPerson = molang::Intern("is_first_person"),
+                                    kPaperDoll = molang::Intern("is_paperdoll"),
+                                    kAttackTime = molang::Intern("attack_time"),
+                                    kXRotation = molang::Intern("player_x_rotation"),
+                                    kSwim = molang::Intern("swim_amount"),
+                                    kHelmet = molang::Intern("helmet_layer_visible"),
+                                    kChest = molang::Intern("chest_layer_visible"),
+                                    kLegs = molang::Intern("leg_layer_visible"),
+                                    kBoots = molang::Intern("boot_layer_visible"),
+                                    kMainMap = molang::Intern("mainhand_map_or_photo"),
+                                    kOffMap = molang::Intern("offhand_map_or_photo"),
+                                    kTwoHandedMap = molang::Intern("two_handed_map"),
+                                    kItemUse = molang::Intern("item_use_normalized");
         molang::Scope scope;
-        scope.playerDefaults = true;
         const Entity& player = *c.e;
         const auto empty = [](std::string_view item) {
             return item.empty() || item == "minecraft:air";
@@ -135,22 +148,24 @@ namespace perlin::entity::bedrock {
             return item == "minecraft:filled_map" || item == "minecraft:photo_item";
         };
         const bool mainMap = mapOrPhoto(player.mainHand);
-        scope.fixedSlots[molang::NativePlayerSlot("is_first_person")] = c.firstPerson;
-        scope.fixedSlots[molang::NativePlayerSlot("is_paperdoll")] = paperDoll;
-        scope.fixedSlots[molang::NativePlayerSlot("attack_time")] = attackTime;
-        scope.fixedSlots[molang::NativePlayerSlot("player_x_rotation")] = c.pitch;
-        scope.fixedSlots[molang::NativePlayerSlot("swim_amount")] = c.swimAmount;
-        scope.fixedSlots[molang::NativePlayerSlot("helmet_layer_visible")] = empty(player.armor[0]);
-        scope.fixedSlots[molang::NativePlayerSlot("chest_layer_visible")] = 1;
-        scope.fixedSlots[molang::NativePlayerSlot("leg_layer_visible")] = 1;
-        scope.fixedSlots[molang::NativePlayerSlot("boot_layer_visible")] = 1;
-        scope.fixedSlots[molang::NativePlayerSlot("mainhand_map_or_photo")] = mainMap;
-        scope.fixedSlots[molang::NativePlayerSlot("offhand_map_or_photo")] = mapOrPhoto(player.offHand);
-        scope.fixedSlots[molang::NativePlayerSlot("two_handed_map")] = mainMap && empty(player.offHand);
+        auto& vars = scope.variables;
+        vars.reserve(13);
+        vars.SetNumber(kFirstPerson, c.firstPerson);
+        vars.SetNumber(kPaperDoll, paperDoll);
+        vars.SetNumber(kAttackTime, attackTime);
+        vars.SetNumber(kXRotation, c.pitch);
+        vars.SetNumber(kSwim, c.swimAmount);
+        vars.SetNumber(kHelmet, empty(player.armor[0]));
+        vars.SetNumber(kChest, 1);
+        vars.SetNumber(kLegs, 1);
+        vars.SetNumber(kBoots, 1);
+        vars.SetNumber(kMainMap, mainMap);
+        vars.SetNumber(kOffMap, mapOrPhoto(player.offHand));
+        vars.SetNumber(kTwoHandedMap, mainMap && empty(player.offHand));
         const float remaining = c.using_ && !c.useOffhand && c.maxUseTicks > 0
                                     ? 1 - std::clamp(c.usedTicks / c.maxUseTicks, 0.0f, 1.0f)
                                     : 0.0f;
-        scope.fixedSlots[molang::NativePlayerSlot("item_use_normalized")] = remaining;
+        vars.SetNumber(kItemUse, remaining);
         return scope;
     }
 

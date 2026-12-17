@@ -118,11 +118,10 @@ int main() {
         render.variables["attack_time"] = Value::Num(4);
         Check(expression->Number(render) == 5 && render.ReadVariable("attack_time").n == 4,
               "pack writes override the native defaults");
-        VariableTable base{{"attack_time", Value::Num(7)}};
-        std::array<double, 12> slots{};
-        slots[6] = 2;
-        render.BorrowParticleVariables(base, slots);
-        Check(expression->Number(render) == 9, "shared expressions distinguish particle and player slots");
+        VariableTable base{{"attack_time", Value::Num(7)}, {"particle_age", Value::Num(2)}};
+        Scope particle;
+        particle.parent = &base;
+        Check(expression->Number(particle) == 9, "particle scopes read emitter variables through the parent table");
     }
     renderPlayer.offHand = "minecraft:photo_item";
     renderPlayer.armor[0] = "minecraft:iron_helmet";
