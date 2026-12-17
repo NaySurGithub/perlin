@@ -51,7 +51,16 @@ int main() {
     auto start = Clock::now();
     std::atomic<size_t> next{0};
     {
-        std::vector<std::jthread> jobs;
+        std::vector<std::thread> jobs;
+        struct JoinWorkers {
+            std::vector<std::thread>& jobs;
+            ~JoinWorkers() {
+                for (auto& job : jobs)
+                    if (job.joinable())
+                        job.join();
+            }
+        } joinWorkers{jobs};
+        jobs.reserve(backend->ThreadSafe() ? workers : 1);
         for (int i = 0; i < (backend->ThreadSafe() ? workers : 1); ++i)
             jobs.emplace_back([&] {
                 for (;;) {
