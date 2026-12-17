@@ -390,8 +390,8 @@ namespace perlin::entity {
 
         auto& e = it->second;
         if (paddles) {
-            e.props["java_left_paddle"] = (*paddles)[0] ? 1.f : 0.f;
-            e.props["java_right_paddle"] = (*paddles)[1] ? 1.f : 0.f;
+            e.props.Set("java_left_paddle", (*paddles)[0] ? 1.f : 0.f);
+            e.props.Set("java_right_paddle", (*paddles)[1] ? 1.f : 0.f);
         }
 
         e.pos = pos;

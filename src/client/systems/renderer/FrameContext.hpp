@@ -12,6 +12,7 @@
 
 #include <chrono>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -33,6 +34,9 @@ namespace perlin {
         int width = 0, height = 0;
         GameSession* live = nullptr;
         bool localPaused = false;
+        bool sceneStorm = false;
+        std::span<const entity::Entity> sceneActors;
+        size_t sceneDrawn = 0, sceneConsidered = 0;
         // Seconds since start that stop while the local game is paused. Entity
         // animation, capes, hurt flashes and texture animation use this clock so
         // they freeze in the pause menu like the reference clients.

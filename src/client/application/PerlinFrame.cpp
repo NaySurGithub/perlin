@@ -341,19 +341,38 @@ namespace perlin {
             frame::ProfileScope p(frame::Profiler::Tick);
             gameTick.TickGame(f);
         }
-        if (args.benchmarkSeconds > 0 && !benchmarkCliStarted) {
+        if (!benchmarkCliStarted) {
             benchmarkCliStarted = true;
-            bench::Settings s;
-            s.seconds = args.benchmarkSeconds;
-            if (args.benchmarkSeed)
-                s.seed = args.benchmarkSeed;
-            s.output = args.benchmarkOut;
-            if (args.benchmarkWarmup >= 0)
-                s.warmupSeconds = args.benchmarkWarmup;
-            s.moving = !args.benchmarkStill;
-            s.commands = args.benchmarkCommands;
-            s.exitWhenDone = true;
-            StartBenchmark(std::move(s));
+            const auto scene = bench::SceneFromEnvironment();
+            if (!scene.error.empty()) {
+                Log("benchmark", "{}", scene.error);
+                platform->isRunning = false;
+                return;
+            }
+            if (scene.id != bench::Scene::None) {
+                bench::Settings s;
+                s.scene = scene.id;
+                s.sceneActors = scene.actors;
+                s.requestedDistance = scene.distance;
+                s.warmupSeconds = scene.warmup;
+                s.seconds = scene.seconds;
+                s.seed = scene.seed;
+                s.output = scene.output;
+                s.exitWhenDone = true;
+                StartBenchmark(std::move(s));
+            } else if (args.benchmarkSeconds > 0) {
+                bench::Settings s;
+                s.seconds = args.benchmarkSeconds;
+                if (args.benchmarkSeed)
+                    s.seed = args.benchmarkSeed;
+                s.output = args.benchmarkOut;
+                if (args.benchmarkWarmup >= 0)
+                    s.warmupSeconds = args.benchmarkWarmup;
+                s.moving = !args.benchmarkStill;
+                s.commands = args.benchmarkCommands;
+                s.exitWhenDone = true;
+                StartBenchmark(std::move(s));
+            }
         }
         UpdateBenchmark(f);
         UpdateWorldIcon();
@@ -420,6 +439,13 @@ namespace perlin {
                 levelRenderer->UploadedChunks(), levelRenderer->PendingChunkColumns(),
                 platform->WindowFocused() && !platform->WindowMinimized(),
                 options.shaderPack.empty() || renderer->JavaPackDrawing());
+            if (!f.sceneActors.empty()) {
+                benchmarkTelemetry.scenePeakConsidered =
+                    std::max(benchmarkTelemetry.scenePeakConsidered, f.sceneConsidered);
+                benchmarkTelemetry.scenePeakDrawn = std::max(benchmarkTelemetry.scenePeakDrawn, f.sceneDrawn);
+                benchmarkTelemetry.sceneDrawn += f.sceneDrawn;
+                benchmarkTelemetry.sceneEmptyFrames += f.sceneDrawn == 0;
+            }
             const auto work = renderer->LastGpuWork();
             benchmarkTelemetry.gpuCullFrames += work.gpuCull;
             benchmarkTelemetry.occlusionFrames += work.occlusion;

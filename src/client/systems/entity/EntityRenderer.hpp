@@ -189,7 +189,11 @@ namespace perlin::entity {
             bool selfShadow = false;
             int capePhysics = 1;
         };
-        void Render(const std::vector<Entity>& entities, const FrameIn& in);
+        struct SceneCounts {
+            size_t considered = 0, drawn = 0;
+        };
+        SceneCounts Render(const std::vector<Entity>& entities, const FrameIn& in,
+                           std::span<const Entity> sceneActors = {});
         void RenderBlockEntities(const std::vector<BlockEntityDraw>& draws, const FrameIn& in);
         uint32_t MapTexture(int64_t id, int width, int height, const std::vector<uint32_t>& pixels,
                             uint64_t revision);

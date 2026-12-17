@@ -513,8 +513,8 @@ namespace perlin::entity {
                                      float max) {
         std::lock_guard lock(mutex);
         if (auto* entity = FindLocked(rid)) {
-            if (entity->attributes.size() < 64 || entity->attributes.count(name))
-                entity->attributes[name] = Entity::Attribute{min, value, max};
+            if (entity->attributes.size() < 64 || entity->attributes.contains(name))
+                entity->attributes.Set(name, {min, value, max});
         }
     }
 
@@ -671,13 +671,13 @@ namespace perlin::entity {
     void EntityTracker::SetProperty(uint64_t rid, const std::string& key, float value) {
         std::lock_guard lock(mutex);
         if (auto* entity = FindLocked(rid))
-            entity->props[key] = value;
+            entity->props.Set(key, value);
     }
 
     void EntityTracker::SetPropertyText(uint64_t rid, const std::string& key, const std::string& text) {
         std::lock_guard lock(mutex);
         if (auto* entity = FindLocked(rid))
-            entity->propText[key] = text;
+            entity->propText.Set(key, text);
     }
 
     void EntityTracker::SetSkin(const std::string& uuid, std::shared_ptr<const SkinData> skin, bool listed) {
@@ -799,7 +799,7 @@ namespace perlin::entity {
             out[i++] = e;
     }
 
-    void EntityTracker::SnapshotCollision(std::vector<CollisionActor>& out) const {
+    void EntityTracker::SnapshotCollision(std::vector<CollisionActor>& out, bool includeMobs) const {
         std::lock_guard lock(mutex);
         StepPickupsLocked(nullptr);
         StepCorpsesLocked();
@@ -807,7 +807,7 @@ namespace perlin::entity {
         for (const auto& [rid, e] : entities) {
             if (i == out.size())
                 out.emplace_back();
-            if (CopyCollisionActor(e, out[i]))
+            if (CopyCollisionActor(e, out[i], includeMobs))
                 ++i;
         }
         out.resize(i);

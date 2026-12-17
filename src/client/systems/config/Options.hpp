@@ -91,6 +91,7 @@ namespace perlin {
         bool discordJoin = true;
         bool eulaAccepted = false;
         int renderDistance = 8;
+        int savedSceneDistance = 0; // Runtime only. Keep scene overrides out of options.json.
         float fov = 70.0f;
         float gamma = 0.5f;
         std::string shaderPack;

@@ -164,6 +164,9 @@ namespace perlin {
         bool SpinAttack() const {
             return state.spinAttack;
         }
+        bool NeedsMobBoxes() const {
+            return pendingRiptide > 0 || state.spinAttack;
+        }
         void SetMobBoxes(std::vector<physics::Box> boxes) {
             mobBoxes = std::move(boxes);
         }

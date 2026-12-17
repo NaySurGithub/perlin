@@ -558,7 +558,7 @@ namespace perlin {
         Stored stored{maxFps,
                       vsync,
                       eulaAccepted,
-                      renderDistance,
+                      savedSceneDistance ? savedSceneDistance : renderDistance,
                       fov,
                       gamma,
                       shaderPack,

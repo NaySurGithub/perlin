@@ -90,9 +90,7 @@ namespace perlin::entity {
             if (e.vehicleUid != 0)
                 ridden.insert(e.vehicleUid);
         // Most frames have no mounted actors. Do not allocate an index in that case.
-        if (std::ranges::none_of(entities, [](const Entity& e) {
-                return e.vehicleUid != 0;
-            }))
+        if (ridden.empty())
             return;
         std::unordered_map<int64_t, size_t> byUid;
         byUid.reserve(entities.size());
@@ -749,9 +747,10 @@ namespace perlin::entity {
         gEntityProfFrames = 0;
     }
 
-    void EntityRenderer::Render(const std::vector<Entity>& entities, const FrameIn& in) {
+    EntityRenderer::SceneCounts EntityRenderer::Render(const std::vector<Entity>& entities, const FrameIn& in,
+                                                       std::span<const Entity> sceneActors) {
         if (!BeginFrame())
-            return;
+            return {};
         bool hasHooks = false, hasBolts = false;
         for (const Entity& e : entities) {
             // Check while the entity is hot. Both optional passes otherwise scan the entire world.
@@ -759,6 +758,10 @@ namespace perlin::entity {
             hasBolts = hasBolts || e.type == "minecraft:lightning_bolt";
             RenderEntity(e, in);
         }
+        const auto beforeConsidered = considered, beforeDrawn = drawn;
+        for (const auto& actor : sceneActors)
+            RenderEntity(actor, in);
+        const SceneCounts counts{considered - beforeConsidered, drawn - beforeDrawn};
         shadowOnlyPass = false;
         {
             EntityProfileScope profile(3);
@@ -837,6 +840,6 @@ namespace perlin::entity {
             DrawLines(in);
         }
         ReportProfile();
+        return counts;
     }
-
 }

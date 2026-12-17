@@ -53,7 +53,10 @@ namespace perlin {
             if (live->IsJava())
                 frameLocals.collisionActors.clear();
             else
-                live->Entities().SnapshotCollision(frameLocals.collisionActors);
+                // Only Riptide consumes mob boxes. An item release later in
+                // this frame can start the spin before the next snapshot.
+                live->Entities().SnapshotCollision(frameLocals.collisionActors,
+                                                   player.NeedsMobBoxes() || interaction.usingItem);
         } else {
             frameLocals.collisionActors.clear();
             if (frameLocals.collisionActors.capacity() > 512)

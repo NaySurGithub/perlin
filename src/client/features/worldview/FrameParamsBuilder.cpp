@@ -47,6 +47,8 @@ namespace perlin::worldview {
             thunder = replayStudio.Scene().weather == 3 ? 1.0f : 0.0f;
         }
 
+        if (f.sceneStorm)
+            rain = thunder = 1.0f;
         EnvironmentInput envIn;
         envIn.ticks = worldTicks;
         envIn.rain = rain;

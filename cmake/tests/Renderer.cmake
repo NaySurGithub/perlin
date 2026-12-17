@@ -320,3 +320,14 @@ perlin_selftest(occlusion_stability_selftest tests/occlusion_stability_selftest.
 perlin_selftest(iris_pass_policy_selftest tests/iris_pass_policy_selftest.cpp)
 
 add_test(NAME graphics_backends COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/graphics_backends.cmake")
+
+perlin_selftest(scene_test_selftest tests/scene_test_selftest.cpp
+    src/client/systems/diagnostics/Benchmark.cpp src/client/systems/diagnostics/BenchmarkDriver.cpp)
+target_include_directories(scene_test_selftest PRIVATE "${glm_SOURCE_DIR}")
+
+add_executable(perlin_entity_scene tools/scene_test/Entities.cpp ${PERLIN_ENTITY_TRACKER_SOURCES})
+target_include_directories(perlin_entity_scene PRIVATE src "${glm_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/generated")
+target_link_libraries(perlin_entity_scene PRIVATE Threads::Threads)
+target_compile_features(perlin_entity_scene PRIVATE cxx_std_23)
+add_test(NAME entity_scene_smoke COMMAND perlin_entity_scene)
+set_tests_properties(entity_scene_smoke PROPERTIES ENVIRONMENT "PERLIN_SCENE_TEST_ENTITIES=256;PERLIN_SCENE_TEST_STEPS=3")

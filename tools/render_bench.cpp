@@ -3,6 +3,8 @@
 #include "client/systems/gfx/Tessellator.hpp"
 #include "client/systems/renderer/gpu/RenderContext_rhi.hpp"
 
+#include "scene_test/Crowd.hpp"
+#include "scene_test/Samples.hpp"
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 
@@ -263,6 +265,8 @@ int main(int argc, char** argv) {
     std::vector<double> frameMs, updateMs, drawMs, endMs, uiMs, totalMs;
     for (auto* samples : {&frameMs, &updateMs, &drawMs, &endMs, &uiMs, &totalMs})
         samples->reserve(static_cast<size_t>(frames));
+    const int actors = scene_test::Setting("PERLIN_SCENE_TEST_ENTITIES", 0, 0, 50000);
+    scene_test::Crowd crowd;
     const int uiDraws = std::getenv("BENCH_UI") ? std::atoi(std::getenv("BENCH_UI")) : 0;
     const UiVertex box[4] = {{0, 0, 0, 0xFFFFFFFFu, 0, 0},
                              {1, 0, 0, 0xFFFFFFFFu, 1, 0},
@@ -279,10 +283,12 @@ int main(int argc, char** argv) {
     for (int i = 0; i < frames + warmup; i++) {
         const float a = static_cast<float>(i) * 0.02f;
         const glm::vec3 eye =
-            pt ? glm::vec3(std::cos(a) * 10.0f, 69.0f + std::sin(a * 3.0f) * 2.0f, std::sin(a) * 10.0f)
-               : glm::vec3(std::cos(a) * radius * 4.0f, 90.0f + std::sin(a * 3.0f) * 10.0f,
-                           std::sin(a) * radius * 4.0f);
-        const glm::vec3 target = eye + glm::vec3(-std::sin(a), pt ? -0.55f : -0.25f, std::cos(a));
+            actors ? glm::vec3(0, 108, 0)
+            : pt   ? glm::vec3(std::cos(a) * 10.0f, 69.0f + std::sin(a * 3.0f) * 2.0f, std::sin(a) * 10.0f)
+                   : glm::vec3(std::cos(a) * radius * 4.0f, 90.0f + std::sin(a * 3.0f) * 10.0f,
+                               std::sin(a) * radius * 4.0f);
+        const glm::vec3 target =
+            actors ? glm::vec3(0, 99, 54) : eye + glm::vec3(-std::sin(a), pt ? -0.55f : -0.25f, std::cos(a));
         FrameParams f =
             MakeFrame(eye, target, settings.width, settings.height, 1.0f + static_cast<float>(i) / 60.0f);
 
@@ -316,6 +322,11 @@ int main(int argc, char** argv) {
         const auto d0 = std::chrono::steady_clock::now();
         ctx.DrawChunkMeshes(Frustum::FromViewProjection(glm::make_mat4(f.viewProjection)), eye.x, eye.z);
         const auto d1 = std::chrono::steady_clock::now();
+        for (int k = 0; k < actors; ++k)
+            if (!crowd.Submit(ctx, k, actors, f.timeSeconds, skins[k % skins.size()])) {
+                std::fprintf(stderr, "Could not allocate actor mesh %d on frame %d\n", k, i);
+                return 1;
+            }
         for (int k = 0; k < uiDraws; k++) {
             UiDraw d;
             d.material = DrawMaterial::Entity;
@@ -363,9 +374,12 @@ int main(int argc, char** argv) {
                   es = Summarize(endMs);
     std::printf("terrain cull+build ms: mean %.3f  p99 %.3f  worst %.3f\n", ds.mean, ds.p99, ds.worst);
     std::printf("record+submit ms: mean %.3f  p99 %.3f  worst %.3f\n", es.mean, es.p99, es.worst);
-    if (uiDraws) {
+    if (actors)
+        std::printf("animated proxies/frame %d, total compute %zu, CPU %zu including warmup\n", actors,
+                    crowd.compute, crowd.cpu);
+    if (uiDraws || actors) {
         const Summary ui = Summarize(uiMs);
-        std::printf("entity submit ms (%d draws): mean %.3f  p99 %.3f\n", uiDraws, ui.mean, ui.p99);
+        std::printf("entity submit ms (%d draws): mean %.3f  p99 %.3f\n", uiDraws + actors, ui.mean, ui.p99);
     }
     std::printf("frame ms: mean %.3f  p50 %.3f  p99 %.3f  worst %.3f\n", fs.mean, fs.p50, fs.p99, fs.worst);
     std::printf("remesh upload ms: mean %.3f  p99 %.3f  worst %.3f\n", us.mean, us.p99, us.worst);

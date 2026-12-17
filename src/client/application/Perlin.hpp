@@ -597,6 +597,8 @@ namespace perlin {
         std::unique_ptr<bench::Driver> benchmark;
         bool benchmarkCliStarted = false;
         bench::Telemetry benchmarkTelemetry;
+        std::vector<entity::Entity> sceneActors;
+        std::chrono::steady_clock::time_point sceneStarted{};
         screen::ConnectionPorts::VersionOverride versionOverride;
         std::unique_ptr<Transport> pendingSingleplayer;
         bool inSingleplayer = false;

@@ -79,7 +79,9 @@ namespace perlin::worldview {
         TickParticles(f, entityLevel, ein, entities);
         {
             frame::ProfileScope p(frame::Profiler::Entities);
-            entityRenderer.Render(entities, ein);
+            const auto counts = entityRenderer.Render(entities, ein, f.sceneActors);
+            f.sceneDrawn = counts.drawn;
+            f.sceneConsidered = counts.considered;
         }
         RenderWeather(f);
         RenderBlockEntityPass(f, ein);
