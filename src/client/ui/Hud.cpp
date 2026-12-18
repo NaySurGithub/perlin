@@ -1,5 +1,6 @@
 #include "client/ui/AssetServices.hpp"
 #include "client/ui/Hud.hpp"
+#include "client/systems/diagnostics/ProfileSettings.hpp"
 #include "client/systems/diagnostics/FrameProfiler.hpp"
 #include "client/ui/GuiScale.hpp"
 #include "client/ui/TenFont.hpp"
@@ -480,7 +481,27 @@ namespace perlin::ui {
         const LNode* evaluated;
         {
             frame::ProfileScope profile(frame::Profiler::HudLayout);
+            // With PERLIN_PROFILE, slow HUD passes report which controls had to be
+            // rebuilt and why, so a pack's expensive bindings can be found.
+            static const bool explain = diagnostics::Profile().enabled;
+            evalCache.collectVolatileReasons = explain;
+            const auto start = std::chrono::steady_clock::now();
             evaluated = EvaluateTree(*tree, *data, services, evalCache, guiW, guiH);
+            if (explain) {
+                const double ms =
+                    std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+                static auto lastReport = std::chrono::steady_clock::time_point{};
+                if (ms > 4.0 && std::chrono::steady_clock::now() - lastReport > std::chrono::seconds(2)) {
+                    lastReport = std::chrono::steady_clock::now();
+                    std::string reasons;
+                    for (size_t i = 0; i < evalCache.volatileReasons.size() && i < 6; ++i)
+                        reasons += " " + evalCache.volatileReasons[i].first + "=" +
+                                   std::to_string(evalCache.volatileReasons[i].second);
+                    Log("profile", "hud layout {} ms: rebuilt {} reused {} (anim {}, signature {}){}", std::round(ms * 10.0) / 10.0,
+                        evalCache.rebuiltControls, evalCache.reusedControls, animTick, signature != 0,
+                        reasons);
+                }
+            }
         }
         if (!evaluated)
             return scale;

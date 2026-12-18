@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 #include <functional>
+#include <future>
 #include <memory>
 #include <optional>
 #include <random>
@@ -45,6 +46,8 @@ namespace perlin::particle {
     class DataParticles {
     public:
         void Configure(const std::vector<std::string>& packDirs);
+        // Loads synchronously; for tools and tests that need the definitions now.
+        void ConfigureNow(const std::vector<std::string>& packDirs);
         bool Has(const std::string& identifier) const;
 
         bool Spawn(const std::string& identifier, const glm::dvec3& at,
@@ -154,8 +157,19 @@ namespace perlin::particle {
             uint64_t id = 0;
         };
 
-        void LoadFile(const std::string& path);
-        void LoadDirectory(const std::string& dir);
+        using DefMap = std::unordered_map<std::string, Def>;
+        static void LoadFile(const std::string& path, DefMap& out);
+        static void LoadDirectory(const std::string& dir, DefMap& out);
+        static std::string PackKey(const std::vector<std::string>& dirs);
+        // Scanning pack folders and parsing every particle file (seconds for a
+        // large server pack) runs on a background thread; Configure swaps the
+        // result in on the render thread once it is ready.
+        struct Loaded {
+            std::string key;
+            bool changed = false;
+            DefMap defs;
+        };
+        std::future<Loaded> pending;
         void Prepare(molang::Scope& scope, const Emitter& e, const Particle* p) const;
         // Evaluates expressions for particles of one definition as
         // structure-of-arrays batches. Returns false when the definition must

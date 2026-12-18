@@ -75,8 +75,8 @@ int main() {
     std::ofstream(root / "particles" / "batched.json") << Effect("test:batched", "");
     std::ofstream(root / "particles" / "reference.json") << Effect("test:reference", " * (1 + math.random(0, 0))");
     perlin::particle::DataParticles batched, reference;
-    batched.Configure({root.string()});
-    reference.Configure({root.string()});
+    batched.ConfigureNow({root.string()});
+    reference.ConfigureNow({root.string()});
     Check(batched.Has("test:batched") && reference.Has("test:reference"), "definitions load");
     perlin::particle::DataWorld world;
     perlin::particle::CameraView view;

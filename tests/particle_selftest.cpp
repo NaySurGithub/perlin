@@ -96,7 +96,7 @@ int main() {
   }
 })";
     perlin::particle::DataParticles system;
-    system.Configure({root.string()});
+    system.ConfigureNow({root.string()});
     Check(system.Has("test:burst"), "definition loaded");
     Check(!system.Has("test:missing"), "missing definition");
     Check(system.Spawn("test:burst", {10, 64, 10}), "spawn");
@@ -153,8 +153,8 @@ int main() {
     std::ofstream(root / "particles" / "constant.json") << constant;
     std::ofstream(root / "particles" / "dynamic.json") << dynamic;
     perlin::particle::DataParticles fast, reference;
-    fast.Configure({root.string()});
-    reference.Configure({root.string()});
+    fast.ConfigureNow({root.string()});
+    reference.ConfigureNow({root.string()});
     for (int frame = 0; frame < 120; ++frame) {
         if (frame % 3 == 0) {
             const glm::dvec3 at(frame, 64, 10);

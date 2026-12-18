@@ -1,3 +1,4 @@
+#include <chrono>
 #include "client/systems/particle/DataParticles.hpp"
 
 #include <array>
@@ -88,7 +89,7 @@ namespace perlin::particle {
         return std::uniform_real_distribution<double>(0.0, 1.0)(rng);
     }
 
-    void DataParticles::Configure(const std::vector<std::string>& dirs) {
+    std::string DataParticles::PackKey(const std::vector<std::string>& dirs) {
         std::string k;
         for (const std::string& d : dirs) {
             k += d;
@@ -101,17 +102,44 @@ namespace perlin::particle {
             k += std::to_string(count);
             k += ';';
         }
-        if (k == key)
-            return;
-        key = k;
-        defs.clear();
-        emitters.clear();
-        particles.clear();
-        for (const std::string& d : dirs)
-            LoadDirectory(d);
+        return k;
     }
 
-    void DataParticles::LoadDirectory(const std::string& dir) {
+    void DataParticles::Configure(const std::vector<std::string>& dirs) {
+        if (pending.valid()) {
+            if (pending.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+                return;
+            Loaded loaded = pending.get();
+            if (loaded.changed && loaded.key != key) {
+                key = std::move(loaded.key);
+                defs = std::move(loaded.defs);
+                emitters.clear();
+                particles.clear();
+            }
+            return;
+        }
+        pending = std::async(std::launch::async, [dirs, current = key] {
+            Loaded loaded;
+            loaded.key = PackKey(dirs);
+            if (loaded.key == current)
+                return loaded;
+            loaded.changed = true;
+            for (const std::string& d : dirs)
+                LoadDirectory(d, loaded.defs);
+            return loaded;
+        });
+    }
+
+    void DataParticles::ConfigureNow(const std::vector<std::string>& dirs) {
+        if (pending.valid())
+            pending.wait();
+        Configure(dirs);
+        if (pending.valid())
+            pending.wait();
+        Configure(dirs);
+    }
+
+    void DataParticles::LoadDirectory(const std::string& dir, DefMap& out) {
         std::error_code ec;
         const fs::path root = fs::path(dir) / "particles";
         if (!fs::exists(root, ec))
@@ -123,10 +151,10 @@ namespace perlin::particle {
                 files.push_back(e.path());
         std::ranges::sort(files);
         for (const fs::path& f : files)
-            LoadFile(f.string());
+            LoadFile(f.string(), out);
     }
 
-    void DataParticles::LoadFile(const std::string& path) {
+    void DataParticles::LoadFile(const std::string& path, DefMap& defs) {
         std::string text;
         Json doc;
         std::string error;
