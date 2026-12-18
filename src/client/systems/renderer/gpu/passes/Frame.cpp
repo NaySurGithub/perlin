@@ -602,6 +602,11 @@ namespace perlin {
                                View::ExportUi})
                     CoalesceUiInstances(v);
             }
+            static const bool noGrouping = PERLIN_ENV("PERLIN_NO_DRAW_GROUPING") != nullptr;
+            const size_t entityDrawsIn = views[static_cast<size_t>(View::Entity)].draws.size();
+            // Runtime shader packs may observe draw order; keep it for them.
+            if (!noBatch && !noGrouping && !javaActive && !packActive && !PackRunning())
+                GroupOpaqueDraws(View::Entity);
             if (!noBatch && indirectUi) {
                 size_t worldDraws = views[static_cast<size_t>(View::Entity)].draws.size() +
                                     views[static_cast<size_t>(View::Late)].draws.size();
@@ -639,6 +644,19 @@ namespace perlin {
                                View::ExportUi})
                     BatchUiDraws(v, false);
                 RecordUiCull(*list);
+            }
+            if (diagnostics::Profile().enabled) {
+                // Entity draw calls submitted vs. recorded after coalescing and batching.
+                static size_t inSum = 0, outSum = 0, frames = 0;
+                static auto since = std::chrono::steady_clock::now();
+                inSum += entityDrawsIn;
+                outSum += views[static_cast<size_t>(View::Entity)].draws.size();
+                if (++frames >= 120 || std::chrono::steady_clock::now() - since > std::chrono::seconds(5)) {
+                    Log("profile", "entity draws per frame: submitted {} recorded {}", inSum / frames,
+                        outSum / frames);
+                    inSum = outSum = frames = 0;
+                    since = std::chrono::steady_clock::now();
+                }
             }
         }
 

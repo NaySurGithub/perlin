@@ -628,19 +628,6 @@ namespace perlin::entity {
         return !std::exchange(seen, true);
     }
 
-    namespace {
-        // Large crowds: actors further away refresh their pose every second or
-        // fourth frame, staggered by runtime ID so the work is spread evenly.
-        // Positions, rotation, lighting and hurt tint still update every frame.
-        constexpr size_t kCrowdLod = 1500;
-        int CrowdInterval(double dist2, size_t crowd) {
-            if (crowd < kCrowdLod)
-                return 1;
-            const double inner = crowd >= 6000 ? 24.0 : 32.0, outer = crowd >= 6000 ? 48.0 : 64.0;
-            return dist2 > outer * outer ? 4 : dist2 > inner * inner ? 2 : 1;
-        }
-    }
-
     bool EntityRenderer::PoseReusable(const Entity& e, const View& v, const FrameIn& in, double dist2) const {
         const uint64_t skinSerial = e.skin ? e.skin->serial : 0;
         const bool classic = anim::ClassicThirdPerson(in.bedrockAnimations);
@@ -652,12 +639,7 @@ namespace perlin::entity {
             return true;
         const double age = in.time - v.cacheTime;
         const double reuseFor = builtinPlayer ? 0.0 : LayerReuseSeconds(e, dist2);
-        if (reuseFor > 0.0 && age < reuseFor)
-            return true;
-        if (e.isSelf || e.dying || e.Has(flag::Riding) || age < 0.0 || age >= 0.25)
-            return false;
-        const int interval = CrowdInterval(dist2, crowd);
-        return interval > 1 && (frameSerial + e.runtimeId) % static_cast<uint64_t>(interval) != 0;
+        return reuseFor > 0.0 && age < reuseFor;
     }
 
     void EntityRenderer::PrebuildActor(const Entity& e, const PreparedActor& actor, const FrameIn& in) {
@@ -715,7 +697,6 @@ namespace perlin::entity {
             if (PoseReusable(e, v, in, glm::dot(delta, delta))) {
                 DrawStyledLayers(e, v, v.cachedLayers, v.cachedScale, style, in);
                 drawn++;
-                crowdCounting++;
                 return;
             }
             // Keep the per-entity vector capacity between pose evaluations.
@@ -740,7 +721,6 @@ namespace perlin::entity {
         v.cachedBuiltinPlayer = builtinPlayer;
         v.cacheTime = in.time;
         drawn++;
-        crowdCounting++;
     }
 
     EntityRenderer::PreparedActor EntityRenderer::PrepareActor(const Entity& e, const FrameIn& in) {
@@ -858,7 +838,6 @@ namespace perlin::entity {
         if (!BeginFrame())
             return {};
         ++frameSerial;
-        crowd = std::exchange(crowdCounting, 0);
         bool hasHooks = false, hasBolts = false;
         const auto draw = [&](std::span<const Entity> actors, bool world) {
             if (actors.empty())

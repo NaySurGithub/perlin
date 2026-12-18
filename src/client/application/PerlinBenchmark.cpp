@@ -105,6 +105,17 @@ namespace perlin {
                                              benchmark->Current().Elapsed());
                     f.sceneActors = sceneActors;
                 }
+                // Diagnostics: PERLIN_SCENE_TEST_SCREENSHOT=<path> saves one frame once
+                // the scene has run for PERLIN_SCENE_TEST_SCREENSHOT_AT seconds (default 10).
+                static const char* shotPath = std::getenv("PERLIN_SCENE_TEST_SCREENSHOT");
+                static const double shotAt = std::getenv("PERLIN_SCENE_TEST_SCREENSHOT_AT")
+                                                 ? std::atof(std::getenv("PERLIN_SCENE_TEST_SCREENSHOT_AT"))
+                                                 : 10.0;
+                static bool shotTaken = false;
+                if (shotPath && !shotTaken && benchmark->Current().Elapsed() >= shotAt) {
+                    shotTaken = true;
+                    renderer->RequestScreenshot(shotPath);
+                }
             }
             player.ModTeleport(action.pose->x, action.pose->y, action.pose->z, false);
             camera.yaw = action.pose->yaw;

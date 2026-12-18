@@ -282,8 +282,15 @@ namespace perlin {
             bool builtinInstances = false;
             bool builtinUiOffsets = false;
             bool cullable = false;
+            // Opaque, depth-written entity draw whose position among neighbouring
+            // opaque draws does not change the image (see GroupOpaqueDraws).
+            bool reorderable = false;
+            // Other depth-tested entity draw (blended layers, items, glint, eyes,
+            // shadows): opaque draws of the same section may move before it.
+            bool afterOpaque = false;
             float bounds[4] = {};
         };
+        void GroupOpaqueDraws(View view);
         void BatchUiDraws(View view, bool cull);
         void CoalesceUiInstances(View view, bool preserveCull = false);
         void RecordUiCull(conduit::command_list& list);

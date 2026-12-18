@@ -1,3 +1,7 @@
+#include <utility>
+#include <mutex>
+#include <condition_variable>
+#include <thread>
 #include "world/level/Level.hpp"
 
 #include <algorithm>
@@ -492,6 +496,67 @@ namespace perlin {
         return RemoveChunkIf(cx, cz, 0);
     }
 
+    namespace {
+        // Freeing a column (24 sections of block, liquid and biome storage) is pure
+        // memory work. Unloading a strip of a hundred columns at once while the
+        // player moves made a visible frame spike and held the level lock for its
+        // duration, so unloaded columns are freed on a background thread.
+        using ChunkNode = std::unordered_map<ChunkPos, Chunk, ChunkPosHash>::node_type;
+        class ChunkRetirer {
+        public:
+            void Retire(ChunkNode&& node) {
+#if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
+                node = {};
+                return;
+#endif
+                {
+                    std::lock_guard lock(mutex);
+                    queue.push_back(std::move(node));
+                    if (!worker.joinable())
+                        worker = std::thread([this] {
+                            Run();
+                        });
+                }
+                wake.notify_one();
+            }
+            ~ChunkRetirer() {
+                {
+                    std::lock_guard lock(mutex);
+                    stop = true;
+                }
+                wake.notify_one();
+                if (worker.joinable())
+                    worker.join();
+            }
+
+        private:
+            void Run() {
+                std::vector<ChunkNode> batch;
+                std::unique_lock lock(mutex);
+                for (;;) {
+                    wake.wait(lock, [&] {
+                        return stop || !queue.empty();
+                    });
+                    if (queue.empty())
+                        return;
+                    batch.swap(queue);
+                    lock.unlock();
+                    batch.clear();
+                    lock.lock();
+                }
+            }
+            std::mutex mutex;
+            std::condition_variable wake;
+            std::vector<ChunkNode> queue;
+            std::thread worker;
+            bool stop = false;
+        };
+        ChunkRetirer& Retirer() {
+            static ChunkRetirer retirer;
+            return retirer;
+        }
+    }
+
     bool Level::RemoveChunkIf(int cx, int cz, uint64_t incarnation) {
         std::lock_guard lock(mutex);
         const auto found = chunks.find({cx, cz});
@@ -500,7 +565,7 @@ namespace perlin {
         LogBefore(found->first);
         if (found->second.lodOnly)
             lodOnlyCount--;
-        chunks.erase(found);
+        Retirer().Retire(chunks.extract(found));
         if (chunks.empty())
             loadedBounds = {};
         dirty.push_back({cx, cz});

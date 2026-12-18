@@ -326,9 +326,6 @@ namespace perlin::entity {
         bool WarnOnce(const std::string& key);
         std::vector<uint32_t> retiredSkins;
         uint64_t frameSerial = 0;
-        // Model actors drawn last frame: large crowds animate distant actors at a
-        // staggered, lower rate.
-        size_t crowd = 0, crowdCounting = 0;
         void DrawModelEntity(const Entity& e, View& v, const FrameIn::ModStyle* style,
                              const glm::dvec3& delta, const FrameIn& in);
         static void ReportProfile();
