@@ -90,6 +90,16 @@ namespace perlin::entity {
         glm::vec3 axisScale{1.0f};
         int cacheAge = 1 << 20;
         double cacheTime = -1e9;
+        // Layers built on a frame worker for this frame; the draw pass consumes them.
+        struct ArmorMemo {
+            std::string item, geometryId, texture;
+            uint64_t generation = 0;
+            bool builtinPlayer = false, isPlayer = false, native = false, found = false, valid = false;
+        };
+        std::array<ArmorMemo, 4> armorMemo;
+        uint64_t prebuiltFrame = 0;
+        bool prebuiltOk = false;
+        float prebuiltScale = 1.0f;
         const Entity* entity = nullptr;
         std::string tag;
         glm::mat4 armR{1.0f}, armL{1.0f};

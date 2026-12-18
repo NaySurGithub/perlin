@@ -92,6 +92,9 @@ namespace perlin::entity {
             Log("shadow-0", "{} r {}", (in.groundY ? 1 : 0), radius);
         if (!in.groundY || radius <= 0.0f)
             return;
+        // The shadow fades out by 16 blocks; skip the ground lookup beyond that.
+        if (glm::dot(pos - in.camera, pos - in.camera) >= 256.0)
+            return;
         const double ground = in.groundY(pos.x, pos.y + 0.5, pos.z);
         if (PERLIN_ENV("PERLIN_SHADOW_DEBUG"))
             Log("shadow-g", "y {} ground {}", pos.y, ground);

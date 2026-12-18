@@ -2,6 +2,7 @@
 #include <unordered_set>
 #include "client/systems/text/FontTexture.hpp"
 #include <future>
+#include <mutex>
 #include <optional>
 #include <span>
 #include "client/systems/particle/DataParticles.hpp"
@@ -312,6 +313,22 @@ namespace perlin::entity {
         void DrawStyledLayers(const Entity& e, const View& v, const std::vector<Layer>& layers, float scale,
                               const FrameIn::ModStyle* style, const FrameIn& in);
         static double LayerReuseSeconds(const Entity& e, double dist2);
+        // Whether the layers cached in v can be drawn again this frame instead of
+        // evaluating the pose. Pure apart from reading v, safe on frame workers.
+        bool PoseReusable(const Entity& e, const View& v, const FrameIn& in, double dist2) const;
+        // Pose evaluation for one actor on a frame worker, ahead of the draw pass.
+        void PrebuildActor(const Entity& e, const PreparedActor& actor, const FrameIn& in);
+        // Guards the caches Build shares between actors (skins, geometry libraries,
+        // warnings, particle requests, the item renderer's attachables).
+        mutable std::mutex sharedMutex;
+        // The item renderer's attachables keep animation and lookup state of their own.
+        std::mutex itemMutex;
+        bool WarnOnce(const std::string& key);
+        std::vector<uint32_t> retiredSkins;
+        uint64_t frameSerial = 0;
+        // Model actors drawn last frame: large crowds animate distant actors at a
+        // staggered, lower rate.
+        size_t crowd = 0, crowdCounting = 0;
         void DrawModelEntity(const Entity& e, View& v, const FrameIn::ModStyle* style,
                              const glm::dvec3& delta, const FrameIn& in);
         static void ReportProfile();

@@ -36,6 +36,7 @@
 #include <glm/gtc/constants.hpp>
 
 #include <algorithm>
+#include <array>
 #include <map>
 #include <string>
 #include <unordered_set>
@@ -474,6 +475,7 @@ namespace perlin::entity {
                     const float c = std::cos(yaw), s = std::sin(yaw);
                     at += glm::dvec3(c * local.x + s * local.z, local.y, -s * local.x + c * local.z);
                 }
+            std::lock_guard lock(sharedMutex);
             if (particleRequests.size() < 256)
                 particleRequests.push_back({fx->second, at, cue.preScript});
         };
@@ -499,10 +501,14 @@ namespace perlin::entity {
                 attachable::StateTimeGuard restore{scope};
                 scratchKey.assign(path).append(id);
                 auto& cs = v.ctrl[scratchKey];
-                const std::string stateBefore = cs.state;
+                // Per-depth buffers: recursion below never touches this depth's strings.
+                thread_local std::array<std::string, 8> stateBuffers, keyBuffers, pathBuffers;
+                const size_t slot = static_cast<size_t>(std::clamp(depth, 0, 7));
+                std::string& stateBefore = stateBuffers[slot];
+                stateBefore.assign(cs.state);
                 const bool startedBefore = cs.started;
                 attachable::StartController(*controller, scope, cs.state, cs.entered, cs.started, now);
-                std::string key;
+                std::string& key = keyBuffers[slot];
                 if (const auto st = controller->states.find(cs.state); st != controller->states.end()) {
                     host->animTime = static_cast<float>(now - cs.entered);
                     {
@@ -539,7 +545,8 @@ namespace perlin::entity {
                 if (PERLIN_ENV("PERLIN_POSE_DEBUG"))
                     Log("ctrl", "{} state {}", id, cs.state);
                 cs.BeginPose(st->second, pose);
-                const std::string childPath = path + id + "/" + cs.state + "/";
+                std::string& childPath = pathBuffers[slot];
+                childPath.assign(path).append(id).append("/").append(cs.state).append("/");
                 for (const auto& [animShort, blend] : st->second.animations) {
                     const float w = blend ? static_cast<float>(blend->Number(scope)) : 1.0f;
                     run(animShort, w * weight, depth + 1, childPath);

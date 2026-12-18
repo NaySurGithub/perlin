@@ -388,18 +388,22 @@ namespace perlin::entity {
         const attachable::GeometryLibrary* playerGeometryLibrary = nullptr;
         if (e.isPlayer && e.skin) {
             const SkinData& s = *e.skin;
-            skinOwners[s.serial] = e.skin;
             const std::string name =
                 s.geometryName.empty() && s.slim ? "geometry.humanoid.customSlim" : s.geometryName;
-            if (!s.geometryJson.empty() && !s.legacyUpgraded) {
-                auto& library = skinGeometry[s.serial];
-                if (!library) {
-                    library = std::make_unique<attachable::GeometryLibrary>();
-                    library->Load(s.geometryJson);
+            {
+                std::lock_guard lock(sharedMutex);
+                skinOwners[s.serial] = e.skin;
+                if (!s.geometryJson.empty() && !s.legacyUpgraded) {
+                    auto& library = skinGeometry[s.serial];
+                    if (!library) {
+                        library = std::make_unique<attachable::GeometryLibrary>();
+                        library->Load(s.geometryJson);
+                    }
+                    playerGeometryLibrary = library.get();
                 }
-                playerGeometryLibrary = library.get();
-                playerGeometry = playerGeometryLibrary->Find(name);
             }
+            if (playerGeometryLibrary)
+                playerGeometry = playerGeometryLibrary->Find(name);
             if (!playerGeometry && !name.empty())
                 playerGeometry = assets.Geometry(name, builtinPlayer);
             if (s.legacyUpgraded && playerGeometry && playerGeometry->textureHeight == 32)
@@ -748,15 +752,14 @@ namespace perlin::entity {
             if (geometry)
                 geometryId = geometry->id;
             if (!geometry) {
-                if (assets.Current() && !warned[geometryId]) {
-                    warned[geometryId] = true;
+                if (assets.Current() && WarnOnce(geometryId))
                     Log("entity", "geometry {} not found for {}", geometryId, e.type);
-                }
                 return;
             }
             bool voxelizedSkin = false;
             if (in.skins3d && classicRig && geometry == bindGeometry && e.skin && texKey == "default" &&
                 !e.skin->skinRgba.empty() && geometry && glm::distance(e.pos, in.playerPos) < 16.0) {
+                std::lock_guard lock(sharedMutex);
                 auto& voxel = voxelGeometry[builtinPlayer][e.skin->serial];
                 if (!voxel)
                     voxel = std::make_unique<attachable::Geometry>(attachable::VoxelizeSkinLayers(
@@ -766,6 +769,7 @@ namespace perlin::entity {
             }
             bool physicsCape = false;
             if (controllerId == "controller.render.player.cape" && e.isPlayer && in.capePhysics > 0) {
+                std::lock_guard lock(sharedMutex);
                 if (!capeGeometriesTried) {
                     capeGeometriesTried = true;
                     std::string capeError;
@@ -957,8 +961,7 @@ namespace perlin::entity {
                 if (skin->vertices.empty())
                     continue;
                 static const bool debug = PERLIN_ENV("PERLIN_ENTITY_DEBUG") != nullptr;
-                if (debug && !warned["dbg:" + e.type + controllerId + group]) {
-                    warned["dbg:" + e.type + controllerId + group] = true;
+                if (debug && WarnOnce("dbg:" + e.type + controllerId + group)) {
                     Log("entity", "{} controller {} geometry {} texture {} material {} quads {} (bones {})",
                         e.type, controllerId, geometryId, layer.texture, group, skin->vertices.size() / 4,
                         geometry->bones.size());
@@ -1021,8 +1024,11 @@ namespace perlin::entity {
                 item.pose = builtinPlayer ? attachable::ItemPose::Native : attachable::ItemPose::Pack;
                 item.mainHandItem = e.mainHand;
                 item.offHandItem = e.offHand;
-                if (!itemRenderer->PlayerAttachable(item, v.heldAnimation[left], frame))
-                    return;
+                {
+                    std::lock_guard lock(itemMutex);
+                    if (!itemRenderer->PlayerAttachable(item, v.heldAnimation[left], frame))
+                        return;
+                }
                 const glm::mat4 boneWorld =
                     builtinPlayer && !e.javaEdition && item.mainHand && name == "minecraft:heavy_core"
                         ? wrist * bedrock::HeavyCoreAttachmentTransform(left)
@@ -1063,14 +1069,32 @@ namespace perlin::entity {
                 const std::string& item = e.armor[slot];
                 if (item.empty())
                     continue;
-                std::string geometryId, texture;
-                const auto lookupArmor = [&](bool vanillaOnly) {
-                    return (e.isPlayer && itemRenderer->ArmorAttachable(item + ".player", geometryId, texture,
-                                                                        vanillaOnly)) ||
-                           itemRenderer->ArmorAttachable(item, geometryId, texture, vanillaOnly);
-                };
-                const bool nativeArmor = builtinPlayer && item.starts_with("minecraft:") && lookupArmor(true);
-                const bool found = nativeArmor || lookupArmor(false);
+                // Armour resolution depends only on the item, the rig and the loaded
+                // packs; remember it per view instead of asking the attachables each frame.
+                auto& memo = v.armorMemo[slot];
+                const uint64_t generation = assets.Revision() ^ (uint64_t(uiAssets.Generation()) << 32);
+                if (memo.item != item || memo.builtinPlayer != builtinPlayer || memo.isPlayer != e.isPlayer ||
+                    memo.generation != generation || !memo.valid) {
+                    memo.item = item;
+                    memo.builtinPlayer = builtinPlayer;
+                    memo.isPlayer = e.isPlayer;
+                    memo.generation = generation;
+                    memo.geometryId.clear();
+                    memo.texture.clear();
+                    std::lock_guard lock(itemMutex);
+                    const auto lookupArmor = [&](bool vanillaOnly) {
+                        return (e.isPlayer && itemRenderer->ArmorAttachable(item + ".player", memo.geometryId,
+                                                                            memo.texture, vanillaOnly)) ||
+                               itemRenderer->ArmorAttachable(item, memo.geometryId, memo.texture, vanillaOnly);
+                    };
+                    memo.native = builtinPlayer && item.starts_with("minecraft:") && lookupArmor(true);
+                    memo.found = memo.native || lookupArmor(false);
+                    memo.valid = true;
+                }
+                const std::string& geometryId = memo.geometryId;
+                const std::string& texture = memo.texture;
+                const bool nativeArmor = memo.native;
+                const bool found = memo.found;
                 if (PERLIN_ENV("PERLIN_ARMOR_DEBUG"))
                     Log("armor", "{} found={} geo={} tex={}", item, found, geometryId, texture);
                 if (!found)
@@ -1079,10 +1103,8 @@ namespace perlin::entity {
                 if (!geometry && !nativeArmor && playerGeometryLibrary)
                     geometry = playerGeometryLibrary->Find(geometryId);
                 if (!geometry) {
-                    if (!warned["armor:" + geometryId]) {
-                        warned["armor:" + geometryId] = true;
+                    if (WarnOnce("armor:" + geometryId))
                         Log("entity", "armour geometry {} not found", geometryId);
-                    }
                     continue;
                 }
                 attachable::Pose elytraPose;
