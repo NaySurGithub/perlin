@@ -3,8 +3,7 @@ if(TARGET molang::molang)
 endif()
 
 set(PERLIN_MOLANG_DIR "" CACHE PATH "Optional local molang checkout for development")
-# Release builds use a fixed tag so dependency revisions are reproducible.
-set(PERLIN_MOLANG_REF "v0.1.0" CACHE STRING "Upstream molang tag or commit SHA")
+set(PERLIN_MOLANG_REF "main" CACHE STRING "Upstream molang branch, tag or commit SHA")
 set(MOLANG_BUILD_TESTS OFF)
 set(MOLANG_BUILD_BENCHMARKS OFF)
 set(MOLANG_INSTALL OFF)
@@ -18,12 +17,11 @@ if(PERLIN_MOLANG_DIR)
 else()
     include(FetchContent)
     if(NOT PERLIN_MOLANG_REF)
-        message(FATAL_ERROR "PERLIN_MOLANG_REF must name a molang tag or commit")
+        set(PERLIN_MOLANG_REF "main")
     endif()
     FetchContent_Declare(perlin_molang
         GIT_REPOSITORY https://github.com/theperlinproject/molang.git
-        GIT_TAG "${PERLIN_MOLANG_REF}"
-        GIT_SHALLOW TRUE)
+        GIT_TAG "${PERLIN_MOLANG_REF}")
     FetchContent_MakeAvailable(perlin_molang)
 endif()
 

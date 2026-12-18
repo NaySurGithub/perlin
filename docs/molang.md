@@ -8,16 +8,15 @@ only game-specific code: the query implementations in `EntityQuery.cpp`
 
 ## Dependency
 
-`cmake/PerlinMolang.cmake` fetches the library with FetchContent at the tag in
-`PERLIN_MOLANG_REF` (default `v0.1.0`). For development against a local checkout:
+`cmake/PerlinMolang.cmake` fetches the latest library from `main` with FetchContent,
+like JSON UI. `PERLIN_MOLANG_REF` can name another branch, tag or commit when
+needed. For development against a local checkout:
 
 ```sh
 cmake -S . -B build -DPERLIN_MOLANG_DIR=/path/to/molang
 ```
 
-To move Perlin to a new library release, tag the library, update the default of
-`PERLIN_MOLANG_REF`, and run the MoLang integration workflow, which also accepts a
-tag or commit as a manual input.
+Library changes pushed to `main` are picked up by the next configure.
 
 ## Writing host code
 
