@@ -180,6 +180,7 @@ namespace perlin {
         void ImportDroppedFiles();
         void UpdateLook(FrameContext& f);
         void UpdateCameraEffects();
+        void UpdateSleepingCamera(FrameContext& f);
         void RestorePlayerCamera();
         void TrackDamage();
         void UpdateSession(FrameContext& f);
@@ -290,6 +291,8 @@ namespace perlin {
         bool modDetachForced = false;
         PerspectiveMode modDetachSavedMode = PerspectiveMode::FirstPerson;
         std::chrono::steady_clock::time_point modDetachClock;
+        const GameSession* sleepSession = nullptr;
+        double sleepStart = -1.0, lastSleepFrame = 0.0;
         void UpdateServerCameraEffects();
         float cameraPlayerView[5] = {0, 0, 0, 0, 0};
         PerspectiveMode cameraSavedMode = PerspectiveMode::FirstPerson;

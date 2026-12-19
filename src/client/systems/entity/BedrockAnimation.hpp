@@ -3,6 +3,15 @@
 #include "client/systems/attachable/BedrockHandAnimation.hpp"
 #include "client/systems/entity/EntityQuery.hpp"
 #include <array>
+#include <vector>
+
+namespace perlin::attachable {
+    struct Quad;
+}
+
+namespace perlin {
+    struct CameraPose;
+}
 
 namespace perlin::entity::bedrock {
     float RiderRootYOffset(std::string_view mountType);
@@ -39,6 +48,11 @@ namespace perlin::entity::bedrock {
         double sampled = -1;
     };
 
+    glm::dvec3 SleepingAnchor(glm::ivec3 bedHead, bool strawBed);
+    CameraPose SleepingCamera(glm::ivec3 bedHead, int direction, bool strawBed, float seconds);
+    float SleepingFade(float seconds);
+    glm::mat4 RiptideTransform(float pitch, double lifeTicks);
+    std::vector<attachable::Quad> RiptideEffect(double lifeTicks);
     struct SwimBlend {
         void Tick(const Entity& entity);
         float Sample(float partialTick) const;

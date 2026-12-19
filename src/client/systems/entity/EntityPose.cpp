@@ -1169,6 +1169,15 @@ namespace perlin::entity {
                 layers.push_back(std::move(layer));
             }
         }
+        if (builtinPlayer && !v.fp && !e.javaEdition && !e.spectator && !shadowOnlyPass &&
+            e.Has(flag::SpinAttack)) {
+            Layer layer;
+            layer.texture = "textures/entity/trident_riptide";
+            static const auto material = MaterialLibrary::Builtin("entity_alphatest");
+            layer.material = material;
+            layer.quads = bedrock::RiptideEffect((v.now - v.born) * 20.0);
+            layers.push_back(std::move(layer));
+        }
         scope.host = nullptr;
         return !layers.empty();
     }

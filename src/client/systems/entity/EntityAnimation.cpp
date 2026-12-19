@@ -449,6 +449,7 @@ namespace perlin::entity {
                                        bool nativePlayer) {
         if (nativePlayer) {
             v.ctrl.clear();
+            v.ctrlTop.clear();
             if (in.bedrockAnimations || e.serverAnimations.empty()) {
                 v.animStart.clear();
                 v.serverControllers.clear();
@@ -462,6 +463,7 @@ namespace perlin::entity {
         };
         if (v.animRoutesDef != &def || v.animRoutesClassic != classic) {
             v.animRoutes.clear();
+            v.ctrlTop.clear();
             v.animRoutesDef = &def;
             v.animRoutesClassic = classic;
         }
@@ -529,8 +531,17 @@ namespace perlin::entity {
             thread_local std::string scratchKey;
             if (const auto* controller = route ? route->controller : assets.animations.FindController(id)) {
                 attachable::StateTimeGuard restore{scope};
-                scratchKey.assign(path).append(id);
-                auto& cs = v.ctrl[scratchKey];
+                attachable::ControllerPlayback* playback = nullptr;
+                if (route && path.empty()) {
+                    auto [top, fresh] = v.ctrlTop.try_emplace(route->id, nullptr);
+                    if (fresh)
+                        top->second = &v.ctrl[id];
+                    playback = top->second;
+                } else {
+                    scratchKey.assign(path).append(id);
+                    playback = &v.ctrl[scratchKey];
+                }
+                auto& cs = *playback;
                 // Per-depth buffers: recursion below never touches this depth's strings.
                 thread_local std::array<std::string, 8> stateBuffers, keyBuffers, pathBuffers;
                 const size_t slot = static_cast<size_t>(std::clamp(depth, 0, 7));
