@@ -248,7 +248,16 @@ namespace perlin::ui {
         ready->generation = generation;
         ready->textureGeneration = textureGeneration;
         ready->slot = slot;
+        using StageClock = std::chrono::steady_clock;
+        auto stageStart = StageClock::now();
+        const auto stage = [&] {
+            const auto now = StageClock::now();
+            const double ms = std::chrono::duration<double, std::milli>(now - stageStart).count();
+            stageStart = now;
+            return std::round(ms * 10.0) / 10.0;
+        };
         DecodeGlyphPages(vanilla, ready->server, ready->glyphs);
+        const double glyphMs = stage();
         std::vector<std::string> roots;
         for (size_t i = ready->server.size(); i-- > 0;)
             roots.push_back(ready->server[i] + "/ui");
@@ -257,6 +266,7 @@ namespace perlin::ui {
         const auto packUi = ExtractPackUi(data, slot ? "pack_ui_hud_1" : "pack_ui_hud_0");
         if (!packUi.empty())
             roots.push_back(packUi + "/ui");
+        const double extractMs = stage();
         roots.push_back(data + "/ui");
         roots.push_back(data + "/ui_defaults");
         roots.push_back(vanilla + "/ui");
@@ -273,6 +283,7 @@ namespace perlin::ui {
         // the Java title placement applies even with server packs loaded (falling back to vanilla's
         // Bedrock placement put Java-style titles far from where Java draws them).
         library.PreservePackHud(DefinesTitleText(packRoots));
+        const double scanMs = stage();
         const auto collectRules = [&](const auto& self, const Node& node) -> void {
             auto rules = ChatVisibilityRules(node.bindings);
             ready->rules.insert(ready->rules.end(), rules.begin(), rules.end());
@@ -291,6 +302,7 @@ namespace perlin::ui {
             if (label)
                 collectRules(collectRules, *label);
         }
+        const double rulesMs = stage();
         BuildReport report;
         auto built = BuildTree(library, "hud.hud_screen", EngineRootVariables(), report, true);
         for (const std::string& problem : library.Problems())
@@ -304,6 +316,9 @@ namespace perlin::ui {
                                          crossReport, true);
         }
         ready->nodes = report.nodes;
+        const double buildMs = stage();
+        Log("ui", "hud prepared: glyphs {} ms, pack ui {} ms, scan {} ms, chat rules {} ms, build {} ms", glyphMs,
+            extractMs, scanMs, rulesMs, buildMs);
         return ready;
     }
 

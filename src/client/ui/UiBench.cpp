@@ -1,5 +1,6 @@
 #include "client/ui/HudData.hpp"
 #include "client/ui/JsonUi.hpp"
+#include "client/screen/screens/forms/FormRoutes.hpp"
 
 #include <chrono>
 #include <cstdio>
@@ -173,6 +174,30 @@ namespace perlin {
                 }
                 animMs += ms(start);
             }
+        }
+        // Server forms: the form screen's worker scans its own library and builds the form, its
+        // factories and the modal popup before the first form can open.
+        {
+            double formScan = 0, formBuild = 0;
+            for (int r = 0; r < rounds; r++) {
+                ui::UiLibrary formLibrary;
+                formLibrary.SetRoots(roots);
+                auto t = Clock::now();
+                if (!formLibrary.Scan())
+                    break;
+                formScan += ms(t);
+                t = Clock::now();
+                ui::BuildReport report;
+                auto form = ui::BuildTree(formLibrary, "server_form.third_party_server_screen",
+                                          ui::EngineRootVariables(), report, true);
+                if (form)
+                    ui::WarmFormFactories(formLibrary, *form, report);
+                ui::BuildReport modalReport;
+                auto modal = ui::BuildTree(formLibrary, "popup_dialog.modal_dialog_popup", ui::EngineRootVariables(),
+                                           modalReport, true);
+                formBuild += ms(t);
+            }
+            std::printf("RESULT form_scan_ms=%.2f form_build_ms=%.2f\n", formScan / rounds, formBuild / rounds);
         }
         std::printf("[uibench] %zu files, %zu controls: scan %.1f ms, build %.1f ms\n", files, nodes,
                     scanMs / rounds, buildMs / rounds);
