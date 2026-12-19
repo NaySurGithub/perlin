@@ -3,6 +3,7 @@
 #endif
 #include "client/systems/gfx/FrustumPlanes.hpp"
 #include "client/systems/renderer/gpu/CaveTraversal.hpp"
+#include "client/systems/renderer/gpu/TerrainDistanceSort.hpp"
 #include "client/systems/renderer/gpu/TerrainGather.hpp"
 
 #include <cassert>
@@ -92,9 +93,22 @@ static void TestCave() {
             c = mode < 3 ? 0x7fff : mode < 5 ? 0 : static_cast<uint16_t>(rng());
         }
         const int x = rng() % w, z = rng() % d, s = rng() % h;
+        std::vector<CaveColumn> packed(size_t(w) * d);
+        std::vector<unsigned> shift(packed.size());
+        for (size_t col = 0; col < packed.size(); ++col) {
+            shift[col] = i % 2 ? rng() % h : 0;
+            const unsigned end = i % 2 ? shift[col] + rng() % (h - shift[col] + 1) : h;
+            for (unsigned k = 0; k < static_cast<unsigned>(h); ++k) {
+                auto& mask = conn[col * h + k];
+                if (k < shift[col] || k >= end)
+                    mask = 0x7fff;
+                else
+                    packed[col].Append(mask);
+            }
+        }
         const auto a = old.Walk(w, d, h, x, z, s, conn);
-        const auto b = scratch.Walk(w, d, h, x, z, s, [&](size_t col, int section) {
-            return conn[col * h + section];
+        const auto b = scratch.Walk(w, d, h, x, z, s, [&](size_t col) {
+            return CaveColumnView{packed[col].count ? &packed[col] : nullptr, shift[col]};
         });
         assert(std::equal(a.begin(), a.end(), b.begin(), b.end()));
     }
@@ -103,8 +117,8 @@ static void TestCave() {
     std::vector<uint16_t> open(size_t(w) * d * h, 0x7fff);
     CaveTraversal large;
     old.Walk(w, d, h, w / 2, d / 2, h / 2, open);
-    large.Walk(w, d, h, w / 2, d / 2, h / 2, [&](size_t col, int section) {
-        return open[col * h + section];
+    large.Walk(w, d, h, w / 2, d / 2, h / 2, [](size_t) {
+        return CaveColumnView{};
     });
     size_t sum = 0;
     auto start = Clock::now();
@@ -114,8 +128,8 @@ static void TestCave() {
     }
     auto mid = Clock::now();
     for (int i = 0; i < 4; ++i) {
-        const auto b = large.Walk(w, d, h, w / 2 + i, d / 2, h / 2, [&](size_t col, int section) {
-            return open[col * h + section];
+        const auto b = large.Walk(w, d, h, w / 2 + i, d / 2, h / 2, [](size_t) {
+            return CaveColumnView{};
         });
         sum -= b[0];
         assert(std::all_of(b.begin(), b.end(), [](auto v) {
@@ -310,7 +324,31 @@ static void TestFrustum() {
     }
     std::cout << "100000 frustum comparisons: identical outside tests\n";
 }
+static void TestTerrainSort() {
+    struct Item {
+        float distance;
+        size_t id;
+    };
+    std::mt19937 rng(921);
+    for (size_t count : {0u, 17u, 767u, 768u, 4096u, 65000u}) {
+        std::vector<Item> visible;
+        for (size_t i = 0; i < count; ++i)
+            visible.push_back({float(rng() % 25000), i});
+        const auto input = visible;
+        SortTerrainDistances(visible);
+        assert(visible.size() == input.size());
+        std::vector<bool> seen(count);
+        float previous = -1;
+        for (const auto& item : visible) {
+            assert(item.id < count && !seen[item.id] && item.distance == input[item.id].distance);
+            seen[item.id] = true;
+            assert(previous <= item.distance);
+            previous = item.distance;
+        }
+    }
+}
 int main() {
+    TestTerrainSort();
     TestFrustum();
     TestHalf();
     TestGather();

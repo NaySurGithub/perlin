@@ -8,9 +8,15 @@
 
   "item_name_text@hud.item_name_text_root": {
     "modifications": [],
-    "$show_survival_padding": true,
+    "$show_survival_padding": false,
     "$show_text_background": false,
-    "offset": [ 0, -11 ]
+    "offset": [ 0, -26 ],
+    "bindings": [
+      {
+        "binding_name": "#perlin_java_item_name_offset",
+        "binding_name_override": "#offset"
+      }
+    ]
   },
 
   "hud_title_text": {
@@ -26,7 +32,7 @@
           "size": [ "100%", "100%cm" ],
           "anchor_from": "center",
           "anchor_to": "center",
-          "offset": [ 0, -22 ],
+          "offset": [ 0, -5 ],
           "controls": [
             {
               "title": {
@@ -58,7 +64,7 @@
           "size": [ "100%", "100%cm" ],
           "anchor_from": "center",
           "anchor_to": "center",
-          "offset": [ 0, 19 ],
+          "offset": [ 0, 37 ],
           "controls": [
             {
               "subtitle": {

@@ -1,3 +1,5 @@
+#include <unordered_set>
+#include <unordered_map>
 #include "client/systems/renderer/gpu/DepthClearPolicy.hpp"
 #include "client/systems/renderer/gpu/DynamicLightBound.hpp"
 #include "client/systems/renderer/gpu/UiTexturePolicy.hpp"
@@ -349,6 +351,84 @@ namespace perlin {
                               : conduit::pipeline_handle{};
         uiCull.failed = !uiCull.pipeline;
         return !uiCull.failed;
+    }
+
+    void RenderContext_rhi::GroupOpaqueDraws(View view) {
+        // Entities of different types, their armour, glint, held items and shadows
+        // interleave in submission order, which leaves the multi-draw batching
+        // with runs of one or two draws. The view is split into sections at hard
+        // barriers (anything that is neither an opaque depth-written entity draw
+        // nor another depth-tested entity draw). Within a section the opaque
+        // depth-written draws are drawn first, grouped by state, then the other
+        // depth-tested draws (blended layers, items, glint, eyes, blob shadows)
+        // in their original order: the usual opaque-then-transparent order.
+        // Depth testing makes the opaque result independent of their order, and
+        // the later draws now blend over the opaque surfaces behind them.
+        // Groups appear in the order their state was first seen and keep their
+        // draws in submission order, so each entity's layers stay in order when
+        // all entities of a type submit their layers in the same sequence.
+        auto& draws = views[static_cast<size_t>(view)].draws;
+        struct Key {
+            uint64_t pipeline, textures, vertices, indices, instances;
+            uint32_t uniformChunk, uniformOffset;
+            bool operator==(const Key&) const = default;
+        };
+        struct KeyHash {
+            size_t operator()(const Key& k) const noexcept {
+                uint64_t h = 0x9E3779B97F4A7C15ull;
+                for (const uint64_t v : {k.pipeline, k.textures, k.vertices, k.indices, k.instances,
+                                         (uint64_t(k.uniformChunk) << 32) | k.uniformOffset})
+                    h = (h ^ v) * 0x100000001B3ull;
+                return static_cast<size_t>(h ^ (h >> 29));
+            }
+        };
+        const auto keyOf = [](const DrawCall& d) {
+            return Key{d.pipeline.value, d.textures.value, d.vertices.value, d.indices.value, d.instances.value,
+                       d.uniformChunk, d.uniformOffset};
+        };
+        std::unordered_map<Key, uint32_t, KeyHash> groupOf;
+        std::vector<uint32_t> group, start;
+        std::vector<DrawCall> sorted;
+        for (size_t i = 0; i < draws.size();) {
+            if (!draws[i].reorderable && !draws[i].afterOpaque) {
+                ++i;
+                continue;
+            }
+            size_t end = i, opaque = 0;
+            for (; end < draws.size() && (draws[end].reorderable || draws[end].afterOpaque); ++end)
+                opaque += draws[end].reorderable;
+            const size_t n = end - i;
+            if (opaque > 1) {
+                // Group 0 holds the other depth-tested draws and is emitted last.
+                groupOf.clear();
+                group.resize(n);
+                start.assign(1, 0);
+                for (size_t k = 0; k < n; ++k) {
+                    const DrawCall& d = draws[i + k];
+                    if (!d.reorderable) {
+                        group[k] = 0;
+                        ++start[0];
+                        continue;
+                    }
+                    const auto [it, inserted] =
+                        groupOf.try_emplace(keyOf(d), static_cast<uint32_t>(groupOf.size() + 1));
+                    group[k] = it->second;
+                    if (inserted)
+                        start.push_back(0);
+                    ++start[it->second];
+                }
+                // Opaque groups first, in first-seen order, then group 0.
+                uint32_t at = 0;
+                for (size_t g = 1; g < start.size(); ++g)
+                    at += std::exchange(start[g], at);
+                start[0] = at;
+                sorted.resize(n);
+                for (size_t k = 0; k < n; ++k)
+                    sorted[start[group[k]]++] = std::move(draws[i + k]);
+                std::move(sorted.begin(), sorted.end(), draws.begin() + static_cast<ptrdiff_t>(i));
+            }
+            i = end;
+        }
     }
 
     void RenderContext_rhi::CoalesceUiInstances(View view, bool preserveCull) {

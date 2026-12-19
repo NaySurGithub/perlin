@@ -89,3 +89,25 @@ menu.options=Options...
 menu.disconnect=Disconnect
 perlin.options.mouseWheelHotbar=Scroll Wheel Hotbar
 perlin.options.mouseWheelHotbar.description=Use the mouse wheel to select hotbar slots. Off keeps menu scrolling and other controls unchanged.
+
+## --- F3 debug key combinations (chat feedback, as in Java Edition) ---
+perlin.state.prefix=§e§l[Debug]:§r
+perlin.state.hitboxes_on=Hitboxes: shown
+perlin.state.hitboxes_off=Hitboxes: hidden
+perlin.state.chunk_borders_on=Chunk borders: shown
+perlin.state.chunk_borders_off=Chunk borders: hidden
+perlin.state.advanced_tooltips_on=Advanced tooltips: shown
+perlin.state.advanced_tooltips_off=Advanced tooltips: hidden
+perlin.state.pause_on_lost_focus_on=Pause on lost focus: enabled
+perlin.state.pause_on_lost_focus_off=Pause on lost focus: disabled
+perlin.state.reload_chunks=Reloading all chunks
+perlin.state.reload_resources=Reloaded resource packs
+perlin.state.chat_cleared=Chat cleared
+perlin.state.copied_block=Copied client-side block data to clipboard
+perlin.state.copied_entity=Copied client-side entity data to clipboard
+perlin.state.copied_location=Copied location to clipboard
+perlin.state.nothing_targeted=Nothing targeted to copy
+perlin.state.gamemode_toggle=Switched to the previous game mode
+perlin.state.paused=Paused without the pause menu
+perlin.state.unpaused=Unpaused
+perlin.state.manual_crash=Manually triggered debug crash

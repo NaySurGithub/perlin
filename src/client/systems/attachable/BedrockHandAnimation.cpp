@@ -115,6 +115,12 @@ namespace perlin::entity::bedrock {
         return mirror * item * mirror;
     }
 
+    glm::vec2 FirstPersonSwapOffsets(glm::vec2 equip, std::string_view offhandItem, bool blocking) {
+        const bool shield = offhandItem == "minecraft:shield";
+        const bool map = offhandItem == "minecraft:filled_map";
+        return {blocking && shield ? 0.0f : equip.x, !blocking && (shield || map) ? 0.0f : equip.y};
+    }
+
     MapPose FirstPersonMapPose(float pitch, float attack, float equip, bool twoHanded, bool left, bool slim) {
         const float side = left ? -1.0f : 1.0f;
         const float t = std::clamp(attack, 0.0f, 1.0f);
@@ -192,6 +198,10 @@ namespace perlin::entity::bedrock {
                attachable::EulerZYX({70, -40 * side, 0}) *
                glm::scale(glm::mat4(1), glm::vec3(side * 10, 10, 10)) *
                glm::translate(glm::mat4(1), glm::vec3(-0.875f, -0.375f, -0.5f));
+    }
+
+    glm::mat4 HeavyCoreAttachmentTransform(bool left) {
+        return glm::scale(glm::translate(glm::mat4(1), glm::vec3(left ? 1 : -1, 0, -2)), glm::vec3(0.7f));
     }
 
     namespace {

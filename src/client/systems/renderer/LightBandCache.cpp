@@ -35,14 +35,27 @@ namespace perlin {
                                      age > std::chrono::seconds(20)))) {
             budget--;
             const uint64_t area = level.AreaVersion(cx, cz);
-            std::unique_lock lock(level.mutex, std::try_to_lock);
+            std::shared_lock lock(level.mutex, std::try_to_lock);
             if (lock.owns_lock()) {
-                LightStore::For(level, registry)
-                    .Extract(level, {cx, cz}, band * 16 - 8, band * 16 + 23, b.lit);
+                LightStore& store = LightStore::For(level, registry);
+                const bool relightHere = fresh || !deferRelight ||
+                                         (b.staleSince != TimePoint{} && now - b.staleSince >= kMaxDeferred);
+                bool current = true;
+                if (relightHere)
+                    store.Extract(level, {cx, cz}, band * 16 - 8, band * 16 + 23, b.lit);
+                else
+                    current = store.ExtractLitOnly(level, {cx, cz}, band * 16 - 8, band * 16 + 23, b.lit);
                 lock.unlock();
                 b.at = now;
-                b.counter = counter;
-                b.area = area;
+                if (current) {
+                    b.counter = counter;
+                    b.area = area;
+                    b.staleSince = {};
+                } else if (b.staleSince == TimePoint{}) {
+                    // Keep the old counter and area version: the band is looked at again after the
+                    // usual debounce, and the unchanged-area shortcut cannot mark it current.
+                    b.staleSince = now;
+                }
             } else if (fresh) {
                 return 0xF0;
             }

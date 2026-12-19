@@ -1,10 +1,37 @@
 #pragma once
 #include "world/level/chunk/ViewDistance.hpp"
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <limits>
 
 namespace perlin {
+    // Compute the existing neighbor grace periods at the same time as the mesh
+    // version. Rebuilding priorities then needs no additional column lookups.
+    struct MeshRequest {
+        uint64_t key = 1469598103934665603ull;
+        uint64_t earliest = 0;
+        void Include(uint64_t version) {
+            key = (key ^ version) * 1099511628211ull;
+        }
+        void Missing(uint64_t readyAt) {
+            Include(0);
+            earliest = std::max(earliest, readyAt + 80);
+        }
+        void Neighbor(uint64_t borderVersion, bool streaming, uint64_t firstSeen) {
+            Include(borderVersion + 1);
+            if (streaming)
+                earliest = std::max(earliest, firstSeen + 400);
+        }
+        void Finish(bool streaming, uint64_t firstSeen) {
+            if (streaming)
+                earliest = firstSeen + 3001;
+        }
+        bool Ready(uint64_t now) const {
+            return now >= earliest;
+        }
+    };
+
     // Meshing has a two-column tracking margin, distinct from draw visibility.
     // Enumerate only newly admitted columns on movement or radius expansion.
     struct MeshDemandView {

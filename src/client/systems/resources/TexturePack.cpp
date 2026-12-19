@@ -472,7 +472,8 @@ namespace perlin {
         return LoadCandidates({rel}, out);
     }
 
-    bool TexturePack::LoadCandidates(const std::vector<std::string>& paths, Texture& out) const {
+    bool TexturePack::LoadCandidates(const std::vector<std::string>& paths, Texture& out,
+                                     Match* match) const {
         std::lock_guard lock(impl->mutex);
 
         const auto finish = [&](const std::string& rel) {
@@ -480,10 +481,14 @@ namespace perlin {
                 UpgradeLegacySkinTexture(out);
             return true;
         };
-        for (const auto& l : impl->layers) {
+        for (size_t i = 0; i < impl->layers.size(); ++i) {
+            const auto& l = impl->layers[i];
             for (const auto& rel : paths)
-                if (LoadDirect(l.get(), rel, out))
+                if (LoadDirect(l.get(), rel, out)) {
+                    if (match)
+                        *match = {i, rel};
                     return finish(rel);
+                }
             for (const auto& rel : paths)
                 if ((l->java || l->legacyGui) && LoadJava(*l, rel, out))
                     return finish(rel);

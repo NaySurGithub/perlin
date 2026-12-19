@@ -1,4 +1,5 @@
 #include "client/systems/sprites/ItemData.hpp"
+#include "client/systems/model/EntityMotion.hpp"
 #include "client/systems/renderer/chunk/ChunkMesher.hpp"
 #include "client/application/PerlinFrame.hpp"
 #include "client/ui/TenFont.hpp"
@@ -52,12 +53,15 @@ namespace perlin {
             if (live->IsJava())
                 frameLocals.collisionActors.clear();
             else
-                live->Entities().SnapshotCollision(frameLocals.collisionActors);
+                // Only Riptide consumes mob boxes. An item release later in
+                // this frame can start the spin before the next snapshot.
+                live->Entities().SnapshotCollision(frameLocals.collisionActors,
+                                                   player.NeedsMobBoxes() || interaction.usingItem);
         } else {
             frameLocals.collisionActors.clear();
             if (frameLocals.collisionActors.capacity() > 512)
                 std::vector<entity::CollisionActor>().swap(frameLocals.collisionActors);
-            previewEntities.Snapshot(frameEntities);
+            previewEntities.Snapshot(frameEntities, workers.get());
         }
         modHost.PumpMods(live, live ? &live->NetLevel() : previewLevel.get(), hud.get(), dt);
         if (!live)
@@ -66,7 +70,7 @@ namespace perlin {
         live->chunkPipeline.PumpRequests(256);
         if (f.localPaused) {
             // Drain network/terrain updates without advancing player physics.
-            live->Entities().Snapshot(frameEntities);
+            live->Entities().Snapshot(frameEntities, workers.get());
             return;
         }
         UpdateRiding(*live, frameLocals.collisionActors);
@@ -96,7 +100,7 @@ namespace perlin {
                           });
         }
 
-        live->Entities().Snapshot(frameEntities);
+        live->Entities().Snapshot(frameEntities, workers.get());
     }
 
     void Perlin::UpdateRiding(GameSession& live, const std::vector<entity::CollisionActor>& frameEntities) {
@@ -104,11 +108,32 @@ namespace perlin {
         std::vector<physics::Box> solid;
         entity::Entity seatVehicle;
         bool seated = false;
+        bool lockView = false;
         if (rideUid != 0 && live.Entities().FindUnique(rideUid, seatVehicle)) {
-            const glm::dvec3 seat = entityRenderer.SeatPosition(seatVehicle);
+            glm::dvec3 seat;
+            if (options.bedrockAnimations && !live.IsJava()) {
+                if (const auto offset = live.OwnSeatOffset()) {
+                    seat = entity::motion::BedrockPlayerSeat(seatVehicle.pos, seatVehicle.yaw, *offset);
+                } else {
+                    const auto& feet = player.State();
+                    seat = {feet.x, feet.y, feet.z};
+                }
+                const auto rotation = live.OwnRiderRotation();
+                lockView = rotation.locked.value_or(false) && !replayCtl.Playing();
+                if (lockView) {
+                    const auto& lastSeat = frameLocals.lastSeat;
+                    const float turn = frameLocals.rideViewLocked && lastSeat.uniqueId == rideUid
+                                           ? math::WrapDegrees(seatVehicle.yaw - lastSeat.yaw)
+                                           : 0.0f;
+                    camera.yaw = rotation.ViewYaw(seatVehicle.yaw, camera.yaw - 90.0f, turn) + 90.0f;
+                }
+            } else {
+                seat = entityRenderer.SeatPosition(seatVehicle);
+            }
             player.SetRidePosition(true, seat.x, seat.y, seat.z);
             seated = true;
         }
+        frameLocals.rideViewLocked = lockView;
         {
             bool& wasSeated = frameLocals.wasSeated;
             entity::Entity& lastSeat = frameLocals.lastSeat;

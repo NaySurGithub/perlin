@@ -2,7 +2,7 @@
 #include "world/level/chunk/ViewDistance.hpp"
 #include <cstdio>
 #include "util/Env.hpp"
-#include "client/systems/diagnostics/ProfileSettings.hpp"
+#include "client/systems/diagnostics/FrameProfiler.hpp"
 #include "util/ThreadPool.hpp"
 #include "util/AndroidPerformance.hpp"
 #include "util/Platform.hpp"
@@ -76,18 +76,27 @@ namespace perlin {
             uint64_t meshBytes = r.mesh->Vertices().size() * sizeof(Vertex) + r.mesh->packVertices.size();
             for (int layer = 0; layer < kRenderLayerCount; ++layer)
                 meshBytes += r.mesh->Indices(static_cast<RenderLayer>(layer)).size() * sizeof(uint32_t);
-            if (!CanUploadMesh(bytes, meshBytes, byteBudget, uploaded) ||
-                (uploaded && (RemainingMs() <= 0 || std::chrono::duration<double, std::milli>(
-                                                        std::chrono::steady_clock::now() - uploadStart)
-                                                            .count() >= uploadBudgetMs)))
+            if (!CanUploadMesh(bytes, meshBytes, byteBudget, uploaded))
                 break;
-            inFlight.erase(r.pos);
             const auto u0 = std::chrono::steady_clock::now();
+            // Always admit one valid result to guarantee progress for large meshes.
+            if (uploaded) {
+                using Ms = std::chrono::duration<double, std::milli>;
+                const double remaining = std::min(Ms(maintenanceDeadline - u0).count(),
+                                                  uploadBudgetMs - Ms(u0 - uploadStart).count());
+                if (!streamingPacer.Fits(meshBytes, remaining))
+                    break;
+            }
+            inFlight.erase(r.pos);
+            if (wantKey.contains(r.pos))
+                queueForce = true;
             context.UpdateChunkMesh(r.pos.x, r.pos.z, *r.mesh, r.key);
             shown.insert(r.pos);
-            loadProfile.uploaded++;
-            loadProfile.uploadMs +=
+            const double elapsed =
                 std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - u0).count();
+            streamingPacer.RecordUpload(meshBytes, elapsed);
+            loadProfile.uploaded++;
+            loadProfile.uploadMs += elapsed;
             if (r.mesh->Specials().empty())
                 specials.erase(r.pos);
             else
@@ -115,6 +124,9 @@ namespace perlin {
         wantKey.clear();
         inFlight.clear();
         demandView = {};
+        streamingPacer.Reset();
+        dirtyDeferrals = 0;
+        evictionPending = true;
         queue.clear();
         queueHead = 0;
         queueForce = true;
@@ -184,29 +196,39 @@ namespace perlin {
             wantKey.erase(pos);
             return;
         }
-        uint64_t key = 1469598103934665603ull;
+        MeshRequest request;
         for (int dz = -1; dz <= 1; dz++)
             for (int dx = -1; dx <= 1; dx++) {
-                uint64_t version = 0;
-                if (dx == 0 && dz == 0) {
-                    version = self->second.version + 1;
-                } else if (const auto n = info.find(ChunkPos{pos.x + dx, pos.z + dz}); n != info.end()) {
-                    version = n->second.borderVersion + 1;
-                }
-                key = (key ^ version) * 1099511628211ull;
+                if (dx == 0 && dz == 0)
+                    request.Include(self->second.version + 1);
+                else if (const auto n = info.find(ChunkPos{pos.x + dx, pos.z + dz}); n != info.end())
+                    request.Neighbor(n->second.borderVersion, n->second.streaming, n->second.firstSeen);
+                else
+                    request.Missing(self->second.readyAt);
             }
+        request.Finish(self->second.streaming, self->second.firstSeen);
         const auto built = meshKey.find(pos);
-        if (built != meshKey.end() && built->second == key)
+        if (built != meshKey.end() && built->second == request.key)
             wantKey.erase(pos);
         else {
-            wantKey[pos] = key;
+            const auto [it, added] = wantKey.try_emplace(pos, request);
+            if (!added && it->second.key == request.key && it->second.earliest == request.earliest)
+                return;
+            if (!added)
+                it->second = request;
             queueForce = true;
         }
     }
 
     void LevelRenderer::ApplyDirty(Level& level) {
         drained.clear();
-        level.DrainDirty(drained);
+        // Leave the queue intact when the world is busy. Bound the deferral
+        // even when streaming writers keep reacquiring the lock.
+        if (!level.DrainDirty(drained, dirtyDeferrals >= 2)) {
+            ++dirtyDeferrals;
+            return;
+        }
+        dirtyDeferrals = 0;
         if (drained.empty())
             return;
         touchedPositions.clear();
@@ -219,7 +241,22 @@ namespace perlin {
         }
         for (const DirtyChunk& d : drained) {
             if (d.exists) {
-                info[d.pos] = {d.version, d.borderVersion, d.streaming, d.firstSeen, d.readyAt};
+                auto [it, added] = info.try_emplace(d.pos);
+                auto& old = it->second;
+                // A column depends only on its neighbors' border versions and
+                // streaming state. Interior edits invalidate its own mesh alone.
+                const bool interior = !added && old.borderVersion == d.borderVersion &&
+                                      old.streaming == d.streaming && old.firstSeen == d.firstSeen;
+                old = {d.version, d.borderVersion, d.streaming, d.firstSeen, d.readyAt};
+                if (interior) {
+                    if (demandView.Contains(d.pos.x, d.pos.z)) {
+                        if (dense)
+                            dirtyColumns.Add(d.pos.x, d.pos.z);
+                        else
+                            touchedPositions.push_back(d.pos);
+                    }
+                    continue;
+                }
             } else {
                 info.erase(d.pos);
                 specials.erase(d.pos);
@@ -260,31 +297,13 @@ namespace perlin {
             Recompute(pos);
     }
 
-    bool LevelRenderer::Ready(const ChunkPos& pos, uint64_t now) const {
-        const ChunkInfo& self = info.at(pos);
-        if (self.streaming)
-            return now - self.firstSeen > 3000;
-        for (int dz = -1; dz <= 1; dz++)
-            for (int dx = -1; dx <= 1; dx++) {
-                if (!dx && !dz)
-                    continue;
-                const auto n = info.find(ChunkPos{pos.x + dx, pos.z + dz});
-                if (n == info.end()) {
-                    if (now - self.readyAt < 80)
-                        return false;
-                } else if (n->second.streaming && now - n->second.firstSeen < 400) {
-                    return false;
-                }
-            }
-        return true;
-    }
-
     void LevelRenderer::RefreshMeshDemand() {
         const MeshDemandView next{viewChunkX, viewChunkZ, EffectiveDistance()};
         if (next == demandView)
             return;
         const MeshDemandView previous = demandView;
         demandView = next;
+        evictionPending = true;
         // Retained network columns are not pending mesh work. A one-column
         // camera movement only visits the newly admitted row spans.
         std::erase_if(wantKey, [&](const auto& e) {
@@ -336,17 +355,22 @@ namespace perlin {
     }
 
     void LevelRenderer::EvictFarMeshes(bool force) {
+        // Installations already check Retain. Only a change to the view
+        // can move a retained column outside its bounds.
+        if (!force && !evictionPending)
+            return;
         const auto now = std::chrono::steady_clock::now();
         if (!force && now - lastEvict < std::chrono::milliseconds(750))
             return;
         lastEvict = now;
+        evictionPending = false;
         farPositions.clear();
         // The GPU may still contain a visible old mesh during an asset rebuild.
         for (const ChunkPos& pos : shown)
             if (!demandView.Retain(pos.x, pos.z))
                 farPositions.push_back(pos);
         for (const auto& [pos, key] : meshKey)
-            if (!shown.contains(pos) && !demandView.Retain(pos.x, pos.z))
+            if (!demandView.Retain(pos.x, pos.z) && !shown.contains(pos))
                 farPositions.push_back(pos);
         for (const ChunkPos& pos : farPositions) {
             if (const auto job = inFlight.find(pos); job != inFlight.end())
@@ -363,9 +387,8 @@ namespace perlin {
             queueForce = true;
     }
 
-    void LevelRenderer::RebuildQueue(float camX, float camZ, const Frustum& frustum) {
+    void LevelRenderer::RebuildQueue(float camX, float camZ, const Frustum& frustum, uint64_t now) {
         const auto t0 = std::chrono::steady_clock::now();
-        const uint64_t now = Level::NowMs();
         queue.clear();
         queueHead = 0;
         const int meshRadius = EffectiveDistance();
@@ -374,14 +397,20 @@ namespace perlin {
                   camChunkZ = static_cast<int>(std::floor(camZ / 16.0f));
         queueCamX = camChunkX;
         queueCamZ = camChunkZ;
-        for (const auto& [pos, key] : wantKey) {
+        queueWakeMs = std::numeric_limits<uint64_t>::max();
+        bool hasInFlight = false;
+        for (const auto& [pos, request] : wantKey) {
             // Keep the same one-column prefetch ring Java uses for tracking.
             if (!InJavaViewDistance(camChunkX, camChunkZ, pos.x, pos.z, meshRadius, 2))
                 continue;
-            if (inFlight.contains(pos))
+            if (!request.Ready(now)) {
+                queueWakeMs = std::min(queueWakeMs, request.earliest);
                 continue;
-            if (!Ready(pos, now))
+            }
+            if (inFlight.contains(pos)) {
+                hasInFlight = true;
                 continue;
+            }
             const float dx = pos.x * 16.0f + 8.0f - camX;
             const float dz = pos.z * 16.0f + 8.0f - camZ;
             const float d = dx * dx + dz * dz;
@@ -389,8 +418,12 @@ namespace perlin {
             const bool visible =
                 frustum.Visible(x0, static_cast<float>(Chunk::MIN_Y), z0, x0 + 16.0f,
                                 static_cast<float>(Chunk::MIN_Y + Chunk::HEIGHT), z0 + 16.0f);
-            queue.push_back({visible ? d : d + 1e9f, d, pos, key});
+            queue.push_back({visible ? d : d + 1e9f, d, pos, request.key});
         }
+        // Sleep only when every pending column is waiting on time. A dirty
+        // notification or view change always overrides this deadline.
+        if (!queue.empty() || hasInFlight)
+            queueWakeMs = 0;
         // Select the best ready jobs only after visibility/ready filtering.
         // Sorting thousands of entries that cannot be submitted this frame
         // wastes CPU and can push visible chunks out of the retained window.
@@ -430,11 +463,16 @@ namespace perlin {
         const int camChunkX = static_cast<int>(std::floor(camX / 16.0f)),
                   camChunkZ = static_cast<int>(std::floor(camZ / 16.0f));
         const bool moved = camChunkX != queueCamX || camChunkZ != queueCamZ;
+        const uint64_t nowMs = Level::NowMs();
+        if (drained && !queueForce && !moved && nowMs < queueWakeMs)
+            return;
+        const bool waking = drained && queueWakeMs && nowMs >= queueWakeMs;
         const bool smallQueue = wantKey.size() < 4096;
-        if (queueRadius != EffectiveDistance() || (queueForce && (smallQueue || sinceBuild > 40.0)) ||
+        if (waking || queueRadius != EffectiveDistance() ||
+            (queueForce && (smallQueue || sinceBuild > 40.0)) ||
             (drained && sinceBuild > (smallQueue ? 0.0 : 25.0)) ||
             (moved && sinceBuild > (smallQueue ? 0.0 : 120.0)) || sinceBuild > (smallQueue ? 60.0 : 250.0))
-            RebuildQueue(camX, camZ, frustum);
+            RebuildQueue(camX, camZ, frustum, nowMs);
         if (queueHead >= queue.size())
             return;
 
@@ -451,7 +489,8 @@ namespace perlin {
                     break;
                 const Pending job = queue[queueHead++];
                 const auto w = wantKey.find(job.pos);
-                if (w == wantKey.end() || w->second != job.key || !demandView.Contains(job.pos.x, job.pos.z))
+                if (w == wantKey.end() || w->second.key != job.key || !w->second.Ready(nowMs) ||
+                    !demandView.Contains(job.pos.x, job.pos.z))
                     continue;
                 taken++;
                 meshKey[job.pos] = job.key;
@@ -490,8 +529,8 @@ namespace perlin {
             }
             queueHead++;
             const auto w = wantKey.find(job.pos);
-            if (w == wantKey.end() || w->second != job.key || inFlight.contains(job.pos) ||
-                !demandView.Contains(job.pos.x, job.pos.z))
+            if (w == wantKey.end() || w->second.key != job.key || !w->second.Ready(nowMs) ||
+                inFlight.contains(job.pos) || !demandView.Contains(job.pos.x, job.pos.z))
                 continue;
             freeSlots--;
             ++admitted;
@@ -728,14 +767,21 @@ namespace perlin {
             ResetAll(*level);
             context.ClearChunkMeshes();
         }
-        RefreshMeshDemand();
-        ApplyDirty(*level);
-        UploadFinishedMeshes();
+        {
+            frame::ProfileScope stage(frame::Profiler::MeshDemand);
+            RefreshMeshDemand();
+            ApplyDirty(*level);
+        }
+        {
+            frame::ProfileScope stage(frame::Profiler::MeshUpload);
+            UploadFinishedMeshes();
+        }
         EvictFarMeshes();
         if (static const int probeRadius =
                 PERLIN_ENV("PERLIN_FILL_PROBE") ? std::atoi(PERLIN_ENV("PERLIN_FILL_PROBE")) : 0;
             probeRadius > 0)
             FillProbe(probeRadius, camX, camZ);
+        frame::ProfileScope stage(frame::Profiler::MeshSchedule);
         Schedule(*level, camX, camZ, frustum);
     }
 

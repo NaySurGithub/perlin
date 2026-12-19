@@ -1,5 +1,7 @@
 #include "client/systems/entity/BedrockAnimation.hpp"
 #include "client/systems/attachable/AnimationStyle.hpp"
+#include "client/systems/player/OffhandRules.hpp"
+#include "client/systems/sprites/ItemData.hpp"
 #include "client/systems/attachable/Geometry.hpp"
 #include "util/Angles.hpp"
 #include "world/movement/PerlinSineTable.hpp"
@@ -14,7 +16,7 @@ namespace perlin::entity::bedrock {
     namespace {
         constexpr float pi = std::numbers::pi_v<float>;
 
-        void Swim(attachable::Pose& pose, const QueryContext& c) {
+        void Swim(attachable::Pose& pose, const QueryContext& c, bool leftSpear, bool rightSpear) {
             const bool crawl = c.e->crawling;
             const float amount = c.swimAmount;
             const float pitch = crawl ? 0.0f : c.pitch;
@@ -22,8 +24,8 @@ namespace perlin::entity::bedrock {
             root.rotation.x = amount * (90.0f + pitch);
             root.position = amount * glm::vec3(0, 5 + 17 * std::sin(glm::radians(pitch)),
                                                17 * std::cos(glm::radians(pitch)));
-            auto& head = pose["head"].rotation;
-            head.x = std::lerp(c.pitch, -45.0f, amount);
+            if (crawl || c.e->Has(flag::Swimming) || c.e->javaEdition)
+                pose["head"].rotation.x = std::lerp(c.pitch, -45.0f, amount);
 
             // Crawling follows distance, so stopping mid-stride holds the arms in place.
             const float phase = std::fmod(crawl ? c.limbSwing / 15.0f : c.swimTime, 1.3f);
@@ -34,11 +36,16 @@ namespace perlin::entity::bedrock {
             for (const bool left : {false, true}) {
                 const float side = left ? -1.0f : 1.0f;
                 auto& leg = pose[left ? "leftleg" : "rightleg"].rotation;
-                leg.x = std::lerp(leg.x, side * kick, amount);
+                if (c.e->javaEdition)
+                    leg.x = std::lerp(leg.x, side * kick, amount);
+                else
+                    leg = {side * kick * amount, side * 0.1f, side * 0.1f};
+                if (left ? leftSpear : rightSpear)
+                    continue;
                 auto& arm = pose[left ? "leftarm" : "rightarm"].rotation;
-                // Fold the half-turns on Y and Z into X so the transition
-                // does not twist the forearm about its length.
-                arm = glm::mix(arm, glm::vec3(-180 + 90 * (reach - recover), 0, -side * sweep), amount);
+                // The authored Y and Z half-turns compose to one half-turn on X.
+                const glm::vec3 stroke(-180 + 90 * (reach - recover), 0, -side * sweep);
+                arm = c.e->javaEdition ? glm::mix(arm, stroke, amount) : stroke;
             }
         }
 
@@ -49,6 +56,7 @@ namespace perlin::entity::bedrock {
             auto& other = pose[left ? "rightarm" : "leftarm"];
             const float side = left ? -1.0f : 1.0f;
             const float crouch = e.Has(flag::Sneaking) ? 15.0f : 0.0f;
+            const bool nativeLayers = !e.javaEdition && !c.classic;
             if (item == "minecraft:bow") {
                 if (c.usedTicks <= 0 || c.usedTicks >= c.maxUseTicks)
                     return;
@@ -71,12 +79,15 @@ namespace perlin::entity::bedrock {
                 arm.rotation = {0.5f * arm.rotation.x - 143.5f - 22.5f * charge, 0,
                                 arm.rotation.z - side * idle};
             } else if (item == "minecraft:spyglass") {
-                arm.rotation = {std::clamp(c.pitch - 105 - crouch, -170.0f, 180.0f),
-                                side * std::clamp(side * yaw - 15, -60.0f, 90.0f), side * 5};
+                const glm::vec3 aim(std::clamp(c.pitch - 105 - crouch, -170.0f, 180.0f),
+                                    side * std::clamp(side * yaw - 15, -60.0f, 90.0f), side * 5);
+                arm.rotation = nativeLayers ? arm.rotation + aim : aim;
             } else if (item == "minecraft:goat_horn" || item == "minecraft:brush") {
                 const bool horn = item == "minecraft:goat_horn";
-                arm.rotation = {std::clamp(c.pitch, -43.0f, 14.0f) - (horn ? 75 : 50),
-                                side * (std::clamp(side * yaw, -37.0f, 43.0f) - (horn ? 30 : 0)), side * 5};
+                const glm::vec3 aim(std::clamp(c.pitch, -43.0f, 14.0f) - (horn ? 75 : 50),
+                                    side * (std::clamp(side * yaw, -37.0f, 43.0f) - (horn ? 30 : 0)),
+                                    side * 5);
+                arm.rotation = nativeLayers ? arm.rotation + aim : aim;
                 if (horn && !e.javaEdition) {
                     auto& grip = pose[left ? "leftitem" : "rightitem"];
                     grip.rotation = {15, 0, side * 100};
@@ -90,16 +101,45 @@ namespace perlin::entity::bedrock {
         }
     }
 
+    float RiderRootYOffset(std::string_view mountType) {
+        return mountType == "minecraft:minecart" || mountType == "minecraft:boat" ||
+                       mountType == "minecraft:chest_boat" || mountType == "minecraft:strider"
+                   ? -3.0f
+                   : 0.0f;
+    }
+
     bool UsePlayerPose(bool standardRig, bool firstPerson, bool bedrockAnimations) {
         return (bedrockAnimations || standardRig) &&
                !(firstPerson ? anim::ClassicFirstPerson(bedrockAnimations)
                              : anim::ClassicThirdPerson(bedrockAnimations));
     }
 
+    void SwimBlend::Tick(const Entity& entity) {
+        previous = current;
+        const bool horizontal = entity.Has(flag::Swimming) || entity.crawling;
+        current = std::clamp(current + (horizontal ? 0.1f : -0.1f), 0.0f, 1.0f);
+    }
+
+    float SwimBlend::Sample(float partialTick) const {
+        return std::lerp(previous, current, partialTick);
+    }
+
     molang::Scope PlayerRenderScope(const QueryContext& c, float attackTime, bool paperDoll) {
-        using molang::Value;
+        // Interned once; setting variables by symbol avoids string hashing per frame.
+        static const molang::Symbol kFirstPerson = molang::Intern("is_first_person"),
+                                    kPaperDoll = molang::Intern("is_paperdoll"),
+                                    kAttackTime = molang::Intern("attack_time"),
+                                    kXRotation = molang::Intern("player_x_rotation"),
+                                    kSwim = molang::Intern("swim_amount"),
+                                    kHelmet = molang::Intern("helmet_layer_visible"),
+                                    kChest = molang::Intern("chest_layer_visible"),
+                                    kLegs = molang::Intern("leg_layer_visible"),
+                                    kBoots = molang::Intern("boot_layer_visible"),
+                                    kMainMap = molang::Intern("mainhand_map_or_photo"),
+                                    kOffMap = molang::Intern("offhand_map_or_photo"),
+                                    kTwoHandedMap = molang::Intern("two_handed_map"),
+                                    kItemUse = molang::Intern("item_use_normalized");
         molang::Scope scope;
-        auto& vars = scope.variables;
         const Entity& player = *c.e;
         const auto empty = [](std::string_view item) {
             return item.empty() || item == "minecraft:air";
@@ -108,22 +148,24 @@ namespace perlin::entity::bedrock {
             return item == "minecraft:filled_map" || item == "minecraft:photo_item";
         };
         const bool mainMap = mapOrPhoto(player.mainHand);
-        vars["is_first_person"] = Value::Num(c.firstPerson);
-        vars["is_paperdoll"] = Value::Num(paperDoll);
-        vars["attack_time"] = Value::Num(attackTime);
-        vars["player_x_rotation"] = Value::Num(c.pitch);
-        vars["swim_amount"] = Value::Num(c.swimAmount);
-        vars["helmet_layer_visible"] = Value::Num(empty(player.armor[0]));
-        vars["chest_layer_visible"] = Value::Num(1);
-        vars["leg_layer_visible"] = Value::Num(1);
-        vars["boot_layer_visible"] = Value::Num(1);
-        vars["mainhand_map_or_photo"] = Value::Num(mainMap);
-        vars["offhand_map_or_photo"] = Value::Num(mapOrPhoto(player.offHand));
-        vars["two_handed_map"] = Value::Num(mainMap && empty(player.offHand));
+        auto& vars = scope.variables;
+        vars.reserve(13);
+        vars.SetNumber(kFirstPerson, c.firstPerson);
+        vars.SetNumber(kPaperDoll, paperDoll);
+        vars.SetNumber(kAttackTime, attackTime);
+        vars.SetNumber(kXRotation, c.pitch);
+        vars.SetNumber(kSwim, c.swimAmount);
+        vars.SetNumber(kHelmet, empty(player.armor[0]));
+        vars.SetNumber(kChest, 1);
+        vars.SetNumber(kLegs, 1);
+        vars.SetNumber(kBoots, 1);
+        vars.SetNumber(kMainMap, mainMap);
+        vars.SetNumber(kOffMap, mapOrPhoto(player.offHand));
+        vars.SetNumber(kTwoHandedMap, mainMap && empty(player.offHand));
         const float remaining = c.using_ && !c.useOffhand && c.maxUseTicks > 0
                                     ? 1 - std::clamp(c.usedTicks / c.maxUseTicks, 0.0f, 1.0f)
                                     : 0.0f;
-        vars["item_use_normalized"] = Value::Num(remaining);
+        vars.SetNumber(kItemUse, remaining);
         return scope;
     }
 
@@ -210,6 +252,9 @@ namespace perlin::entity::bedrock {
         const auto& e = *c.e;
         const auto* mainSpear = spearMotion ? perlin::bedrock::FindSpear(e.mainHand) : nullptr;
         const auto* offSpear = spearMotion ? perlin::bedrock::FindSpear(e.offHand) : nullptr;
+        const bool activeLeft = leftHanded != c.useOffhand;
+        const bool nativeSpyglass = c.using_ && !c.classic && !e.javaEdition &&
+                                    (c.useOffhand ? e.offHand : e.mainHand) == "minecraft:spyglass";
         const bool attackLeft = leftHanded != offhandSwing;
         attachable::Pose pose;
         const float yaw = math::WrapDegrees(c.headYaw - c.bodyYaw);
@@ -218,9 +263,12 @@ namespace perlin::entity::bedrock {
         const float moveSpeed =
             std::min(c.limbAmount, 1.0f) * (!e.javaEdition && e.Has(flag::Baby) ? 1.5f : 1.0f);
         const float stride = std::cos(glm::radians(38.17f * c.limbSwing)) * moveSpeed * 57.3f;
-        const bool tooting =
-            !e.javaEdition && c.using_ && (c.useOffhand ? e.offHand : e.mainHand) == "minecraft:goat_horn";
-        const float idle = tooting ? 0.0f : 2.865f * (1 + std::cos(glm::radians(c.life * 103.2f)));
+        const auto& activeItem = c.useOffhand ? e.offHand : e.mainHand;
+        const bool suppressIdle =
+            !e.javaEdition && c.using_ &&
+            (activeItem == "minecraft:goat_horn" ||
+             (!c.classic && (activeItem == "minecraft:spyglass" || activeItem == "minecraft:brush")));
+        const float idle = suppressIdle ? 0.0f : 2.865f * (1 + std::cos(glm::radians(c.life * 103.2f)));
         pose["head"].rotation = {e.Has(flag::Gliding) ? -45.0f : c.pitch, yaw, 0};
         for (const bool left : {false, true}) {
             const float side = left ? -1.0f : 1.0f;
@@ -232,6 +280,9 @@ namespace perlin::entity::bedrock {
             arm = {-side * stride - (riding ? 36 : 0), 0, side * idle};
             if (!item.empty() && item != "minecraft:air")
                 arm.x = arm.x * 0.5f - 18;
+            // Spyglass aim precedes the swim and attack layers.
+            if (nativeSpyglass && left == activeLeft)
+                UseItem(pose, c, left, false, yaw);
             if (crouch) {
                 arm.x -= 5.7f;
                 leg.x -= 28;
@@ -258,6 +309,8 @@ namespace perlin::entity::bedrock {
                 }
             }
         }
+        if (riding && !e.javaEdition && e.riderRootYOffset != 0)
+            pose["root"].position.y = e.riderRootYOffset;
         if (crouch) {
             pose["root"].position = {0, 1.25f, 9};
             pose["root"].rotation.x = 28;
@@ -271,8 +324,9 @@ namespace perlin::entity::bedrock {
             pose["leftleg"].rotation = {45, -0.1f, -0.1f};
             pose["rightleg"].rotation = {-45, 0.1f, 0.1f};
         }
-        if (c.swimAmount > 0)
-            Swim(pose, c);
+        if (c.swimAmount > 0 || (!e.javaEdition && e.crawling))
+            Swim(pose, c, leftHanded ? mainSpear != nullptr : offSpear != nullptr,
+                 leftHanded ? offSpear != nullptr : mainSpear != nullptr);
         if (e.sleeping)
             pose["head"].rotation = {30, 0, 0};
         if (attack > 0 && attack < 1 && !(offhandSwing ? offSpear : mainSpear)) {
@@ -288,6 +342,12 @@ namespace perlin::entity::bedrock {
             lead.y += side * (90 * windup - 30);
             pose[attackLeft ? "rightarm" : "leftarm"].rotation.x -= 10 * strike;
         }
+        // The default look animation is entity-relative. The special poses face with the body.
+        if (!e.javaEdition && !c.classic && !e.sleeping && !e.Has(flag::Gliding) && !e.Has(flag::Swimming)) {
+            auto& head = pose["head"];
+            head.rotation = {c.pitch, yaw, 0};
+            head.entityRelativeRotation = true;
+        }
         for (const bool left : {false, true}) {
             const bool main = left == leftHanded;
             const auto* spear = main ? mainSpear : offSpear;
@@ -297,8 +357,9 @@ namespace perlin::entity::bedrock {
             const bool usingSpear = c.using_ && main != c.useOffhand;
             const float jab = left == attackLeft ? attack : 0.0f;
             const auto motion = SampleSpear(*spear, jab, usingSpear ? c.usedTicks : -1.0f);
-            const bool horizontal = e.crawling || c.swimAmount > 0 || e.Has(flag::Gliding);
-            const float aim = horizontal ? -115 + (e.crawling ? c.pitch : 0) : c.pitch - 30;
+            // The broad swim predicate also matches crawling, which has its own aim.
+            const bool swimmingOrGliding = (e.flags & (flag::Swimming | flag::Gliding)) != 0;
+            const float aim = swimmingOrGliding ? -115 : c.pitch - (e.crawling ? 115 : 30);
             const float twist =
                 !usingSpear && jab > 0 && jab < 1 ? side * 10 * std::sin(2 * pi * std::sqrt(jab)) : 0.0f;
             pose["body"].rotation.y += twist;
@@ -311,8 +372,8 @@ namespace perlin::entity::bedrock {
             grip.rotation.x = motion.thirdPitch;
             (*spearMotion)[left] = {grip, kSpearMotionScale * motion.thirdReach, side * motion.thirdRoll};
         }
-        if (c.using_)
-            UseItem(pose, c, leftHanded != c.useOffhand, eating, yaw);
+        if (c.using_ && !nativeSpyglass)
+            UseItem(pose, c, activeLeft, eating, yaw);
         return pose;
     }
 
@@ -363,6 +424,14 @@ namespace perlin::entity::bedrock {
 
     WalkSample WalkCycle::Sample(float partialTick) const {
         return {distance - speed * (1.0f - partialTick), std::lerp(previousSpeed, speed, partialTick)};
+    }
+
+    bool RemoteUseOffhand(const Entity& player, bool parity) {
+        const auto& item = player.offHand;
+        return parity && offhand::MainIdle(player.mainHand) &&
+               (item == "minecraft:bow" || item == "minecraft:crossbow" || item == "minecraft:trident" ||
+                item == "minecraft:spyglass" || item == "minecraft:brush" || item == "minecraft:goat_horn" ||
+                ui::IsFood(item) || perlin::bedrock::FindSpear(item));
     }
 
 }

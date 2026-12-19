@@ -38,6 +38,7 @@ target_link_libraries(Perlin PRIVATE
     perlin_protocol
     glaze::glaze
     jsonui::jsonui
+    molang::molang
     miniz
     OpenSSL::Crypto
     Threads::Threads

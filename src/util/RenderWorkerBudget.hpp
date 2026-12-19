@@ -28,6 +28,10 @@ namespace perlin {
                                    : cores <= 8                    ? 8ull
                                                                    : 16ull)
                                       << 20};
+        // Frame jobs share the startup pool. Bursts can use otherwise idle
+        // cores, while each dispatch bounds helpers by its actual workload.
+        if (!mobile && !browser && !addressSpaceLimited && sizeof(void*) >= 8)
+            budget.general = std::min(8u, available);
         if (browser) {
             budget.mesh = cores >= 12 ? 3u : cores >= 6 ? 2u : 1u;
             budget.generation = cores >= 8 ? 2u : 1u;

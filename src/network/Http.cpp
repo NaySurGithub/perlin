@@ -392,6 +392,32 @@ namespace perlin::http {
 #endif
     }
 
+    Response GetUrlSystemFirst(const std::string& url, const std::map<std::string, std::string>& headers,
+                               int timeoutSecs) {
+#if defined(_WIN32)
+        if (url.starts_with("https://")) {
+            size_t start = url.find("://") + 3;
+            const size_t slash = url.find('/', start);
+            std::string host =
+                url.substr(start, slash == std::string::npos ? std::string::npos : slash - start);
+            const std::string path = slash == std::string::npos ? "/" : url.substr(slash);
+            uint16_t port = 443;
+            if (const size_t colon = host.find(':'); colon != std::string::npos) {
+                port = static_cast<uint16_t>(std::atoi(host.c_str() + colon + 1));
+                host.resize(colon);
+            }
+            std::map<std::string, std::string> extra = headers;
+            extra.emplace("User-Agent", "Perlin");
+            Response native = WinHttpRequest(host, port, true, "GET", path, {}, {}, extra, timeoutSecs);
+            if (native.status != 0)
+                return native;
+            Response fallback = OpenSslRequest(host, port, true, "GET", path, {}, {}, extra, timeoutSecs);
+            return fallback.status != 0 ? fallback : native;
+        }
+#endif
+        return GetUrl(url, headers, timeoutSecs);
+    }
+
     Response GetUrl(const std::string& url, const std::map<std::string, std::string>& headers,
                     int timeoutSecs) {
         size_t start = url.find("://");

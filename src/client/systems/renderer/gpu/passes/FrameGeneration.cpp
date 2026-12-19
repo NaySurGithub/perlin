@@ -165,7 +165,9 @@ namespace perlin {
             list.copy_texture(dst, src, std::span<const conduit::texture_copy>(&c, 1));
             gpu.Transition(list, dst, conduit::state::shader_read);
         };
-        const bool packScene = PackRunning() || javaActive;
+        // Built-in lighting and reflected water can change independently
+        // of scene depth. Require consecutive color history here too.
+        const bool packScene = packActive || PackRunning() || javaActive;
         const bool blurred = frame.motionBlur > 0.001f;
         fgen.historyValid = gpu::FrameGenConsecutive(fgen.captureTime, cam.prevTime, cam.time) &&
                             fgen.packScene == packScene && fgen.blurred == blurred;
@@ -219,8 +221,8 @@ namespace perlin {
         fgen.cameraMoving = gpu::FrameGenMotionUsable(
             2.0 * std::acos(std::clamp(DeltaRotation(fgen.delta).w, 0.0, 1.0)),
             glm::length(glm::dvec3(fgen.delta[3])), ProjectionChange(cam.prevProj, cam.proj));
-        fgen.valid = frame.frameGen > 1 && (fgen.cameraMoving || fgen.historyValid) &&
-                     (!fgen.packScene || fgen.historyValid);
+        fgen.valid = frame.frameGen > 1 &&
+                     gpu::FrameGenHistoryUsable(fgen.packScene, fgen.cameraMoving, fgen.historyValid);
     }
 
     namespace {
@@ -388,7 +390,7 @@ namespace perlin {
                 s.target.colorFormat = gpu.TargetFormat();
                 gpu.Transition(*list, image.texture, conduit::state::color_target);
                 RecordStageDraws(*list, s);
-                generatedFeatures.GpuEnd(*list);
+                generatedFeatures.GpuEnd(*list, -1.0, index > 1);
                 gpu.Transition(*list, image.texture, conduit::state::present);
                 gpu.FlushRings();
                 gpu.SubmitFrameGraphics(*list);

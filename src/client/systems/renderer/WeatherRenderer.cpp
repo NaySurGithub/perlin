@@ -9,6 +9,9 @@
 #include "util/Log.hpp"
 
 #include <algorithm>
+#include <array>
+#include <limits>
+#include "client/systems/gfx/Frustum.hpp"
 #include <cmath>
 #include <cstring>
 #include <mutex>
@@ -21,11 +24,22 @@
 
 namespace perlin {
     namespace {
-        int64_t Key(int x, int z) {
-            return static_cast<int64_t>((static_cast<uint64_t>(static_cast<uint32_t>(x)) << 32) |
-                                        static_cast<uint32_t>(z));
+        glm::vec2 SheetAxis(int dx, int dz) {
+            constexpr int radius = weather_visuals::MaxRadius;
+            constexpr int side = radius * 2 + 1;
+            static const auto axes = [] {
+                std::array<glm::vec2, side * side> table{};
+                for (int z = -radius; z <= radius; ++z)
+                    for (int x = -radius; x <= radius; ++x) {
+                        if (!x && !z)
+                            continue;
+                        const float len = std::sqrt(static_cast<float>(x * x + z * z));
+                        table[(z + radius) * side + x + radius] = glm::vec2(-z, x) / len * .5f;
+                    }
+                return table;
+            }();
+            return axes[(dz + radius) * side + dx + radius];
         }
-
 
         uint32_t Pack(glm::vec3 rgb, float alpha) {
             const auto q = [](float v) {
@@ -134,7 +148,7 @@ namespace perlin {
             cachedLevel = &level;
             levelGeneration = level.IngestGeneration();
         }
-        const int radius = std::clamp(in.radius, 3, 15);
+        const int radius = std::clamp(in.radius, 3, weather_visuals::MaxRadius);
         const int cx = static_cast<int>(std::floor(in.camera.x)),
                   cz = static_cast<int>(std::floor(in.camera.z));
         const int camY = static_cast<int>(std::floor(in.camera.y));
@@ -148,16 +162,11 @@ namespace perlin {
         }
 
         int budget = 48;
-        if (columns.size() > static_cast<size_t>((2 * radius + 1) * (2 * radius + 1) * 3)) {
-            for (auto it = columns.begin(); it != columns.end();) {
-                const int x = static_cast<int>(it->first >> 32),
-                          z = static_cast<int>(static_cast<int32_t>(it->first & 0xffffffff));
-                if (std::abs(x - cx) > radius + 4 || std::abs(z - cz) > radius + 4)
-                    it = columns.erase(it);
-                else
-                    ++it;
-            }
+        if (columns.empty() || in.seconds < lastDraw) {
+            columns.assign(weather_visuals::CacheSide * weather_visuals::CacheSide, {});
+            refreshRadius = 0;
         }
+        lastDraw = in.seconds;
         const auto refresh = [&](int x, int z, Column& c) {
             uint8_t biome = Chunk::DEFAULT_BIOME;
             int top = Chunk::MIN_Y;
@@ -202,32 +211,46 @@ namespace perlin {
         };
 
         static thread_local std::vector<UiVertex> rainV, snowV;
-        static thread_local std::vector<uint32_t> rainI, snowI;
+        static thread_local std::vector<uint32_t> indices;
         rainV.clear();
         snowV.clear();
-        rainI.clear();
-        snowI.clear();
-        // Refresh the nearest columns first; the fixed work budget keeps
-        // precipitation from causing a main-thread stall after teleportation.
-        const auto refreshIfDue = [&](int dx, int dz) {
-            auto& c = columns[Key(cx + dx, cz + dz)];
-            if (in.seconds - c.stamp > 1.2) {
-                --budget;
-                refresh(cx + dx, cz + dz, c);
-            }
-        };
-        // Traverse only the perimeter of each ring, in the original row order.
-        for (int ring = 1; ring <= radius && budget > 0; ++ring) {
-            for (int dz = -ring; dz <= ring && budget > 0; ++dz) {
-                if (dz == -ring || dz == ring) {
-                    for (int dx = -ring; dx <= ring && budget > 0; ++dx)
-                        refreshIfDue(dx, dz);
-                } else {
-                    refreshIfDue(-ring, dz);
-                    if (budget > 0)
-                        refreshIfDue(ring, dz);
+        if (refreshX != cx || refreshZ != cz || refreshRadius != radius || in.seconds >= nextRefresh) {
+            refreshX = cx;
+            refreshZ = cz;
+            refreshRadius = radius;
+            nextRefresh = std::numeric_limits<double>::max();
+            // Refresh the nearest columns first; the fixed work budget keeps
+            // precipitation from causing a main-thread stall after teleportation.
+            const auto refreshIfDue = [&](int dx, int dz) {
+                const int x = cx + dx, z = cz + dz;
+                auto& c = columns[weather_visuals::ColumnIndex(x, z)];
+                if (!c.assigned || c.x != x || c.z != z) {
+                    c = {};
+                    c.assigned = true;
+                    c.x = x;
+                    c.z = z;
+                }
+                if (in.seconds >= c.stamp + 1.2) {
+                    --budget;
+                    refresh(x, z, c);
+                }
+                nextRefresh = std::min(nextRefresh, c.stamp + 1.2);
+            };
+            // Traverse only the perimeter of each ring, in the original row order.
+            for (int ring = 1; ring <= radius && budget > 0; ++ring) {
+                for (int dz = -ring; dz <= ring && budget > 0; ++dz) {
+                    if (dz == -ring || dz == ring) {
+                        for (int dx = -ring; dx <= ring && budget > 0; ++dx)
+                            refreshIfDue(dx, dz);
+                    } else {
+                        refreshIfDue(-ring, dz);
+                        if (budget > 0)
+                            refreshIfDue(ring, dz);
+                    }
                 }
             }
+            if (budget <= 0)
+                nextRefresh = in.seconds;
         }
         const double ticks = in.ticks;
         const int64_t gameTime = static_cast<int64_t>(std::floor(ticks));
@@ -245,10 +268,9 @@ namespace perlin {
                 if (dx == 0 && dz == 0)
                     continue;
                 const int x = cx + dx, z = cz + dz;
-                const auto found = columns.find(Key(x, z));
-                if (found == columns.end())
+                const Column& c = columns[weather_visuals::ColumnIndex(x, z)];
+                if (!c.assigned || c.x != x || c.z != z)
                     continue;
-                const Column& c = found->second;
                 if (!c.kind || (c.kind == 1 ? !rainTexture : !snowTexture))
                     continue;
                 const int yTop = std::max(camY + radius, c.top), yBottom = std::max(camY - radius, c.top);
@@ -260,9 +282,11 @@ namespace perlin {
                 const float alpha = weather_visuals::Opacity(c.kind == 2, distSq, radius, in.rain);
                 if (alpha < 0.01f)
                     continue;
-                const float len = std::sqrt(static_cast<float>(dx * dx + dz * dz));
-                const float ax = -static_cast<float>(dz) / len * 0.5f,
-                            az = static_cast<float>(dx) / len * 0.5f;
+                if (in.frustum && !in.frustum->Visible(x - .25f, static_cast<float>(yBottom), z - .25f,
+                                                       x + 1.25f, static_cast<float>(yTop), z + 1.25f))
+                    continue;
+                const auto axis = SheetAxis(dx, dz);
+                const float ax = axis.x, az = axis.y;
                 const uint32_t color = Pack(c.kind == 2 ? snowLight : rainLight, alpha);
                 const float x0 = static_cast<float>(x + 0.5) - ax, x1 = static_cast<float>(x + 0.5) + ax;
                 const float z0 = static_cast<float>(z + 0.5) - az, z1 = static_cast<float>(z + 0.5) + az;
@@ -280,22 +304,23 @@ namespace perlin {
                 const float vBottom = static_cast<float>(yTop) * 0.25f + vOffset;
                 const float u0 = uOffset, u1 = uOffset + 1.0f;
                 std::vector<UiVertex>& vs = c.kind == 1 ? rainV : snowV;
-                std::vector<uint32_t>& is = c.kind == 1 ? rainI : snowI;
-                const uint32_t first = static_cast<uint32_t>(vs.size());
                 vs.push_back({x0, y1, z0, color, u0, vTop});
                 vs.push_back({x1, y1, z1, color, u1, vTop});
                 vs.push_back({x1, y0, z1, color, u1, vBottom});
                 vs.push_back({x0, y0, z0, color, u0, vBottom});
-                for (uint32_t k : {0u, 1u, 2u, 0u, 2u, 3u})
-                    is.push_back(first + k);
             }
         }
-        const auto submit = [&](const std::vector<UiVertex>& vs, const std::vector<uint32_t>& is,
-                                uint32_t texture) {
+        const auto submit = [&](const std::vector<UiVertex>& vs, uint32_t texture) {
             if (vs.empty())
                 return;
+            const auto count = static_cast<uint32_t>(vs.size() / 4 * 6);
+            while (indices.size() < count) {
+                const auto first = static_cast<uint32_t>(indices.size() / 6 * 4);
+                for (uint32_t k : {0u, 1u, 2u, 0u, 2u, 3u})
+                    indices.push_back(first + k);
+            }
             const uint32_t mesh = in.renderer->UiCreateFrameMesh(vs.data(), static_cast<uint32_t>(vs.size()),
-                                                                 is.data(), static_cast<uint32_t>(is.size()));
+                                                                 indices.data(), count);
             if (!mesh)
                 return;
             UiDraw draw;
@@ -310,7 +335,7 @@ namespace perlin {
             draw.emissive = 2;
             in.renderer->UiSubmit(UiLayer::WorldLate, draw);
         };
-        submit(rainV, rainI, rainTexture);
-        submit(snowV, snowI, snowTexture);
+        submit(rainV, rainTexture);
+        submit(snowV, snowTexture);
     }
 }

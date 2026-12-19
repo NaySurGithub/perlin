@@ -10,7 +10,7 @@ using namespace perlin;
 int main() {
     const auto vv = ParseShaderSettings(BundledShaderMeta());
     const auto rt = ParseShaderSettings(BundledPathTracingMeta());
-    CHECK(vv.size() == 35 && rt.size() == 10);
+    CHECK(vv.size() == 35 && rt.size() == 12);
     std::array<double, 36> defaults{};
     std::set<std::string> ids;
     std::set<int> slots;
@@ -28,7 +28,8 @@ int main() {
         CHECK(!ids.contains(s.id));
         defaults[s.slot] = s.def;
     }
-    CHECK(defaults[12] == 0 && defaults[32] == 0 && defaults[33] == 0 && defaults[34] == 1 && defaults[35] == 3 && defaults[19] == 1.5);
+    CHECK(defaults[12] == 0 && defaults[32] == 1 && defaults[33] == 0.8 && defaults[34] == 1 &&
+          defaults[35] == 3 && defaults[19] == 1.5);
     json::Value root;
     std::string error;
     CHECK(json::Value::Parse(BundledPathTracingMeta(), root, error));
@@ -41,8 +42,9 @@ int main() {
         CHECK(settings->Find("rtRayBudget")->NumberOr(-1) == expected[i]);
     }
     using namespace rayvolume;
-    CHECK(kTextureHeight == 896 && kBytes == 1835008);
-    CHECK(MaterialIndex(0) == kCells && MaterialIndex(65535) + 3 == kPixels);
+    CHECK(kTextureHeight == 904 && kBytes == 1851392);
+    CHECK(MaterialIndex(0) == kCells && MaterialIndex(65535) + 3 == kLightStart &&
+          kLightStart + kLights == kPixels);
     for (unsigned i = 0; i < 65536; ++i) {
         const auto encoded = Encode(CellKind::Solid, i, 15);
         CHECK(unsigned(encoded[0]) + unsigned(encoded[1])*256u == i);

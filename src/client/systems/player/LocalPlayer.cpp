@@ -1,6 +1,7 @@
 #include "client/systems/player/LocalPlayer.hpp"
 
 #include "client/systems/blocks/BlockCollision.hpp"
+#include "client/systems/model/EntityMotion.hpp"
 #include "world/movement/PerlinPowderSnow.hpp"
 #include "world/movement/java/1.8.9/Physics.hpp"
 #include "network/java/JavaMovement.hpp"
@@ -150,13 +151,10 @@ namespace perlin {
         if (!riding)
             return false;
         if (const auto seat = session.OwnSeatOffset()) {
-
-            const float angle = vehicle.yaw * -0.017453292f;
-            const float cosine = std::cos(angle), sine = std::sin(angle);
-            const float sx = (*seat)[0], sy = (*seat)[1], sz = (*seat)[2];
-            rideX = (sz * sine + sx * cosine) + static_cast<float>(vehicle.pos.x);
-            rideY = static_cast<double>(sy + static_cast<float>(vehicle.pos.y)) - physics::kStandEye;
-            rideZ = (sz * cosine - sx * sine) + static_cast<float>(vehicle.pos.z);
+            const auto feet = entity::motion::BedrockPlayerSeat(vehicle.pos, vehicle.yaw, *seat);
+            rideX = feet.x;
+            rideY = feet.y;
+            rideZ = feet.z;
             rideSeatKnown = true;
         }
         return drivingBoat || drivingHorse;

@@ -29,6 +29,11 @@ int main() {
     assert(ChooseRenderWorkers(12, false, true).mesh == 3);
     assert(ChooseRenderWorkers(12, false, true).generation == 2);
     assert(ChooseRenderWorkers(12, false, true).uploadBytes == (8ull << 20));
+    if (sizeof(void*) >= 8) {
+        assert(ChooseRenderWorkers(12, false).general == 8);
+        assert(ChooseRenderWorkers(6, false).general == 4);
+    }
+    assert(ChooseRenderWorkers(12, false, false, true).general <= 2);
     assert(ChooseRenderWorkers(4, false).decode == 0);
     assert(ChooseRenderWorkers(4, false).mesh == 1);
     assert(WorkerOverride("0", 4, 0, 32) == 0);
@@ -47,6 +52,13 @@ int main() {
             });
         for (auto& c : counts)
             assert(c == 10);
+        const auto caller = std::this_thread::get_id();
+        pool.ParallelFor(
+            1000,
+            [&](size_t) {
+                assert(std::this_thread::get_id() == caller);
+            },
+            0);
         if (threads) {
             std::promise<void> done;
             auto ready = done.get_future();

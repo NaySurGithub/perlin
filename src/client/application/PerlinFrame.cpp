@@ -298,6 +298,7 @@ namespace perlin {
 #endif
         replayStudio.PumpAutomation();
         FrameContext f;
+        f.frameWorkers = workers.get();
         BeginFrame(f);
         f.localPaused = SyncEmbeddedPause();
         if (f.localPaused)
@@ -341,19 +342,38 @@ namespace perlin {
             frame::ProfileScope p(frame::Profiler::Tick);
             gameTick.TickGame(f);
         }
-        if (args.benchmarkSeconds > 0 && !benchmarkCliStarted) {
+        if (!benchmarkCliStarted) {
             benchmarkCliStarted = true;
-            bench::Settings s;
-            s.seconds = args.benchmarkSeconds;
-            if (args.benchmarkSeed)
-                s.seed = args.benchmarkSeed;
-            s.output = args.benchmarkOut;
-            if (args.benchmarkWarmup >= 0)
-                s.warmupSeconds = args.benchmarkWarmup;
-            s.moving = !args.benchmarkStill;
-            s.commands = args.benchmarkCommands;
-            s.exitWhenDone = true;
-            StartBenchmark(std::move(s));
+            const auto scene = bench::SceneFromEnvironment();
+            if (!scene.error.empty()) {
+                Log("benchmark", "{}", scene.error);
+                platform->isRunning = false;
+                return;
+            }
+            if (scene.id != bench::Scene::None) {
+                bench::Settings s;
+                s.scene = scene.id;
+                s.sceneActors = scene.actors;
+                s.requestedDistance = scene.distance;
+                s.warmupSeconds = scene.warmup;
+                s.seconds = scene.seconds;
+                s.seed = scene.seed;
+                s.output = scene.output;
+                s.exitWhenDone = true;
+                StartBenchmark(std::move(s));
+            } else if (args.benchmarkSeconds > 0) {
+                bench::Settings s;
+                s.seconds = args.benchmarkSeconds;
+                if (args.benchmarkSeed)
+                    s.seed = args.benchmarkSeed;
+                s.output = args.benchmarkOut;
+                if (args.benchmarkWarmup >= 0)
+                    s.warmupSeconds = args.benchmarkWarmup;
+                s.moving = !args.benchmarkStill;
+                s.commands = args.benchmarkCommands;
+                s.exitWhenDone = true;
+                StartBenchmark(std::move(s));
+            }
         }
         UpdateBenchmark(f);
         UpdateWorldIcon();
@@ -375,7 +395,10 @@ namespace perlin {
         if (!frameGenSafe)
             fgActive = 1;
         frameParams.BuildFrameParams(f);
-        f.params.frameGenRequested = frameGenSafe && f.params.frameGenRequested;
+        f.params.measureFrameStages = benchmark && benchmark->Current().Current() == bench::Phase::Recording;
+        f.params.frameGenRequested = frameGenSafe && f.params.frameGenRequested && renderer &&
+                                     renderer->CanGenerateFrames() &&
+                                     fgPacer.CaptureHistory(f.params.frameGen);
         {
             frame::ProfileScope p(frame::Profiler::Prep);
             // Publish new CPU asset snapshots before any frame draw can retain
@@ -388,7 +411,12 @@ namespace perlin {
 #endif
         levelPass.RenderLevel(f);
         levelPass.HandleLiveScreenshot(f);
+        const auto entityStart = f.params.measureFrameStages ? Clock::now() : Clock::time_point{};
         entityPass.RenderEntities(f);
+        const double entityMs =
+            f.params.measureFrameStages
+                ? std::chrono::duration<double, std::milli>(Clock::now() - entityStart).count()
+                : 0;
         levelPass.RenderHand(f);
 #if defined(_WIN32) || defined(PERLIN_UWP)
         if (startupTrace)
@@ -410,15 +438,32 @@ namespace perlin {
             Log("render", "first game frame: end returned (submitted={})", submitted);
 #endif
         replayStudio.PublishAutomation();
-        if (submitted && benchmark && benchmark->Current().Current() == bench::Phase::Recording &&
-            levelRenderer) {
+        const bool measure = submitted && f.params.measureFrameStages && levelRenderer;
+        if (measure) {
             benchmarkTelemetry.Observe(
                 f.width, f.height, f.params.renderScale, levelRenderer->EffectiveDistance(),
                 session && session.get() == f.live ? session->Loading().GrantedRadius() : 0,
                 levelRenderer->UploadedChunks(), levelRenderer->PendingChunkColumns(),
                 platform->WindowFocused() && !platform->WindowMinimized(),
                 options.shaderPack.empty() || renderer->JavaPackDrawing());
+            if (!f.sceneActors.empty()) {
+                benchmarkTelemetry.scenePeakConsidered =
+                    std::max(benchmarkTelemetry.scenePeakConsidered, f.sceneConsidered);
+                benchmarkTelemetry.scenePeakDrawn = std::max(benchmarkTelemetry.scenePeakDrawn, f.sceneDrawn);
+                benchmarkTelemetry.sceneDrawn += f.sceneDrawn;
+                benchmarkTelemetry.sceneEmptyFrames += f.sceneDrawn == 0;
+            }
             const auto work = renderer->LastGpuWork();
+            benchmarkTelemetry.beginAcquireMs += work.beginAcquireMs;
+            benchmarkTelemetry.selectionMs += work.selectionMs;
+            benchmarkTelemetry.submitMs += work.submitMs;
+            benchmarkTelemetry.presentMs += work.presentMs;
+            benchmarkTelemetry.entityMs += entityMs;
+            const double gpuMs = renderer->LastGpuMs();
+            if (gpuMs > 0 && std::isfinite(gpuMs)) {
+                benchmarkTelemetry.gpuMs += gpuMs;
+                ++benchmarkTelemetry.gpuSamples;
+            }
             benchmarkTelemetry.gpuCullFrames += work.gpuCull;
             benchmarkTelemetry.occlusionFrames += work.occlusion;
             benchmarkTelemetry.reusedCullFrames += work.reusedCull;
@@ -434,7 +479,67 @@ namespace perlin {
             benchmarkTelemetry.packedVertexBytes = work.packedVertexBytes;
         }
         RecordFrameStats(submitted);
+        RecordPerfLine(f, submitted);
+        const auto paceStart = measure ? Clock::now() : Clock::time_point{};
         PaceFrame(f);
+        if (measure)
+            benchmarkTelemetry.pacingMs +=
+                std::chrono::duration<double, std::milli>(Clock::now() - paceStart).count();
+    }
+
+    void Perlin::RecordPerfLine(const FrameContext& f, bool submitted) {
+        struct Window {
+            std::vector<float> frameMs; // reused: no allocation once warm
+            std::chrono::steady_clock::time_point start{}, last{};
+            double cpuStart = 0, gpuSum = 0;
+            uint32_t gpuFrames = 0;
+        };
+        static Window w;
+        const auto now = std::chrono::steady_clock::now();
+        if (w.last.time_since_epoch().count() == 0) {
+            w.start = w.last = now;
+            w.cpuStart = performance::CurrentThreadCpuMilliseconds();
+            w.frameMs.reserve(4096);
+            return;
+        }
+        w.frameMs.push_back(static_cast<float>(std::chrono::duration<double, std::milli>(now - w.last).count()));
+        w.last = now;
+        if (submitted) {
+            if (const double gpu = renderer->LastGpuMs(); gpu >= 0.0) {
+                w.gpuSum += gpu;
+                ++w.gpuFrames;
+            }
+        }
+        const double seconds = std::chrono::duration<double>(now - w.start).count();
+        if (seconds < 10.0 || w.frameMs.size() < 2)
+            return;
+        const double cpuNow = performance::CurrentThreadCpuMilliseconds();
+        const auto frames = static_cast<double>(w.frameMs.size());
+        double total = 0;
+        for (float v : w.frameMs)
+            total += v;
+        // 1% low: the frame rate of the slowest 1% of frames.
+        const size_t worst = std::max<size_t>(1, w.frameMs.size() / 100);
+        std::nth_element(w.frameMs.begin(), w.frameMs.end() - static_cast<std::ptrdiff_t>(worst), w.frameMs.end());
+        double slowest = 0;
+        for (auto it = w.frameMs.end() - static_cast<std::ptrdiff_t>(worst); it != w.frameMs.end(); ++it)
+            slowest += *it;
+        slowest /= static_cast<double>(worst);
+        const double frameMs = total / frames;
+        const double cpuMs = (cpuNow - w.cpuStart) / frames;
+        const double gpuMs = w.gpuFrames ? w.gpuSum / w.gpuFrames : -1.0;
+        const char* bound = gpuMs < 0 ? "unknown" : gpuMs >= cpuMs * 0.9 ? "gpu" : "cpu";
+        // Log checks its format string at compile time: numbers are rounded here, not with {:.1f}.
+        char line[256];
+        std::snprintf(line, sizeof line, "fps %.1f frame %.2f ms cpu %.2f ms gpu %.2f ms bound %s low1%% %.1f res %dx%d",
+                      frames / seconds, frameMs, cpuMs, gpuMs, bound, slowest > 0 ? 1000.0 / slowest : 0.0,
+                      f.width, f.height);
+        Log("perf", "{} renderer {}", line, renderer->RendererName());
+        w.frameMs.clear();
+        w.gpuSum = 0;
+        w.gpuFrames = 0;
+        w.start = now;
+        w.cpuStart = cpuNow;
     }
 
     void Perlin::RecordFrameStats(bool submitted) {
@@ -663,6 +768,7 @@ namespace perlin {
             const double gpuMs = renderer->LastGpuMs();
             const double renderCost = std::isfinite(gpuMs) && gpuMs > 0.0 ? std::max(work, gpuMs) : work;
             fgPacer.ObserveGeneratedGpuMs(renderer->TakeGeneratedGpuMs());
+            fgPacer.ObserveGeneratedGpuMs(renderer->TakeGeneratedGpuMs(true), true);
             fgPacer.RealFrame(realEnd, canGenerate ? f.params.frameGen : 1, renderCost);
             if (canGenerate)
                 fgPacer.Pump(
@@ -744,6 +850,7 @@ namespace perlin {
             if (loop->frameMsCount >= 120) {
                 static thread_local std::vector<float> recent;
                 recent.clear();
+                recent.reserve(loop->frameMsCount);
                 float span = 0.0f;
                 for (size_t i = 0; i < loop->frameMsCount && span < 20000.0f; i++) {
                     const float ms = loop->frameMs[(loop->frameMsHead + loop->frameMs.size() - 1 - i) %
@@ -755,8 +862,8 @@ namespace perlin {
                     const double share = static_cast<double>(recent.size()) / 100.0;
                     const size_t whole = static_cast<size_t>(share);
                     const size_t take = std::min(recent.size(), whole + 1);
-                    std::partial_sort(recent.begin(), recent.begin() + static_cast<std::ptrdiff_t>(take),
-                                      recent.end(), std::greater<float>());
+                    std::nth_element(recent.begin(), recent.begin() + static_cast<std::ptrdiff_t>(whole),
+                                     recent.end(), std::greater<float>());
                     double sum = 0.0;
                     for (size_t i = 0; i < whole; i++)
                         sum += 1000.0 / recent[i];

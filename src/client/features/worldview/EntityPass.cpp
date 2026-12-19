@@ -2,6 +2,7 @@
 #include "client/features/worldview/EntityPass.hpp"
 #include "client/systems/attachable/AnimationStyle.hpp"
 #include "client/systems/diagnostics/FrameProfiler.hpp"
+#include "client/systems/entity/BedrockAnimation.hpp"
 #include "client/systems/entity/BlockEntityView.hpp"
 #include "client/systems/model/SpearTiming.hpp"
 #include "client/systems/multiplayer/InventorySlots.hpp"
@@ -78,7 +79,9 @@ namespace perlin::worldview {
         TickParticles(f, entityLevel, ein, entities);
         {
             frame::ProfileScope p(frame::Profiler::Entities);
-            entityRenderer.Render(entities, ein);
+            const auto counts = entityRenderer.Render(entities, ein, f.sceneActors);
+            f.sceneDrawn = counts.drawn;
+            f.sceneConsidered = counts.considered;
         }
         RenderWeather(f);
         RenderBlockEntityPass(f, ein);
@@ -112,7 +115,7 @@ namespace perlin::worldview {
             });
             entities[1].vehicleUid = entities[0].uniqueId;
         }
-        entityRenderer.ResolveSeats(entities);
+        entityRenderer.ResolveSeats(entities, options.bedrockAnimations);
         if (live)
             for (entity::Entity& e : entities)
                 if (e.sleeping && e.isPlayer)
@@ -253,8 +256,18 @@ namespace perlin::worldview {
         if (live && live->Movement().RidingUid() != 0) {
             self.vehicleUid = live->Movement().RidingUid();
             self.SetFlag(entity::flag::Riding);
+            if (!self.javaEdition &&
+                entity::bedrock::UsePlayerPose(false, false, options.bedrockAnimations)) {
+                entity::Entity mount;
+                if (live->Entities().FindUnique(self.vehicleUid, mount)) {
+                    self.riderRootYOffset = entity::bedrock::RiderRootYOffset(mount.type);
+                    self.yaw = live->OwnRiderRotation().BodyYaw(mount.yaw, self.headYaw);
+                }
+            }
         }
         dollSelf = self;
+        // Keep a separate pose history without copying the snapshot again in the HUD.
+        dollSelf->runtimeId = 0xFFFFFFFFFFFF0004ull;
         if (live) {
             self.scale = live->Player().Scale();
             self.dying = !self.spectator && live->Player().DeathPending();
@@ -287,6 +300,7 @@ namespace perlin::worldview {
         auto& preview = loop->preview;
         auto& previewLevel = loop->previewLevel;
         entity::EntityRenderer::FrameIn ein;
+        ein.frameWorkers = f.frameWorkers;
         ein.bedrockAnimations = options.bedrockAnimations;
         ein.damageTint = options.entityDamageTint;
         ein.time = f.gameSeconds;
@@ -467,6 +481,9 @@ namespace perlin::worldview {
         auto& frameStart = f.frameStart;
         auto& dyn = f.dyn;
         auto& params = f.params;
+        // The chunk mesher relights changed chunks on its workers; entity light may lag it by a moment
+        // rather than relighting those chunks on the render thread.
+        lightCache.SetDeferRelight(levelRenderer != nullptr);
         ein.groundY = [&](double x, double y, double z) -> double {
             const int top = entityLevel.FindBlockBelowPure(
                 static_cast<int>(std::floor(x)), static_cast<int>(std::floor(z)),
@@ -740,6 +757,7 @@ namespace perlin::worldview {
             dataParticles.Update(f.localPaused ? 0.0f : std::min(dt, 0.1f), dataWorld);
         }
         particleQuads.clear();
+        pw.frustum = ein.frustum;
         particles.Collect(static_cast<float>(particleClock / 0.05), pw, particleQuads);
         fireSprites.clear();
         for (const entity::Entity& burner : entities) {
@@ -806,6 +824,7 @@ namespace perlin::worldview {
         wx.level = live ? &live->NetLevel() : previewLevel.get();
         wx.tints = &levelRenderer->Tints();
         wx.camera = glm::dvec3(f.eye);
+        wx.frustum = &f.frustum;
         wx.rain = rain;
         wx.thunder = thunder;
         wx.seconds = std::chrono::duration<double>(frameStart - startedAt).count();

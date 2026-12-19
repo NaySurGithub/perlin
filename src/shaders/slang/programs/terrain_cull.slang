@@ -115,11 +115,6 @@ float4 toClip(float3 p)
                   dot(params.clipRow[3], v));
 }
 
-float hizAt(uint level, uint w, int x, int y)
-{
-    return hiz[params.hizOffsets[level >> 2][level & 3u] + uint(y) * w + uint(x)];
-}
-
 bool occluded(SectionRecord r)
 {
     float3 c = params.camera.xyz;
@@ -163,9 +158,28 @@ bool occluded(SectionRecord r)
     // proved the box potentially visible. Preserve the strict reversed-Z
     // comparison and err on the visible side for non-finite depth values.
     if (!(nearest < 1.0f)) return false;
-    for (int y = y0; y <= y1; y++)
-        for (int x = x0; x <= x1; x++)
-            if (!(nearest < hizAt(level, w, x, y))) return false;
+    uint at = params.hizOffsets[level >> 2][level & 3u] + uint(y0) * w + uint(x0);
+    // At the selected mip a projected rectangle normally touches one or
+    // two texels on each axis. Keep each access conditional at odd edges.
+    if (x1 - x0 <= 1 && y1 - y0 <= 1)
+    {
+        if (!(nearest < hiz[at])) return false;
+        if (x1 != x0)
+            if (!(nearest < hiz[at + 1u])) return false;
+        if (y1 == y0) return true;
+        at += w;
+        if (!(nearest < hiz[at])) return false;
+        if (x1 != x0)
+            if (!(nearest < hiz[at + 1u])) return false;
+        return true;
+    }
+    // A capped pyramid may leave a larger footprint. Cover it completely.
+    for (int y = y0; y <= y1; ++y)
+    {
+        for (int x = x0; x <= x1; ++x)
+            if (!(nearest < hiz[at + uint(x - x0)])) return false;
+        at += w;
+    }
     return true;
 }
 

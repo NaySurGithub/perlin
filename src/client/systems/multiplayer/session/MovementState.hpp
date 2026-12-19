@@ -1,4 +1,5 @@
 #pragma once
+#include "client/systems/model/BedrockRiderRotation.hpp"
 #include "client/systems/multiplayer/session/Views.hpp"
 #include "client/systems/multiplayer/MoveInput.hpp"
 #include <array>
@@ -51,6 +52,7 @@ namespace perlin::session {
         std::atomic<bool> ridingDriver{false};
         std::atomic<uint64_t> predictedVehicleRuntime{0};
         std::optional<std::array<float, 3>> ownSeatOffset;
+        entity::BedrockRiderRotation ownRiderRotation;
 
         std::mutex vehicleCorrectionMutex;
         std::deque<VehicleCorrection> vehicleCorrections;

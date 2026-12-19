@@ -7,6 +7,7 @@
 #include "client/systems/renderer/WeatherVisuals.hpp"
 
 namespace perlin {
+    struct Frustum;
     class Level;
     class BiomeTints;
     class RenderContext;
@@ -26,6 +27,7 @@ namespace perlin {
             float light = 1.0f;
             bool enabled = true;
             int radius = 10;
+            const Frustum* frustum = nullptr;
         };
         void Draw(const In& in);
         void Reset();
@@ -35,12 +37,15 @@ namespace perlin {
 
     private:
         struct Column {
-            int top = 0;
+            int x = 0, z = 0, top = 0;
+            bool assigned = false;
             int8_t kind = 0;
             double stamp = -1000.0;
             weather_visuals::ColumnMotion motion;
         };
-        std::unordered_map<int64_t, Column> columns;
+        std::vector<Column> columns;
+        int refreshX = 0, refreshZ = 0, refreshRadius = 0;
+        double nextRefresh = 0, lastDraw = 0;
         uint32_t rainTexture = 0, snowTexture = 0;
         bool texturesTried = false;
         bool clientAssetsReady = false;

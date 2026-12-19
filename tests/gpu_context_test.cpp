@@ -505,13 +505,19 @@ int main(int argc, char** argv) {
         f.sky.sunAngle = 0.6f;
         f.waterTile = f.lavaTile = f.waterFlowTile = -1.0f;
         f.packSettings[4] = 0.25f;
+        f.packSettings[5] = 1.0f;
+        f.packSettings[32] = 1.0f;
         f.packSettings[34] = 1.0f;
         f.packSettings[35] = 2.0f;
-        const auto shot = [&](uint64_t revision, std::vector<uint8_t>& image) {
+        raymaterials::Atlas maps;
+        const auto shot = [&](uint64_t revision, std::vector<uint8_t>& image,
+                              const Changes* changes = nullptr) {
             for (int i = 0; i < 3; ++i) {
                 ctx.BeginFrame(f);
                 Check(ctx.WantsRayVolume(), "renderer requests a voxel snapshot");
-                ctx.SetRayVolume(origin, revision, {reinterpret_cast<const uint8_t*>(volume.data()), kBytes});
+                ctx.SetRayMaterials(1, maps.Count(), maps.Bytes());
+                ctx.SetRayVolume(origin, revision, {reinterpret_cast<const uint8_t*>(volume.data()), kBytes},
+                                 changes);
                 ctx.DrawChunkMeshes(Frustum::FromViewProjection(glm::make_mat4(f.viewProjection)),
                                     f.cameraPosition[0], f.cameraPosition[2]);
                 ctx.EndFrame();
@@ -525,7 +531,9 @@ int main(int argc, char** argv) {
         for (int z = 0; z < kSide; ++z)
             for (int x = 0; x < kSide; ++x)
                 volume[Index(x, 35, z)] = Encode(CellKind::Solid, 0, 15);
-        Check(shot(2, lit), "path tracing with an offscreen voxel emitter");
+        Changes changes;
+        changes.geometry.Include(Index(0, 35, 0), kSide * kSide);
+        Check(shot(2, lit, &changes), "path tracing with a partial upload of an offscreen voxel emitter");
         Check(shot(2, repeated), "repeat the path tracing frame");
         if (!unlit.empty() && lit.size() == unlit.size()) {
             const Pixel before = At(unlit, w, w / 2, h / 2);
@@ -533,6 +541,41 @@ int main(int argc, char** argv) {
             Check(after.r > before.r + 10, "offscreen emission reaches the rasterized surface");
             Check(repeated == lit, "static scene path samples are stable");
         }
+
+        Tessellator floor;
+        floor.Begin();
+        floor.EnterSection(0);
+        floor.AddQuad(v, c, uv, false, 0.0f, 0.0f);
+        floor.End();
+        ctx.UpdateChunkMesh(0, 0, floor, 8);
+        f = MakeFrame({0, 3, 0}, {0, 0, 0}, {0, 0, -1}, 128, 96);
+        f.sky.enabled = true;
+        f.sky.sunAngle = 0.6f;
+        f.waterTile = f.lavaTile = f.waterFlowTile = f.lavaFlowTile = -1.0f;
+        f.packSettings[3] = f.packSettings[4] = f.packSettings[5] = 1.0f;
+        f.packSettings[32] = f.packSettings[34] = 1.0f;
+        // The distant luminous ceiling must not create isolated hot pixels
+        // in an unlit area with no local light candidate.
+        std::vector<uint8_t> cave, emissive, restored;
+        Check(shot(2, cave), "unlit cave at the lowest ray budget");
+        if (!cave.empty()) {
+            int low = 255, high = 0;
+            for (uint32_t y = h / 2 - 12; y < h / 2 + 12; ++y)
+                for (uint32_t x = w / 2 - 12; x < w / 2 + 12; ++x) {
+                    const auto red = At(cave, w, x, y).r;
+                    low = std::min(low, red);
+                    high = std::max(high, red);
+                }
+            std::printf("     unlit surface red range %d..%d\n", low, high);
+            Check(low > 5 && high < 90 && high - low <= 2, "cave detail is visible without fireflies");
+        }
+        raymaterials::Maps material;
+        material.mer = {1, 1, {0, 255, 255, 255}};
+        maps.Add(0, material);
+        Check(shot(2, emissive) && !emissive.empty() && Red(At(emissive, w, w / 2, h / 2)),
+              "authored emission illuminates a zero-light tile");
+        maps = {};
+        Check(shot(2, restored) && restored == cave, "removing material maps restores ordinary shading");
     }
     TestSetPathTracing(false);
 

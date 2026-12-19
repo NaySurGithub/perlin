@@ -158,7 +158,7 @@ add_executable(input_press_selftest
     src/client/systems/input/InputManager.cpp
     src/client/systems/bindings/Keys.cpp
     src/client/systems/bindings/KeyMapping.cpp
-    src/client/systems/config/Options.cpp
+    ${PERLIN_TEST_OPTIONS_SOURCES}
     src/util/Json.cpp
     src/util/Resources.cpp
     src/util/Paths.cpp)

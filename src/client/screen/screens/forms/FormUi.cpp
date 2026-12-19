@@ -1,6 +1,7 @@
 #include "client/screen/screens/forms/FormValues.hpp"
 #include "client/ui/GuiViewport.hpp"
 #include "client/screen/screens/forms/FormScreen.hpp"
+#include "client/screen/screens/forms/FormRoutes.hpp"
 #include "client/screen/screens/ScreenSupport.hpp"
 #include "client/systems/multiplayer/GameSession.hpp"
 #include "client/systems/config/Options.hpp"
@@ -32,6 +33,8 @@
 #include <cmath>
 #include <cstdio>
 #include <chrono>
+#include <functional>
+#include <iterator>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -73,13 +76,38 @@ namespace perlin::ui {
                 epoch = gImageEpoch;
             }
             ProcessTasks().Run([url, epoch]() {
-                std::string body;
-                try {
-                    const http::Response response = http::GetUrl(url, {}, 20);
-                    if (response.status >= 200 && response.status < 300 && response.body.size() < (8u << 20))
-                        body = response.body;
-                } catch (const std::exception& e) {
-                    Log("form", "image fetch failed for {}: {}", url, e.what());
+                // Button images persist on disk: the first form of a session shows its icons at once
+                // instead of waiting for every download again.
+                namespace fs = std::filesystem;
+                char name[32];
+                std::snprintf(name, sizeof(name), "%016llx.img",
+                              static_cast<unsigned long long>(std::hash<std::string>{}(url)));
+                const fs::path cached = fs::path(paths::DataDir()) / "cache" / "form_images" / name;
+                std::error_code ec;
+                std::string body, stale;
+                if (const auto written = fs::last_write_time(cached, ec); !ec) {
+                    std::ifstream in(cached, std::ios::binary);
+                    std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+                    const bool fresh = fs::file_time_type::clock::now() - written < std::chrono::hours(72);
+                    (fresh ? body : stale) = std::move(bytes);
+                }
+                if (body.empty()) {
+                    try {
+                        const http::Response response = http::GetUrlSystemFirst(url, {}, 8);
+                        if (response.status >= 200 && response.status < 300 && !response.body.empty() &&
+                            response.body.size() < (8u << 20)) {
+                            body = response.body;
+                            fs::create_directories(cached.parent_path(), ec);
+                            const fs::path partial = fs::path(cached).concat(".part");
+                            if (std::ofstream out(partial, std::ios::binary | std::ios::trunc); out)
+                                out.write(body.data(), static_cast<std::streamsize>(body.size()));
+                            fs::rename(partial, cached, ec);
+                        }
+                    } catch (const std::exception& e) {
+                        Log("form", "image fetch failed for {}: {}", url, e.what());
+                    }
+                    if (body.empty())
+                        body = std::move(stale); // an old icon beats none while offline
                 }
                 std::lock_guard lock(gImageMutex);
                 if (epoch != gImageEpoch)
@@ -417,7 +445,9 @@ namespace perlin::ui {
         state = 0;
         ++revision;
         key.clear();
+        emitter.ClearScrollIndex();
         evalCache.Reset();
+        lastBuildDigest = 0;
         tree.reset();
         modalTree.reset();
         library = UiLibrary{};
@@ -444,7 +474,9 @@ namespace perlin::ui {
             return;
         if (worker.joinable())
             worker.join();
+        emitter.ClearScrollIndex();
         evalCache.Reset();
+        lastBuildDigest = 0;
         anim = AnimHost{};
         key = wanted;
         ++revision;
@@ -467,6 +499,14 @@ namespace perlin::ui {
             std::filesystem::remove(data + "/ui_defaults/perlin_form.json", ec);
         }
         worker = std::thread([this, roots]() {
+            const auto warmStart = std::chrono::steady_clock::now();
+            const auto elapsed = [&] {
+                return std::round(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() -
+                                                                            warmStart)
+                                      .count() *
+                                  10.0) /
+                       10.0;
+            };
             library.SetRoots(roots);
             tree.reset();
             modalTree.reset();
@@ -485,6 +525,7 @@ namespace perlin::ui {
                 return;
             }
 
+            WarmFormFactories(library, *tree, report);
             Vars modalVars = EngineRootVariables();
             for (const char* flag :
                  {"$no_buttons_visible", "$single_button_visible", "$single_button_checkbox_visible",
@@ -501,6 +542,7 @@ namespace perlin::ui {
                 Log("form", "modal missing control {}", missing);
             if (!modalTree)
                 Log("form", "modal tree is null");
+            Log("form", "form ui ready in {} ms ({} files)", elapsed(), library.FileCount());
             state = 2;
         });
     }
@@ -512,8 +554,23 @@ namespace perlin::ui {
         return Ready();
     }
 
+    bool FormUi::ScrollOnly(const FormModel& form, int guiW, int guiH, float scroll, SceneDoc& doc) {
+        if (form.type != FormModel::Type::Simple || !buttonValidation.validated ||
+            (!ServerStyled() && !textValidation.validated) || anim.animating || anim.replayNeeded ||
+            !evalCache.Tree() || !emitter.ProjectScroll(scroll))
+            return false;
+        // The source tree stays in its original coordinates. Only paint and hit geometry move.
+        frame::ProfileScope profile(frame::Profiler::FormScroll);
+        emitter.SetCullScrolledText(true);
+        doc = emitter.Emit(*evalCache.Tree(), float(guiW), float(guiH), EmitLayout::Screen);
+        lastBuildUnchanged = false;
+        lastBuildDigest = 0;
+        return true;
+    }
+
     bool FormUi::Build(const FormModel& form, int guiW, int guiH, float scroll, SceneDoc& doc,
-                       float& contentHeight, float& viewHeight) {
+                       float& contentHeight, float& viewHeight, bool reuseUnchanged) {
+        lastBuildUnchanged = false;
         if (state.load() != 2 || !tree)
             return false;
         problem.clear();
@@ -529,6 +586,7 @@ namespace perlin::ui {
         services.scrollOffset = scroll;
         services.contentGeneration = (i18n::Lang::Get().Version() << 32) ^ UiAssets::Instance().Generation() ^
                                      (uint64_t(McFont::Instance().Version()) + TenFont::Revision()) << 8;
+        emitter.ClearScrollIndex();
         const LNode* root;
         {
             frame::ProfileScope profile(frame::Profiler::FormLayout);
@@ -539,6 +597,35 @@ namespace perlin::ui {
             Log("form", "evaluate failed for '{}'", form.title);
             return false;
         }
+        if (reuseUnchanged && form.type == FormModel::Type::Simple && !anim.animating && !anim.replayNeeded &&
+            !anim.events.contains("screen.exit_pop")) {
+            frame::ProfileScope profile(frame::Profiler::FormLayout);
+            emitter.IndexScroll(*root);
+        }
+        // Same layout and same edit fields (which the emitter reads from the model): the scene
+        // last emitted is still exact, so skip emitting it and re-uploading its draw data.
+        {
+            uint64_t digest = CachedLayoutDigest(evalCache);
+            const auto mix = [&](uint64_t v) {
+                digest ^= v + 0x9e3779b97f4a7c15ull + (digest << 6) + (digest >> 2);
+            };
+            mix(static_cast<uint64_t>(guiW) << 32 | static_cast<uint32_t>(guiH));
+            mix(static_cast<uint64_t>(form.focus + 1));
+            mix(wantModal ? 1 : 0);
+            for (const FormElement& e : form.elements) {
+                mix(std::hash<std::string>{}(e.value));
+                mix(std::hash<std::string>{}(e.placeholder));
+            }
+            lastBuildUnchanged = reuseUnchanged && digest == lastBuildDigest;
+            if (lastBuildUnchanged) {
+                contentHeight = emitter.ContentHeight();
+                viewHeight = emitter.ViewportHeight();
+                return true;
+            }
+            // Recorded once this build succeeds (validation can still reject it below).
+            lastBuildDigest = 0;
+            pendingDigest = digest;
+        }
         emitter.SetEditText(
             [&form](const LNode& n, std::string& text, std::string& placeholder, bool& focused) {
                 if (n.index < 0 || static_cast<size_t>(n.index) >= form.elements.size())
@@ -548,10 +635,16 @@ namespace perlin::ui {
                 focused = form.focus == n.index;
                 return true;
             });
-        {
+        // Usually the first viewport already contains the required actions and text.
+        // Only expand the entire form for validation if a required row is below the fold.
+        const bool styled = ServerStyled();
+        bool partial = emitter.HasScrollIndex();
+        const auto paint = [&](bool cull) {
             frame::ProfileScope profile(frame::Profiler::FormScene);
+            emitter.SetCullScrolledText(cull);
             doc = emitter.Emit(*root, static_cast<float>(guiW), static_cast<float>(guiH), EmitLayout::Screen);
-        }
+        };
+        paint(partial || (styled ? buttonValidation.validated : textValidation.validated));
         contentHeight = emitter.ContentHeight();
         viewHeight = emitter.ViewportHeight();
         for (size_t i = 0; i < form.elements.size(); i++)
@@ -561,7 +654,7 @@ namespace perlin::ui {
                 form.elements[i].trackW = track->second.second;
             }
 
-        if (!ServerStyled() && !textValidation.validated && !anim.events.contains("screen.exit_pop")) {
+        if (!styled && !textValidation.validated && !anim.events.contains("screen.exit_pop")) {
             std::vector<std::string> samples;
             if (form.type == FormModel::Type::Modal) {
                 samples.push_back(form.button1);
@@ -593,13 +686,20 @@ namespace perlin::ui {
                 if (!word.empty())
                     break;
             }
-            if (!textValidation.Accept(CheckFormText(*root, doc, anim, word))) {
+            auto textState = CheckFormText(*root, doc, anim, word);
+            if (partial && textState != FormContentState::Present) {
+                partial = false;
+                paint(false);
+                textState = CheckFormText(*root, doc, anim, word);
+            }
+            if (!textValidation.Accept(textState)) {
                 problem = "the ui files drew none of the form's text";
                 return false;
             }
         }
         // Labels, headers and dividers are not expected to produce a button action.
-        const size_t buttons = form.type == FormModel::Type::Modal ? 2
+        const size_t buttons = buttonValidation.validated            ? 0
+                               : form.type == FormModel::Type::Modal ? 2
                                : form.type == FormModel::Type::Custom
                                    ? 0
                                    : std::ranges::count_if(form.buttons, [](const FormButton& b) {
@@ -608,12 +708,18 @@ namespace perlin::ui {
 
         if (buttons > 0 && !buttonValidation.validated && !anim.events.contains("screen.exit_pop")) {
             auto buttonState = CheckFormButtons(*root, doc, anim);
+            if (partial && buttonState != FormContentState::Present) {
+                paint(false);
+                buttonState = CheckFormButtons(*root, doc, anim);
+            }
             // Some pack-authored simple forms present the button rows as read-only cards.
-            if (buttonState == FormContentState::Missing && ServerStyled() &&
-                form.type == FormModel::Type::Simple && FormRowsAreInformational(doc, form.buttons))
+            if (buttonState == FormContentState::Missing && styled && form.type == FormModel::Type::Simple &&
+                FormRowsAreInformational(doc, form.buttons))
                 buttonState = FormContentState::Present;
-            if (buttonValidation.Accept(buttonState))
+            if (buttonValidation.Accept(buttonState)) {
+                lastBuildDigest = pendingDigest;
                 return true;
+            }
             problem = "form buttons were not produced by the ui files";
             Log("form", "no buttons in the scene for '{}' (modal={} hasModalTree={})", form.title, wantModal,
                 (modalTree != nullptr));
@@ -626,6 +732,7 @@ namespace perlin::ui {
             }
             return false;
         }
+        lastBuildDigest = pendingDigest;
         return true;
     }
 }

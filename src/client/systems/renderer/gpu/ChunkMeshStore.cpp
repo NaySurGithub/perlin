@@ -149,7 +149,8 @@ namespace perlin::gpu {
         trimFrames = trimCopyDelay = residencyTick = memoryProbeTick = 0;
         memoryPressure = false;
         chunks.clear();
-        blended.clear();
+        std::vector<Candidate>().swap(candidates);
+        std::vector<Candidate>().swap(blended);
         lods.clear();
         lodGroups.clear();
         ClearSelections();
@@ -177,7 +178,8 @@ namespace perlin::gpu {
         meshEpoch++;
         NoteAll();
         chunks.clear();
-        blended.clear();
+        std::vector<Candidate>().swap(candidates);
+        std::vector<Candidate>().swap(blended);
         lods.clear();
         lodGroups.clear();
         ClearSelections();
@@ -399,9 +401,9 @@ namespace perlin::gpu {
         size_t source = pages.size();
         uint64_t smallest = budget + 1;
         std::vector<bool> hasBlend(pages.size(), false);
-        for (const Chunk* g : blended)
-            if (g->page >= 0 && static_cast<size_t>(g->page) < pages.size())
-                hasBlend[static_cast<size_t>(g->page)] = true;
+        for (const Candidate& c : blended)
+            if (c.chunk->page >= 0 && static_cast<size_t>(c.chunk->page) < pages.size())
+                hasBlend[static_cast<size_t>(c.chunk->page)] = true;
         std::unordered_map<uint32_t, uint64_t> freeByStride;
         for (const auto& p : pages)
             if (p.live && !p.retiring && !p.vb.Unused())
@@ -543,6 +545,31 @@ namespace perlin::gpu {
             pages.pop_back();
     }
 
+    void ChunkMeshStore::IndexChunk(Chunk& chunk) {
+        const Candidate c{&chunk, chunk.cx, chunk.cz, chunk.minY, chunk.maxY};
+        chunk.cullIndex = candidates.size();
+        candidates.push_back(c);
+        if (chunk.layerCount[static_cast<size_t>(RenderLayer::Translucent)] ||
+            chunk.layerCount[static_cast<size_t>(RenderLayer::TranslucentCull)]) {
+            chunk.blendIndex = blended.size();
+            blended.push_back(c);
+        }
+    }
+
+    void ChunkMeshStore::UnindexChunk(Chunk& chunk) {
+        const auto remove = [&](std::vector<Candidate>& list, size_t Chunk::* field) {
+            size_t& slot = chunk.*field;
+            if (slot == SIZE_MAX)
+                return;
+            list[slot] = list.back();
+            list[slot].chunk->*field = slot;
+            list.pop_back();
+            slot = SIZE_MAX;
+        };
+        remove(candidates, &Chunk::cullIndex);
+        remove(blended, &Chunk::blendIndex);
+    }
+
     void ChunkMeshStore::Free(Chunk& c) {
         if (c.page >= 0 && c.page < static_cast<int>(pages.size()) &&
             pages[static_cast<size_t>(c.page)].live) {
@@ -567,7 +594,7 @@ namespace perlin::gpu {
         if (lod)
             LodDrop(it->second);
         Free(it->second);
-        blended.erase(&it->second);
+        UnindexChunk(it->second);
         target.erase(it);
         if (!lod)
             generation++;

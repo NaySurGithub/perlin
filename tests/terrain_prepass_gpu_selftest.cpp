@@ -136,7 +136,8 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "shader pack: %s\n", error.c_str());
         return 1;
     }
-    for (const char* p : {"terrain_solid", "terrain_depth", "screen"})
+    const char* solid = argc > 2 && std::strcmp(argv[2], "--pt") == 0 ? "pt_terrain_solid" : "terrain_solid";
+    for (const char* p : {solid, "terrain_depth", "screen"})
         if (!lib.find(p)) {
             std::printf("shader pack lacks %s: skipped\n", p);
             return 77;
@@ -226,9 +227,9 @@ int main(int argc, char** argv) {
     const glm::mat4 clipFromRelative = reversed * view;
 
     const float fog[4] = {0.62f, 0.71f, 0.93f, 1.0f};
-    const program_info& solidInfo = *lib.find("terrain_solid");
+    const program_info& solidInfo = *lib.find(solid);
     const program_info& depthInfo = *lib.find("terrain_depth");
-    c.uboStride = 1024;
+    c.uboStride = 2048;
     std::vector<uint8_t> ubo(2 * c.uboStride, 0);
     {
         std::vector<uint8_t> b(c.uboStride, 0);
@@ -273,12 +274,12 @@ int main(int argc, char** argv) {
     td.name = "depth";
     c.depth = dev->create_texture(td);
 
-    const shader_handle solidVs = Shader(c, "terrain_solid", shader_stage::vertex);
+    const shader_handle solidVs = Shader(c, solid, shader_stage::vertex);
     const shader_handle depthVs = Shader(c, "terrain_depth", shader_stage::vertex);
     const shader_handle depthFs = Shader(c, "terrain_depth", shader_stage::fragment);
     const shader_handle screenFs = Shader(c, "screen", shader_stage::fragment);
     Check(solidVs && depthVs && depthFs && screenFs, "shaders load from the pack");
-    // Colour = vertex colour: terrain_solid's VS forwards a_color0 to location 0,
+    // Both terrain vertex shaders forward the vertex colour to location 0,
     // which the screen fragment shader writes out unchanged.
     const pipeline_handle single =
         Pipeline(c, solidVs, screenFs, true, compare_op::greater, color_mask::all, true);
@@ -383,7 +384,7 @@ int main(int argc, char** argv) {
     const size_t dPre = diff(reference, withPrepass), dEq = diff(reference, strictEqual);
     std::printf("     differing pixels: prepass %zu, strict-equal %zu\n", dPre, dEq);
     Check(dPre == 0, "prepass + equal-or-nearer colour pass matches the single pass exactly");
-    Check(dEq == 0, "terrain_depth and terrain_solid produce bit-identical depth");
+    Check(dEq == 0, "terrain_depth and the colour pass produce bit-identical depth");
     const auto allClear = [&](const std::vector<uint8_t>& pixels) {
         if (pixels.size() != kW * kH * 4)
             return false;

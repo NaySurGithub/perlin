@@ -65,6 +65,8 @@ namespace perlin {
                 Log("npcname", "addplayer rid={} user={}", p.runtimeId, flat);
             }
             ApplyMetadata(game.entities, p.runtimeId, p.metadata, true);
+            for (const auto& link : p.links)
+                ApplyEntityLink(game, link);
             game.bedrockSession.ApplyEntityProperties(p.runtimeId, "minecraft:player", p.properties);
         });
 
@@ -88,6 +90,8 @@ namespace perlin {
                                MetaFlags(p.metadata), 1.0f, 0, 0, 0);
             entities.SetMotion(p.runtimeId, {p.velocity.x, p.velocity.y, p.velocity.z});
             ApplyMetadata(game.entities, p.runtimeId, p.metadata);
+            for (const auto& link : p.links)
+                ApplyEntityLink(game, link);
             game.bedrockSession.ApplyEntityProperties(p.runtimeId, p.entityType, p.properties);
             for (const EntityAttributesEntry& a : p.attributes) {
                 entities.SetAttribute(p.runtimeId, a.name, a.min, a.value, a.max);
@@ -248,6 +252,8 @@ namespace perlin {
             if (motion.runtimeId != 0 && p.runtimeEntityId == motion.runtimeId) {
                 std::lock_guard lk(player.attrMutex);
                 for (const MetadataDictionaryEntry& m : p.metadata) {
+                    if (MetaRiderRotation(m, motion.ownRiderRotation))
+                        continue;
                     int64_t integer = 0;
                     if (m.key == MetadataDictionaryEntryKey::Flags ||
                         m.key == MetadataDictionaryEntryKey::FlagsExtended) {
@@ -259,9 +265,8 @@ namespace perlin {
                         continue;
                     }
                     if (m.key == MetadataDictionaryEntryKey::RiderSeatPosition) {
-                        if (const auto* inner = std::get_if<4>(&m.value))
-                            if (const auto* seat = std::get_if<9>(inner))
-                                motion.ownSeatOffset = std::array<float, 3>{seat->x, seat->y, seat->z};
+                        if (const auto seat = MetaRiderSeat(m))
+                            motion.ownSeatOffset = seat;
                         continue;
                     }
                     if (m.key == MetadataDictionaryEntryKey::Nametag) {

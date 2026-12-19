@@ -118,6 +118,14 @@ namespace perlin::debug {
             state.rateRx = live->PacketsReceived();
             state.rateAt = now;
         }
+        // The text only changes at 10 Hz. Avoid OS process queries,
+        // level locks, ray picks and string construction on intervening frames.
+        if (!cachedLeft.empty() && now - cachedAt <= std::chrono::milliseconds(100)) {
+            s.debugLeft = cachedLeft;
+            s.debugRight = cachedRight;
+            applyModDebugLines(s.debugLeft, s.debugRight);
+            return;
+        }
         ui::DebugInfo d;
         std::string brand = live ? live->ServerBrand() : std::string();
         if (brand.empty())
@@ -219,12 +227,10 @@ namespace perlin::debug {
             }
             RayTargets(*level, eye, camera.Direction(), 20.0, d);
         }
-        if (cachedLeft.empty() || now - cachedAt > std::chrono::milliseconds(100)) {
-            cachedAt = now;
-            cachedLeft.clear();
-            cachedRight.clear();
-            ui::BuildDebugLines(d, cachedLeft, cachedRight);
-        }
+        cachedAt = now;
+        cachedLeft.clear();
+        cachedRight.clear();
+        ui::BuildDebugLines(d, cachedLeft, cachedRight);
         s.debugLeft = cachedLeft;
         s.debugRight = cachedRight;
         applyModDebugLines(s.debugLeft, s.debugRight);

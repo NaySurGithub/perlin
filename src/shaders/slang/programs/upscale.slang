@@ -101,8 +101,10 @@ vec4 easuTap(vec2 off, vec2 dir, vec2 len, float lob, float clp, vec3 c)
 
 vec3 easu(vec2 uv)
 {
-    vec2 ip = uv * u_upSize.xy;
-    vec2 base = floor(ip - 0.5) + 0.5;
+    // fetchPx adds the half texel. Input offsets must be integer
+    // texel coordinates or every source tap is already blurred and shifted.
+    vec2 ip = uv * u_upSize.xy - vec2_splat(0.5);
+    vec2 base = floor(ip);
     vec2 f = ip - base;
 
     vec3 f0 = fetchPx(base + vec2(0.0, 0.0));
@@ -149,13 +151,14 @@ vec3 easu(vec2 uv)
         len += max(max(abs(kL - jL), abs(kL - lL)), max(abs(kL - gL), abs(kL - oL))) * w;
     }
 
-    float dirR = max(abs(dir.x), abs(dir.y));
-    if (dirR < 1.0 / 32768.0)
+    float energy = dot(dir, dir);
+    // An ambiguous gradient (e.g. a checkerboard) has no preferred axis.
+    if (energy < 1.0e-8) {
         dir = vec2(1.0, 0.0);
-    else
-        dir /= dirR;
-    float dirLen = length(dir);
-    dir = dirLen > 1.0e-5 ? dir / dirLen : vec2(1.0, 0.0);
+        len = 0.0;
+    } else {
+        dir *= inversesqrt(energy);
+    }
 
     len = clamp(len * 2.0, 0.0, 1.0);
     len = len * len;
@@ -198,8 +201,11 @@ vec3 sharpen(vec2 uv)
     vec3 mn = min(min(b, d), min(f, h));
     vec3 mx = max(max(b, d), max(f, h));
     float contrast = lumaOf(max(mx, e)) - lumaOf(min(mn, e));
-    vec3 limit = min(e - mn, mx - e) / max(vec3_splat(contrast), vec3_splat(1.0e-4));
-    float w = clamp(min(min(limit.x, limit.y), limit.z), 0.0, 1.0) * peak;
+    // Use luma headroom so one constant channel cannot switch off
+    // sharpening on saturated textures. Retain the per-channel envelope.
+    float lum = lumaOf(e);
+    float limit = min(lum - lumaOf(mn), lumaOf(mx) - lum) / max(contrast, 1.0e-4);
+    float w = clamp(limit, 0.0, 0.5) * peak * smoothstep(0.006, 0.045, contrast);
     vec3 sharp = (b + d + f + h) * (-w) + e * (1.0 + 4.0 * w);
     return clamp(sharp, min(mn, e), max(mx, e));
 }

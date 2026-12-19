@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -100,6 +101,7 @@ namespace perlin {
             bool bedrockAnimations = false;
             bool spinAttack = false;
             bool mainRigRendered = false;
+            std::string_view equippedOffhand;
             float partial = 0;
             float yaw = 0, pitch = 0;
             float aspect = 16.0f / 9.0f;
@@ -168,7 +170,8 @@ namespace perlin {
         float ConsumeTicks(float partial) const;
         bool WantsRig(bool bedrockAnimations, const HandSettings& settings) const;
 
-        bool ArmorAttachable(const std::string& identifier, std::string& geometry, std::string& texture);
+        bool ArmorAttachable(const std::string& identifier, std::string& geometry, std::string& texture,
+                             bool vanillaOnly = false);
 
         static glm::mat4 Projection(float fovDegrees, float aspect, float farPlane);
 

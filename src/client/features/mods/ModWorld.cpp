@@ -328,7 +328,7 @@ namespace perlin {
                 }
                 return t;
             };
-            std::unique_lock<std::mutex> lock(modLevel->mutex, std::defer_lock);
+            std::unique_lock lock(modLevel->mutex, std::defer_lock);
             for (int attempt = 0; attempt < 64 && !lock.try_lock(); attempt++)
                 std::this_thread::yield();
             if (!lock.owns_lock())

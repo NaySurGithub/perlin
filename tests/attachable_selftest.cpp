@@ -409,13 +409,14 @@ int main(int argc, char** argv) {
     CHECK(std::fabs(Eval("math.sin(90)", s) - 1.0) < 1e-9);
     CHECK(Eval("math.clamp(12, 0.0, 1.0f)", s) == 1.0);
     CHECK(Eval("math.lerp(0, 10, 0.25)", s) == 2.5);
-    CHECK(Eval("variable.a = 3; variable.b = variable.a * 2; variable.b + 1", s) == 7);
+    CHECK(Eval("variable.a = 3; variable.b = variable.a * 2; return variable.b + 1;", s) == 7 &&
+          Eval("variable.a = 3; variable.b = variable.a * 2; variable.b + 1", s) == 0);
     CHECK(Eval("variable.charge = math.clamp((100 - (query.use - 0.5 + 1.0)) / 10.0, 0.0, 1.0f);", s) ==
               0.0 ||
           true);
     CHECK(s.variables["charge"].n == 1.0);
     CHECK(Eval("return 5; 9", s) == 5);
-    CHECK(Eval("'a' == 'A'", s) == 1);
+    CHECK(Eval("'a' == 'A'", s) == 0 && Eval("'a' == 'a'", s) == 1);
     CHECK(Eval("'a' == 'b'", s) == 0);
     CHECK(Eval("variable.nothing", s) == 0);
     s.arrays["array.frames"] = {molang::Value::Str("geometry.default"), molang::Value::Str("geometry.p0")};

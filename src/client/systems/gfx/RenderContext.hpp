@@ -19,6 +19,9 @@
 #include <vector>
 
 namespace perlin {
+    namespace rayvolume {
+        struct Changes;
+    }
     class Tessellator;
     struct Options;
 
@@ -109,6 +112,7 @@ namespace perlin {
         float skyViewProjection[16];
         float relativeViewProjection[16]{};
         bool hasRelativeViewProjection = false;
+        bool measureFrameStages = false;
         float cameraPosition[3];
         float fogColor[4];
         float environmentalFogStart;
@@ -262,7 +266,9 @@ namespace perlin {
         virtual bool WantsRayVolume() const {
             return false;
         }
-        virtual void SetRayVolume(const std::array<int, 3>&, uint64_t, std::span<const uint8_t>) {}
+        virtual void SetRayMaterials(uint64_t, int, std::span<const uint8_t>) {}
+        virtual void SetRayVolume(const std::array<int, 3>&, uint64_t, std::span<const uint8_t>,
+                                  const rayvolume::Changes* = nullptr) {}
         virtual bool PackShadowsActive() const {
             return false;
         }
@@ -302,7 +308,7 @@ namespace perlin {
         virtual double LastGpuMs() const {
             return -1.0;
         }
-        virtual double TakeGeneratedGpuMs() {
+        virtual double TakeGeneratedGpuMs(bool = false) {
             return -1.0;
         }
         struct GpuWork {
@@ -313,6 +319,7 @@ namespace perlin {
             bool nearFirst = false;
             uint32_t parallelDrawPasses = 0;
             uint64_t parallelDrawCommands = 0;
+            double beginAcquireMs = 0, selectionMs = 0, submitMs = 0, presentMs = 0;
         };
         virtual GpuWork LastGpuWork() const {
             return {};

@@ -1,4 +1,5 @@
 #include "client/ui/SceneEmit.hpp"
+#include "client/screen/screens/forms/FormRoutes.hpp"
 #include "client/systems/text/McFont.hpp"
 #include <iostream>
 
@@ -45,6 +46,25 @@ namespace {
 int main() {
     McFont::Instance().UseBuiltin();
     {
+        auto root = Make("root", "panel", "{}");
+        auto panel = Make("route", "panel", R"({"visible":false,"enabled":false})");
+        panel->bindings.push_back(Parse(R"({"binding_name":"#title_text"})"));
+        panel->bindings.push_back(Parse(
+            R"json({"binding_type":"view","source_property_name":"(#title_text = 'show')","target_property_name":"#visible"})json"));
+        panel->bindings.push_back(Parse(
+            R"json({"binding_type":"view","source_property_name":"(#title_text = 'show')","target_property_name":"#enabled"})json"));
+        panel->children.push_back(Button());
+        root->children.push_back(std::move(panel));
+        PrepareFormRoutes(*root);
+        CHECK(root->children[0]->deferDisabledPanel);
+        auto observer = Make("observer", "panel", "{}");
+        observer->bindings.push_back(Parse(
+            R"({"source_control_name":"button","source_property_name":"#enabled","target_property_name":"#visible"})"));
+        root->children.push_back(std::move(observer));
+        PrepareFormRoutes(*root);
+        CHECK(!root->children[0]->deferDisabledPanel);
+    }
+    {
         SceneDoc cards;
         const std::vector<FormButton> rows{{.text = "24 party size\n+4 clan capacity"},
                                            {.text = "32 party size\n+5 clan capacity"}};
@@ -88,6 +108,54 @@ int main() {
         return json::Value{};
     };
     SceneEmitter emitter;
+    {
+        auto view = Make("view", "scroll_view", R"({"size":[120,100],"scroll_content":"paper"})");
+        auto stack = Make(
+            "paper", "stack_panel",
+            R"({"anchor_from":"top_left","anchor_to":"top_left","size":[100,2000],"orientation":"vertical"})");
+        for (int i = 0; i < 100; i++) {
+            auto button = Button();
+            button->path = button->name = "row" + std::to_string(i);
+            button->props.Set("collection_index", json::Value(i));
+            stack->children.push_back(std::move(button));
+        }
+        view->children.push_back(std::move(stack));
+        view->children.push_back(Make("scrollbar_track", "scroll_track", R"({"size":[6,100]})"));
+        view->children.push_back(
+            Make("scrollbar_box", "scrollbar_box", R"({"size":[6,20],"draggable":"vertical"})"));
+        UiServices scrolling;
+        scrolling.textWidth = svc.textWidth;
+        scrolling.lineHeight = svc.lineHeight;
+        auto frozen = EvaluateTree(*view, data, scrolling, 120, 100);
+        CHECK(frozen && frozen->scrollRange == 1900);
+        SceneEmitter fast, reference;
+        fast.IndexScroll(*frozen);
+        const auto visible = [](const SceneDoc& doc) {
+            std::vector<std::pair<std::string, float>> buttons;
+            const auto walk = [&](auto& self, const auto& nodes, float y) -> void {
+                for (const auto& n : nodes) {
+                    const float top = y + n.y;
+                    if (n.id.starts_with("fb:") && top < 100 && top + n.h > 0)
+                        buttons.emplace_back(n.id, top);
+                    self(self, n.children, top);
+                }
+            };
+            walk(walk, doc.scene.nodes, 0.f);
+            return buttons;
+        };
+        for (float offset : {0.f, 40.26f, 300.f, 1680.7f, 1910.f, 35.5f, -10.f}) {
+            CHECK(fast.ProjectScroll(offset));
+            auto actual = fast.Emit(*frozen, 120, 100, EmitLayout::Screen);
+            scrolling.scrollOffset = offset;
+            auto fresh = EvaluateTree(*view, data, scrolling, 120, 100);
+            auto expected = reference.Emit(*fresh, 120, 100, EmitLayout::Screen);
+            CHECK(visible(actual).size() >= 5 && visible(actual) == visible(expected));
+            CHECK(std::abs(fast.Thumb().top - reference.Thumb().top) < 0.001f);
+            CHECK(!SceneHasId(actual, offset > 1500 ? "fb:0" : "fb:99"));
+        }
+        fast.ClearScrollIndex();
+        CHECK(!fast.ProjectScroll(5));
+    }
     {
         auto label = Make("zero_scale", "label",
                           R"({"size":[80,20],"text":"Invisible label","font_scale_factor":0})");

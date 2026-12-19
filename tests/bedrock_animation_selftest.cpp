@@ -37,6 +37,66 @@ int main() {
           "first-person override leaves third person alone");
     perlin::anim::gFirstPersonStyle.store(0);
 
+    {
+        using namespace perlin::attachable;
+        for (int count : {0, 6, 16, 48}) {
+            Geometry rig, layer;
+            Pose pose;
+            for (int i = 0; i < count; ++i) {
+                Bone& b = rig.bones.emplace_back();
+                b.name = i == 0 || i == 15 ? "root" : i % 5 == 0 ? "arm" : "joint" + std::to_string(i);
+                b.pivot = {float(i), 4.5f, 0.25f};
+                b.parent = i - 1;
+                b.rotation = {0, float(i - 3), 0};
+                auto& x = pose[b.name];
+                x.position = {0, 0.125f, 0};
+                x.rotation = {float(i), 0, 0};
+                x.scale = {1.01f, 0.99f, 1};
+                x.entityRelativeRotation = (i % 7) == 2;
+            }
+            for (auto name : {"root", "arm", "joint2", "trim"}) {
+                Bone& b = layer.bones.emplace_back();
+                b.name = name;
+                b.parent = int(layer.bones.size()) - 2;
+                b.cubes.emplace_back();
+            }
+            glm::mat4 root(1);
+            glm::vec3 pivot(0);
+            bool hasRoot = BoneWorld(rig, pose, "root", root, pivot);
+            BoneWorlds byName;
+            ComputeBoneWorlds(rig, pose, byName);
+            std::vector<glm::mat4> matrices, actual, expected;
+            ComputeBoneMatrices(rig, pose, nullptr, nullptr, matrices);
+            WornPose captured, fallback;
+            captured.Capture(rig, matrices);
+            MaskSkinBones(rig, {}, matrices);
+            fallback.Ensure(rig, pose);
+            for (bool wings : {false, true}) {
+                SkinBones(layer, pose, {}, hasRoot ? &root : nullptr, wings ? nullptr : &byName, expected);
+                for (const auto* worn : {&captured, &fallback}) {
+                    worn->Skin(layer, pose, wings, actual);
+                    Check(actual == expected, "unmasked armor transforms match named attachments and elytra");
+                }
+            }
+        }
+    }
+
+    Entity itemUser;
+    itemUser.mainHand = "minecraft:stick";
+    for (const char* item :
+         {"minecraft:bow", "minecraft:crossbow", "minecraft:trident", "minecraft:spyglass",
+          "minecraft:goat_horn", "minecraft:brush", "minecraft:apple", "minecraft:diamond_spear"}) {
+        itemUser.offHand = item;
+        Check(bedrock::RemoteUseOffhand(itemUser, true) && !bedrock::RemoteUseOffhand(itemUser, false),
+              "remote held-item poses can use the offhand with Bedrock offhand parity");
+    }
+    itemUser.mainHand = "minecraft:bow";
+    Check(!bedrock::RemoteUseOffhand(itemUser, true), "an active main-hand item takes precedence");
+    const bedrock::HeldItemUse remoteUse{7.5f, true};
+    Check(remoteUse.TicksFor(false) == 7.5f && remoteUse.TicksFor(true) < 0 &&
+              bedrock::HeldItemUse{}.TicksFor(true) < 0,
+          "held-item rendering uses the pose's fractional ticks only for the active hand");
+
     Entity renderPlayer;
     renderPlayer.molangVariables = {{"map_face_icon", 1}, {"is_first_person", 0}, {"pack_state", 1}};
     renderPlayer.mainHand = "minecraft:filled_map";
@@ -51,6 +111,18 @@ int main() {
           "native rendering starts with live view variables and ignores the entity's Molang overrides");
     Check(render.NumberVariable("two_handed_map") == 1 && render.NumberVariable("helmet_layer_visible") == 1,
           "the native render scope shows the appropriate hands and head layer");
+    {
+        using namespace perlin::molang;
+        auto expression = Expr::Parse("v.attack_time + v.particle_age + v.two_handed_map");
+        Check(expression && expression->Number(render) == 1.25, "compiled native defaults");
+        render.variables["attack_time"] = Value::Num(4);
+        Check(expression->Number(render) == 5 && render.ReadVariable("attack_time").n == 4,
+              "pack writes override the native defaults");
+        VariableTable base{{"attack_time", Value::Num(7)}, {"particle_age", Value::Num(2)}};
+        Scope particle;
+        particle.parent = &base;
+        Check(expression->Number(particle) == 9, "particle scopes read emitter variables through the parent table");
+    }
     renderPlayer.offHand = "minecraft:photo_item";
     renderPlayer.armor[0] = "minecraft:iron_helmet";
     view.using_ = true;
@@ -140,6 +212,17 @@ int main() {
     Check(Close(bedrock::CameraBob(0, 0.1f, 30)[3].z, -0.0525f), "camera offset follows pitch");
     Check(bedrock::CameraBob(70000.5f, 0.1f, 0) == cameraStep, "camera phase wraps before index overflow");
 
+    const glm::vec2 swap(0.6f, 0.4f);
+    Check(bedrock::FirstPersonSwapOffsets(swap, "minecraft:stick", false) == swap &&
+              bedrock::FirstPersonSwapOffsets(swap, "minecraft:stick", true) == swap,
+          "ordinary Bedrock items follow their hand's equip height");
+    Check(bedrock::FirstPersonSwapOffsets(swap, "minecraft:filled_map", false) == glm::vec2(0.6f, 0) &&
+              bedrock::FirstPersonSwapOffsets(swap, "minecraft:shield", false) == glm::vec2(0.6f, 0),
+          "the normal Bedrock swap keeps an offhand map or shield in place");
+    Check(bedrock::FirstPersonSwapOffsets(swap, "minecraft:shield", true) == glm::vec2(0, 0.4f) &&
+              bedrock::FirstPersonSwapOffsets(swap, "minecraft:filled_map", true) == swap,
+          "blocking with an offhand shield holds the main hand at its current stance");
+
     const auto fullMap = bedrock::FirstPersonMapPose(65, 0, 0, true, false, false);
     const auto loweredMap = bedrock::FirstPersonMapPose(0, 0, 0, true, false, false);
     const auto sideMap = bedrock::FirstPersonMapPose(65, 0, 0, false, false, false);
@@ -187,6 +270,12 @@ int main() {
           "the raised horn reaches across the camera and mirrors with the hand");
     const auto loweredHorn = bedrock::FirstPersonGoatHornTransform(1, false) * bell;
     Check(loweredHorn.y < rightHornBell.y, "the horn follows the equipment transition");
+
+    const auto core = bedrock::HeavyCoreAttachmentTransform(false);
+    const auto leftCore = bedrock::HeavyCoreAttachmentTransform(true);
+    Check(core[3] == glm::vec4(-1, 0, -2, 1) && leftCore[3] == glm::vec4(1, 0, -2, 1) &&
+              glm::mat3(core) == glm::mat3(0.7f) && glm::mat3(leftCore) == glm::mat3(core),
+          "the Bedrock heavy core scales down and its wrist offset mirrors with the main hand");
 
     const auto brushRest = bedrock::BrushGrip(-1, false);
     const auto brushFirstStroke = bedrock::BrushGrip(3, false);
@@ -462,6 +551,24 @@ int main() {
     player.mainHand = "minecraft:stick";
     Check(Close(pose().at("rightarm").rotation.x, -46.65f), "reduce stride with a held item");
     c.limbAmount = 0;
+    for (const char* tool : {"minecraft:brush", "minecraft:spyglass"}) {
+        player.mainHand = tool;
+        player.offHand = "minecraft:stick";
+        const float restingRoll = pose().at("leftarm").rotation.z;
+        Check(restingRoll < 0, "holding a brush or spyglass keeps the idle sway");
+        c.using_ = c.useOffhand = true;
+        Check(Close(pose().at("leftarm").rotation.z, restingRoll),
+              "using the other hand keeps the idle sway");
+        c.useOffhand = false;
+        Check(Close(pose().at("leftarm").rotation.z, 0), "using a brush or spyglass steadies the free arm");
+        c.classic = true;
+        Check(Close(pose().at("leftarm").rotation.z, restingRoll), "classic animations keep the idle sway");
+        c.classic = false;
+        std::swap(player.mainHand, player.offHand);
+        c.useOffhand = true;
+        Check(Close(pose().at("rightarm").rotation.z, 0), "using the tool offhand steadies the main arm");
+        c.using_ = c.useOffhand = false;
+    }
     player.mainHand = "minecraft:goat_horn";
     player.offHand = player.mainHand;
     player.molangVariables["is_tooting_goat_horn"] = 1;
@@ -469,7 +576,7 @@ int main() {
     c.using_ = true;
     c.pitch = -50;
     const auto horn = pose();
-    Check(horn.at("rightarm").rotation == glm::vec3(-118, -20, 5) &&
+    Check(horn.at("rightarm").rotation == glm::vec3(-136, -20, 5) &&
               horn.at("rightitem").position == glm::vec3(4, 0, 1) &&
               horn.at("rightitem").rotation == glm::vec3(15, 0, 100) && !horn.contains("leftitem") &&
               Close(horn.at("leftarm").rotation.z, 0),
@@ -482,6 +589,35 @@ int main() {
     c.using_ = c.useOffhand = false;
     c.pitch = 0;
     player.offHand.clear();
+
+    c.using_ = true;
+    for (const char* tool : {"minecraft:brush", "minecraft:goat_horn", "minecraft:spyglass"}) {
+        player.mainHand = tool;
+        const float idlePitch = pose().at("rightarm").rotation.x;
+        c.limbAmount = 1;
+        Check(Close(pose().at("rightarm").rotation.x, idlePitch - 28.65f) &&
+                  Close(pose(0, true).at("leftarm").rotation.x, idlePitch + 28.65f),
+              "Bedrock tool use retains the held-item walk motion in either hand");
+        c.limbAmount = 0;
+        c.classic = true;
+        Check(Close(pose().at("rightarm").rotation.x, idlePitch + 18),
+              "classic tool poses retain their previous fixed aim");
+        c.classic = false;
+        player.flags = flag::Sneaking;
+        const float expectedDrop = player.mainHand == "minecraft:spyglass" ? 20.7f : 5.7f;
+        Check(Close(pose().at("rightarm").rotation.x, idlePitch - expectedDrop),
+              "Bedrock tool use layers over crouching");
+        player.flags = 0;
+    }
+    player.mainHand = "minecraft:spyglass";
+    player.flags = flag::Swimming;
+    c.swimAmount = 1;
+    const auto aimingInWater = pose().at("rightarm").rotation;
+    c.using_ = false;
+    Check(aimingInWater == pose().at("rightarm").rotation,
+          "the swim stroke takes precedence over spyglass aim");
+    c.swimAmount = 0;
+    player.flags = 0;
     player.mainHand = "minecraft:wooden_spear";
     std::array<bedrock::SpearAttachmentMotion, 2> holdGrip, jabGrip;
     const auto spearHold = bedrock::PlayerPose(c, 0, false, false, false, &holdGrip);
@@ -493,6 +629,22 @@ int main() {
               jabGrip[true].reach < 0 && Close(holdGrip[false].reach, 0),
           "third-person jab keeps the left-hand anchor and extends the spear from it");
     Check(!pose().contains("rightitem"), "spear pose requires Bedrock Animations");
+    const auto spearPitch = [&] {
+        return bedrock::PlayerPose(c, 0, false, false, false, &holdGrip).at("rightarm").rotation.x;
+    };
+    c.pitch = 25;
+    c.swimAmount = 0.5f;
+    Check(Close(spearPitch(), -5), "the spear returns to standing aim as the swim pose fades out");
+    c.swimAmount = 0;
+    player.flags = flag::Swimming;
+    Check(Close(spearPitch(), -115), "swimming sets spear pitch as soon as the swim starts");
+    player.flags = flag::Gliding;
+    Check(Close(spearPitch(), -115), "gliding holds the spear at a fixed pitch");
+    player.flags = 0;
+    player.crawling = true;
+    Check(Close(spearPitch(), -90), "crawling aims the spear with the head");
+    player.crawling = false;
+    c.pitch = 0;
     player.offHand = player.mainHand;
     const auto bothSpears = bedrock::PlayerPose(c, 0, false, false, false, &holdGrip);
     const auto mainJab = bedrock::PlayerPose(c, 0.2f / 0.65f, false, false, false, &jabGrip);
@@ -551,9 +703,58 @@ int main() {
 
     player.flags = flag::Sneaking;
     Check(Close(pose().at("root").rotation.x, 28), "crouch at the root");
+    perlin::attachable::Geometry aimRig;
+    aimRig.bones.resize(3);
+    aimRig.bones[0].name = "root";
+    aimRig.bones[1].name = "body";
+    aimRig.bones[1].parent = 0;
+    auto& headBone = aimRig.bones[2];
+    headBone.name = "head";
+    headBone.parent = 1;
+    headBone.pivot.y = 24;
+    c.pitch = 20;
+    const auto crouchingAttack = pose(peakTwist);
+    perlin::attachable::BoneMatrixMemo memo;
+    std::vector<glm::mat4> aimBones;
+    perlin::attachable::ComputeBoneMatrices(aimRig, crouchingAttack, nullptr, nullptr, aimBones, &memo);
+    const auto look = perlin::attachable::EulerZYX({20, 10, 0});
+    for (glm::length_t axis = 0; axis < 3; ++axis)
+        Check(glm::length(aimBones[2][axis] - look[axis]) < 0.0001f,
+              "crouching and swinging keep the Bedrock head aligned with the look direction");
+    const glm::vec4 neck(headBone.pivot, 1);
+    const glm::vec4 movedNeck(headBone.pivot + crouchingAttack.at("head").position, 1);
+    Check(glm::length(aimBones[2] * neck - aimBones[1] * movedNeck) < 0.0001f,
+          "the aim keeps the neck attached to the crouching torso");
+    perlin::attachable::BoneWorlds armorBones;
+    perlin::attachable::ComputeBoneWorlds(aimRig, crouchingAttack, armorBones);
+    Check(armorBones.at("head") == aimBones[2], "armor and skin use the same head orientation");
+    c.classic = true;
+    Check(!pose().at("head").entityRelativeRotation, "classic head poses keep parent-relative rotation");
+    c.classic = false;
+    c.pitch = 0;
     player.flags = flag::Riding;
     Check(Close(pose().at("leftleg").rotation.y, -18), "riding leg spread");
+    for (const auto* mount :
+         {"minecraft:boat", "minecraft:chest_boat", "minecraft:minecart", "minecraft:strider"}) {
+        player.riderRootYOffset = bedrock::RiderRootYOffset(mount);
+        const auto seated = pose();
+        Check(Close(seated.at("root").position.y, -3) && Close(seated.at("rightleg").rotation.x, -81) &&
+                  Close(seated.at("leftarm").rotation.x, -36),
+              "Bedrock lowers the mounted pose for a boat, minecart or strider");
+    }
+    Check(Close(bedrock::RiderRootYOffset("minecraft:horse"), 0), "a horse uses the normal riding height");
+    BedrockRiderRotation seatTurn{true, 35, -90};
+    Check(Close(seatTurn.BodyYaw(100, 25), 10) && Close(seatTurn.ViewYaw(100, 100, 0), 45) &&
+              Close(seatTurn.ViewYaw(100, -90, 0), -25),
+          "a locked seat fixes the torso and limits the view symmetrically around its heading");
+    Check(Close(seatTurn.ViewYaw(-80, -178, 15), -163),
+          "a turning mount carries the rider's view across the yaw wrap");
+    seatTurn.Merge({false, {}, {}});
+    Check(Close(seatTurn.BodyYaw(100, 25), 25) && Close(seatTurn.ViewYaw(100, 25, 30), 25),
+          "an unlocked seat follows the rider and leaves the view free");
     player.flags = 0;
+    Check(!pose().contains("root"), "dismounting stops the rider's root offset");
+    player.riderRootYOffset = 0;
     c.using_ = true;
     player.mainHand = "minecraft:bow";
     c.maxUseTicks = 72000;
@@ -617,6 +818,53 @@ int main() {
     c.usedTicks = 4;
     Check(Close(pose(0, false, true).at("rightarm").rotation.x, -78), "lift food");
     c.using_ = false;
+    Entity swimmer;
+    bedrock::SwimBlend swimBlend;
+    swimmer.crawling = true;
+    swimBlend.Tick(swimmer);
+    Check(Close(swimBlend.Sample(0), 0) && Close(swimBlend.Sample(0.5f), 0.05f) &&
+              Close(swimBlend.Sample(1), 0.1f),
+          "crawl starts the ten-tick swim blend and interpolates between ticks");
+    for (int tick = 0; tick < 4; ++tick)
+        swimBlend.Tick(swimmer);
+    Check(Close(swimBlend.Sample(1), 0.5f), "crawl reaches half tilt after five ticks");
+    swimmer.crawling = false;
+    swimmer.SetFlag(flag::Swimming);
+    for (int tick = 0; tick < 7; ++tick)
+        swimBlend.Tick(swimmer);
+    Check(Close(swimBlend.Sample(0), 1) && Close(swimBlend.Sample(1), 1),
+          "swimming continues the crawl blend and clamps at full tilt");
+    swimmer.flags = 0;
+    for (int tick = 0; tick < 5; ++tick)
+        swimBlend.Tick(swimmer);
+    Check(Close(swimBlend.Sample(1), 0.5f), "standing up recovers half the tilt after five ticks");
+    for (int tick = 0; tick < 7; ++tick)
+        swimBlend.Tick(swimmer);
+    Check(Close(swimBlend.Sample(0), 0) && Close(swimBlend.Sample(1), 0), "swim blend settles at zero");
+
+    QueryContext transition;
+    transition.e = &swimmer;
+    transition.pitch = 30;
+    transition.limbAmount = 1;
+    transition.swimAmount = 0.25f;
+    transition.swimTime = 0.7f;
+    swimmer.SetFlag(flag::Swimming);
+    const auto enteringWater = bedrock::PlayerPose(transition, 0, false, false);
+    Check(Close(enteringWater.at("root").rotation.x, 30) &&
+              Close(enteringWater.at("head").rotation.x, 11.25f) &&
+              Close(enteringWater.at("rightarm").rotation.z, -107.2f) &&
+              Close(enteringWater.at("rightleg").rotation.x, 4.3f),
+          "the stroke uses its full angle while the trunk, head, and kick ease into swimming");
+    swimmer.flags = 0;
+    Check(Close(bedrock::PlayerPose(transition, 0, false, false).at("head").rotation.x, 30),
+          "the swimmer looks ahead again as the body returns upright");
+    swimmer.crawling = true;
+    transition.swimAmount = 0;
+    transition.limbSwing = 10.5f;
+    const auto startingCrawl = bedrock::PlayerPose(transition, 0, false, false);
+    Check(Close(startingCrawl.at("root").rotation.x, 0) &&
+              Close(startingCrawl.at("rightarm").rotation.z, -107.2f),
+          "crawl starts the distance-driven arm stroke before the first full tick");
     c.swimAmount = 1;
     c.pitch = 30;
     Check(Close(pose().at("root").rotation.x, 120), "swim follows pitch");
