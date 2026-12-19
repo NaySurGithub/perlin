@@ -3,7 +3,11 @@
 
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
+#include <sstream>
 #include <string>
+#include <unordered_map>
+#include <vector>
 
 namespace perlin {
     int RunUiBench(const std::string& resourcePack, int rounds) {
@@ -12,12 +16,26 @@ namespace perlin {
             return std::chrono::duration<double, std::milli>(Clock::now() - a).count();
         };
         rounds = std::max(1, rounds);
-        double scanMs = 0, buildMs = 0, layoutMs = 0, cachedMs = 0, chatMs = 0, sidebarMs = 0, fadeMs = 0;
+        double scanMs = 0, buildMs = 0, layoutMs = 0, cachedMs = 0, chatMs = 0, sidebarMs = 0, fadeMs = 0, animMs = 0;
+        size_t animReused = 0, animRebuilt = 0;
+        // Server pack directories (lowest priority first, as ServerPacks lists them) put their ui
+        // folders ahead of the resource pack, as the in-game HUD does.
+        std::vector<std::string> roots;
+        if (const char* packs = std::getenv("PERLIN_UIBENCH_PACKS")) {
+            std::vector<std::string> dirs;
+            std::stringstream list(packs);
+            for (std::string dir; std::getline(list, dir, ':');)
+                if (!dir.empty())
+                    dirs.push_back(dir);
+            for (size_t i = dirs.size(); i-- > 0;)
+                roots.push_back(dirs[i] + "/ui");
+        }
+        roots.push_back(resourcePack + "/ui");
         constexpr int frames = 120;
         size_t nodes = 0, files = 0;
         for (int r = 0; r < rounds; r++) {
             ui::UiLibrary library;
-            library.SetRoots({resourcePack + "/ui"});
+            library.SetRoots(roots);
             auto t = Clock::now();
             if (!library.Scan()) {
                 std::printf("[uibench] no ui under %s\n", resourcePack.c_str());
@@ -112,11 +130,56 @@ namespace perlin {
             hud.chatLines.clear();
             hud.sidebarVisible = false;
             hud.sidebar.clear();
+
+            // The in-game HUD evaluates with an animation host: running animations keep a few
+            // controls volatile while the rest is reused, every frame.
+            {
+                ui::AnimHost anim;
+                std::unordered_map<std::string, json::Value> animCache;
+                ui::UiServices animated = services;
+                animated.anim = &anim;
+                animated.factoryTemplate = [&](ui::DeferredFactory& factory) {
+                    ui::BuildReport r;
+                    return ui::CompileFactory(library, factory, r);
+                };
+                animated.animDef = [&](const std::string& ref, const std::string& ns) -> json::Value {
+                    std::string full = ref;
+                    if (!full.empty() && full[0] == '@')
+                        full.erase(0, 1);
+                    if (!full.contains('.'))
+                        full = ns + "." + full;
+                    if (const auto cached = animCache.find(full); cached != animCache.end())
+                        return cached->second;
+                    ui::BuildReport r;
+                    json::Value props = json::Value::MakeObject();
+                    if (auto node = ui::BuildTree(library, full, ui::EngineRootVariables(), r))
+                        props = node->props;
+                    animCache[full] = props;
+                    return props;
+                };
+                ui::EvaluationCache c;
+                for (int frame = 0; frame < 30; ++frame) { // settle entrance animations
+                    anim.now = frame / 60.0;
+                    ui::EvaluateTree(*tree, data, animated, c, hud.guiW, hud.guiH);
+                }
+                const auto start = Clock::now();
+                for (int frame = 0; frame < frames; ++frame) {
+                    anim.now = (30 + frame) / 60.0;
+                    hud.tick = frame;
+                    if (!ui::EvaluateTree(*tree, data, animated, c, hud.guiW, hud.guiH))
+                        return 1;
+                    animReused += c.reusedControls;
+                    animRebuilt += c.rebuiltControls;
+                }
+                animMs += ms(start);
+            }
         }
         std::printf("[uibench] %zu files, %zu controls: scan %.1f ms, build %.1f ms\n", files, nodes,
                     scanMs / rounds, buildMs / rounds);
         std::printf("RESULT ui_scan=%.2f ui_build=%.2f ui_layout_ms=%.3f ui_layout_incremental_ms=%.3f\n",
                     scanMs / rounds, buildMs / rounds, layoutMs / (rounds * frames), cachedMs / (rounds * frames));
+        std::printf("RESULT ui_anim_ms=%.3f (reused %.0f rebuilt %.0f per frame)\n", animMs / rounds / frames,
+                    double(animReused) / rounds / frames, double(animRebuilt) / rounds / frames);
         std::printf("RESULT ui_chat_line_ms=%.3f ui_sidebar_ms=%.3f ui_chat_fade_ms=%.3f\n",
                     chatMs / (rounds * frames), sidebarMs / (rounds * frames), fadeMs / (rounds * frames));
         return 0;

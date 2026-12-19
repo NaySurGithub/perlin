@@ -852,7 +852,11 @@ namespace perlin::entity {
             };
             // Diagnostics: PERLIN_SERIAL_ENTITIES compares against the single-threaded pass.
             static const bool serialOnly = PERLIN_ENV("PERLIN_SERIAL_ENTITIES") != nullptr;
-            if (!in.frameWorkers || in.paused || actors.size() < 512 || serialOnly) {
+            // A pose costs tens of microseconds (controllers, MoLang, bone matrices): a few actors
+            // already pay for waking the frame workers. Typical servers show 10-100 entities, so a
+            // high threshold left every pose of a normal scene on the render thread.
+            constexpr size_t kParallelActors = 8;
+            if (!in.frameWorkers || in.paused || actors.size() < kParallelActors || serialOnly) {
                 for (const Entity& e : actors)
                     RenderEntity(e, in, prepare(e), false);
                 return;
@@ -876,7 +880,7 @@ namespace perlin::entity {
                     eligible += parallel(i);
                 }
             }
-            const bool advance = unique && eligible >= 512;
+            const bool advance = unique && eligible >= kParallelActors;
             if (advance) {
                 // Tracking and pose evaluation (animation controllers, MoLang,
                 // render controllers, bone matrices) are isolated per view and run
@@ -890,7 +894,7 @@ namespace perlin::entity {
                         AdvanceView(actors[i], *preparedActors[i].view, in);
                         PrebuildActor(actors[i], preparedActors[i], in);
                     },
-                    (eligible + 63) / 64);
+                    (eligible + 3) / 4); // at least four poses per helper; the pool caps helpers
             }
             for (size_t i = 0; i < actors.size(); ++i)
                 RenderEntity(actors[i], in, preparedActors[i], advance && parallel(i));

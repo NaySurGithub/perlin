@@ -66,7 +66,7 @@ namespace perlin::entity {
         };
         std::unordered_map<std::string, AnimStamp> animStart;
         uint32_t animEpoch = 0;
-        std::map<std::string, attachable::ControllerPlayback> ctrl;
+        std::unordered_map<std::string, attachable::ControllerPlayback> ctrl;
         struct ServerPlayback {
             std::shared_ptr<const ServerAnimation> request;
             double started = 0;
