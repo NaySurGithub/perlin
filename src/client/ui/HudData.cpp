@@ -248,6 +248,14 @@ namespace perlin::ui {
         return false;
     }
 
+    namespace {
+        // Chat factory rows use an index derived from the message id, above any position.
+        constexpr int kChatIdIndexBase = 1 << 30;
+        int ChatIdIndex(uint64_t id) {
+            return kChatIdIndexBase + static_cast<int>(id % static_cast<uint64_t>(kChatIdIndexBase - 1));
+        }
+    }
+
     int HudData::CollectionSize(const std::string& collection) const {
         if (collection == "chat_text_grid"sv)
             return static_cast<int>(s.rawChat.size());
@@ -265,9 +273,21 @@ namespace perlin::ui {
             return true;
         };
         if (collection == "chat_text_grid"sv) {
-            if (index < 0 || static_cast<size_t>(index) >= s.rawChat.size())
+            const HudState::RawChatMessage* found = nullptr;
+            if (index >= kChatIdIndexBase) {
+                // Factory rows address their message by id, so a new message (which shifts every
+                // position) does not invalidate the rows that are already on screen.
+                for (const auto& m : s.rawChat)
+                    if (ChatIdIndex(m.id) == index) {
+                        found = &m;
+                        break;
+                    }
+            } else if (index >= 0 && static_cast<size_t>(index) < s.rawChat.size()) {
+                found = &s.rawChat[static_cast<size_t>(index)];
+            }
+            if (!found)
                 return false;
-            const auto& message = s.rawChat[static_cast<size_t>(index)];
+            const auto& message = *found;
             if (binding == "#chat_text"sv || binding == "#text"sv)
                 return set(json::Value(message.text));
             if (binding == "#chat_visible"sv)
@@ -335,7 +355,7 @@ namespace perlin::ui {
             if (s.visible)
                 for (size_t i = 0; i < s.rawChat.size(); ++i) {
                     const auto& message = s.rawChat[i];
-                    FactoryItem item{"chat_item", {}, "chat_text_grid", static_cast<int>(i), {}, 0};
+                    FactoryItem item{"chat_item", {}, "chat_text_grid", ChatIdIndex(message.id), {}, 0};
                     item.identity = "message:" + std::to_string(message.id);
                     item.age = message.age;
                     item.vars["$chat_text"] = json::Value(message.text);
