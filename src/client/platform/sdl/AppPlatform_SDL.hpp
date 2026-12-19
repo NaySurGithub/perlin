@@ -103,6 +103,10 @@ private:
 #endif
     bool IsFullscreen() const override;
     bool cursorCaptured = false;
+    // Android: the device refused relative mouse mode (pointer capture). Gameplay then still
+    // treats a physical mouse as captured and turns its pointer motion into look deltas.
+    bool relativeUnavailable = false;
+    bool nativeCaptureWanted = false;
 #ifndef PERLIN_UWP
     void SyncNativeCursorCapture();
     void ApplyNativeCursorRequest();

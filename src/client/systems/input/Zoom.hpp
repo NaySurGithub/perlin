@@ -15,12 +15,15 @@ namespace perlin {
         }
 
         LookDelta Update(float dt, bool held, float scroll, LookDelta raw) {
+            // Scrolling out stops short of 1.0: at 1.0 the key still "zooms" (cinematic smoothing,
+            // scaled sensitivity) without magnifying, which looked like C turning into a cinematic
+            // camera toggle.
+            const float widest = std::max(cfg.minLevel, std::min(cfg.maxLevel, kWidestScrollLevel));
             if (held && !wasHeld && cfg.resetOnPress)
-                level = cfg.level;
+                level = std::min(cfg.level, widest);
             wasHeld = held;
             if (held && scroll != 0.0f)
-                level =
-                    std::clamp(level * std::pow(1.0f - cfg.scrollStep, scroll), cfg.minLevel, cfg.maxLevel);
+                level = std::clamp(level * std::pow(1.0f - cfg.scrollStep, scroll), cfg.minLevel, widest);
             shownLevel += (level - shownLevel) * (1.0f - std::exp(-dt * 16.0f));
             if (!active)
                 shownLevel = level;
@@ -32,7 +35,9 @@ namespace perlin {
             factor = std::exp(std::log(std::max(shownLevel, 1e-4f)) * eased);
             active = progress > 0.0f;
 
-            if (!active || !cfg.cinematic || cfg.smoothing <= 0.0f) {
+            // Smoothing belongs to an actual zoom; without magnification it only adds input lag.
+            const bool magnified = active && factor < 0.97f;
+            if (!magnified || !cfg.cinematic || cfg.smoothing <= 0.0f) {
                 const float scale = active && cfg.scaleSensitivity ? std::clamp(factor, 0.05f, 1.0f) : 1.0f;
                 LookDelta out{raw.yaw * scale + poolYaw, raw.pitch * scale + poolPitch};
                 poolYaw = poolPitch = 0.0f;
@@ -59,6 +64,8 @@ namespace perlin {
         }
 
     private:
+        static constexpr float kWidestScrollLevel = 0.9f;
+
         float Ease(float t) const {
             const std::string& e = cfg.easing;
             if (e == "linear")
