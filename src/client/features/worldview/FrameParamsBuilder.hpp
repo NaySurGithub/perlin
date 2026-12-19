@@ -112,7 +112,8 @@ namespace perlin::worldview {
         double frameMs = 16.0;
         std::chrono::steady_clock::time_point lastChange = std::chrono::steady_clock::time_point{};
         float waterTile = -1, flowTile = -1, lavaTile = -1, lavaFlowTile = -1;
-        int tileScan = 0;
+        uint64_t tileLibrary = 0;
+        size_t tileSources = 0;
         std::vector<uint8_t> lastFoliage;
     };
 }

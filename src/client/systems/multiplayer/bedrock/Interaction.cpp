@@ -43,8 +43,8 @@ namespace perlin {
 
     void bedrock::Interactions::SendEmote(emotes::Id id) {
         const uint64_t runtimeId = game.motionState.runtimeId;
-        if (runtimeId && id == emotes::Id::Wave)
-            game.Send(WavePacket(runtimeId));
+        if (const auto* clip = emotes::Find(id); runtimeId && clip)
+            game.Send(EmotePacketFor(runtimeId, *clip));
     }
 
     bool bedrock::Interactions::SendSwingArm(const char* source) {
@@ -61,7 +61,8 @@ namespace perlin {
         packet.swingSource = source;
         const std::string_view kind(source);
         packet.hand = (kind == "attack" || kind == "mine") ? (game.attackOffhand ? 1 : 0)
-                      : kind == "dropitem" ? 0 : (game.useOffhand ? 1 : 0);
+                      : kind == "dropitem"                 ? 0
+                                                           : (game.useOffhand ? 1 : 0);
         return game.Send(packet);
     }
 

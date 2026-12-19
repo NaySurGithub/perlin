@@ -118,6 +118,7 @@ namespace perlin::gpu {
             }
             if (binding.kind == Kind::Dummy)
                 Log("jshader", "{}: unknown sampler '{}' (using dummy texture)", progName, s.name);
+            p.samplesAtlas |= binding.kind == Kind::Atlas;
             p.samplers.push_back(std::move(binding));
         }
         for (const std::string& img : imageNames) {
@@ -147,6 +148,13 @@ namespace perlin::gpu {
             slot.perDraw = d.name.starts_with("iris_") || perDraw.contains(d.name);
             if (!slot.known && loggedMissing.insert(progName + ":" + d.name).second)
                 Log("jshader", "{}: unknown uniform '{}' (left at 0)", progName.c_str(), d.name.c_str());
+            if (d.reg < 0 || d.regs < 0 || d.reg > regs || d.regs > regs - d.reg) {
+                lastError = progName + ": invalid uniform register range for " + d.name;
+                p.valid = false;
+                continue;
+            }
+            if (slot.perDraw)
+                p.dynamicRegisters.include(d.reg, d.regs);
             p.anyPerDraw = p.anyPerDraw || slot.perDraw;
             (slot.perDraw ? p.drawSlots : p.frameSlots).push_back(std::move(slot));
         }

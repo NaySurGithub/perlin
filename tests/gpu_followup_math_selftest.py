@@ -75,3 +75,26 @@ for _ in range(20000):
     new=clamp((dist-start)*inv) if inv else old
     assert abs(old-new)<1e-12
 print('20000 fog ramp comparisons passed')
+
+# The terrain Hi-Z shortcut must touch the same samples, in the same order,
+# on odd edges, thin rectangles and capped mip pyramids.
+for w in range(1, 17):
+    for h in range(1, 13):
+        for _ in range(128):
+            x0, x1 = sorted((rng.randrange(w), rng.randrange(w)))
+            y0, y1 = sorted((rng.randrange(h), rng.randrange(h)))
+            base = rng.randrange(128)
+            row = base + y0 * w + x0
+            expected = [base + y * w + x for y in range(y0, y1 + 1) for x in range(x0, x1 + 1)]
+            if x1 - x0 <= 1 and y1 - y0 <= 1:
+                samples = [row]
+                if x1 != x0:
+                    samples.append(row + 1)
+                if y1 != y0:
+                    samples.append(row + w)
+                    if x1 != x0:
+                        samples.append(row + w + 1)
+            else:
+                samples = [row + dy * w + dx for dy in range(y1 - y0 + 1) for dx in range(x1 - x0 + 1)]
+            assert samples == expected
+print('24576 terrain depth footprints preserve sample order and boundaries')

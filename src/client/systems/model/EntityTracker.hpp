@@ -1,4 +1,6 @@
 #pragma once
+
+#include "client/systems/model/BedrockRiderRotation.hpp"
 #include <algorithm>
 #include <optional>
 #include <atomic>
@@ -12,6 +14,9 @@
 #include <mutex>
 #include <span>
 #include <string>
+#include <string_view>
+#include <utility>
+#include <stdexcept>
 #include <unordered_map>
 #include "client/systems/model/CrossbowState.hpp"
 #include "client/systems/model/SpearRecoil.hpp"
@@ -23,13 +28,15 @@
 #include <unordered_set>
 #include <vector>
 
+namespace perlin {
+    class ThreadPool;
+}
+
 namespace perlin::physics {
     struct Box;
 }
 
-namespace perlin::molang {
-    class Expr;
-}
+#include "client/systems/attachable/Molang.hpp"
 
 namespace perlin::entity {
     struct ServerAnimation {
@@ -138,6 +145,75 @@ namespace perlin::entity {
 
         int AmplifierAt(std::chrono::steady_clock::time_point now) const {
             return now < expires ? amplifier : -1;
+        }
+    };
+
+    // Snapshot destinations are reused across frames. A mutation gets an
+    // identity shared by copies of that revision only. Entity removal and
+    // unordered_map reordering cannot associate old data with a new actor.
+    // Expose read-only iterators so writes cannot bypass revision tracking.
+    template <class T> class SnapshotProperties {
+        // Usually zero to a handful of keys. Contiguous entries also let
+        // vector assignment reuse existing strings when every value changes.
+        std::vector<std::pair<std::string, T>> data;
+        static auto Lower(auto& values, std::string_view key) {
+            return std::lower_bound(values.begin(), values.end(), key,
+                                    [](const auto& pair, std::string_view name) {
+                                        return pair.first < name;
+                                    });
+        }
+        inline static std::atomic<uint64_t> nextRevision{1};
+        uint64_t revision = 0;
+
+    public:
+        SnapshotProperties() = default;
+        SnapshotProperties(const SnapshotProperties&) = default;
+        SnapshotProperties(SnapshotProperties&& other) noexcept
+            : data(std::move(other.data)), revision(std::exchange(other.revision, 0)) {}
+        SnapshotProperties& operator=(SnapshotProperties&& other) noexcept {
+            if (this != &other) {
+                data = std::move(other.data);
+                revision = std::exchange(other.revision, 0);
+            }
+            return *this;
+        }
+        SnapshotProperties& operator=(const SnapshotProperties& other) {
+            if (this != &other &&
+                (revision != other.revision || (!revision && (!data.empty() || !other.data.empty())))) {
+                data = other.data;
+                revision = other.revision;
+            }
+            return *this;
+        }
+        void Set(const std::string& key, const T& value) {
+            auto it = Lower(data, key);
+            if (it != data.end() && it->first == key)
+                it->second = value;
+            else
+                data.emplace(it, key, value);
+            revision = nextRevision.fetch_add(1, std::memory_order_relaxed);
+        }
+        auto begin() const {
+            return data.begin();
+        }
+        auto end() const {
+            return data.end();
+        }
+        auto find(std::string_view key) const {
+            const auto it = Lower(data, key);
+            return it != data.end() && it->first == key ? it : data.end();
+        }
+        bool contains(std::string_view key) const {
+            return find(key) != data.end();
+        }
+        size_t size() const {
+            return data.size();
+        }
+        const T& at(const std::string& key) const {
+            const auto it = find(key);
+            if (it == data.end())
+                throw std::out_of_range("entity property");
+            return it->second;
         }
     };
 
@@ -255,6 +331,9 @@ namespace perlin::entity {
         int64_t targetUid = 0;
         int64_t ownerUid = 0;
         int64_t vehicleUid = 0;
+        std::optional<std::array<float, 3>> riderSeatOffset;
+        BedrockRiderRotation riderRotation;
+        float riderRootYOffset = 0;
         std::optional<JavaPassengerSeat> javaSeat;
         std::array<float, 2> javaRowing{};
         std::string mainHand, offHand;
@@ -267,12 +346,12 @@ namespace perlin::entity {
         // default brown).
         int64_t armorColor[4] = {-1, -1, -1, -1};
         std::shared_ptr<const SkinData> skin;
-        std::map<std::string, float> props;
-        std::map<std::string, std::string> propText;
+        SnapshotProperties<float> props;
+        SnapshotProperties<std::string> propText;
         struct Attribute {
             float min = 0, value = 0, max = 0;
         };
-        std::map<std::string, Attribute> attributes;
+        SnapshotProperties<Attribute> attributes;
         void SetFlag(uint64_t f) {
             flags |= f;
         }
@@ -301,8 +380,9 @@ namespace perlin::entity {
         bool mob = false, stackable = false, fallingBlock = false, cushion = false;
         std::string type; // Only needed for dimensions not supplied by the server.
     };
-    inline bool CopyCollisionActor(const Entity& e, CollisionActor& out) {
-        const bool mob = !e.javaEdition && (e.isPlayer || e.attributes.contains("minecraft:health"));
+    inline bool CopyCollisionActor(const Entity& e, CollisionActor& out, bool includeMobs = true) {
+        const bool mob =
+            includeMobs && !e.javaEdition && (e.isPlayer || e.attributes.contains("minecraft:health"));
         const bool stackable =
             e.javaEdition ? e.type == "minecraft:boat" && !e.dying : e.Has(flag::Stackable);
         const bool falling = !e.javaEdition && e.type == "minecraft:falling_block";
@@ -394,6 +474,9 @@ namespace perlin::entity {
                       bool enchanted = false);
         void SetVehicle(int64_t riderUid, int64_t vehicleUid,
                         std::optional<JavaPassengerSeat> seat = std::nullopt);
+        void SetBedrockVehicle(int64_t riderUid, int64_t vehicleUid);
+        void SetRiderSeatOffset(uint64_t rid, const std::array<float, 3>& offset);
+        void ApplyRiderRotation(uint64_t rid, const BedrockRiderRotation& rotation);
         void Hurt(uint64_t rid);
         void Jump(uint64_t rid);
         void Die(uint64_t rid);
@@ -418,8 +501,8 @@ namespace perlin::entity {
         std::vector<Entity> Snapshot() const;
         // Reads every entity under the lock without copying them.
         void Visit(const std::function<void(const Entity&)>& visit) const;
-        void Snapshot(std::vector<Entity>& out) const;
-        void SnapshotCollision(std::vector<CollisionActor>& out) const;
+        void Snapshot(std::vector<Entity>& out, ThreadPool* helpers = nullptr) const;
+        void SnapshotCollision(std::vector<CollisionActor>& out, bool includeMobs = true) const;
         void SnapshotJavaCollisionBoxes(int64_t ridingUid, std::vector<physics::Box>& out,
                                         java::Version version) const;
         size_t Count() const;
@@ -449,7 +532,19 @@ namespace perlin::entity {
         motion::Terrain terrain;
         mutable std::mutex mutex;
         mutable std::unordered_map<uint64_t, Entity> entities;
+        // Valid under mutex. Inserts change size and erases invalidate the order,
+        // including a despawn and respawn within one frame.
+        mutable std::vector<const Entity*> snapshotOrder;
+        mutable std::vector<const Entity*> collisionCandidates;
+        mutable bool collisionDirty = true;
+        void RefreshSnapshotOrderLocked() const;
+        void InvalidateOrderLocked() const {
+            snapshotOrder.clear();
+            collisionCandidates.clear();
+            collisionDirty = true;
+        }
         mutable std::unordered_map<int64_t, uint64_t> byUnique;
+        std::unordered_map<int64_t, int64_t> pendingBedrockRides;
         mutable std::unordered_map<uint64_t, PickupState> pickups;
         mutable std::unordered_map<uint64_t, double> deaths;
         mutable std::unordered_set<uint64_t> corpses;

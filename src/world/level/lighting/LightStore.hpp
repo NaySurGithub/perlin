@@ -1,4 +1,5 @@
 #pragma once
+#include <mutex>
 #include "world/level/Level.hpp"
 #include "world/level/lighting/ChunkLighting.hpp"
 #include "world/level/lighting/LightRegistry.hpp"
@@ -19,7 +20,7 @@ namespace perlin {
     // goes away the light that came from it is taken back out first. The values are the same fixed point the
     // window gives (tests/light_store_selftest.cpp checks them against it), so meshes do not change.
     //
-    // Every call needs level.mutex held by the caller. The store lives in Level::lightCache, which Clear and
+    // Every call needs level.mutex held by the caller (shared is enough: the store serialises itself). The store lives in Level::lightCache, which Clear and
     // TakeFrom drop.
     class LightStore {
     public:
@@ -29,6 +30,11 @@ namespace perlin {
         // Brings the chunks around pos up to date, then copies out the 18x18 padded light of rows yLo..yHi in
         // the layout of ChunkLighting::Result.
         void Extract(const Level& level, const ChunkPos& pos, int yLo, int yHi, ChunkLighting::Result& out);
+        // Extract without relighting columns that are lit but out of date (their chunk changed since):
+        // the old light is used for them, and only columns never lit are lit now. For callers that can
+        // show light a moment late while the chunk mesher relights those columns off the render thread.
+        // Returns false when a stale column was used as it was.
+        bool ExtractLitOnly(const Level& level, const ChunkPos& pos, int yLo, int yHi, ChunkLighting::Result& out);
         // Every chunk of the level up to date (tests).
         void SyncAll(const Level& level);
 
@@ -45,6 +51,9 @@ namespace perlin {
         }
 
         explicit LightStore(const LightRegistry& registry);
+        // Callers may hold the level's lock shared (several mesh workers at once), so the store's own
+        // state (columns, scratch) is guarded here.
+        std::mutex storeMutex;
         ~LightStore();
 
     private:
@@ -68,6 +77,7 @@ namespace perlin {
         struct Work;
         void CheckGeneration();
         void Sync(const Level& level, const ChunkPos& pos);
+        void ExtractRows(const ChunkPos& pos, int yLo, int yHi, ChunkLighting::Result& out) const;
         // Lights the chunk at pos afresh from `now`, or takes it away when now is null.
         void Update(const Level& level, const ChunkPos& pos, const Chunk* now);
         void Prepare(const Level& level, const ChunkPos& pos, bool selfPresent, const Chunk* self);

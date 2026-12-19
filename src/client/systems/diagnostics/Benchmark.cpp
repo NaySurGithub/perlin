@@ -93,6 +93,43 @@ namespace perlin::bench {
         return p;
     }
 
+    Pose ScenePose(Scene id, double t) {
+        constexpr double pi = 3.141592653589793;
+        const auto turn = [](double degrees) {
+            return static_cast<float>(std::remainder(degrees, 360.0));
+        };
+        switch (id) {
+        case Scene::Horizon:
+            return {0, 84, 0, 0, -18};
+        case Scene::Flight:
+            return {256 * std::sin(t * .125), 70 + 32 * std::sin(t * .25), 256 * (1 - std::cos(t * .125)),
+                    turn(t * .125 * 180 / pi), -22};
+        case Scene::Stream:
+            return {64 * t, 64, 64 * std::sin(t * .3), turn(16 * std::cos(t * .3)), -18};
+        case Scene::Spin:
+            return {0, 56, 0, turn(180 * t), static_cast<float>(-22 + 18 * std::sin(t))};
+        case Scene::Warp: {
+            // Revisit old centers as well as requesting new columns.
+            constexpr int offsets[][2] = {{0, 0}, {512, 0}, {512, 512}, {-512, 512}, {0, 0}, {-512, -512}};
+            const auto& offset = offsets[static_cast<int>(t / 4) % 6];
+            return {double(offset[0]), 96, double(offset[1]), turn(t * 30), -32};
+        }
+        case Scene::Dive:
+            return {24 * std::sin(t * .6), 18 + 68 * std::cos(t * .6), 24 * std::cos(t * .6),
+                    turn(-t * .6 * 180 / pi), static_cast<float>(-52 * std::sin(t * .6))};
+        case Scene::Storm:
+            return {24 * t, 27, 32 * std::sin(t * .4), turn(25 * std::cos(t * .4)), -13};
+        case Scene::Combined:
+            return {28 * t, 51, 24 * std::sin(t * .25), turn(12 * std::cos(t * .25)), -18};
+        case Scene::Swarm:
+            return {0, 48, 0, turn(65 * t), -12};
+        case Scene::None:
+            return PathAt(t);
+        default:
+            return {0, 48, 0, 0, -18};
+        }
+    }
+
     void Run::Spawned(double x, double y, double z) {
         if (spawned)
             return;
@@ -135,8 +172,8 @@ namespace perlin::bench {
                 }
             }
         }
-        pose = PathAt(settings.moving ? elapsed : 0.0);
-        if (!settings.moving)
+        pose = ScenePose(settings.scene, settings.moving ? elapsed : 0.0);
+        if (!settings.moving && settings.scene == Scene::None)
             pose.pitch =
                 -45.0f; // held: look down over the ground ahead, where play and any summoned mobs are
         pose.x += sx;
@@ -205,7 +242,17 @@ namespace perlin::bench {
         j += "  \"max_fps\": " + std::to_string(r.maxFps) + ",\n";
         j += "  \"frame_generation\": " + std::to_string(r.frameGen) + ",\n";
         j += "  \"seed\": " + std::to_string(r.settings.seed) + ",\n";
-        j += "  \"path\": \"" + std::string(r.settings.moving ? "flight" : "still") + "\",\n";
+        if (r.settings.scene != Scene::None) {
+            const auto& telemetry = r.telemetry;
+            j += "  \"path\": \"" + std::string(SceneName(r.settings.scene)) + "\",\n";
+            j += "  \"scene\": {\"requested_distance\": " + std::to_string(r.settings.requestedDistance) +
+                 ", \"actors\": " + std::to_string(r.settings.sceneActors) +
+                 ", \"peak_considered\": " + std::to_string(telemetry.scenePeakConsidered) +
+                 ", \"peak_drawn\": " + std::to_string(telemetry.scenePeakDrawn) + ", \"mean_drawn\": " +
+                 Num(telemetry.samples ? double(telemetry.sceneDrawn) / telemetry.samples : 0.0) +
+                 ", \"empty_frames\": " + std::to_string(telemetry.sceneEmptyFrames) + "},\n";
+        } else
+            j += "  \"path\": \"" + std::string(r.settings.moving ? "flight" : "still") + "\",\n";
         j += "  \"warmup_seconds\": " + Num(r.settings.warmupSeconds) + ",\n";
         j += "  \"frames\": " + std::to_string(s.frames) + ",\n";
         j += "  \"seconds\": " + Num(s.seconds, 3) + ",\n";
@@ -223,7 +270,18 @@ namespace perlin::bench {
         j += "  \"slowest_1_percent_fps\": " + Num(s.slowest1Fps) + ",\n";
         j += "  \"slowest_0_1_percent_fps\": " + Num(s.slowest01Fps) + ",\n";
         const auto& t = r.telemetry;
+        const auto average = [&](double total) {
+            return Num(t.samples ? total / t.samples : 0, 4);
+        };
         j += "  \"telemetry\": {\"samples\": " + std::to_string(t.samples) +
+             ", \"frame_workers\": " + std::to_string(t.frameWorkers) +
+             ", \"mean_begin_acquire_ms\": " + average(t.beginAcquireMs) +
+             ", \"mean_selection_ms\": " + average(t.selectionMs) +
+             ", \"mean_entity_ms\": " + average(t.entityMs) + ", \"mean_submit_ms\": " + average(t.submitMs) +
+             ", \"mean_present_ms\": " + average(t.presentMs) +
+             ", \"mean_pacing_ms\": " + average(t.pacingMs) +
+             ", \"gpu_samples\": " + std::to_string(t.gpuSamples) +
+             ", \"mean_gpu_ms\": " + (t.gpuSamples ? Num(t.gpuMs / t.gpuSamples, 4) : "null") +
              ", \"unfocused_frames\": " + std::to_string(t.unfocusedFrames) +
              ", \"resolution_changes\": " + std::to_string(t.resolutionChanges) +
              ", \"shader_not_ready_frames\": " + std::to_string(t.shaderNotReadyFrames) +

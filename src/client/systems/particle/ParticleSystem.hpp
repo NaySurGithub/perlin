@@ -9,6 +9,10 @@
 #include <glm/glm.hpp>
 #include "network/java/JavaWorldEvents.hpp"
 
+namespace perlin {
+    struct Frustum;
+}
+
 namespace perlin::particle {
 
     enum class Kind : uint8_t {
@@ -55,6 +59,7 @@ namespace perlin::particle {
 
         std::function<glm::ivec2(const glm::dvec3&)> lightLevels;
         std::function<std::optional<glm::dvec3>(uint32_t)> entityPosition;
+        const Frustum* frustum = nullptr;
     };
 
     struct TileChoice {

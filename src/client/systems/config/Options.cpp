@@ -65,8 +65,8 @@ namespace perlin {
     }
     namespace stored {
         struct Stored {
-            int maxFps = 120;
-            bool vsync = true;
+            int maxFps = Options::kDefaultFpsCap;
+            bool vsync = Options::kDefaultVsync;
             bool eulaAccepted = false;
             int renderDistance = 0;
             float fov = 0;
@@ -365,7 +365,7 @@ namespace perlin {
         o.betterGrass = stored.betterGrass;
         o.cullInnerLeaves = stored.cullInnerLeaves;
         o.skins3d = stored.skins3d;
-        o.emoteSlots = emotes::LoadSlots(stored.emoteSlots);
+        o.emotePages = emotes::LoadPages(stored.emoteSlots);
         o.paperDoll = stored.paperDoll;
         o.paperDollAlways = stored.paperDollAlways;
         o.upscalerUserSelected = stored.upscalerUserSelected;
@@ -454,8 +454,6 @@ namespace perlin {
         o.zoom.scrollStep = std::clamp(o.zoom.scrollStep, 0.0f, 0.9f);
         o.zoom.smoothing = std::clamp(o.zoom.smoothing, 0.0f, 100.0f);
         if (stored.version < kOptionsVersion) {
-            o.vsync = Options().vsync;
-            o.maxFps = Options().maxFps;
             o.damageTint = Options().damageTint;
             o.betterGrass = Options().betterGrass;
             o.skins3d = Options().skins3d;
@@ -558,7 +556,7 @@ namespace perlin {
         Stored stored{maxFps,
                       vsync,
                       eulaAccepted,
-                      renderDistance,
+                      savedSceneDistance ? savedSceneDistance : renderDistance,
                       fov,
                       gamma,
                       shaderPack,
@@ -664,7 +662,7 @@ namespace perlin {
         stored.perlinBadges = perlinBadges;
         stored.joinOlderServers = joinOlderServers;
         stored.backgroundFps = backgroundFps;
-        stored.emoteSlots = emotes::SaveSlots(emoteSlots);
+        stored.emoteSlots = emotes::SavePages(emotePages);
         stored.paperDollScale = paperDollScale;
         stored.glintSpeed = glintSpeed;
         stored.glintStrength = glintStrength;

@@ -210,14 +210,20 @@ namespace perlin::attachable {
             PERLIN_ENV("PERLIN_ZSIGN") ? static_cast<float>(std::atof(PERLIN_ENV("PERLIN_ZSIGN"))) : -1.0f;
         static const bool alt = PERLIN_ENV("PERLIN_EULER_ORDER") != nullptr;
         if (alt) {
-            m = glm::rotate(m, glm::radians(-d.x), glm::vec3(1, 0, 0));
-            m = glm::rotate(m, glm::radians(d.y), glm::vec3(0, 1, 0));
-            m = glm::rotate(m, glm::radians(d.z * zs), glm::vec3(0, 0, 1));
+            if (d.x != 0.0f)
+                m = glm::rotate(m, glm::radians(-d.x), glm::vec3(1, 0, 0));
+            if (d.y != 0.0f)
+                m = glm::rotate(m, glm::radians(d.y), glm::vec3(0, 1, 0));
+            if (d.z != 0.0f)
+                m = glm::rotate(m, glm::radians(d.z * zs), glm::vec3(0, 0, 1));
             return m;
         }
-        m = glm::rotate(m, glm::radians(d.z * zs), glm::vec3(0, 0, 1));
-        m = glm::rotate(m, glm::radians(d.y), glm::vec3(0, 1, 0));
-        m = glm::rotate(m, glm::radians(-d.x), glm::vec3(1, 0, 0));
+        if (d.z != 0.0f)
+            m = glm::rotate(m, glm::radians(d.z * zs), glm::vec3(0, 0, 1));
+        if (d.y != 0.0f)
+            m = glm::rotate(m, glm::radians(d.y), glm::vec3(0, 1, 0));
+        if (d.x != 0.0f)
+            m = glm::rotate(m, glm::radians(-d.x), glm::vec3(1, 0, 0));
         return m;
     }
 
@@ -740,6 +746,34 @@ namespace perlin::attachable {
             }
     }
 
+    namespace {
+        glm::mat4 LocalBoneMatrix(const Bone& bone, const BoneXform& pose) {
+            const glm::vec3 angles = bone.rotation + pose.rotation;
+            const glm::vec3 origin = pose.position + bone.pivot;
+            if (angles == glm::vec3(0) && pose.scale == glm::vec3(1))
+                return glm::translate(glm::mat4(1), origin - bone.pivot);
+            glm::mat4 m = EulerZYX(angles);
+            m[3] = glm::vec4(origin, 1);
+            return glm::translate(glm::scale(m, pose.scale), -bone.pivot);
+        }
+
+        glm::mat4 WorldBoneMatrix(const Bone& bone, const BoneXform& pose, const glm::mat4& local,
+                                  const glm::mat4& parent, const glm::mat4* rootParent) {
+            if (!pose.entityRelativeRotation)
+                return parent * local;
+
+            const glm::mat3 entityBasis = rootParent ? glm::mat3(*rootParent) : glm::mat3(1);
+            const glm::mat3 inherited =
+                rootParent ? glm::inverse(entityBasis) * glm::mat3(parent) : glm::mat3(parent);
+            const glm::vec3 scale(glm::length(inherited[0]), glm::length(inherited[1]),
+                                  glm::length(inherited[2]));
+            const glm::vec3 pivot(parent * glm::vec4(bone.pivot + pose.position, 1));
+            const glm::mat4 orientation(entityBasis * glm::mat3(local));
+            return glm::translate(glm::mat4(1), pivot) * glm::scale(orientation, scale) *
+                   glm::translate(glm::mat4(1), -bone.pivot);
+        }
+    }
+
     void ComputeBoneWorlds(const Geometry& g, const Pose& pose, BoneWorlds& out) {
         std::vector<glm::mat4> world(g.bones.size(), glm::mat4(1.0f));
         for (size_t i = 0; i < g.bones.size(); i++) {
@@ -747,11 +781,8 @@ namespace perlin::attachable {
             BoneXform x;
             if (const auto it = pose.find(b.name); it != pose.end())
                 x = it->second;
-            const glm::mat4 local = glm::translate(glm::mat4(1.0f), x.position) *
-                                    glm::translate(glm::mat4(1.0f), b.pivot) *
-                                    EulerZYX(b.rotation + x.rotation) * glm::scale(glm::mat4(1.0f), x.scale) *
-                                    glm::translate(glm::mat4(1.0f), -b.pivot);
-            world[i] = (b.parent >= 0 ? world[static_cast<size_t>(b.parent)] : glm::mat4(1.0f)) * local;
+            const glm::mat4 parent = b.parent >= 0 ? world[static_cast<size_t>(b.parent)] : glm::mat4(1);
+            world[i] = WorldBoneMatrix(b, x, LocalBoneMatrix(b, x), parent, nullptr);
             out[b.name] = world[i];
         }
     }
@@ -769,13 +800,10 @@ namespace perlin::attachable {
                 BoneXform x;
                 if (const auto it = pose.find(b.name); it != pose.end())
                     x = it->second;
-                const glm::mat4 local =
-                    glm::translate(glm::mat4(1.0f), x.position) * glm::translate(glm::mat4(1.0f), b.pivot) *
-                    EulerZYX(b.rotation + x.rotation) * glm::scale(glm::mat4(1.0f), x.scale) *
-                    glm::translate(glm::mat4(1.0f), -b.pivot);
-                world[i] = (b.parent >= 0 ? world[static_cast<size_t>(b.parent)]
-                                          : (rootParent ? *rootParent : glm::mat4(1.0f))) *
-                           local;
+                const glm::mat4 parent = b.parent >= 0 ? world[static_cast<size_t>(b.parent)]
+                                         : rootParent  ? *rootParent
+                                                       : glm::mat4(1);
+                world[i] = WorldBoneMatrix(b, x, LocalBoneMatrix(b, x), parent, rootParent);
             }
             if (b.neverRender || (visible && !visible(b.name)))
                 continue;
@@ -851,8 +879,9 @@ namespace perlin::attachable {
         }
     }
 
-    void ComputeBoneMatrices(const Geometry& g, const Pose& pose, const glm::mat4* rootParent,
-                             const BoneWorlds* attach, std::vector<glm::mat4>& out, BoneMatrixMemo* memo) {
+    template <typename Lookup>
+    static void ResolveMatrices(const Geometry& g, const Pose& pose, const glm::mat4* rootParent,
+                                Lookup lookup, std::vector<glm::mat4>& out, BoneMatrixMemo* memo) {
         if (memo && g.bones.size() > 512)
             memo = nullptr;
         if (memo)
@@ -860,18 +889,12 @@ namespace perlin::attachable {
         out.resize(g.bones.size());
         for (size_t i = 0; i < g.bones.size(); i++) {
             const Bone& b = g.bones[i];
-            const auto worn = attach ? attach->find(b.name) : BoneWorlds::const_iterator();
-            if (attach && worn != attach->end()) {
-                out[i] = worn->second;
+            if (const glm::mat4* worn = lookup(b.name)) {
+                out[i] = *worn;
             } else {
                 BoneXform x;
                 if (const auto it = pose.find(b.name); it != pose.end())
                     x = it->second;
-                const auto compute = [&] {
-                    return glm::translate(glm::mat4(1.0f), x.position) *
-                           glm::translate(glm::mat4(1.0f), b.pivot) * EulerZYX(b.rotation + x.rotation) *
-                           glm::scale(glm::mat4(1.0f), x.scale) * glm::translate(glm::mat4(1.0f), -b.pivot);
-                };
                 glm::mat4 local;
                 if (memo) {
                     auto& entry = memo->entries[i];
@@ -882,18 +905,85 @@ namespace perlin::attachable {
                     if (!entry.valid ||
                         std::memcmp(entry.key.data(), key.data(), key.size() * sizeof(float)) != 0) {
                         entry.key = key;
-                        entry.local = compute();
+                        entry.local = LocalBoneMatrix(b, x);
                         entry.valid = true;
                     }
                     local = entry.local;
                 } else {
-                    local = compute();
+                    local = LocalBoneMatrix(b, x);
                 }
-                out[i] = (b.parent >= 0 ? out[static_cast<size_t>(b.parent)]
-                                        : (rootParent ? *rootParent : glm::mat4(1.0f))) *
-                         local;
+                const glm::mat4 parent = b.parent >= 0 ? out[static_cast<size_t>(b.parent)]
+                                         : rootParent  ? *rootParent
+                                                       : glm::mat4(1);
+                out[i] = WorldBoneMatrix(b, x, local, parent, rootParent);
             }
         }
+    }
+
+    void ComputeBoneMatrices(const Geometry& g, const Pose& pose, const glm::mat4* rootParent,
+                             const BoneWorlds* attach, std::vector<glm::mat4>& out, BoneMatrixMemo* memo) {
+        ResolveMatrices(
+            g, pose, rootParent,
+            [attach](const std::string& name) -> const glm::mat4* {
+                if (!attach)
+                    return nullptr;
+                const auto it = attach->find(name);
+                return it == attach->end() ? nullptr : &it->second;
+            },
+            out, memo);
+    }
+
+    void WornPose::Index(const Geometry& body) {
+        source = &body;
+        root = worlds.size();
+        largeRig.reset();
+        if (worlds.size() > 32)
+            largeRig.emplace().reserve(worlds.size());
+        for (size_t i = 0; i < worlds.size(); ++i) {
+            const auto& name = body.bones[i].name;
+            if (root == worlds.size() && name == "root")
+                root = i;
+            // Avoid quadratic matching on large custom models.
+            if (largeRig)
+                (*largeRig)[name] = worlds[i];
+        }
+    }
+
+    void WornPose::Capture(const Geometry& body, std::span<const glm::mat4> unmasked) {
+        if (unmasked.size() != body.bones.size())
+            return;
+        worlds.assign(unmasked.begin(), unmasked.end());
+        Index(body);
+    }
+
+    void WornPose::Ensure(const Geometry& body, const Pose& pose) {
+        if (source == &body)
+            return;
+        ComputeBoneMatrices(body, pose, nullptr, nullptr, worlds);
+        Index(body);
+    }
+
+    const glm::mat4* WornPose::Find(const std::string& name) const {
+        if (largeRig) {
+            const auto it = largeRig->find(name);
+            return it == largeRig->end() ? nullptr : &it->second;
+        }
+        // The original named map used the last duplicate. Root uses the first.
+        for (size_t i = worlds.size(); i > 0; --i)
+            if (source->bones[i - 1].name == name)
+                return &worlds[i - 1];
+        return nullptr;
+    }
+
+    size_t WornPose::Skin(const Geometry& layer, const Pose& pose, bool elytra, std::vector<glm::mat4>& out,
+                          const glm::mat4* root) const {
+        ResolveMatrices(
+            layer, pose, root ? root : Root(),
+            [&](const std::string& name) {
+                return elytra ? nullptr : Find(name);
+            },
+            out, nullptr);
+        return MaskSkinBones(layer, {}, out);
     }
 
     size_t MaskSkinBones(const Geometry& g, const BoneFilter& visible, std::span<glm::mat4> matrices) {
@@ -940,11 +1030,8 @@ namespace perlin::attachable {
             BoneXform x;
             if (const auto it = pose.find(b.name); it != pose.end())
                 x = it->second;
-            const glm::mat4 local = glm::translate(glm::mat4(1.0f), x.position) *
-                                    glm::translate(glm::mat4(1.0f), b.pivot) *
-                                    EulerZYX(b.rotation + x.rotation) * glm::scale(glm::mat4(1.0f), x.scale) *
-                                    glm::translate(glm::mat4(1.0f), -b.pivot);
-            world[i] = (b.parent >= 0 ? world[static_cast<size_t>(b.parent)] : glm::mat4(1.0f)) * local;
+            const glm::mat4 parent = b.parent >= 0 ? world[static_cast<size_t>(b.parent)] : glm::mat4(1);
+            world[i] = WorldBoneMatrix(b, x, LocalBoneMatrix(b, x), parent, nullptr);
             if (b.name == name) {
                 out = world[i];
                 pivot = b.pivot;

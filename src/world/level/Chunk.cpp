@@ -4,6 +4,9 @@
 #include <atomic>
 #include <chrono>
 #include <cstring>
+#if defined(__SSE2__) || defined(_M_X64)
+#include <emmintrin.h>
+#endif
 
 namespace perlin {
     void Cells16::Reset() {
@@ -53,14 +56,29 @@ namespace perlin {
 
     void Cells16::Load(const uint16_t* cells) {
         static thread_local std::vector<int16_t> slotOf(65536, -1);
-        std::vector<uint16_t> pal;
-        pal.reserve(16);
+        // A narrow palette cannot grow past 256 entries. Build it on
+        // the stack, then allocate the exact final size just once.
+        uint16_t pal[256];
+        size_t used = 0;
         auto idx = std::make_unique_for_overwrite<uint8_t[]>(4096);
         bool fits = true;
         // Most groups use only IDs already in the palette. A missing slot is -1, so a
         // single sign check covers the group. Replay misses in first-occurrence order.
         constexpr size_t group = 8;
         for (size_t i = 0; i < 4096 && fits; i += group) {
+#if defined(__SSE2__) || defined(_M_X64)
+            // Long runs of air, stone and water use one table lookup
+            // and one eight-byte store. Misses still use the ordered path.
+            const auto values = _mm_loadu_si128(reinterpret_cast<const __m128i*>(cells + i));
+            const auto repeated = _mm_set1_epi16(static_cast<int16_t>(cells[i]));
+            if (_mm_movemask_epi8(_mm_cmpeq_epi16(values, repeated)) == 0xffff) {
+                const int slot = slotOf[cells[i]];
+                if (slot >= 0) {
+                    std::memset(idx.get() + i, slot, group);
+                    continue;
+                }
+            }
+#endif
             int combined = 0;
             for (size_t j = i; j < i + group; ++j) {
                 const int slot = slotOf[cells[j]];
@@ -72,23 +90,22 @@ namespace perlin {
             for (size_t j = i; j < i + group; ++j) {
                 int16_t& slot = slotOf[cells[j]];
                 if (slot < 0) {
-                    if (pal.size() == 256) {
+                    if (used == 256) {
                         fits = false;
                         break;
                     }
-                    slot = static_cast<int16_t>(pal.size());
-                    pal.push_back(cells[j]);
+                    slot = static_cast<int16_t>(used);
+                    pal[used++] = cells[j];
                 }
                 idx[j] = static_cast<uint8_t>(slot);
             }
         }
-        for (uint16_t v : pal)
-            slotOf[v] = -1;
+        for (size_t i = 0; i < used; ++i)
+            slotOf[pal[i]] = -1;
         if (fits) {
             wide.reset();
             narrow = std::move(idx);
-            pal.shrink_to_fit();
-            palette = std::move(pal);
+            palette.assign(pal, pal + used);
             return;
         }
         narrow.reset();
@@ -375,6 +392,10 @@ namespace perlin {
                 std::fill_n(blocks + static_cast<size_t>(i) * zStride, n, fill);
             return;
         }
+        if (x0 == 0 && n == 16 && zStride == 16 && zn > 0) {
+            s->blocks.CopyOut(Local(0, y, z0), zn * 16, blocks);
+            return;
+        }
         for (int i = 0; i < zn; i++)
             s->blocks.CopyOut(Local(x0, y, z0 + i), n, blocks + static_cast<size_t>(i) * zStride);
     }
@@ -387,6 +408,43 @@ namespace perlin {
         }
     }
 
+    namespace {
+        // Bedrock columns arrive in XZY order. Transpose 8x8 tiles at a
+        // fixed Z so both sides of the conversion use contiguous loads.
+        void ToYzx(const uint16_t* src, uint16_t* dst) {
+#if defined(__SSE2__) || defined(_M_X64)
+            for (int z = 0; z < 16; ++z)
+                for (int x = 0; x < 16; x += 8)
+                    for (int y = 0; y < 16; y += 8) {
+                        const auto row = [&](int i) {
+                            return _mm_loadu_si128(
+                                reinterpret_cast<const __m128i*>(src + (x + i) * 256 + z * 16 + y));
+                        };
+                        const auto store = [&](int i, __m128i v) {
+                            _mm_storeu_si128(reinterpret_cast<__m128i*>(dst + (y + i) * 256 + z * 16 + x), v);
+                        };
+                        const auto half = [&](int offset, __m128i a, __m128i b, __m128i c, __m128i d) {
+                            const auto ab0 = _mm_unpacklo_epi32(a, b), ab1 = _mm_unpackhi_epi32(a, b);
+                            const auto cd0 = _mm_unpacklo_epi32(c, d), cd1 = _mm_unpackhi_epi32(c, d);
+                            store(offset, _mm_unpacklo_epi64(ab0, cd0));
+                            store(offset + 1, _mm_unpackhi_epi64(ab0, cd0));
+                            store(offset + 2, _mm_unpacklo_epi64(ab1, cd1));
+                            store(offset + 3, _mm_unpackhi_epi64(ab1, cd1));
+                        };
+                        half(0, _mm_unpacklo_epi16(row(0), row(1)), _mm_unpacklo_epi16(row(2), row(3)),
+                             _mm_unpacklo_epi16(row(4), row(5)), _mm_unpacklo_epi16(row(6), row(7)));
+                        half(4, _mm_unpackhi_epi16(row(0), row(1)), _mm_unpackhi_epi16(row(2), row(3)),
+                             _mm_unpackhi_epi16(row(4), row(5)), _mm_unpackhi_epi16(row(6), row(7)));
+                    }
+#else
+            for (int z = 0; z < 16; ++z)
+                for (int x = 0; x < 16; ++x)
+                    for (int y = 0; y < 16; ++y)
+                        dst[y * 256 + z * 16 + x] = src[x * 256 + z * 16 + y];
+#endif
+        }
+    }
+
     Chunk::PreparedSection Chunk::PrepareSection(const uint16_t* cells, const uint16_t* liquidCells) {
         PreparedSection prepared;
         const uint16_t first = cells[0];
@@ -394,10 +452,7 @@ namespace perlin {
         if (std::memcmp(cells, cells + 1, 4095 * sizeof(*cells)) == 0) {
             prepared.uniform = first;
         } else {
-            for (int x = 0; x < 16; x++)
-                for (int z = 0; z < 16; z++)
-                    for (int y = 0; y < 16; y++)
-                        local[(y * 16 + z) * 16 + x] = cells[x * 256 + z * 16 + y];
+            ToYzx(cells, local);
             prepared.blocks.Load(local);
         }
         bool any = false;
@@ -407,10 +462,7 @@ namespace perlin {
         if (!any) {
             return prepared;
         }
-        for (int x = 0; x < 16; x++)
-            for (int z = 0; z < 16; z++)
-                for (int y = 0; y < 16; y++)
-                    local[(y * 16 + z) * 16 + x] = liquidCells[x * 256 + z * 16 + y];
+        ToYzx(liquidCells, local);
         prepared.liquid.Load(local);
         return prepared;
     }

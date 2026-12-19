@@ -71,7 +71,7 @@ namespace perlin {
     const char* BundledPathTracingMeta() {
         return R"pt({
   "name": "Path-Tracing (RTX) [Experimental]",
-  "description": "Independent software voxel light transport with ray-traced secondary paths, textured reflection hits and dielectric water. Raster primary visibility; bounded loaded geometry.",
+  "description": "Software voxel path tracing with textured reflections, emissive materials, colored shadows and refractive water. Uses rasterized primary surfaces and a local 64-block volume.",
   "softwareRayTracing": true,
   "shadows": true,
   "shadowMapSize": 2048,
@@ -88,6 +88,8 @@ namespace perlin {
     {"id":"rtWaterClarity","slot":19,"label":"Water Clarity","min":0.25,"max":3,"step":0.25,"default":1.5},
     {"id":"rtWaterWaves","slot":20,"label":"Water Waves","min":0,"max":2,"step":0.1,"default":0.65},
     {"id":"rtNight","slot":27,"label":"Night Illumination","min":0.25,"max":3,"step":0.25,"default":1},
+    {"id":"rtCaveLight","slot":32,"label":"Cave Visibility","min":0,"max":2,"step":0.1,"default":1},
+    {"id":"rtHaze","slot":33,"label":"Atmospheric Scattering","min":0,"max":2,"step":0.1,"default":0.8},
     {"id":"rtBounceLight","slot":34,"label":"Traced Indirect Light","min":0,"max":1,"step":0.1,"default":1},
     {"id":"rtRayBudget","slot":35,"label":"Path Quality","min":0,"max":3,"step":1,"default":3,"labels":["Low (1 bounce)","Medium (2 bounces)","High (3 bounces)","Adaptive"]}
   ],

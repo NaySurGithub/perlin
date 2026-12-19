@@ -189,6 +189,7 @@ namespace perlin::audio {
 
     void AudioDirector::Update(GameSession* live, double now, float dt) {
         OpenOnce();
+        deps.sounds.PumpPending();
         if (soundSession != live) {
             for (const uint64_t voice : serverVoices)
                 deps.engine.Stop(voice);

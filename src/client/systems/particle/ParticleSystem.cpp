@@ -1,4 +1,5 @@
 #include "client/systems/particle/ParticleSystem.hpp"
+#include "client/systems/gfx/Frustum.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -931,6 +932,13 @@ namespace perlin::particle {
                 break;
             }
             q.half = std::max(size, 0.0f);
+            if (world.frustum) {
+                // Rotation cannot move a corner farther than sqrt(2) half widths.
+                const float r = q.half * 1.415f + .125f;
+                const glm::vec3 c(q.centre);
+                if (!world.frustum->Visible(c.x - r, c.y - r, c.z - r, c.x + r, c.y + r, c.z + r))
+                    continue;
+            }
             glm::vec3 lit(1.0f);
             if (world.lightLevels) {
                 const glm::ivec2 l = p.fullbright ? glm::ivec2(15, 15) : world.lightLevels(q.centre);

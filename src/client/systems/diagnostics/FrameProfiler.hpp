@@ -35,6 +35,11 @@ namespace perlin::frame {
             UiGeometry,
             UiUpload,
             HudState,
+            RayVolume,
+            FormScroll,
+            MeshDemand,
+            MeshSchedule,
+            MeshUpload,
             kStages
         };
 
@@ -93,7 +98,10 @@ namespace perlin::frame {
         void Report() {
             std::ranges::sort(frameTimes);
             const size_t n = frameTimes.size();
-            const double p99 = frameTimes[std::min(n - 1, static_cast<size_t>(n * 0.99))];
+            const auto percentile = [&](size_t percent) {
+                return frameTimes[(n * percent - 1) / 100];
+            };
+            const double p99 = percentile(99);
             char buf[96];
             std::string line = "avg ms:";
             for (int i = 0; i < kStages; i++) {
@@ -109,6 +117,9 @@ namespace perlin::frame {
                           total[Frame] > 0 ? 1000.0 * frames / total[Frame] : 0.0,
                           p99 > 0 ? 1000.0 / p99 : 0.0);
             line += buf;
+            std::snprintf(buf, sizeof(buf), " | frame ms p50=%.2f p95=%.2f p99=%.2f", percentile(50),
+                          percentile(95), p99);
+            line += buf;
             Log("profile", "{}", line);
             std::ranges::fill(total, 0.0);
             std::ranges::fill(worst, 0.0);
@@ -117,9 +128,11 @@ namespace perlin::frame {
         }
 
         static constexpr const char* kNames[kStages] = {
-            "logic",     "level update", "level render", "entities", "hand", "hud",  "end frame", "frame",
-            "particles", "weather",      "input",        "session",  "prep", "tick", "gpu",
-            "form layout", "form scene", "hud layout", "hud scene", "ui geometry", "ui upload", "hud state"};
+            "logic",       "level update",  "level render", "entities",    "hand",       "hud",
+            "end frame",   "frame",         "particles",    "weather",     "input",      "session",
+            "prep",        "tick",          "gpu",          "form layout", "form scene", "hud layout",
+            "hud scene",   "ui geometry",   "ui upload",    "hud state",   "ray volume", "form scroll",
+            "mesh demand", "mesh schedule", "mesh upload"};
         bool enabled = diagnostics::Profile().enabled;
         double total[kStages] = {};
         double worst[kStages] = {};

@@ -25,6 +25,35 @@ namespace perlin::ui {
         }
     };
 
+    // JSON UI uses a page press on the rail and relative motion on the thumb.
+    // The press owns its release even if the pointer leaves the view.
+    struct JsonScrollDrag {
+        bool active = false, paging = false;
+        float origin = 0, start = 0;
+
+        bool Update(const Scrollbar& bar, bool horizontal, float viewport, float x, float y, bool pressed,
+                    bool down, float& scroll) {
+            const float cross = horizontal ? y : x, pos = horizontal ? x : y;
+            if (!active && pressed && bar.Contains(cross, pos)) {
+                active = true;
+                paging = !bar.OnThumb(pos);
+                origin = scroll;
+                start = pos;
+                if (paging)
+                    scroll =
+                        std::clamp(scroll + (pos < bar.thumbY ? -viewport : viewport), 0.f, bar.maxScroll);
+            }
+            if (!active)
+                return false;
+            const float travel = bar.h - bar.thumbH;
+            if (!paging && travel > 0 && bar.maxScroll > 0)
+                scroll = std::clamp(origin + (pos - start) * (bar.maxScroll / travel), 0.f, bar.maxScroll);
+            if (!down)
+                *this = {};
+            return true;
+        }
+    };
+
     inline Scrollbar MakeScrollbar(float x, float top, float h, float contentH, float scroll, float maxScroll,
                                    float minThumb = 16.0f, float width = 6.0f) {
         Scrollbar b;

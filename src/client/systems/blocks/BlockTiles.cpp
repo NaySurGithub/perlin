@@ -1,5 +1,6 @@
 #include "client/systems/blocks/BlockTextureResample.hpp"
 #include "client/systems/blocks/TextureSources.hpp"
+#include "client/systems/blocks/RayTextureSet.hpp"
 #include "client/systems/blocks/BlockLibrary.hpp"
 #include "client/systems/blocks/AnimationFrame.hpp"
 #include "client/systems/resources/ServerBlocks.hpp"
@@ -176,14 +177,15 @@ namespace perlin {
 
     std::vector<uint8_t> BlockLibrary::FoliageFlags() const {
         std::vector<uint8_t> flags;
-        const auto has = [](const std::string& s, const char* part) {
+        const auto has = [](std::string_view s, const char* part) {
             return s.contains(part);
         };
         const auto mark = [&](const std::string& path, int tile) {
             if (tile < 0)
                 return;
             const size_t slash = path.rfind('/');
-            const std::string name = path.substr(slash == std::string::npos ? 0 : slash + 1);
+            const std::string_view name =
+                std::string_view(path).substr(slash == std::string::npos ? 0 : slash + 1);
             uint8_t kind = 0;
             if (has(name, "leaves") || name.starts_with("vine") || has(name, "cave_vines") ||
                 has(name, "weeping_vines") || has(name, "twisting_vines"))
@@ -263,14 +265,50 @@ namespace perlin {
             texturePackGeneration = generation;
             texturePackDirsValid = true;
         }
-        source = serverTextureIndex.Resolve(std::string(fancy ? "f:" : "o:") + stem, texturePackDirs, tries,
-            [&](const std::string& path) { return serverTextureReads.Read(path, scratch, LoadTexture); });
+        raymaterials::Maps maps;
+        const auto readSet = [&](const std::string& path, auto&& read, auto&& load) {
+            if (cropped || path.empty())
+                return;
+            std::string jsonText;
+            if (read(path.substr(0, path.rfind('.')) + ".texture_set.json", jsonText)) {
+                const auto dir = path.substr(0, path.find_last_of("/\\") + 1);
+                maps = raymaterials::Decode(jsonText, [&](const std::string& file, Texture& image) {
+                    return load(dir + file, image);
+                });
+            }
+        };
+        source = serverTextureIndex.Resolve(
+            std::string(fancy ? "f:" : "o:") + stem, texturePackDirs, tries, [&](const std::string& path) {
+                const auto* img = serverTextureReads.Read(path, scratch, LoadTexture);
+                if (img &&
+                    serverTextureIndex.MaybeContains(path.substr(0, path.rfind('.')) + ".texture_set.json"))
+                    readSet(
+                        path,
+                        [](const auto& fileName, auto& text) {
+                            return file::Read(fileName, text);
+                        },
+                        LoadTexture);
+                return img;
+            });
         if (!source && pack.Active()) {
-            std::string key = "pack-candidates/";
+            // Cropped assets share a source image. Each whole tile also needs
+            // its matching layer and path to resolve material maps.
+            std::string cacheKey = cropped ? "pack-candidates/crops/" : "pack-candidates/tiles/" + key + "|";
             for (const auto& t : tries)
-                key += t + "|";
-            source = localTextureReads.Read(key, scratch, [&](const std::string&, Texture& dst) {
-                return pack.LoadCandidates(tries, dst);
+                cacheKey += t + "|";
+            source = localTextureReads.Read(cacheKey, scratch, [&](const std::string&, Texture& dst) {
+                TexturePack::Match match{};
+                if (!pack.LoadCandidates(tries, dst, &match))
+                    return false;
+                readSet(
+                    match.path,
+                    [&](const auto& path, auto& text) {
+                        return pack.LayerReadText(match.layer, path, text);
+                    },
+                    [&](const auto& path, Texture& image) {
+                        return pack.LayerLoad(match.layer, path, image);
+                    });
+                return true;
             });
         }
         if (!source)
@@ -290,11 +328,11 @@ namespace perlin {
             tex = CropBlockTexture(*source, crop);
             source = &tex;
         }
-        return StoreTile(pngRelPath, *source, flipbook);
+        return StoreTile(pngRelPath, *source, flipbook, maps.Empty() ? nullptr : &maps);
     }
 
     int BlockLibrary::StoreTile(const std::string& pngRelPath, const Texture& source,
-                                const Flipbook* flipbook) {
+                                const Flipbook* flipbook, const raymaterials::Maps* maps) {
         auto& tiles = flipbook ? tileByFlipbook : tileByPng;
         const auto& key = flipbook ? flipbook->atlasTile : pngRelPath;
         if (const auto it = tiles.find(key); it != tiles.end())
@@ -367,7 +405,10 @@ namespace perlin {
         alpha.frame = static_cast<float>(frameOpaque) / static_cast<float>(4 * (kTilePx - 1));
         alpha.holeFrac = 1.0f - static_cast<float>(opaqueAll) / static_cast<float>(kTilePx * kTilePx);
         SetAlpha(tile, alpha);
-        if (anim.order.size() <= 1) {
+        // Identical color images may have different material maps.
+        if (maps)
+            rayMaterials.Add(tile, *maps);
+        else if (anim.order.size() <= 1) {
             uint64_t hash = 1469598103934665603ull;
             const uint64_t* words = reinterpret_cast<const uint64_t*>(tilePixels);
             const size_t count = static_cast<size_t>(kTilePx) * kTilePx / 2;
@@ -562,6 +603,7 @@ namespace perlin {
         nextTile = 1;
         synthTiles.clear();
         atlas.clear();
+        rayMaterials = {};
         tileByPng.clear();
         tileByFlipbook.clear();
         tileByHash.clear();

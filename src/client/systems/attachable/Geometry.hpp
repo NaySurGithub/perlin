@@ -7,6 +7,7 @@
 
 #include <array>
 #include <functional>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <map>
@@ -118,6 +119,30 @@ namespace perlin::attachable {
             bool valid = false;
         };
         std::vector<Entry> entries;
+    };
+    // One unmasked skeleton for every piece worn by this actor. The source
+    // geometry must outlive the pose. Matrices are copied before layer masking.
+    class WornPose {
+    public:
+        void Capture(const Geometry& body, std::span<const glm::mat4> unmasked);
+        void Ensure(const Geometry& body, const Pose& pose);
+        bool Ready() const {
+            return source != nullptr;
+        }
+        const glm::mat4* Root() const {
+            return root < worlds.size() ? &worlds[root] : nullptr;
+        }
+        const glm::mat4* Find(const std::string& name) const;
+        // root replaces the rig root as the layer's parent when set.
+        size_t Skin(const Geometry& layer, const Pose& pose, bool elytra, std::vector<glm::mat4>& out,
+                    const glm::mat4* root = nullptr) const;
+
+    private:
+        void Index(const Geometry& body);
+        const Geometry* source = nullptr;
+        size_t root = 0;
+        std::vector<glm::mat4> worlds;
+        std::optional<BoneWorlds> largeRig;
     };
     void ComputeBoneMatrices(const Geometry& geometry, const Pose& pose, const glm::mat4* rootParent,
                              const BoneWorlds* attach, std::vector<glm::mat4>& out,

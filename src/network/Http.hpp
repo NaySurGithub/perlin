@@ -69,6 +69,11 @@ namespace perlin::http {
 
     Response GetUrl(const std::string& url, const std::map<std::string, std::string>& headers = {},
                     int timeoutSecs = 60);
+    // GetUrl for downloads the user is waiting on (form button images): on Windows the system TLS
+    // stack (WinHTTP: system proxies and certificates) first, OpenSSL only when it fails. GetUrl's
+    // OpenSSL-first order waits a full timeout per request wherever OpenSSL cannot get through.
+    Response GetUrlSystemFirst(const std::string& url, const std::map<std::string, std::string>& headers = {},
+                               int timeoutSecs = 10);
 
 #if defined(__EMSCRIPTEN__)
 

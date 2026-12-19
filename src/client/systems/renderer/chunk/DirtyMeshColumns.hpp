@@ -37,12 +37,16 @@ namespace perlin {
             return true;
         }
 
+        void Add(int cx, int cz) {
+            const int64_t a = int64_t(cx) - firstX, b = int64_t(cz) - firstZ;
+            if (a < 0 || b < 0 || uint64_t(a) >= width || uint64_t(b) >= width)
+                return;
+            bits[size_t(a) * words + size_t(b) / 64] |= uint64_t{1} << (size_t(b) % 64);
+        }
+
         void AddNeighborhood(int x, int z) {
             VisitDirtyNeighbors(x, z, [&](int cx, int cz) {
-                const int64_t a = int64_t(cx) - firstX, b = int64_t(cz) - firstZ;
-                if (a < 0 || b < 0 || uint64_t(a) >= width || uint64_t(b) >= width)
-                    return;
-                bits[size_t(a) * words + size_t(b) / 64] |= uint64_t{1} << (size_t(b) % 64);
+                Add(cx, cz);
             });
         }
 

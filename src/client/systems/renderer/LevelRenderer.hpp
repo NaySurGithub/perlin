@@ -140,6 +140,8 @@ namespace perlin {
         // Learns how much upload work per frame this machine absorbs without spikes.
         StreamingPacer streamingPacer;
         bool uploadedLastFrame = false;
+        bool evictionPending = true;
+        int dirtyDeferrals = 0;
         struct FillProbeState {
             std::chrono::steady_clock::time_point start{};
             int cx = 0, cz = 0;
@@ -177,7 +179,6 @@ namespace perlin {
         void ResetAll(Level& level);
         void ApplyDirty(Level& level);
         void Recompute(const ChunkPos& pos);
-        bool Ready(const ChunkPos& pos, uint64_t now) const;
         void Schedule(Level& level, float camX, float camZ, const Frustum& frustum);
         void InvalidateMeshes(bool keepVisible = false);
         void RemeshWaiting();
@@ -252,7 +253,8 @@ namespace perlin {
         PosMap<ChunkInfo> info;
         PosMap<uint64_t> meshKey;
         PosMap<std::vector<SpecialBlock>> specials;
-        PosMap<uint64_t> wantKey;
+        PosMap<MeshRequest> wantKey;
+        uint64_t queueWakeMs = 0;
         std::vector<DirtyChunk> drained;
         std::vector<ChunkPos> touchedPositions, farPositions;
         std::vector<Pending> queue;
@@ -270,7 +272,7 @@ namespace perlin {
         void RefreshMeshDemand();
         void EvictFarMeshes(bool force = false);
         bool queueForce = true;
-        void RebuildQueue(float camX, float camZ, const Frustum& frustum);
+        void RebuildQueue(float camX, float camZ, const Frustum& frustum, uint64_t now);
         struct LoadProfile {
             size_t rebuilds = 0, submitted = 0, uploaded = 0;
             double rebuildMs = 0, uploadMs = 0;

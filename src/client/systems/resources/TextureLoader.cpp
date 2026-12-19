@@ -22,6 +22,40 @@ namespace perlin {
             stbi_image_free(data);
             return true;
         }
+
+        bool ProbeImageFile(const std::string& path, int& w, int& h) {
+            int channels = 0;
+            return stbi_info(path.c_str(), &w, &h, &channels) != 0 && w > 0 && h > 0;
+        }
+    }
+
+    bool ProbeTextureSize(const std::string& path, int& width, int& height) {
+        if (ProbeImageFile(path, width, height))
+            return true;
+        const size_t dot = path.find_last_of('.');
+        if (dot == std::string::npos)
+            return false;
+        std::string ext = path.substr(dot);
+        std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) {
+            return std::tolower(c);
+        });
+        if (ext != ".png" && ext != ".tga")
+            return false;
+        std::string contents;
+        if (!file::Read(path.substr(0, dot) + ".texture_set.json", contents))
+            return false;
+        std::string image;
+        unsigned char rgba[4] = {255, 255, 255, 255};
+        if (!TextureSetColor(contents, image, rgba))
+            return false;
+        if (image.empty()) {
+            width = height = 16; // MakeFlatTexture(rgba, 16, ...)
+            return true;
+        }
+        const size_t slash = path.find_last_of("/\\");
+        const std::string dir = slash == std::string::npos ? std::string() : path.substr(0, slash + 1);
+        return ProbeImageFile(dir + image + ".png", width, height) ||
+               ProbeImageFile(dir + image + ".tga", width, height);
     }
 
     bool TextureSetColor(const std::string& jsonText, std::string& image, unsigned char rgba[4]) {

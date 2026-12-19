@@ -81,7 +81,7 @@ add_executable(client_control_selftest tests/client_control_selftest.cpp
     src/client/systems/input/InputManager.cpp
     src/client/systems/bindings/KeyMapping.cpp
     src/client/systems/bindings/Keys.cpp
-    src/client/systems/config/Options.cpp
+    ${PERLIN_TEST_OPTIONS_SOURCES}
     src/util/Json.cpp
     src/util/Resources.cpp
     src/util/Paths.cpp)

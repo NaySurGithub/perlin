@@ -5,6 +5,15 @@
 #include <vector>
 
 namespace perlin::weather_visuals {
+    // A 31 by 31 window has no collisions, including across negative coordinates.
+    inline constexpr int MaxRadius = 15;
+    inline constexpr unsigned CacheSide = 32;
+    static_assert(CacheSide > MaxRadius * 2 && !(CacheSide & (CacheSide - 1)));
+    constexpr unsigned ColumnIndex(int x, int z) {
+        return (static_cast<unsigned>(z) & (CacheSide - 1)) * CacheSide +
+               (static_cast<unsigned>(x) & (CacheSide - 1));
+    }
+
     inline constexpr int TileWidth = 64, TileHeight = 256;
     inline constexpr float AlphaCutoff = 0.1f;
 

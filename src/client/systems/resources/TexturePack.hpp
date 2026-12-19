@@ -26,7 +26,12 @@ namespace perlin {
             return generation.load();
         }
         bool Load(const std::string& rel, Texture& out) const;
-        bool LoadCandidates(const std::vector<std::string>& paths, Texture& out) const;
+        struct Match {
+            size_t layer;
+            std::string path;
+        };
+        bool LoadCandidates(const std::vector<std::string>& paths, Texture& out,
+                            Match* match = nullptr) const;
         javapack::GrassLayers LoadJavaGrassLayers(const std::vector<std::string>& sidePaths) const;
         bool Has(const std::string& rel) const;
         std::vector<std::string> ReadTextLayers(const std::string& rel) const;

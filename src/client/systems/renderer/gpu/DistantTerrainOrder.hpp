@@ -22,16 +22,19 @@ namespace perlin::gpu {
                 return;
             valid = true;
             usable = true;
+            // Resolve the two scattered chunk reads once per column. Sorting
+            // dense keys avoids following two pointers per comparison.
             indices.resize(visible.size());
-            for (size_t i = 0; i < indices.size(); ++i)
-                indices[i] = i;
-            const auto key = [&](size_t i) {
+            keys.resize(visible.size());
+            for (size_t i = 0; i < visible.size(); ++i) {
                 const auto& g = *visible[i].chunk;
-                return std::pair{g.page, g.iOff.front()};
-            };
-            std::sort(indices.begin(), indices.end(), [&](size_t a, size_t b) {
-                return key(a) < key(b);
+                keys[i] = {g.page, g.iOff.front(), i};
+            }
+            std::ranges::sort(keys, [](const Key& a, const Key& b) {
+                return a.page != b.page ? a.page < b.page : a.start < b.start;
             });
+            for (size_t i = 0; i < keys.size(); ++i)
+                indices[i] = keys[i].index;
             // The real allocator guarantees disjoint ranges, but keep the old
             // per-layer sort for inconsistent or nonstandard mesh descriptions.
             int page = -1;
@@ -72,6 +75,12 @@ namespace perlin::gpu {
         }
 
     private:
+        struct Key {
+            int page;
+            uint32_t start;
+            size_t index;
+        };
+        std::vector<Key> keys;
         std::vector<size_t> indices;
         bool valid = false, usable = false;
     };

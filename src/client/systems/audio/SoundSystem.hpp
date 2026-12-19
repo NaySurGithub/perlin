@@ -3,7 +3,9 @@
 #include "client/systems/audio/AudioEngine.hpp"
 #include "client/systems/audio/SoundEvents.hpp"
 
+#include <chrono>
 #include <functional>
+#include <future>
 #include <map>
 #include <random>
 #include <string>
@@ -44,6 +46,9 @@ namespace perlin::audio {
             configured = false;
             Configure(r, packRoots, localAssets);
         }
+        // Starts one-shot voices whose sound finished decoding in the background.
+        // Called every frame and before each Play.
+        void PumpPending();
         void SetJavaMode(bool value) {
             javaMode = value;
         }
@@ -102,6 +107,24 @@ namespace perlin::audio {
         std::string root;
         std::vector<std::string> packRoots;
         PackAssets localAssets;
+        // First plays of a sound used to read and fully decode it on the render
+        // thread (tens of milliseconds for a long Ogg file), so a burst of new
+        // sounds in combat froze the game. Files are still found and read here,
+        // in the same order, but one-shot sounds decode on a worker and their
+        // voices start once the samples are ready.
+        bool FindSoundBytes(const std::string& file, bool javaFile, std::vector<uint8_t>& bytes,
+                            std::string& extension);
+        void StoreCached(const std::string& key, const PcmPtr& pcm);
+        struct PendingVoice {
+            Voice voice;
+            std::string key, file, definition;
+            bool javaFile = false, positionalRequested = false;
+            float subtitleVolume = 1.0f;
+            std::chrono::steady_clock::time_point requested;
+        };
+        std::unordered_map<std::string, std::shared_future<PcmPtr>> decoding;
+        std::vector<PendingVoice> pendingVoices;
+        uint64_t nextPendingId = 1;
         bool configured = false;
         std::unordered_map<std::string, SoundDefinition> definitions;
         std::unordered_map<std::string, SoundDefinition> javaDefinitions;

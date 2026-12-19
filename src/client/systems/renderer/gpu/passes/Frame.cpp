@@ -222,6 +222,8 @@ namespace perlin {
         frameSurfaceReady =
             gpu.PrepareSurface(static_cast<uint32_t>(std::max(0, w)), static_cast<uint32_t>(std::max(0, h)),
                                drawable, nativeChanged);
+        using StageClock = std::chrono::steady_clock;
+        const auto begin = params.measureFrameStages ? StageClock::now() : StageClock::time_point{};
         gpu.BeginFrame();
         // Vulkan can recreate a chain during acquire(). Acquire before sizing attachments and
         // planning passes; never combine an old depth target with a new swapchain image.
@@ -229,6 +231,10 @@ namespace perlin {
             !offscreen && (gpu.Api() == conduit::api::vulkan || gpu.Api() == conduit::api::webgpu);
         frameImage = {};
         frameImageReady = frameSurfaceReady && (!frameAcquireEarly || gpu.AcquireImage(frameImage));
+        beginAcquireMs = params.measureFrameStages
+                             ? std::chrono::duration<double, std::milli>(StageClock::now() - begin).count()
+                             : 0;
+        selectionMs = 0;
         width = static_cast<int>(gpu.TargetWidth());
         height = static_cast<int>(gpu.TargetHeight());
         frameTargetFormat = gpu.TargetFormat();
@@ -471,6 +477,8 @@ namespace perlin {
     }
 
     bool RenderContext_rhi::ExecuteFrame() {
+        using StageClock = std::chrono::steady_clock;
+        using StageMs = std::chrono::duration<double, std::milli>;
         lastGpuWork = {};
         lastGpuWork.safeMode = gpu::SafeModeLevel().load() != 0;
         parallelDrawPasses = parallelDrawCommands = 0;
@@ -480,7 +488,10 @@ namespace perlin {
             image = frameImage;
         else if (acquired) {
             // Do not abandon an already acquired image on a late minimize event.
+            const auto acquire = frame.measureFrameStages ? StageClock::now() : StageClock::time_point{};
             acquired = !(!offscreen && surface && surface->WindowMinimized()) && gpu.AcquireImage(image);
+            if (frame.measureFrameStages)
+                beginAcquireMs += StageMs(StageClock::now() - acquire).count();
         }
         if (!acquired) {
             InvalidatePresentedHistory();
@@ -591,6 +602,11 @@ namespace perlin {
                                View::ExportUi})
                     CoalesceUiInstances(v);
             }
+            static const bool noGrouping = PERLIN_ENV("PERLIN_NO_DRAW_GROUPING") != nullptr;
+            const size_t entityDrawsIn = views[static_cast<size_t>(View::Entity)].draws.size();
+            // Runtime shader packs may observe draw order; keep it for them.
+            if (!noBatch && !noGrouping && !javaActive && !packActive && !PackRunning())
+                GroupOpaqueDraws(View::Entity);
             if (!noBatch && indirectUi) {
                 size_t worldDraws = views[static_cast<size_t>(View::Entity)].draws.size() +
                                     views[static_cast<size_t>(View::Late)].draws.size();
@@ -628,6 +644,19 @@ namespace perlin {
                                View::ExportUi})
                     BatchUiDraws(v, false);
                 RecordUiCull(*list);
+            }
+            if (diagnostics::Profile().enabled) {
+                // Entity draw calls submitted vs. recorded after coalescing and batching.
+                static size_t inSum = 0, outSum = 0, frames = 0;
+                static auto since = std::chrono::steady_clock::now();
+                inSum += entityDrawsIn;
+                outSum += views[static_cast<size_t>(View::Entity)].draws.size();
+                if (++frames >= 120 || std::chrono::steady_clock::now() - since > std::chrono::seconds(5)) {
+                    Log("profile", "entity draws per frame: submitted {} recorded {}", inSum / frames,
+                        outSum / frames);
+                    inSum = outSum = frames = 0;
+                    since = std::chrono::steady_clock::now();
+                }
             }
         }
 
@@ -921,6 +950,7 @@ namespace perlin {
                                 : -1;
         features.GpuEnd(*list, trialCpuMs);
         gpu.Transition(*list, image.texture, offscreen ? conduit::state::copy_src : conduit::state::present);
+        const auto submit = frame.measureFrameStages ? StageClock::now() : StageClock::time_point{};
         gpu.FlushRings();
         if (orderedGraphics.empty())
             gpu.SubmitFrameGraphics(*list, copyReady);
@@ -928,6 +958,7 @@ namespace perlin {
             orderedGraphics.push_back(list);
             gpu.SubmitFrameGraphics(orderedGraphics, copyReady);
         }
+        const double submitMs = frame.measureFrameStages ? StageMs(StageClock::now() - submit).count() : 0;
         CommitSkinFrame();
         if (gpuCullFrame)
             terrain.CommitFrame();
@@ -954,7 +985,14 @@ namespace perlin {
         if (firstGamePresent)
             Log("uwp", "first game swapchain Present entered");
 #endif
+        const auto present = frame.measureFrameStages ? StageClock::now() : StageClock::time_point{};
         gpu.PresentImage();
+        if (frame.measureFrameStages) {
+            lastGpuWork.beginAcquireMs = beginAcquireMs;
+            lastGpuWork.selectionMs = selectionMs;
+            lastGpuWork.submitMs = submitMs;
+            lastGpuWork.presentMs = StageMs(StageClock::now() - present).count();
+        }
 #ifdef __EMSCRIPTEN__
         webFrameRendered = true;
 #endif

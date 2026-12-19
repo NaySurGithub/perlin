@@ -36,6 +36,7 @@
 #include <glm/gtc/constants.hpp>
 
 #include <algorithm>
+#include <array>
 #include <map>
 #include <string>
 #include <unordered_set>
@@ -115,6 +116,12 @@ namespace perlin::entity {
     }
 
     void EntityRenderer::Track(const Entity& e, View& v, const FrameIn& in) {
+        if (AdvanceView(e, v, in) && particleRequests.size() < 256)
+            particleRequests.push_back({{}, v.pos + glm::dvec3(0.0, 0.5, 0.0), {}, kDeathPoofEvent});
+    }
+
+    // Isolated to one view. Effects, input callbacks and draws stay in actor order.
+    bool EntityRenderer::AdvanceView(const Entity& e, View& v, const FrameIn& in) {
         const float dt = std::clamp(in.dt, in.replay ? 0.0f : 0.001f, 0.25f);
         v.dt = dt;
         if (v.init && (in.time < v.now || in.time - v.now > 0.25)) {
@@ -139,6 +146,8 @@ namespace perlin::entity {
             v.glideTime = 0.0f;
             v.glideVelocity = glm::vec3(0);
             v.elytra = {};
+            v.swimBlend = {};
+            v.swimTime = 0.0f;
         }
         const bool projectile = motion::Profile(e.type).has_value();
 
@@ -224,7 +233,7 @@ namespace perlin::entity {
         const bool rider = e.Has(flag::Riding) || e.vehicleUid != 0;
         const bool nativeBody = nativeBedrockPlayer && !rider;
         const float facing = v.yaw;
-        if (e.isPlayer && !nativeBody)
+        if (e.isPlayer && !nativeBedrockPlayer)
             TickPlayerBody(e, v, dt, prevYaw, classic);
 
         const glm::dvec3 step = v.pos - v.lastPos;
@@ -280,6 +289,8 @@ namespace perlin::entity {
             while (v.limbAcc >= 0.05 && ticks < 8) {
                 v.limbAcc -= 0.05;
                 ticks++;
+                if (bedrockPlayer)
+                    v.swimBlend.Tick(e);
                 if (remotePlayer)
                     v.remotePlayerSwing.Tick(swingTicks(v.remotePlayerSwing.offhand));
                 v.tickPosPrev = v.tickPos;
@@ -363,8 +374,6 @@ namespace perlin::entity {
             const double pd = static_cast<double>(p);
             const glm::dvec3 cl = v.cloakPrev + (v.cloak - v.cloakPrev) * pd;
             const glm::dvec3 ps = v.tickPosPrev + (v.tickPos - v.tickPosPrev) * pd;
-            const bool nativeBedrockPlayer = e.isPlayer && !e.javaEdition && in.bedrockAnimations &&
-                                             !anim::ClassicThirdPerson(in.bedrockAnimations);
             v.capeFlap = nativeBedrockPlayer ? bedrock::CapeFlapAmount(glm::vec3(cl - ps), v.yaw)
                                              : std::clamp(v.groundSpeed / 7.0f, 0.0f, 1.0f) * 0.25f;
             const double dx = cl.x - ps.x, dy = cl.y - ps.y, dz = cl.z - ps.z;
@@ -411,13 +420,12 @@ namespace perlin::entity {
             v.hurtTimer = 0.5f;
         }
         v.hurtTimer = std::max(0.0f, v.hurtTimer - dt);
+        bool deathPoof = false;
         if (e.dying) {
             const bool fallen = v.deathTime >= 1.0f;
             v.deathTime = std::min(v.deathTime + dt, 1.0f);
             v.hurtTimer = 0.5f;
-            if (!fallen && v.deathTime >= 1.0f && !(e.isSelf && in.firstPerson) &&
-                particleRequests.size() < 256)
-                particleRequests.push_back({{}, v.pos + glm::dvec3(0.0, 0.5, 0.0), {}, kDeathPoofEvent});
+            deathPoof = !fallen && v.deathTime >= 1.0f && !(e.isSelf && in.firstPerson);
         } else
             v.deathTime = 0.0f;
         const auto ease = [&](float& value, bool on, float seconds) {
@@ -426,11 +434,14 @@ namespace perlin::entity {
         };
         ease(v.standAmount, e.Has(flag::Rearing), 0.5f);
         ease(v.sitAmount, e.Has(flag::Sitting), 0.3f);
-        v.swimTime = v.swimAmount > 0.0f ? v.swimTime + dt : 0.0f;
+        const float swimAmount =
+            nativeBedrockPlayer ? v.swimBlend.Sample(static_cast<float>(v.limbAcc / 0.05)) : v.swimAmount;
+        v.swimTime = swimAmount > 0.0f ? v.swimTime + dt : 0.0f;
         ease(v.swimAmount, e.Has(flag::Swimming), 0.4f);
         ease(v.lieAmount, e.Has(flag::LayingDown), 0.4f);
         v.glideTime = e.Has(flag::Gliding) ? v.glideTime + dt : 0.0f;
         ease(v.swellAmount, e.Has(flag::Ignited), 1.5f);
+        return deathPoof;
     }
 
     bool EntityRenderer::RunAnimations(const Entity& e, View& v, const ClientEntityDef& def, Pose& pose,
@@ -448,6 +459,22 @@ namespace perlin::entity {
                                   : anim::ClassicThirdPerson(in.bedrockAnimations);
         const auto findAnimation = [&](const std::string& id) {
             return assets.animations.Find(id, classic ? &assets.javaAnimationOverrides : nullptr);
+        };
+        if (v.animRoutesDef != &def || v.animRoutesClassic != classic) {
+            v.animRoutes.clear();
+            v.animRoutesDef = &def;
+            v.animRoutesClassic = classic;
+        }
+        const auto routeOf = [&](const std::string& shortName) -> const View::AnimRoute& {
+            auto [it, inserted] = v.animRoutes.try_emplace(&shortName);
+            if (inserted) {
+                if (const auto found = def.animations.find(shortName); found != def.animations.end()) {
+                    it->second.id = &found->second;
+                    it->second.controller = assets.animations.FindController(found->second);
+                    it->second.animation = findAnimation(found->second);
+                }
+            }
+            return it->second;
         };
         const attachable::BindLookup restRotation = attachable::RestRotationLookup(bindGeometry);
         const attachable::BindLookup defaultTranslation = attachable::DefaultTranslationLookup(bindGeometry);
@@ -477,47 +504,55 @@ namespace perlin::entity {
                     const float c = std::cos(yaw), s = std::sin(yaw);
                     at += glm::dvec3(c * local.x + s * local.z, local.y, -s * local.x + c * local.z);
                 }
+            std::lock_guard lock(sharedMutex);
             if (particleRequests.size() < 256)
                 particleRequests.push_back({fx->second, at, cue.preScript});
         };
 
         std::function<void(const std::string&, float, int, const std::string&)> run;
-        std::function<void(const std::string&, float, int, const std::string&)> runId;
+        std::function<void(const std::string&, float, int, const std::string&, const View::AnimRoute*)> runId;
         run = [&](const std::string& shortName, float weight, int depth, const std::string& path) {
             if (weight == 0.0f || depth > 4)
                 return;
-            const auto found = def.animations.find(shortName);
-            if (found == def.animations.end())
+            const View::AnimRoute& route = routeOf(shortName);
+            if (!route.id)
                 return;
-            runId(found->second, weight, depth, path);
+            runId(*route.id, weight, depth, path, &route);
         };
-        runId = [&](const std::string& id, float weight, int depth, const std::string& path) {
+        runId = [&](const std::string& id, float weight, int depth, const std::string& path,
+                    const View::AnimRoute* route) {
             if (id == "animation.actor.billboard")
                 return;
             if (weight == 0.0f || depth > 4)
                 return;
-            if (const auto* controller = assets.animations.FindController(id)) {
+            // Keys are built in a reused buffer; map references stay valid.
+            thread_local std::string scratchKey;
+            if (const auto* controller = route ? route->controller : assets.animations.FindController(id)) {
                 attachable::StateTimeGuard restore{scope};
-                auto& cs = v.ctrl[path + id];
-                const std::string stateBefore = cs.state;
+                scratchKey.assign(path).append(id);
+                auto& cs = v.ctrl[scratchKey];
+                // Per-depth buffers: recursion below never touches this depth's strings.
+                thread_local std::array<std::string, 8> stateBuffers, keyBuffers, pathBuffers;
+                const size_t slot = static_cast<size_t>(std::clamp(depth, 0, 7));
+                std::string& stateBefore = stateBuffers[slot];
+                stateBefore.assign(cs.state);
                 const bool startedBefore = cs.started;
                 attachable::StartController(*controller, scope, cs.state, cs.entered, cs.started, now);
-                std::string key;
+                std::string& key = keyBuffers[slot];
                 if (const auto st = controller->states.find(cs.state); st != controller->states.end()) {
                     host->animTime = static_cast<float>(now - cs.entered);
                     {
                         bool all = true, any = false;
                         for (const auto& [animShort, blend] : st->second.animations) {
                             (void)blend;
-                            const auto child = def.animations.find(animShort);
-                            const Animation* ca =
-                                child != def.animations.end() ? findAnimation(child->second) : nullptr;
+                            const View::AnimRoute& child = routeOf(animShort);
+                            const Animation* ca = child.animation;
                             if (!ca) {
                                 all = false;
                                 continue;
                             }
                             key.assign(path).append(id).append("/").append(cs.state).append("/").append(
-                                child->second);
+                                *child.id);
                             const auto startIt = v.animStart.find(key);
                             const bool done =
                                 startIt != v.animStart.end() && startIt->second.clock.Finished(*ca, now);
@@ -539,7 +574,8 @@ namespace perlin::entity {
                 if (PERLIN_ENV("PERLIN_POSE_DEBUG"))
                     Log("ctrl", "{} state {}", id, cs.state);
                 cs.BeginPose(st->second, pose);
-                const std::string childPath = path + id + "/" + cs.state + "/";
+                std::string& childPath = pathBuffers[slot];
+                childPath.assign(path).append(id).append("/").append(cs.state).append("/");
                 for (const auto& [animShort, blend] : st->second.animations) {
                     const float w = blend ? static_cast<float>(blend->Number(scope)) : 1.0f;
                     run(animShort, w * weight, depth + 1, childPath);
@@ -547,10 +583,11 @@ namespace perlin::entity {
                 cs.FinishPose(st->second, pose);
                 return;
             }
-            const Animation* a = findAnimation(id);
+            const Animation* a = route ? route->animation : findAnimation(id);
             if (!a)
                 return;
-            auto& stamp = activate(path + id);
+            scratchKey.assign(path).append(id);
+            auto& stamp = activate(scratchKey);
             const double since = stamp.clock.Update(*a, scope, now, host->animTime);
             if (!a->particles.empty()) {
                 const double prev = stamp.last;
@@ -574,7 +611,7 @@ namespace perlin::entity {
                 const float w = entry.weight ? static_cast<float>(entry.weight->Number(scope)) : 1.0f;
                 if (entry.name.starts_with("ctrl:")) {
                     if (const auto c = def.controllers.find(entry.name.substr(5)); c != def.controllers.end())
-                        runId(c->second, w, 0, "");
+                        runId(c->second, w, 0, "", nullptr);
                 } else {
                     run(entry.name, w, 0, "");
                 }
@@ -594,7 +631,7 @@ namespace perlin::entity {
             auto& stamp = v.animStart[path + id];
             if (stamp.clock.start != playback.started)
                 stamp = {{playback.started}, epoch};
-            runId(id, weight, 0, path);
+            runId(id, weight, 0, path, nullptr);
             return stamp.clock.sample;
         };
 

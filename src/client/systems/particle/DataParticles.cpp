@@ -1,4 +1,11 @@
+#include <chrono>
 #include "client/systems/particle/DataParticles.hpp"
+
+#include <array>
+#include <cstring>
+#include <deque>
+#include <span>
+#include "client/systems/gfx/Frustum.hpp"
 
 #include <algorithm>
 #include <array>
@@ -82,7 +89,7 @@ namespace perlin::particle {
         return std::uniform_real_distribution<double>(0.0, 1.0)(rng);
     }
 
-    void DataParticles::Configure(const std::vector<std::string>& dirs) {
+    std::string DataParticles::PackKey(const std::vector<std::string>& dirs) {
         std::string k;
         for (const std::string& d : dirs) {
             k += d;
@@ -95,17 +102,44 @@ namespace perlin::particle {
             k += std::to_string(count);
             k += ';';
         }
-        if (k == key)
-            return;
-        key = k;
-        defs.clear();
-        emitters.clear();
-        particles.clear();
-        for (const std::string& d : dirs)
-            LoadDirectory(d);
+        return k;
     }
 
-    void DataParticles::LoadDirectory(const std::string& dir) {
+    void DataParticles::Configure(const std::vector<std::string>& dirs) {
+        if (pending.valid()) {
+            if (pending.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+                return;
+            Loaded loaded = pending.get();
+            if (loaded.changed && loaded.key != key) {
+                key = std::move(loaded.key);
+                defs = std::move(loaded.defs);
+                emitters.clear();
+                particles.clear();
+            }
+            return;
+        }
+        pending = std::async(std::launch::async, [dirs, current = key] {
+            Loaded loaded;
+            loaded.key = PackKey(dirs);
+            if (loaded.key == current)
+                return loaded;
+            loaded.changed = true;
+            for (const std::string& d : dirs)
+                LoadDirectory(d, loaded.defs);
+            return loaded;
+        });
+    }
+
+    void DataParticles::ConfigureNow(const std::vector<std::string>& dirs) {
+        if (pending.valid())
+            pending.wait();
+        Configure(dirs);
+        if (pending.valid())
+            pending.wait();
+        Configure(dirs);
+    }
+
+    void DataParticles::LoadDirectory(const std::string& dir, DefMap& out) {
         std::error_code ec;
         const fs::path root = fs::path(dir) / "particles";
         if (!fs::exists(root, ec))
@@ -117,10 +151,10 @@ namespace perlin::particle {
                 files.push_back(e.path());
         std::ranges::sort(files);
         for (const fs::path& f : files)
-            LoadFile(f.string());
+            LoadFile(f.string(), out);
     }
 
-    void DataParticles::LoadFile(const std::string& path) {
+    void DataParticles::LoadFile(const std::string& path, DefMap& defs) {
         std::string text;
         Json doc;
         std::string error;
@@ -147,6 +181,7 @@ namespace perlin::particle {
             for (const auto& [name, c] : curves->ObjectOrEmpty()) {
                 Curve curve;
                 curve.name = StripVariable(name);
+                curve.symbol = molang::Intern(curve.name);
                 if (const Json* t = c.Find("type"))
                     curve.type = t->StringOr("linear");
                 curve.input = Ex(c.Find("input"));
@@ -379,46 +414,176 @@ namespace perlin::particle {
         particles.clear();
     }
 
-    void DataParticles::Prepare(molang::Scope& scope, const Emitter& e, const Particle* p) const {
-        if (p) {
-            scope.BorrowParticleVariables(
-                e.variables, {e.age, e.lifetime, e.random[0], e.random[1], e.random[2], e.random[3], p->age,
-                              p->lifetime, p->random[0], p->random[1], p->random[2], p->random[3]});
-        } else {
-            scope.particleBase = nullptr;
-            scope.variables = e.variables;
-            scope.variables["emitter_age"] = molang::Value::Num(e.age);
-            scope.variables["emitter_lifetime"] = molang::Value::Num(e.lifetime);
-            static const std::string names[] = {"emitter_random_1", "emitter_random_2", "emitter_random_3",
-                                                "emitter_random_4"};
-            for (int i = 0; i < 4; i++)
-                scope.variables[names[i]] = molang::Value::Num(e.random[i]);
+    namespace {
+        // Built-in particle variables, interned once.
+        const std::array<molang::Symbol, 12>& ParticleSymbols() {
+            static const std::array<molang::Symbol, 12> symbols = {
+                molang::Intern("emitter_age"),       molang::Intern("emitter_lifetime"),
+                molang::Intern("emitter_random_1"),  molang::Intern("emitter_random_2"),
+                molang::Intern("emitter_random_3"),  molang::Intern("emitter_random_4"),
+                molang::Intern("particle_age"),      molang::Intern("particle_lifetime"),
+                molang::Intern("particle_random_1"), molang::Intern("particle_random_2"),
+                molang::Intern("particle_random_3"), molang::Intern("particle_random_4")};
+            return symbols;
         }
-        for (const Curve& c : e.def->curves) {
-            const double range = c.range ? c.range->Number(scope) : 1.0;
-            const double t = range != 0.0 ? c.input->Number(scope) / range : 0.0;
-            const int n = static_cast<int>(c.nodes.size());
-            double value = 0.0;
-            if (c.type == "catmull_rom" && n >= 4) {
+
+        uint64_t Mix(uint64_t h, double v) {
+            uint64_t bits;
+            std::memcpy(&bits, &v, sizeof bits);
+            return (h ^ bits) * 0x100000001b3ull;
+        }
+
+        // Curve evaluation shared by the scalar and batched paths.
+        template <class Node> double CurveValue(const std::string& type, int n, double t, Node&& node) {
+            if (type == "catmull_rom" && n >= 4) {
                 const double span = std::clamp(t, 0.0, 1.0) * (n - 3);
                 const int seg = std::min(static_cast<int>(span), n - 4);
                 const double f = span - seg;
-                const double p0 = c.nodes[static_cast<size_t>(seg)]->Number(scope),
-                             p1 = c.nodes[static_cast<size_t>(seg + 1)]->Number(scope),
-                             p2 = c.nodes[static_cast<size_t>(seg + 2)]->Number(scope),
-                             p3 = c.nodes[static_cast<size_t>(seg + 3)]->Number(scope);
-                value = 0.5 * ((2 * p1) + (-p0 + p2) * f + (2 * p0 - 5 * p1 + 4 * p2 - p3) * f * f +
-                               (-p0 + 3 * p1 - 3 * p2 + p3) * f * f * f);
-            } else {
-                const double span = std::clamp(t, 0.0, 1.0) * (n - 1);
-                const int seg = std::min(static_cast<int>(span), n - 2);
-                const double f = span - seg;
-                const double a = c.nodes[static_cast<size_t>(seg)]->Number(scope),
-                             b = c.nodes[static_cast<size_t>(seg + 1)]->Number(scope);
-                value = a + (b - a) * f;
+                const double p0 = node(seg), p1 = node(seg + 1), p2 = node(seg + 2), p3 = node(seg + 3);
+                return 0.5 * ((2 * p1) + (-p0 + p2) * f + (2 * p0 - 5 * p1 + 4 * p2 - p3) * f * f +
+                              (-p0 + 3 * p1 - 3 * p2 + p3) * f * f * f);
             }
-            scope.variables[c.name] = molang::Value::Num(value);
+            const double span = std::clamp(t, 0.0, 1.0) * (n - 1);
+            const int seg = std::min(static_cast<int>(span), n - 2);
+            const double f = span - seg;
+            const double a = node(seg), b = node(seg + 1);
+            return a + (b - a) * f;
         }
+    }
+
+    void DataParticles::Prepare(molang::Scope& scope, const Emitter& e, const Particle* p) const {
+        const auto& sym = ParticleSymbols();
+        auto& vars = scope.variables;
+        uint64_t seed = 0xcbf29ce484222325ull;
+        for (float r : e.random)
+            seed = Mix(seed, r);
+        seed = Mix(seed, e.age);
+        if (p) {
+            // Emitter variables are read through the parent table; writes and
+            // curve results stay in this particle's scope.
+            vars.clear();
+            scope.parent = &e.variables;
+            const double values[12] = {e.age,       e.lifetime,  e.random[0],  e.random[1],
+                                       e.random[2], e.random[3], p->age,       p->lifetime,
+                                       p->random[0], p->random[1], p->random[2], p->random[3]};
+            for (size_t i = 0; i < 12; ++i)
+                vars.SetNumber(sym[i], values[i]);
+            for (float r : p->random)
+                seed = Mix(seed, r);
+            seed = Mix(seed, p->age);
+        } else {
+            scope.parent = nullptr;
+            vars = e.variables;
+            vars.SetNumber(sym[0], e.age);
+            vars.SetNumber(sym[1], e.lifetime);
+            for (size_t i = 0; i < 4; i++)
+                vars.SetNumber(sym[2 + i], e.random[i]);
+        }
+        // Per-scope random state: distinct for every particle and frame, and
+        // independent of evaluation order or thread.
+        scope.random.Seed(seed);
+        for (const Curve& c : e.def->curves) {
+            const double range = c.range ? c.range->Number(scope) : 1.0;
+            const double t = range != 0.0 ? c.input->Number(scope) / range : 0.0;
+            const double value = CurveValue(c.type, static_cast<int>(c.nodes.size()), t, [&](int i) {
+                return c.nodes[static_cast<size_t>(i)]->Number(scope);
+            });
+            vars.SetNumber(c.symbol, value);
+        }
+    }
+
+    bool DataParticles::EvaluateGroup(const Def& d, std::span<const uint32_t> indices,
+                                      std::span<const ExprPtr* const> exprs, std::vector<std::vector<double>>& results,
+                                      std::vector<uint8_t>& scalarLanes) const {
+        const auto pure = [](const ExprPtr& e) {
+            if (!e || e->IsConstant())
+                return true;
+            const auto* sig = e->Batch();
+            return sig && sig->outputs.empty() && !e->GetTraits().random;
+        };
+        for (const ExprPtr* e : exprs)
+            if (!pure(*e))
+                return false;
+        for (const Curve& c : d.curves) {
+            if (!pure(c.input) || !pure(c.range) || c.nodes.size() < 2)
+                return false;
+            for (const ExprPtr& node : c.nodes)
+                if (!node || !node->IsConstant())
+                    return false;
+        }
+        const size_t n = indices.size();
+        const auto& sym = ParticleSymbols();
+        // A deque keeps earlier columns in place while later ones are added.
+        thread_local std::deque<std::pair<molang::Symbol, std::vector<double>>> columns;
+        thread_local std::vector<double> zeros, scratch;
+        columns.clear();
+        zeros.assign(n, 0.0);
+        scalarLanes.assign(n, 0);
+        const auto column = [&](molang::Symbol id) -> const double* {
+            // Latest definition wins: curves shadow emitter variables.
+            for (auto it = columns.rbegin(); it != columns.rend(); ++it)
+                if (it->first == id)
+                    return it->second.data();
+            std::vector<double> values(n, 0.0);
+            const auto slot = std::find(sym.begin(), sym.end(), id);
+            for (size_t k = 0; k < n; ++k) {
+                const Particle& p = particles[indices[k]];
+                const Emitter& e = emitters[p.emitter].e;
+                if (slot != sym.end()) {
+                    const size_t i = static_cast<size_t>(slot - sym.begin());
+                    const double fields[12] = {e.age,       e.lifetime,  e.random[0],  e.random[1],
+                                               e.random[2], e.random[3], p.age,        p.lifetime,
+                                               p.random[0], p.random[1], p.random[2], p.random[3]};
+                    values[k] = fields[i];
+                } else if (const molang::Value* v = e.variables.Find(id)) {
+                    if (v->IsNumber())
+                        values[k] = v->n;
+                    else
+                        scalarLanes[k] = 1;
+                }
+            }
+            columns.emplace_back(id, std::move(values));
+            return columns.back().second.data();
+        };
+        const auto evaluate = [&](const ExprPtr& e, std::vector<double>& out, double fallback) {
+            out.resize(n);
+            if (!e) {
+                std::fill(out.begin(), out.end(), fallback);
+                return;
+            }
+            if (e->IsConstant()) {
+                std::fill(out.begin(), out.end(), e->ConstantValue());
+                return;
+            }
+            const auto* sig = e->Batch();
+            thread_local std::vector<const double*> inputs;
+            inputs.clear();
+            for (const auto& input : sig->inputs)
+                inputs.push_back(input.kind == molang::BatchInput::Kind::Variable ? column(input.id) : zeros.data());
+            molang::BatchColumns cols;
+            cols.count = n;
+            cols.inputs = inputs;
+            e->EvaluateColumns(cols, out);
+        };
+        for (const Curve& c : d.curves) {
+            std::vector<double> input, range;
+            evaluate(c.range, range, 1.0);
+            evaluate(c.input, input, 0.0);
+            std::vector<double> nodes(c.nodes.size());
+            for (size_t i = 0; i < nodes.size(); ++i)
+                nodes[i] = c.nodes[i]->ConstantValue();
+            std::vector<double> values(n);
+            for (size_t k = 0; k < n; ++k) {
+                const double t = range[k] != 0.0 ? input[k] / range[k] : 0.0;
+                values[k] = CurveValue(c.type, static_cast<int>(nodes.size()), t,
+                                       [&](int i) { return nodes[static_cast<size_t>(i)]; });
+            }
+            columns.emplace_back(c.symbol, std::move(values));
+        }
+        results.resize(exprs.size());
+        for (size_t i = 0; i < exprs.size(); ++i)
+            evaluate(*exprs[i], results[i], 0.0);
+        return true;
     }
 
     bool DataParticles::Spawn(const std::string& identifier, const glm::dvec3& at,
@@ -600,6 +765,44 @@ namespace perlin::particle {
             if (d.lifeKind == 0 && e.age >= e.lifetime)
                 e.done = true;
         }
+        // Motion expressions depend only on each particle's own state and its
+        // emitter's variables, so every particle of a definition is evaluated
+        // in one batch before the sequential update applies the results.
+        enum Motion { Expire, RelPos0, RelPos1, RelPos2, Accel0, Accel1, Accel2, Drag, CollideRadius, RotAccel,
+                      RotDrag, MotionCount };
+        struct Group {
+            std::vector<uint32_t> indices;
+            std::vector<std::vector<double>> results;
+            std::vector<uint8_t> scalarLanes;
+            bool batched = false;
+        };
+        std::unordered_map<const Def*, Group> groups;
+        std::vector<uint32_t> rowOf(particles.size(), 0);
+        for (size_t i = 0; i < particles.size(); ++i) {
+            const Particle& p = particles[i];
+            if (p.def->constantMotion || p.emitter >= emitters.size() || emitters[p.emitter].id != p.emitterId)
+                continue;
+            auto& g = groups[p.def];
+            rowOf[i] = static_cast<uint32_t>(g.indices.size());
+            g.indices.push_back(static_cast<uint32_t>(i));
+        }
+        const ExprPtr none;
+        for (auto& [def, g] : groups) {
+            const Def& d = *def;
+            const bool collide = d.dynamic && d.collide && world.solid;
+            const ExprPtr* exprs[MotionCount] = {&d.particleExpire,
+                                                 d.parametric ? &d.relPos[0] : &none,
+                                                 d.parametric ? &d.relPos[1] : &none,
+                                                 d.parametric ? &d.relPos[2] : &none,
+                                                 d.dynamic ? &d.accel[0] : &none,
+                                                 d.dynamic ? &d.accel[1] : &none,
+                                                 d.dynamic ? &d.accel[2] : &none,
+                                                 d.dynamic ? &d.drag : &none,
+                                                 collide ? &d.collideRadius : &none,
+                                                 d.dynamic ? &d.rotAccel : &none,
+                                                 d.dynamic ? &d.rotDrag : &none};
+            g.batched = g.indices.size() >= 4 && EvaluateGroup(d, g.indices, exprs, g.results, g.scalarLanes);
+        }
         for (size_t i = 0; i < particles.size();) {
             Particle& p = particles[i];
             const Def& d = *p.def;
@@ -609,21 +812,30 @@ namespace perlin::particle {
             bool dead = false;
             if (owner) {
                 molang::Scope scope;
-                if (!d.constantMotion)
+                const auto found = d.constantMotion ? groups.end() : groups.find(p.def);
+                const Group* group = found == groups.end() ? nullptr : &found->second;
+                const uint32_t row = rowOf[i];
+                const bool batched = group && group->batched && !group->scalarLanes[row];
+                if (!d.constantMotion && !batched)
                     Prepare(scope, owner->e, &p);
-                if (d.particleExpire && d.particleExpire->Number(scope) != 0.0)
+                const auto value = [&](Motion slot, const ExprPtr& e, double fallback) {
+                    if (!e)
+                        return fallback;
+                    return batched ? group->results[slot][row] : e->Number(scope);
+                };
+                if (d.particleExpire && value(Expire, d.particleExpire, 0) != 0.0)
                     dead = true;
                 if (d.parametric) {
-                    p.pos = p.origin + glm::dvec3(Num(d.relPos[0], scope, 0), Num(d.relPos[1], scope, 0),
-                                                  Num(d.relPos[2], scope, 0));
+                    p.pos = p.origin + glm::dvec3(value(RelPos0, d.relPos[0], 0), value(RelPos1, d.relPos[1], 0),
+                                                  value(RelPos2, d.relPos[2], 0));
                 } else if (d.dynamic) {
-                    glm::dvec3 acc(Num(d.accel[0], scope, 0), Num(d.accel[1], scope, 0),
-                                   Num(d.accel[2], scope, 0));
-                    acc -= p.vel * Num(d.drag, scope, 0);
+                    glm::dvec3 acc(value(Accel0, d.accel[0], 0), value(Accel1, d.accel[1], 0),
+                                   value(Accel2, d.accel[2], 0));
+                    acc -= p.vel * value(Drag, d.drag, 0);
                     p.vel += acc * static_cast<double>(dt);
                     glm::dvec3 next = p.pos + p.vel * static_cast<double>(dt);
                     if (d.collide && world.solid) {
-                        const double radius = Num(d.collideRadius, scope, 0.01);
+                        const double radius = value(CollideRadius, d.collideRadius, 0.01);
                         for (int axis = 0; axis < 3; axis++) {
                             glm::dvec3 probe = p.pos;
                             probe[axis] = next[axis] + (p.vel[axis] > 0 ? radius : -radius);
@@ -641,8 +853,8 @@ namespace perlin::particle {
                         }
                     }
                     p.pos = next;
-                    p.rotationRate += static_cast<float>(Num(d.rotAccel, scope, 0) * dt * kDeg);
-                    p.rotationRate -= static_cast<float>(Num(d.rotDrag, scope, 0)) * p.rotationRate * dt;
+                    p.rotationRate += static_cast<float>(value(RotAccel, d.rotAccel, 0) * dt * kDeg);
+                    p.rotationRate -= static_cast<float>(value(RotDrag, d.rotDrag, 0)) * p.rotationRate * dt;
                 }
                 p.rotation += p.rotationRate * dt;
             } else {
@@ -656,6 +868,8 @@ namespace perlin::particle {
                     owner->e.alive = std::max(0, owner->e.alive - 1);
                 particles[i] = particles.back();
                 particles.pop_back();
+                rowOf[i] = rowOf.back();
+                rowOf.pop_back();
             } else {
                 i++;
             }
@@ -668,19 +882,74 @@ namespace perlin::particle {
     void DataParticles::Collect(const CameraView& cam, const DataWorld& world,
                                 std::vector<CustomQuad>& out) const {
         out.reserve(out.size() + particles.size());
+        // Appearance expressions are evaluated per definition as batches over
+        // every visible particle, without building a scope per particle.
+        enum Slot { Size0, Size1, Uv0, Uv1, UvSize0, UvSize1, BaseUv0, BaseUv1, SizeUv0, SizeUv1, MaxFrame, Fps,
+                    Color0, Color1, Color2, Color3, Interpolant, SlotCount };
+        struct Group {
+            std::vector<uint32_t> indices;
+            std::vector<std::vector<double>> results;
+            std::vector<uint8_t> scalarLanes;
+            bool batched = false;
+        };
+        thread_local std::unordered_map<const Def*, Group> groups;
+        thread_local std::vector<uint32_t> rowOf;
+        for (auto& [def, g] : groups) {
+            (void)def;
+            g.indices.clear();
+            g.batched = false;
+        }
+        rowOf.assign(particles.size(), 0);
+        for (size_t index = 0; index < particles.size(); ++index) {
+            const Particle& p = particles[index];
+            if (p.emitter >= emitters.size() || emitters[p.emitter].id != p.emitterId || p.def->constantAppearance)
+                continue;
+            auto& g = groups[p.def];
+            rowOf[index] = static_cast<uint32_t>(g.indices.size());
+            g.indices.push_back(static_cast<uint32_t>(index));
+        }
+        for (auto it = groups.begin(); it != groups.end();) {
+            Group& g = it->second;
+            if (g.indices.empty()) {
+                it = groups.erase(it);
+                continue;
+            }
+            const Def& d = *it->first;
+            const ExprPtr* exprs[SlotCount] = {&d.size[0],   &d.size[1],   &d.uv[0],     &d.uv[1],     &d.uvSize[0],
+                                               &d.uvSize[1], &d.baseUv[0], &d.baseUv[1], &d.sizeUv[0], &d.sizeUv[1],
+                                               &d.maxFrame,  &d.fps,       &d.color[0],  &d.color[1],  &d.color[2],
+                                               &d.color[3],  &d.interpolant};
+            g.batched = g.indices.size() >= 4 && EvaluateGroup(d, g.indices, exprs, g.results, g.scalarLanes);
+            ++it;
+        }
         molang::Scope scope;
-        for (const Particle& p : particles) {
+        for (size_t index = 0; index < particles.size(); ++index) {
+            const Particle& p = particles[index];
             if (p.emitter >= emitters.size() || emitters[p.emitter].id != p.emitterId)
                 continue;
             const Def& d = *p.def;
-            if (!d.constantAppearance)
+            const Group* group = d.constantAppearance ? nullptr : &groups[p.def];
+            const uint32_t row = rowOf[index];
+            const bool batched = group && group->batched && !group->scalarLanes[row];
+            if (!d.constantAppearance && !batched)
                 Prepare(scope, emitters[p.emitter].e, &p);
+            const auto value = [&](Slot slot, const ExprPtr& e, double fallback) {
+                if (!e)
+                    return fallback;
+                return batched ? group->results[slot][row] : e->Number(scope);
+            };
             CustomQuad q;
             q.centre = p.pos;
-            q.texture = d.texture;
             q.blend = d.blend;
-            const float w = static_cast<float>(Num(d.size[0], scope, 0.1)),
-                        h = static_cast<float>(Num(d.size[1], scope, 0.1));
+            const float w = static_cast<float>(value(Size0, d.size[0], 0.1)),
+                        h = static_cast<float>(value(Size1, d.size[1], 0.1));
+            if (cam.frustum) {
+                const float r = std::abs(w) + std::abs(h) + .125f;
+                const glm::vec3 c(p.pos);
+                if (!cam.frustum->Visible(c.x - r, c.y - r, c.z - r, c.x + r, c.y + r, c.z + r))
+                    continue;
+            }
+            q.texture = d.texture;
             glm::vec3 right = cam.right, up = cam.up;
             const std::string& f = d.facing;
             if (f == "rotate_y" || f == "lookat_y") {
@@ -714,21 +983,21 @@ namespace perlin::particle {
             q.up = up * h;
             float u = 0, v = 0, uw = d.texW, vh = d.texH;
             if (d.flipbook) {
-                u = static_cast<float>(Num(d.baseUv[0], scope, 0));
-                v = static_cast<float>(Num(d.baseUv[1], scope, 0));
-                uw = static_cast<float>(Num(d.sizeUv[0], scope, d.texW));
-                vh = static_cast<float>(Num(d.sizeUv[1], scope, d.texH));
-                const double maxFrame = std::max(1.0, Num(d.maxFrame, scope, 1.0));
-                double frame = d.stretch ? p.age / p.lifetime * maxFrame : Num(d.fps, scope, 0.0) * p.age;
+                u = static_cast<float>(value(BaseUv0, d.baseUv[0], 0));
+                v = static_cast<float>(value(BaseUv1, d.baseUv[1], 0));
+                uw = static_cast<float>(value(SizeUv0, d.sizeUv[0], d.texW));
+                vh = static_cast<float>(value(SizeUv1, d.sizeUv[1], d.texH));
+                const double maxFrame = std::max(1.0, value(MaxFrame, d.maxFrame, 1.0));
+                double frame = d.stretch ? p.age / p.lifetime * maxFrame : value(Fps, d.fps, 0.0) * p.age;
                 frame = d.loop ? std::fmod(frame, maxFrame) : std::min(frame, maxFrame - 1.0);
                 const double index = std::floor(std::max(0.0, frame));
                 u += d.stepUv[0] * static_cast<float>(index);
                 v += d.stepUv[1] * static_cast<float>(index);
             } else if (d.uv[0]) {
-                u = static_cast<float>(Num(d.uv[0], scope, 0));
-                v = static_cast<float>(Num(d.uv[1], scope, 0));
-                uw = static_cast<float>(Num(d.uvSize[0], scope, d.texW));
-                vh = static_cast<float>(Num(d.uvSize[1], scope, d.texH));
+                u = static_cast<float>(value(Uv0, d.uv[0], 0));
+                v = static_cast<float>(value(Uv1, d.uv[1], 0));
+                uw = static_cast<float>(value(UvSize0, d.uvSize[0], d.texW));
+                vh = static_cast<float>(value(UvSize1, d.uvSize[1], d.texH));
             }
             const float inset = 0.02f;
             q.u0 = (u + inset) / d.texW;
@@ -737,7 +1006,7 @@ namespace perlin::particle {
             q.v1 = (v + vh - inset) / d.texH;
             glm::vec4 c(1.0f);
             if (d.hasGradient) {
-                const float t = static_cast<float>(Num(d.interpolant, scope, 0.0));
+                const float t = static_cast<float>(value(Interpolant, d.interpolant, 0.0));
                 const auto& stops = d.gradient.stops;
                 if (t <= stops.front().first) {
                     c = stops.front().second;
@@ -752,10 +1021,10 @@ namespace perlin::particle {
                         }
                 }
             } else if (d.hasColor) {
-                c = {static_cast<float>(Num(d.color[0], scope, 1)),
-                     static_cast<float>(Num(d.color[1], scope, 1)),
-                     static_cast<float>(Num(d.color[2], scope, 1)),
-                     static_cast<float>(Num(d.color[3], scope, 1))};
+                c = {static_cast<float>(value(Color0, d.color[0], 1)),
+                     static_cast<float>(value(Color1, d.color[1], 1)),
+                     static_cast<float>(value(Color2, d.color[2], 1)),
+                     static_cast<float>(value(Color3, d.color[3], 1))};
             }
             if (world.lightLevels) {
                 const glm::ivec2 l = d.lit ? world.lightLevels(p.pos) : glm::ivec2(15, 15);

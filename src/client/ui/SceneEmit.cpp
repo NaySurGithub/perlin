@@ -177,6 +177,15 @@ namespace perlin::ui {
         oy = 0;
     }
 
+    void SceneWriter::Append(const std::vector<SceneNode>& nodes) {
+        for (const auto& node : nodes) {
+            auto& copy = Builder().Add(node);
+            copy.x -= ox;
+            copy.y -= oy;
+        }
+        count += nodes.size();
+    }
+
     void SceneWriter::EndBox() {
         if (origins.empty())
             return;
@@ -388,6 +397,15 @@ namespace perlin::ui {
                             jsonui::font_size_multiplier(n.Str("font_size", "normal"));
         if (scale == 0.f)
             return;
+        // Skip expensive formatting for fully clipped single-line text, leaving
+        // room for the glyph overhang, outlines and shadows of scaled fonts.
+        if (!paintingRow && cullScrolledText && scrollClip && n.lines.size() == 1 && n.h > 0 &&
+            n.Bool("allow_clipping", true)) {
+            const float margin = 32.f * scale + 2.f;
+            if (n.ay + contentDelta + n.h + margin < scrollClip->ay ||
+                n.ay + contentDelta > scrollClip->ay + scrollClip->h + margin)
+                return;
+        }
         st.scale = scale;
         float a = 1.0f;
         ReadColor(!n.enabled && n.Get("locked_color") ? n.Get("locked_color") : n.Get("color"), st.r, st.g,
@@ -808,25 +826,222 @@ namespace perlin::ui {
         activeEdit = previousEdit;
     }
 
+    void SceneEmitter::ClearScrollIndex() {
+        projection = {};
+    }
+
+    void SceneEmitter::IndexScroll(const LNode& root) {
+        ClearScrollIndex();
+        bool valid = true;
+        size_t contents = 0, views = 0;
+        struct Bounds {
+            float top, bottom;
+        };
+        const auto visit = [&](const auto& self, const LNode& node, bool moving) -> Bounds {
+            Bounds bounds{node.ay, node.ay + node.h};
+            if (!node.visible)
+                return {INFINITY, -INFINITY};
+            if (node.type == "scroll_view") {
+                ++views;
+                if (node.scrollHorizontal || node.touchScrollbar || node.Bool("touch_mode", false) ||
+                    node.Bool("jump_to_bottom_on_update", false) || node.bag.Find("#force_scroll_to_end"))
+                    valid = false;
+            }
+            if (node.scrollViewport) {
+                if (projection.port || moving || node.scrollRange <= 0)
+                    valid = false;
+                projection.port = &node;
+            }
+            if (node.scrollContent) {
+                if (moving || !node.Bool("allow_clipping", true))
+                    valid = false;
+                ++contents;
+                moving = true;
+            }
+            if (node.scrollMax > 0) {
+                if (moving || projection.box || node.type != "scrollbar_box")
+                    valid = false;
+                projection.box = &node;
+            }
+            // These controls have additional input, paint or layout state.
+            if (node.type == "slider" || node.type == "edit_box" || node.type == "tooltip" ||
+                node.type == "grid_page_indicator" || node.type == "dropdown")
+                valid = false;
+            if (moving && (node.type == "custom" || !node.Bool("allow_clipping", true) || node.h < 0 ||
+                           !std::isfinite(bounds.top) || !std::isfinite(bounds.bottom)))
+                valid = false;
+            if (moving && node.type == "label") {
+                const float scale =
+                    std::clamp(jsonui::detail::label_number(node.p, "font_scale_factor", 1.f), 0.f, 64.f) *
+                    jsonui::font_size_multiplier(node.Str("font_size", "normal"));
+                const float margin =
+                    (32.f + std::abs(jsonui::detail::label_number(node.p, "line_padding", 0.f))) * scale *
+                        std::max<size_t>(1, node.lines.size()) +
+                    2.f;
+                bounds.top -= margin;
+                bounds.bottom += margin;
+            }
+            RowIndex* rows = nullptr;
+            if (moving && node.kids.size() >= 6 &&
+                (node.type == "grid" || node.type == "stack_panel" || node.type == "panel")) {
+                rows = &projection.rows[&node];
+                rows->prefixBottom.reserve(node.kids.size());
+                rows->suffixTop.reserve(node.kids.size());
+            }
+            for (const auto& kid : node.kids) {
+                const Bounds child = self(self, *kid, moving);
+                bounds.top = std::min(bounds.top, child.top);
+                bounds.bottom = std::max(bounds.bottom, child.bottom);
+                if (rows) {
+                    rows->prefixBottom.push_back(rows->prefixBottom.empty()
+                                                     ? child.bottom
+                                                     : std::max(child.bottom, rows->prefixBottom.back()));
+                    rows->suffixTop.push_back(child.top);
+                }
+            }
+            // Prefix maxima and suffix minima preserve authored order and tolerate
+            // overlapping children, negative offsets and multiple tiles per line.
+            if (rows)
+                for (size_t i = rows->suffixTop.size() - 1; i > 0; --i)
+                    rows->suffixTop[i - 1] = std::min(rows->suffixTop[i - 1], rows->suffixTop[i]);
+            if (node.scrollViewport || node.scrollContent)
+                projection.layers[&node] = TopLayer(node);
+            return bounds;
+        };
+        visit(visit, root, false);
+        if (!valid || views != 1 || !contents || !projection.port ||
+            (projection.box && projection.box->scrollMax != projection.port->scrollRange)) {
+            ClearScrollIndex();
+            return;
+        }
+        projection.root = &root;
+        projection.offset = projection.port->scrollOffset;
+    }
+
+    bool SceneEmitter::ProjectScroll(float request) {
+        const auto* port = projection.port;
+        if (!port || !std::isfinite(request))
+            return false;
+        const float range = port->scrollRange;
+        const auto pixels = [range](float v) {
+            return v == range ? v : std::trunc(v * 8.f) * .125f;
+        };
+        projection.offset = std::clamp(request, 0.f, range);
+        projection.translation = pixels(port->scrollOffset) - pixels(projection.offset);
+        if (const auto* box = projection.box)
+            projection.thumbDelta =
+                box->scrollTrackTop + projection.offset / range * (box->scrollTrackHeight - box->h) - box->ay;
+        return true;
+    }
+
+    int SceneEmitter::PanelLayer(const LNode& n) const {
+        const auto it = projection.layers.find(&n);
+        return it == projection.layers.end() ? TopLayer(n) : it->second;
+    }
+
+    void SceneEmitter::VisitChildren(const LNode& n, SceneWriter& out) {
+        size_t first = 0, last = n.kids.size();
+        if (!paintingRow && last >= 6 && scrollClip && scrollClip == projection.port && cullScrolledText) {
+            if (const auto it = projection.rows.find(&n); it != projection.rows.end()) {
+                const auto& rows = it->second;
+                const float top = scrollClip->ay - contentDelta;
+                first = std::ranges::lower_bound(rows.prefixBottom, top - 2) - rows.prefixBottom.begin();
+                last = std::ranges::upper_bound(rows.suffixTop, top + scrollClip->h + 2) -
+                       rows.suffixTop.begin();
+                // Rows store local paint, never textures or GPU resources. Cache whole rows
+                // (including both hover states) so a later scroll can expose either edge.
+                for (size_t i = first; i < last; ++i) {
+                    const LNode* row = n.kids[i].get();
+                    if (const auto hit = projection.painted.find(row); hit != projection.painted.end()) {
+                        out.Append(hit->second);
+                        continue;
+                    }
+                    SceneWriter local;
+                    paintingRow = true;
+                    Visit(*row, local);
+                    paintingRow = false;
+                    out.Append(local.Nodes());
+                    if (projection.cachedNodes + local.Elements() > 1024 ||
+                        projection.painted.size() >= 128) {
+                        projection.painted.clear();
+                        projection.cachedNodes = 0;
+                    }
+                    if (local.Elements() <= 1024) {
+                        projection.cachedNodes += local.Elements();
+                        projection.painted.emplace(row, std::move(local.Nodes()));
+                    }
+                }
+                return;
+            }
+        }
+        for (size_t i = first; i < last; ++i)
+            Visit(*n.kids[i], out);
+    }
+
     void SceneEmitter::VisitScroll(const LNode& n, SceneWriter& out) {
         // jsonui has already clamped the offset and placed the scroll content.
         // Reapplying it here moves the content twice and undercounts its extent.
-        const float content = n.h + n.scrollRange;
+        const bool horizontal = n.scrollHorizontal;
+        const float length = horizontal ? n.w : n.h;
+        const float content = length + n.scrollRange;
         if (n.scrollRange >= contentHeight - viewportHeight) {
             contentHeight = content;
-            viewportHeight = n.h;
-            const auto bar = MakeScrollbar(n.ax + std::max(0.0f, n.w - 6), n.ay, n.h, content,
-                                           n.scrollOffset, n.scrollRange);
-            fallbackThumb = {bar.thumbY, bar.thumbH, bar.top, bar.h, bar.maxScroll, bar.x, bar.w};
+            viewportHeight = length;
+            const float cross = horizontal ? n.ay + std::max(0.f, n.h - 6) : n.ax + std::max(0.f, n.w - 6);
+            const auto bar =
+                MakeScrollbar(cross, horizontal ? n.ax : n.ay, length, content,
+                              &n == projection.port ? projection.offset : n.scrollOffset, n.scrollRange);
+            fallbackThumb = {bar.thumbY, bar.thumbH, bar.top, bar.h, bar.maxScroll, bar.x, bar.w, horizontal};
         }
-        out.BeginBox(n.ax, n.ay, n.w, n.h, TopLayer(n), "", "", true);
+        const auto* outerClip = scrollClip;
+        scrollClip = &n;
+        out.BeginBox(n.ax, n.ay, n.w, n.h, PanelLayer(n), "", "", true);
         for (const auto& kid : n.kids)
             Visit(*kid, out);
         out.EndBox();
+        scrollClip = outerClip;
     }
 
     void SceneEmitter::Visit(const LNode& n, SceneWriter& out) {
         if (!n.visible || (n.alpha <= 0 && n.descendantAlpha <= 0))
+            return;
+        // A pack can put the named content beside the viewport instead of under it.
+        // Clip that content to its own port and leave sibling chrome stationary.
+        const auto portFor = []<typename Node>(const Node& node) -> const LNode* {
+            if constexpr (requires { node.scrollClipSource; })
+                return node.scrollClipSource;
+            return nullptr;
+        };
+        if (const auto* port = portFor(n); port && port != scrollClip && n.Bool("allow_clipping", true)) {
+            const auto* outer = scrollClip;
+            scrollClip = port;
+            out.BeginBox(port->ax, port->ay, port->w, port->h, PanelLayer(n), "", "", true);
+            Visit(n, out);
+            out.EndBox();
+            scrollClip = outer;
+            return;
+        }
+        const float delta = &n == projection.box
+                                ? projection.thumbDelta
+                                : (projection.port && n.scrollContent ? projection.translation : 0.f);
+        if (delta == 0)
+            return VisitPlaced(n, out);
+        out.TranslateY(delta);
+        contentDelta += delta;
+        VisitPlaced(n, out);
+        contentDelta -= delta;
+        out.TranslateY(-delta);
+    }
+
+    void SceneEmitter::VisitPlaced(const LNode& n, SceneWriter& out) {
+        // Only reject bounded paint. Labels, overflowing children, slot mappings and
+        // interaction targets can extend beyond a nominal control rectangle.
+        if (!paintingRow && scrollClip && !slotNamer && !inSlot && elements.empty() && n.type == "image" &&
+            n.kids.empty() && n.w > 0 && n.h > 0 &&
+            (n.ay + contentDelta + n.h < scrollClip->ay - 1 ||
+             n.ay + contentDelta > scrollClip->ay + scrollClip->h + 1 || n.ax + n.w < scrollClip->ax - 1 ||
+             n.ax > scrollClip->ax + scrollClip->w + 1) &&
+            n.Bool("allow_clipping", true))
             return;
         if (activeEdit && activeEdit->hidePlaceholder && !activeEdit->placeholder.empty() &&
             n.id == activeEdit->placeholder)
@@ -865,14 +1080,21 @@ namespace perlin::ui {
             }
         }
         if (n.scrollTrackHeight > 0 && n.scrollMax > 0 && n.enabled) {
-            if (n.scrollMax >= thumb.range)
-                thumb = {n.ay,
-                         n.h,
-                         n.scrollTrackTop,
-                         n.scrollTrackHeight,
-                         n.scrollMax,
-                         n.scrollTrackX,
-                         n.scrollTrackWidth};
+            if (n.scrollMax >= thumb.range) {
+                if (n.scrollHorizontal)
+                    thumb = {n.ax,
+                             n.w,
+                             n.scrollTrackX,
+                             n.scrollTrackWidth,
+                             n.scrollMax,
+                             n.scrollTrackTop,
+                             n.scrollTrackHeight,
+                             true};
+                else
+                    thumb = {n.ay + contentDelta, n.h,         n.scrollTrackTop,
+                             n.scrollTrackHeight, n.scrollMax, n.scrollTrackX,
+                             n.scrollTrackWidth,  false};
+            }
             if (n.type == "scrollbar_box") {
                 out.BeginBox(n.ax, n.ay, n.w, n.h, SceneWriter::kAutoZ, "bt", "scrollbar", false);
                 for (const auto& kid : n.kids)
@@ -918,20 +1140,25 @@ namespace perlin::ui {
             shown.lines = saved;
             return;
         }
+        if (n.type == "scroll_view" && n.scrollRange >= contentHeight - viewportHeight)
+            scrollSpeed = std::clamp(static_cast<float>(n.Num("scroll_speed", 16.0)), 0.f, 65536.f);
+        // Older standalone jsonui builds identify the viewport only by name.
+        const auto isViewport = [this]<typename Node>(const Node& node) {
+            if constexpr (requires { node.scrollViewport; })
+                return node.scrollViewport;
+            else
+                return !viewportName.empty() && node.id == viewportName;
+        };
+        if (isViewport(n)) {
+            VisitScroll(n, out);
+            return;
+        }
         if (n.type == "scroll_view") {
-            // The native names are scroll_view_port and scroll_content. Retain
-            // legacy spellings as fallbacks and confine names to this subtree.
-            const auto oldViewport = std::move(viewportName);
-            const auto oldContent = std::move(contentName);
+            auto oldViewport = std::move(viewportName);
             viewportName = n.Str("scroll_view_port", n.Str("scrolling_view_port", "scrolling_view_port"));
-            contentName = n.Str("scroll_content", n.Str("scrolling_content", "scrolling_content"));
             for (const auto& kid : n.kids)
                 Visit(*kid, out);
-            viewportName = oldViewport;
-            contentName = oldContent;
-            return;
-        } else if (!viewportName.empty() && n.id == viewportName) {
-            VisitScroll(n, out);
+            viewportName = std::move(oldViewport);
             return;
         }
         const bool visualBackdrop =
@@ -968,19 +1195,22 @@ namespace perlin::ui {
         const bool clips = clipFlag;
         if (clips)
             out.BeginBox(n.ax, n.ay, n.w, n.h, SceneWriter::kAutoZ, "", "", true, 0.0f, {}, true);
-        for (const auto& kid : n.kids)
-            Visit(*kid, out);
+        VisitChildren(n, out);
         if (clips)
             out.EndBox();
     }
 
     SceneDoc SceneEmitter::Emit(const LNode& root, float guiW, float guiH, EmitLayout layout) {
+        if (projection.root != &root || layout != EmitLayout::Screen)
+            ClearScrollIndex();
+        contentDelta = 0;
         emitLayout = layout;
         sliderTracks.clear();
         SceneWriter writer;
         unknown.clear();
         viewportName.clear();
-        contentName.clear();
+        scrollClip = nullptr;
+        scrollSpeed = 16;
         contentHeight = viewportHeight = 0;
         thumb = {};
         fallbackThumb = {};
@@ -990,8 +1220,13 @@ namespace perlin::ui {
         if (layout == EmitLayout::Screen && thumb.range <= 0 && fallbackThumb.range > 0) {
             thumb = fallbackThumb;
             const auto bar = thumb.Bar();
-            writer.Rect(bar.x, bar.top, bar.w, bar.h, 100, 0.1f, 0.1f, 0.1f, 0.75f);
-            writer.Rect(bar.x, bar.thumbY, bar.w, bar.thumbH, 101, 0.65f, 0.65f, 0.65f, 1.0f);
+            if (thumb.horizontal) {
+                writer.Rect(bar.top, bar.x, bar.h, bar.w, 100, .1f, .1f, .1f, .75f);
+                writer.Rect(bar.thumbY, bar.x, bar.thumbH, bar.w, 101, .65f, .65f, .65f, 1.f);
+            } else {
+                writer.Rect(bar.x, bar.top, bar.w, bar.h, 100, .1f, .1f, .1f, .75f);
+                writer.Rect(bar.x, bar.thumbY, bar.w, bar.thumbH, 101, .65f, .65f, .65f, 1.f);
+            }
         }
 
         SceneDoc result;

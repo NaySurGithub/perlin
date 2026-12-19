@@ -61,6 +61,20 @@ int main() {
         p.Observe(900.0, true, true);
         check(p.Scale() == 1.0 && p.Spikes() == 0, "long pauses ignored");
     }
+    {
+        perlin::StreamingPacer p;
+        check(p.Fits(65536, 0.2) && !p.Fits(1, 0.0), "unknown cost still respects deadline");
+        p.RecordUpload(65536, 0.8);
+        check(!p.Fits(32768, 0.6) && p.Fits(65536, 0.9), "reserve measured cost before submitting");
+        check(p.Fits(65537, 0.1), "independent size buckets");
+        p.RecordUpload(65537, 3.0);
+        p.RecordUpload(1, 900.0);
+        for (int i = 0; i < 10; ++i)
+            p.RecordUpload(1, 0.1);
+        check(p.Fits(1, 0.2) && !p.Fits(131072, 0.3), "recover only the cheaper size");
+        p.Reset();
+        check(p.Fits(131072, 0.3), "new level forgets upload costs");
+    }
     if (failures)
         return EXIT_FAILURE;
     std::puts("streaming_pacer_selftest: ok");

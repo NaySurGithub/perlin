@@ -1,5 +1,6 @@
 #include "client/ui/AssetServices.hpp"
 #include "client/ui/Hud.hpp"
+#include "client/systems/diagnostics/ProfileSettings.hpp"
 #include "client/systems/diagnostics/FrameProfiler.hpp"
 #include "client/ui/GuiScale.hpp"
 #include "client/ui/TenFont.hpp"
@@ -23,6 +24,8 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <iterator>
+#include <string_view>
 #include "util/Log.hpp"
 #include "util/FileIo.hpp"
 
@@ -30,6 +33,36 @@ namespace fs = std::filesystem;
 
 namespace perlin::ui {
     namespace {
+        // Whether any JSON UI file under these roots defines the hud_title_text control (as a key
+        // "hud_title_text" or "hud_title_text@base").
+        bool DefinesTitleText(const std::vector<std::string>& roots) {
+            static constexpr std::string_view kKey = "\"hud_title_text";
+            for (const auto& root : roots) {
+                std::error_code ec;
+                if (!fs::is_directory(root, ec))
+                    continue;
+                for (fs::recursive_directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec)) {
+                    if (!it->is_regular_file(ec) || it->path().extension() != ".json")
+                        continue;
+                    std::ifstream in(it->path(), std::ios::binary);
+                    const std::string text{std::istreambuf_iterator<char>(in),
+                                           std::istreambuf_iterator<char>()};
+                    for (size_t at = text.find(kKey); at != std::string::npos; at = text.find(kKey, at + 1)) {
+                        const size_t next = at + kKey.size();
+                        if (next >= text.size() || (text[next] != '"' && text[next] != '@'))
+                            continue;
+                        size_t colon = text.find('"', next);
+                        if (colon == std::string::npos)
+                            break;
+                        colon = text.find_first_not_of(" \t\r\n", colon + 1);
+                        if (colon != std::string::npos && text[colon] == ':')
+                            return true;
+                    }
+                }
+            }
+            return false;
+        }
+
         double Now() {
             using Clock = std::chrono::steady_clock;
             static const auto start = Clock::now();
@@ -160,8 +193,8 @@ namespace perlin::ui {
         animHost = AnimHost{};
         animCache.clear();
         state = HudState{};
-        lastDoc = SceneDoc{};
         lastSignature = lastIncomingSignature = 0;
+        lastEmitDigest = 0;
         cursorValid = false;
         reloadRequested = true;
     }
@@ -215,7 +248,16 @@ namespace perlin::ui {
         ready->generation = generation;
         ready->textureGeneration = textureGeneration;
         ready->slot = slot;
+        using StageClock = std::chrono::steady_clock;
+        auto stageStart = StageClock::now();
+        const auto stage = [&] {
+            const auto now = StageClock::now();
+            const double ms = std::chrono::duration<double, std::milli>(now - stageStart).count();
+            stageStart = now;
+            return std::round(ms * 10.0) / 10.0;
+        };
         DecodeGlyphPages(vanilla, ready->server, ready->glyphs);
+        const double glyphMs = stage();
         std::vector<std::string> roots;
         for (size_t i = ready->server.size(); i-- > 0;)
             roots.push_back(ready->server[i] + "/ui");
@@ -224,9 +266,12 @@ namespace perlin::ui {
         const auto packUi = ExtractPackUi(data, slot ? "pack_ui_hud_1" : "pack_ui_hud_0");
         if (!packUi.empty())
             roots.push_back(packUi + "/ui");
+        const double extractMs = stage();
         roots.push_back(data + "/ui");
         roots.push_back(data + "/ui_defaults");
         roots.push_back(vanilla + "/ui");
+        // Roots ahead of Perlin's defaults: server packs, the active resource pack, the data folder.
+        const std::vector<std::string> packRoots(roots.begin(), roots.end() - 2);
         auto& library = *ready->library;
         library.DeferFormatColors();
         library.SetRoots(std::move(roots));
@@ -234,9 +279,11 @@ namespace perlin::ui {
             Log("ui", "no ui folder found under {}/ui (waiting for the Bedrock samples)", vanilla);
             return ready;
         }
-        library.PreservePackHud(
-            !ready->server.empty() ||
-            (library.RootCount() > 3 && library.DefinedBefore("hud", library.RootCount() - 3)));
+        // Keep a pack's own title layout only when a pack actually defines hud_title_text; otherwise
+        // the Java title placement applies even with server packs loaded (falling back to vanilla's
+        // Bedrock placement put Java-style titles far from where Java draws them).
+        library.PreservePackHud(DefinesTitleText(packRoots));
+        const double scanMs = stage();
         const auto collectRules = [&](const auto& self, const Node& node) -> void {
             auto rules = ChatVisibilityRules(node.bindings);
             ready->rules.insert(ready->rules.end(), rules.begin(), rules.end());
@@ -255,6 +302,7 @@ namespace perlin::ui {
             if (label)
                 collectRules(collectRules, *label);
         }
+        const double rulesMs = stage();
         BuildReport report;
         auto built = BuildTree(library, "hud.hud_screen", EngineRootVariables(), report, true);
         for (const std::string& problem : library.Problems())
@@ -268,6 +316,9 @@ namespace perlin::ui {
                                          crossReport, true);
         }
         ready->nodes = report.nodes;
+        const double buildMs = stage();
+        Log("ui", "hud prepared: glyphs {} ms, pack ui {} ms, scan {} ms, chat rules {} ms, build {} ms", glyphMs,
+            extractMs, scanMs, rulesMs, buildMs);
         return ready;
     }
 
@@ -296,6 +347,7 @@ namespace perlin::ui {
         });
         cursorValid = false;
         lastSignature = 0;
+        lastEmitDigest = 0;
         animCache.clear();
         animHost.recs.clear();
         animHost.bindingRecs.clear();
@@ -361,6 +413,7 @@ namespace perlin::ui {
                          ? animHost.recs.erase(it)
                          : std::next(it);
             lastSignature = 0;
+            lastEmitDigest = 0;
         }
 
         scale = JavaGuiScale(fbW, fbH, guiScaleOption);
@@ -443,22 +496,53 @@ namespace perlin::ui {
         const LNode* evaluated;
         {
             frame::ProfileScope profile(frame::Profiler::HudLayout);
+            // With PERLIN_PROFILE, slow HUD passes report which controls had to be
+            // rebuilt and why, so a pack's expensive bindings can be found.
+            static const bool explain = diagnostics::Profile().enabled;
+            evalCache.collectVolatileReasons = explain;
+            const auto start = std::chrono::steady_clock::now();
             evaluated = EvaluateTree(*tree, *data, services, evalCache, guiW, guiH);
+            if (explain) {
+                const double ms =
+                    std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+                static auto lastReport = std::chrono::steady_clock::time_point{};
+                if (ms > 4.0 && std::chrono::steady_clock::now() - lastReport > std::chrono::seconds(2)) {
+                    lastReport = std::chrono::steady_clock::now();
+                    std::string reasons;
+                    for (size_t i = 0; i < evalCache.volatileReasons.size() && i < 6; ++i)
+                        reasons += " " + evalCache.volatileReasons[i].first + "=" +
+                                   std::to_string(evalCache.volatileReasons[i].second);
+                    Log("profile", "hud layout {} ms: rebuilt {} reused {} (anim {}, signature {}){}", std::round(ms * 10.0) / 10.0,
+                        evalCache.rebuiltControls, evalCache.reusedControls, animTick, signature != 0,
+                        reasons);
+                }
+            }
         }
         if (!evaluated)
             return scale;
+        SceneDoc document;
         {
             frame::ProfileScope profile(frame::Profiler::HudScene);
-            lastDoc = emitter.Emit(*evaluated, guiW, guiH);
-            AppendScreenAnimation(state, lastDoc);
+            // An animation tick that changed nothing visible (settled tracks, transparent
+            // loading bars): keep last frame's scene and its uploaded draw data.
+            const uint64_t digest = CachedLayoutDigest(evalCache);
+            if (!rebuilt && !resized && dumped && digest == lastEmitDigest &&
+                signature == lastEmitSignature) {
+                backend.Update();
+                return scale;
+            }
+            lastEmitDigest = digest;
+            lastEmitSignature = signature;
+            document = emitter.Emit(*evaluated, guiW, guiH);
+            AppendScreenAnimation(state, document);
         }
         std::string error;
-        if (!backend.SetDocument(lastDoc, error)) {
+        if (!backend.SetDocument(std::move(document), error)) {
             Log("ui", "{}", error);
         }
         if (!dumped || rebuilt) {
             dumped = true;
-            Write(fs::path(dataDir) / "ui_generated" / "hud.txt", DumpScene(lastDoc));
+            Write(fs::path(dataDir) / "ui_generated" / "hud.txt", DumpScene(LastDocument()));
             for (const std::string& u : emitter.UnknownRenderers())
                 Log("ui", "custom renderer not implemented: {}", u);
         }

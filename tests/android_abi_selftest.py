@@ -52,10 +52,17 @@ message(FATAL_ERROR "bad x64 selection")
 endif()''')
 
     def test_android_gles_default_is_independent_of_script_host(self):
-        for host in ('APPLE', 'WIN32'):
-            self.fixture('arm64-v8a', 8, True, """if(NOT CONDUIT_GLES)
+        checks = """if(NOT CONDUIT_GLES)
 message(FATAL_ERROR "Android missing GLES fallback")
-endif()""", host_flags=f'set({host} ON)')
+endif()
+if(CONDUIT_D3D11 OR CONDUIT_D3D12 OR CONDUIT_METAL)
+message(FATAL_ERROR "Android inherited a desktop renderer")
+endif()"""
+        for flags in ('set(APPLE ON)', 'set(WIN32 ON)',
+                      'set(WIN32 ON)\nset(PERLIN_DESKTOP_OPENGL OFF CACHE BOOL "" FORCE)'):
+            for abi, ptr in (('armeabi-v7a', 4), ('arm64-v8a', 8), ('x86_64', 8)):
+                with self.subTest(host_flags=flags, abi=abi):
+                    self.fixture(abi, ptr, True, checks, host_flags=flags)
 
     def test_mismatched_toolchains(self):
         self.fixture('armeabi-v7a', 8, False)

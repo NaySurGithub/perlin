@@ -498,7 +498,7 @@ namespace perlin::gpu {
                 r.chunkZ = g.cz;
                 r.caveSlot = caveSlot;
                 r.caveBit = 255u;
-                if (!lod && !g.conn.empty()) {
+                if (!lod && g.conn.count != 0) {
                     const int bit = sec.sy - g.visMin;
                     if (bit >= 0 && bit < 32)
                         r.caveBit = static_cast<uint32_t>(bit);

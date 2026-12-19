@@ -146,6 +146,11 @@ namespace perlin::http {
         return Fetch(url, "GET", {}, {}, headers, timeoutSecs);
     }
 
+    Response GetUrlSystemFirst(const std::string& url, const std::map<std::string, std::string>& headers,
+                               int timeoutSecs) {
+        return GetUrl(url, headers, timeoutSecs);
+    }
+
     void SetWebRelay(std::string base) {
         while (!base.empty() && base.back() == '/')
             base.pop_back();

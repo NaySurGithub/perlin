@@ -22,6 +22,7 @@ namespace perlin {
         bool exportRequested = false;
         bool keepRunning = false;
         std::string replayPath;
+        std::string worldPath;
         std::string exportConfig;
         double headlessTimeout = 0;
         int controlPort = 0;

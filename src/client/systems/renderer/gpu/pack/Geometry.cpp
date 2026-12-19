@@ -953,7 +953,7 @@ namespace perlin::gpu {
             return;
         if (dimension == "world1")
             DrawEndSky(list, rotation);
-        else
+        else if (frame.sky.enabled)
             DrawOverworldSky(list, rotation);
     }
 

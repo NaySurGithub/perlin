@@ -68,8 +68,10 @@ namespace perlin {
         bool WantsRayVolume() const override {
             return packActive && softwareRayTracing && frameOpen && frame.sky.enabled && !PackRunning() && !javaActive;
         }
+        void SetRayMaterials(uint64_t library, int count, std::span<const uint8_t> bytes) override;
         void SetRayVolume(const std::array<int, 3>& origin, uint64_t revision,
-                          std::span<const uint8_t> pixels) override;
+                          std::span<const uint8_t> pixels,
+                          const rayvolume::Changes* changes = nullptr) override;
         bool PackShadowsActive() const override {
             return packActive || javaActive || (PackRunning() && jpack->ShadowsEnabled());
         }
@@ -141,16 +143,15 @@ namespace perlin {
         double LastGpuMs() const override {
             return features.LastGpuMs();
         }
-        double TakeGeneratedGpuMs() override {
-            return generatedFeatures.TakeGpuSample();
+        double TakeGeneratedGpuMs(bool repeat = false) override {
+            return generatedFeatures.TakeGpuSample(repeat);
         }
         GpuWork LastGpuWork() const override {
             return lastGpuWork;
         }
         bool PresentGenerated(int index, int total, double phase) override;
         bool CanGenerateFrames() const override {
-            return initialized && !offscreen && !fgenBlocked && !packActive &&
-                   ProgramIndex(Program::FrameGen) >= 0;
+            return initialized && !offscreen && !fgenBlocked && ProgramIndex(Program::FrameGen) >= 0;
         }
         bool CanPresentGenerated() const override {
             return fgen.valid;
@@ -281,8 +282,15 @@ namespace perlin {
             bool builtinInstances = false;
             bool builtinUiOffsets = false;
             bool cullable = false;
+            // Opaque, depth-written entity draw whose position among neighbouring
+            // opaque draws does not change the image (see GroupOpaqueDraws).
+            bool reorderable = false;
+            // Other depth-tested entity draw (blended layers, items, glint, eyes,
+            // shadows): opaque draws of the same section may move before it.
+            bool afterOpaque = false;
             float bounds[4] = {};
         };
+        void GroupOpaqueDraws(View view);
         void BatchUiDraws(View view, bool cull);
         void CoalesceUiInstances(View view, bool preserveCull = false);
         void RecordUiCull(conduit::command_list& list);
@@ -795,6 +803,7 @@ namespace perlin {
         void SaveDeviceTuner();
         uint64_t TunerSceneKey() const;
         double terrainPreparationMs = 0;
+        double beginAcquireMs = 0, selectionMs = 0;
         gpu::GpuChunkCull fixedCull;
         bool fixedCullFrame = false;
         gpu::GpuFeatures features, generatedFeatures;
@@ -863,6 +872,9 @@ namespace perlin {
         bool packActive = false;
         bool softwareRayTracing = false, softwareRayRequested = false, rayVolumeReadyThisFrame = false;
         uint64_t rayVolumeRevision = 0;
+        uint64_t rayMaterialLibrary = 0;
+        int rayMaterialCount = 0;
+        TexRec rayMaterialTex;
         rayvolume::AdaptiveQuality rayQuality;
         int lastRayQuality = -1;
         bool shaderReloadPending = false;

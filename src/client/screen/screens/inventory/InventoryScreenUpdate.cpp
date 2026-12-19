@@ -234,9 +234,17 @@ namespace perlin::screen {
                 v.title =
                     i18n::Tr(v.chestRows == 6 && inv.chestTitle == "container.chest" ? "container.chestDouble"
                                                                                      : inv.chestTitle);
+                // Bedrock opens entity-owned containers (NPC shops, minecarts, boats) in
+                // small_chest_screen whatever their size; only a paired chest block gets the large
+                // screen. Server packs rely on it: Hive's shops are small_chest_screen variants chosen
+                // by a title marker ("@@@4Item Shop" selects a four-row grid). The row count is only
+                // a guess for Java and for Perlin's own chest layout.
+                const bool bedrockActorContainer = inv.chestFitRows && !live->IsJava();
                 this->chestScreen = ui::ChestScreenName(
                     inv.chestFitRows ? "container.chest" : inv.chestTitle,
-                    v.virtualContainer || chestSlotCount > inventory::kChestCount ? 3 : v.chestRows);
+                    v.virtualContainer || chestSlotCount > inventory::kChestCount || bedrockActorContainer
+                        ? 3
+                        : v.chestRows);
             }
             v.offhand = ToHudItem(inv.offhand);
             v.output = ToHudItem(inv.output);
@@ -414,6 +422,11 @@ namespace perlin::screen {
         const glm::vec2 pointer = screen::PointerOrPreview(host.input);
         float mx = pointer.x, my = pointer.y;
         const float gx = mx / static_cast<float>(scale), gy = my / static_cast<float>(scale);
+        const bool pointerDown = host.input.IsMouseDown(Mouse::Left);
+        const bool scrollCaptured =
+            this->jsonPanel &&
+            this->chestUi.ScrollPointer(gx, gy, pointerDown && !this->leftDown && this->dragButton == 0,
+                                        pointerDown);
         this->mouseX = gx;
         this->mouseY = gy;
         if (hud.Overlay().HasOverlay()) {
@@ -569,6 +582,10 @@ namespace perlin::screen {
             };
             for (const auto& event : host.inputManager.TakeGuiButtons()) {
                 const float x = event.x / static_cast<float>(scale), y = event.y / static_cast<float>(scale);
+                if (event.type != InputEvent::MouseMove && event.key == Mouse::Left && this->jsonPanel &&
+                    (scrollCaptured || this->chestUi.ScrollPointer(x, y, event.type == InputEvent::MouseDown,
+                                                                   event.type == InputEvent::MouseDown)))
+                    continue;
                 const auto id = hit(x, y);
                 const int addr = ui::InventoryAddrFromId(id);
                 if (event.type == InputEvent::MouseMove) {
@@ -632,6 +649,11 @@ namespace perlin::screen {
                     this->signature.clear();
                 }
             }
+            this->leftDown = left;
+            this->rightDown = right;
+            return;
+        }
+        if (scrollCaptured) {
             this->leftDown = left;
             this->rightDown = right;
             return;

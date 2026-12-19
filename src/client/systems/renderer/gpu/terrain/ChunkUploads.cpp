@@ -30,7 +30,7 @@ namespace perlin::gpu {
                 if (lod)
                     LodDrop(it->second);
                 Free(it->second);
-                blended.erase(&it->second);
+                UnindexChunk(it->second);
                 target.erase(it);
                 if (!lod)
                     generation++;
@@ -45,7 +45,7 @@ namespace perlin::gpu {
             if (lod)
                 LodDrop(it->second);
             Free(it->second);
-            blended.erase(&it->second);
+            UnindexChunk(it->second);
             target.erase(it);
         }
 
@@ -248,6 +248,7 @@ namespace perlin::gpu {
                 g.sections.push_back(section);
             }
         }
+        g.PrepareLayerRanges();
         g.cx = cx;
         g.cz = cz;
         g.size = size;
@@ -259,15 +260,14 @@ namespace perlin::gpu {
             if (!vis.empty() && vis.size() <= 32) {
                 g.visMin = vis.front().sy;
                 for (const SectionVis& v : vis)
-                    g.conn.push_back(v.conn);
+                    g.conn.Append(v.conn);
             }
         }
         if (!lod)
             generation++;
         Chunk& stored = target[key] = std::move(g);
-        if (!lod && (stored.layerCount[static_cast<size_t>(RenderLayer::Translucent)] ||
-                     stored.layerCount[static_cast<size_t>(RenderLayer::TranslucentCull)]))
-            blended.insert(&stored);
+        if (!lod)
+            IndexChunk(stored);
         if (lod)
             LodAdd(stored);
     }
@@ -323,19 +323,21 @@ namespace perlin::gpu {
         static constexpr size_t kBudgetBytes = 512u << 10;
         static thread_local std::vector<std::pair<float, const Chunk*>> due;
         due.clear();
-        for (const Chunk* c : blended) {
+        for (const Candidate& bounds : blended) {
+            // Only full-resolution columns enter this list. Reject out-of-range
+            // columns before following either the mesh or its sort-cache pointer.
+            const float dx = bounds.cx * 16.0f + 8.0f - x;
+            const float dz = bounds.cz * 16.0f + 8.0f - z;
+            const float dy = std::clamp(y, bounds.minY, bounds.maxY) - y;
+            const float d2 = dx * dx + dy * dy + dz * dz;
+            if (d2 > kRadius * kRadius)
+                continue;
+            const Chunk* c = bounds.chunk;
             if (!c->sort || c->page < 0)
                 continue;
             const SortCache& sc = *c->sort;
             const float mx = sc.x - x, my = sc.y - y, mz = sc.z - z;
             if (mx * mx + my * my + mz * mz < kMove * kMove)
-                continue;
-            const float half = static_cast<float>(c->size) * 0.5f;
-            const float dx = static_cast<float>(c->cx * c->size) + half - x;
-            const float dz = static_cast<float>(c->cz * c->size) + half - z;
-            const float dy = std::clamp(y, c->minY, c->maxY) - y;
-            const float d2 = dx * dx + dy * dy + dz * dz;
-            if (d2 > kRadius * kRadius)
                 continue;
             due.push_back({d2, c});
         }

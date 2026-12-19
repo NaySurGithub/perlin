@@ -264,10 +264,11 @@ namespace perlin {
             });
         }
 
-        void ParallelFor(size_t count, const std::function<void(size_t)>& body) {
+        void ParallelFor(size_t count, const std::function<void(size_t)>& body,
+                         size_t maxHelpers = SIZE_MAX) {
             if (count == 0)
                 return;
-            if (count == 1 || workerCount == 0 || currentPool == this) {
+            if (count == 1 || workerCount == 0 || maxHelpers == 0 || currentPool == this) {
                 for (size_t i = 0; i < count; ++i)
                     body(i);
                 return;
@@ -282,7 +283,7 @@ namespace perlin {
                 std::condition_variable cv;
             };
             auto shared = std::make_shared<Shared>();
-            const size_t helpers = std::min(workerCount, count - 1);
+            const size_t helpers = std::min({workerCount, count - 1, maxHelpers});
             const size_t grain = ParallelWorkGrain(count, helpers + 1);
             const size_t ranges = count / grain + (count % grain != 0);
             const auto drain = [shared, count, grain, ranges, &body] {

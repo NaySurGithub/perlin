@@ -5,7 +5,19 @@
 #include <array>
 
 namespace perlin::entity::bedrock {
+    float RiderRootYOffset(std::string_view mountType);
     bool UsePlayerPose(bool standardRig, bool firstPerson, bool bedrockAnimations);
+    bool RemoteUseOffhand(const Entity& player, bool parity);
+
+    struct HeldItemUse {
+        float ticks = -1.0f;
+        bool offhand = false;
+
+        float TicksFor(bool mainHand) const {
+            return mainHand != offhand ? ticks : -1.0f;
+        }
+    };
+
     molang::Scope PlayerRenderScope(const QueryContext& context, float attackTime, bool paperDoll);
     float CapeFlapAmount(glm::vec3 lag, float bodyYaw);
     struct FlightRotation {
@@ -25,6 +37,15 @@ namespace perlin::entity::bedrock {
         attachable::BoneXform wing, outgoing;
         double changed = 0;
         double sampled = -1;
+    };
+
+    struct SwimBlend {
+        void Tick(const Entity& entity);
+        float Sample(float partialTick) const;
+
+    private:
+        float previous = 0;
+        float current = 0;
     };
 
     void HoldCrossbow(attachable::Pose& pose, const QueryContext& c, bool leftHanded);

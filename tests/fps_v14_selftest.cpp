@@ -23,11 +23,24 @@ static bool same(const Value& a, const Value& b) {
     return a.isString == b.isString && a.s == b.s &&
            std::bit_cast<uint64_t>(a.n) == std::bit_cast<uint64_t>(b.n);
 }
+static const std::array<Symbol, 12> kParticleVariables = {
+    Intern("emitter_age"),       Intern("emitter_lifetime"),  Intern("emitter_random_1"),
+    Intern("emitter_random_2"),  Intern("emitter_random_3"),  Intern("emitter_random_4"),
+    Intern("particle_age"),      Intern("particle_lifetime"), Intern("particle_random_1"),
+    Intern("particle_random_2"), Intern("particle_random_3"), Intern("particle_random_4")};
+// Copies the emitter table into the scope.
 static void eager(Scope& s, const VariableTable& base, const std::array<double, 12>& slots) {
-    s.particleBase = nullptr;
+    s.parent = nullptr;
     s.variables = base;
     for (size_t i = 0; i < slots.size(); ++i)
-        s.variables[std::string(ParticleVariableNames[i])] = Value::Num(slots[i]);
+        s.variables.SetNumber(kParticleVariables[i], slots[i]);
+}
+// Reads the emitter table through the parent link; writes stay local.
+static void layered(Scope& s, const VariableTable& base, const std::array<double, 12>& slots) {
+    s.parent = &base;
+    s.variables.clear();
+    for (size_t i = 0; i < slots.size(); ++i)
+        s.variables.SetNumber(kParticleVariables[i], slots[i]);
 }
 int main() {
     std::mt19937 rng(20261203);
@@ -59,12 +72,12 @@ int main() {
         if (i % 10 == 0)
             slots[6] = -0.0;
         eager(a, base, slots);
-        b.BorrowParticleVariables(base, slots);
+        layered(b, base, slots);
         for (auto& e : compiled) {
             CHECK(same(e->Eval(a), e->Eval(b)));
             CHECK(std::bit_cast<uint64_t>(e->Number(a)) == std::bit_cast<uint64_t>(e->Number(b)));
         }
-        CHECK(b.ReadVariable("particle_age", 6).n == 9);
+        CHECK(b.ReadVariable("particle_age").n == 9);
         CHECK(base.at("particle_age").n == 999);
     }
     for (size_t total = 0; total < 20000; ++total) {
@@ -106,7 +119,7 @@ int main() {
             slots[6] = i * .001;
             slots[8] = .4;
             if (borrow)
-                s.BorrowParticleVariables(base, slots);
+                layered(s, base, slots);
             else
                 eager(s, base, slots);
             sum += expr->Number(s);
@@ -116,6 +129,6 @@ int main() {
     };
     auto old = bench(false), fast = bench(true);
     CHECK(old.second == fast.second);
-    std::cout << checks << " checks; 100000 particle scopes: eager " << old.first << " ms, borrowed "
+    std::cout << checks << " checks; 100000 particle scopes: eager " << old.first << " ms, layered "
               << fast.first << " ms\n";
 }

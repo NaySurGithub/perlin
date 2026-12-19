@@ -628,13 +628,12 @@ namespace perlin::gpu {
 
     pipeline_handle Gpu::Pipeline(const PipelineKey& key) {
         const auto packed = key.Pack();
-        if (lastPipelineValid && lastPipelineKey == packed)
-            return lastPipeline;
-        lastPipelineKey = packed;
-        lastPipelineValid = true;
-        lastPipeline = {};
-        if (const auto it = pipelines.find(key); it != pipelines.end())
-            return lastPipeline = it->second;
+        if (const auto recent = recentPipelines.Find(packed))
+            return recent;
+        if (const auto it = pipelines.find(key); it != pipelines.end()) {
+            recentPipelines.Remember(packed, it->second);
+            return it->second;
+        }
         pipeline_handle handle;
         const size_t program = key.program;
         if (program < vertexShaders.size() && vertexShaders[program] && fragmentShaders[program]) {
@@ -697,7 +696,8 @@ namespace perlin::gpu {
                 pipelineNames[handle.value] = gd.name;
         }
         pipelines.emplace(key, handle);
-        return lastPipeline = handle;
+        recentPipelines.Remember(packed, handle);
+        return handle;
     }
 
     void Gpu::ClearPipelines() {
@@ -708,8 +708,7 @@ namespace perlin::gpu {
                 device->destroy(handle);
         pipelines.clear();
         pipelineNames.clear();
-        lastPipelineValid = false;
-        lastPipeline = {};
+        recentPipelines.Clear();
     }
 
 }

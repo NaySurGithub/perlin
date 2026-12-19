@@ -66,7 +66,8 @@ target_compile_features(terrain_prepass_gpu_selftest PRIVATE cxx_std_23)
 target_link_libraries(terrain_prepass_gpu_selftest PRIVATE conduit::conduit)
 add_dependencies(terrain_prepass_gpu_selftest perlin_shader_pack)
 add_test(NAME terrain_prepass_gpu_selftest COMMAND terrain_prepass_gpu_selftest "${PERLIN_SHADER_PACK}")
-set_tests_properties(terrain_prepass_gpu_selftest PROPERTIES SKIP_RETURN_CODE 77)
+add_test(NAME pt_prepass_gpu_selftest COMMAND terrain_prepass_gpu_selftest "${PERLIN_SHADER_PACK}" --pt)
+set_tests_properties(terrain_prepass_gpu_selftest pt_prepass_gpu_selftest PROPERTIES SKIP_RETURN_CODE 77)
 
 add_executable(renderer_cost_selftest tests/renderer_cost_selftest.cpp)
 target_include_directories(renderer_cost_selftest PRIVATE src)
@@ -282,6 +283,11 @@ add_test(NAME distant_terrain_order_selftest COMMAND distant_terrain_order_selft
 
 add_test(NAME terrain_atlas_sampling_selftest COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/terrain_atlas_sampling_selftest.py")
 
+add_executable(ray_materials_selftest tests/ray_materials_selftest.cpp src/util/Json.cpp)
+target_include_directories(ray_materials_selftest PRIVATE src)
+target_link_libraries(ray_materials_selftest PRIVATE glaze::glaze)
+add_test(NAME ray_materials_selftest COMMAND ray_materials_selftest)
+
 add_executable(software_ray_volume_selftest tests/software_ray_volume_selftest.cpp
     src/client/systems/resources/BundledShaderPack.cpp)
 target_include_directories(software_ray_volume_selftest PRIVATE src)
@@ -312,3 +318,20 @@ perlin_selftest(pack_shadow_policy_selftest tests/pack_shadow_policy_selftest.cp
 perlin_selftest(occlusion_stability_selftest tests/occlusion_stability_selftest.cpp)
 
 perlin_selftest(iris_pass_policy_selftest tests/iris_pass_policy_selftest.cpp)
+
+add_test(NAME graphics_backends COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/graphics_backends.cmake")
+
+perlin_selftest(scene_test_selftest tests/scene_test_selftest.cpp
+    src/client/systems/diagnostics/Benchmark.cpp src/client/systems/diagnostics/BenchmarkDriver.cpp)
+target_include_directories(scene_test_selftest PRIVATE "${glm_SOURCE_DIR}")
+
+perlin_selftest(parallel_snapshot_selftest tests/parallel_snapshot_selftest.cpp ${PERLIN_ENTITY_TRACKER_SOURCES})
+target_include_directories(parallel_snapshot_selftest PRIVATE "${glm_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/generated")
+target_link_libraries(parallel_snapshot_selftest PRIVATE Threads::Threads)
+
+add_executable(perlin_entity_scene tools/scene_test/Entities.cpp ${PERLIN_ENTITY_TRACKER_SOURCES})
+target_include_directories(perlin_entity_scene PRIVATE src "${glm_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/generated")
+target_link_libraries(perlin_entity_scene PRIVATE Threads::Threads)
+target_compile_features(perlin_entity_scene PRIVATE cxx_std_23)
+add_test(NAME entity_scene_smoke COMMAND perlin_entity_scene)
+set_tests_properties(entity_scene_smoke PROPERTIES ENVIRONMENT "PERLIN_SCENE_TEST_ENTITIES=256;PERLIN_SCENE_TEST_STEPS=3")

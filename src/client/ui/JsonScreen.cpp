@@ -219,7 +219,9 @@ namespace perlin::ui {
             if (changeProbe.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
                 return;
             bool changed = false;
-            try { changed = changeProbe.get(); } catch (...) {}
+            try {
+                changed = changeProbe.get();
+            } catch (...) {}
             if (changed && wanted == key) {
                 Log("screens", "ui files changed, reloading");
                 key.clear();
@@ -231,7 +233,9 @@ namespace perlin::ui {
                 lastProbe = now;
                 // Changed reads only the immutable scan stamps and root list. The
                 // evaluator may continue building trees while the probe runs.
-                changeProbe = std::async(std::launch::async, [this] { return library.Changed(); });
+                changeProbe = std::async(std::launch::async, [this] {
+                    return library.Changed();
+                });
             }
             return;
         }
@@ -350,9 +354,11 @@ namespace perlin::ui {
         static const auto start = Clock::now();
         anim.now = std::chrono::duration<double>(Clock::now() - start).count();
         services.scrollOffset = scroll;
-        services.contentGeneration = Generation() ^ (static_cast<uint64_t>(UiAssets::Instance().Generation()) << 40);
-        const LNode* root =
-            EvaluateTree(*tree, data, services, evalCache, static_cast<float>(guiW), static_cast<float>(guiH));
+        services.contentGeneration = Generation() ^
+                                     (static_cast<uint64_t>(UiAssets::Instance().Generation()) << 40) ^
+                                     ((uint64_t(McFont::Instance().Version()) + TenFont::Revision()) << 8);
+        const LNode* root = EvaluateTree(*tree, data, services, evalCache, static_cast<float>(guiW),
+                                         static_cast<float>(guiH));
         if (!root)
             return false;
         dollW = 0;
