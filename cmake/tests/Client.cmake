@@ -215,7 +215,7 @@ target_compile_features(bedrock_animation_selftest PRIVATE cxx_std_23)
 add_test(NAME bedrock_animation_selftest COMMAND bedrock_animation_selftest)
 
 add_executable(perlin_armor_scene tools/scene_test/Armor.cpp ${PERLIN_BEDROCK_POSE_SOURCES})
-target_include_directories(perlin_armor_scene PRIVATE src "${glm_SOURCE_DIR}")
+target_include_directories(perlin_armor_scene PRIVATE src "${glm_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_compile_features(perlin_armor_scene PRIVATE cxx_std_23)
 add_test(NAME armor_scene_smoke COMMAND perlin_armor_scene)
 set_tests_properties(armor_scene_smoke PROPERTIES ENVIRONMENT "PERLIN_SCENE_TEST_ENTITIES=1000;PERLIN_SCENE_TEST_STEPS=3")

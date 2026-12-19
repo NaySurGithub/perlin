@@ -6,6 +6,7 @@
 #include "client/systems/sprites/UiAssets.hpp"
 #include "client/ui/TitlePanorama.hpp"
 
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <future>
@@ -32,6 +33,7 @@ namespace perlin::ui {
         using TimePoint = Clock::time_point;
 
         bool PollBlurred(int fbH, bool wait);
+        void PollFaces(TimePoint now);
 
         const Options& options;
         std::unique_ptr<RenderContext>& renderer;
@@ -39,6 +41,11 @@ namespace perlin::ui {
         TexturePack& texturePack;
         ServerPacks& serverPacks;
         uint32_t textures[6] = {};
+        // Faces are decoded off the main thread; the previous faces stay on screen until the new
+        // ones are uploaded, so a pack change never waits on PNG decoding.
+        std::future<std::array<Texture, 6>> faceJob;
+        uint64_t faceJobStamp = 0;
+        bool facesStale = true;
         uint32_t blurTextures[6] = {};
         int blurKey = -1, blurJobKey = -1;
         uint64_t blurJobStamp = 0;
