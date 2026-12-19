@@ -2,6 +2,9 @@
 #include "client/systems/entity/EntityScale.hpp"
 #include "client/systems/attachable/AnimationStyle.hpp"
 #include "client/systems/attachable/Geometry.hpp"
+#include "client/systems/camera/CameraEffects.hpp"
+
+#include <glm/gtc/matrix_transform.hpp>
 
 #include <cmath>
 #include <chrono>
@@ -200,6 +203,69 @@ int main() {
     Check(bedrock::WalkStep(2, false, false) == 0 && bedrock::WalkStep(2, true, true) == 0 &&
               bedrock::WalkStep(9, true, false) == 0,
           "air travel, sneaking and teleports do not advance the walk phase");
+    Entity sleeper;
+    sleeper.sleeping = true;
+    QueryContext sleepingView;
+    sleepingView.e = &sleeper;
+    const glm::vec3 bedDirections[] = {{0, 0, 1}, {-1, 0, 0}, {0, 0, -1}, {1, 0, 0}};
+    for (int dir = 0; dir < 4; ++dir) {
+        sleeper.bedDirection = dir;
+        for (const float yaw : {0.0f, 73.0f}) {
+            sleepingView.bodyYaw = yaw;
+            const auto pose = bedrock::PlayerPose(sleepingView, 0, false, false);
+            const auto& root = pose.at("root");
+            auto world = glm::rotate(glm::mat4(1), glm::radians(-yaw), glm::vec3(0, 1, 0));
+            world = glm::scale(world, glm::vec3(1, 1, -1));
+            world = glm::translate(world, root.position) * perlin::attachable::EulerZYX(root.rotation);
+            const auto neck = world * glm::vec4(0, 24, 0, 1);
+            const auto feet = world * glm::vec4(0, 0, 0, 1);
+            Check(
+                glm::length(glm::vec3(neck)) < 0.0001f &&
+                    glm::length(glm::vec3(feet) + bedDirections[dir] * 24.0f) < 0.0001f,
+                "sleeping keeps the neck over the head of the bed as the body faces each cardinal direction");
+            Check(pose.at("head").rotation == glm::vec3(30, 0, 0),
+                  "the sleeping head tilt uses the bed pose instead of the look direction");
+        }
+    }
+    const auto anchor = bedrock::SleepingAnchor({-2, 64, 5}, false);
+    const auto straw = bedrock::SleepingAnchor({-2, 64, 5}, true);
+    Check(anchor.x == -1.5 && anchor.z == 5.5 && Close(static_cast<float>(anchor.y - 64), 0.7140625f) &&
+              Close(static_cast<float>(anchor.y - straw.y), 5.0f / 16),
+          "bed and straw bed use their native sleeping heights above the block");
+    sleeper.javaEdition = true;
+    Check(!bedrock::PlayerPose(sleepingView, 0, false, false).contains("root"),
+          "Java actors retain their existing sleeping pose");
+    sleeper.javaEdition = false;
+    sleeper.bedDirection = -1;
+    Check(!bedrock::PlayerPose(sleepingView, 0, false, false).contains("root"),
+          "the Bedrock sleep transform requires direction data from the native view");
+
+    const glm::ivec3 testBed{2, 64, -3};
+    const auto enterBed = bedrock::SleepingCamera(testBed, 0, false, 0);
+    const auto halfway = bedrock::SleepingCamera(testBed, 0, false, 2.5f);
+    const auto restingCamera = bedrock::SleepingCamera(testBed, 0, false, 5);
+    Check(Close(enterBed.pitch, 40) && Close(halfway.pitch, 20) && Close(restingCamera.pitch, 0),
+          "the sleep camera levels out over five seconds");
+    Check(Close(bedrock::SleepingCamera(testBed, 0, false, 1.25f).pitch, 37.5f) &&
+              Close(bedrock::SleepingCamera(testBed, 0, false, 3.75f).pitch, 2.5f),
+          "the sleep camera uses cubic easing in both halves");
+    for (int dir = 0; dir < 4; ++dir) {
+        const auto sleepingCamera = bedrock::SleepingCamera(testBed, dir, false, 10);
+        const glm::vec3 expected =
+            glm::vec3(testBed) + glm::vec3(0.5f, 0.90625f + 0.65f, 0.5f) + bedDirections[dir] * 0.8f;
+        const float yaw = glm::radians(sleepingCamera.yaw);
+        Check(glm::length(sleepingCamera.position - expected) < 0.0001f &&
+                  glm::length(glm::vec3(std::cos(yaw), 0, std::sin(yaw)) + bedDirections[dir]) < 0.0001f,
+              "the sleeping view settles beyond the pillow and faces the bed in all four directions");
+    }
+    Check(
+        Close(restingCamera.position.y - bedrock::SleepingCamera(testBed, 0, true, 5).position.y, 5.0f / 16),
+        "the straw bed lowers the camera by the same height difference as the model");
+    Check(bedrock::SleepingFade(0) == 0 && Close(bedrock::SleepingFade(2.5f), 0.4315f) &&
+              Close(bedrock::SleepingFade(5), 0.863f) && Close(bedrock::SleepingFade(5.25f), 0.4315f) &&
+              bedrock::SleepingFade(5.5f) == 0,
+          "the sleep tint fades in for five seconds and clears in half a second");
+
     Check(Close(bedrock::CameraBobAmount(0, 0.3f, true), 0.008f), "camera bob caps step speed");
     Check(Close(bedrock::CameraBobAmount(0, 0.05f, true), 0.004f), "camera bob uses low step speed");
     Check(Close(bedrock::CameraBobAmount(0.1f, 0.3f, false), 0.092f), "camera bob decays in the air");

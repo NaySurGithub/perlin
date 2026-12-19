@@ -3,6 +3,7 @@
 #include "client/systems/player/OffhandRules.hpp"
 #include "client/systems/sprites/ItemData.hpp"
 #include "client/systems/attachable/Geometry.hpp"
+#include "client/systems/camera/CameraEffects.hpp"
 #include "util/Angles.hpp"
 #include "world/movement/PerlinSineTable.hpp"
 
@@ -185,6 +186,39 @@ namespace perlin::entity::bedrock {
         return std::min(vertical + horizontal / 126.0f, 1.0f);
     }
 
+    namespace {
+        constexpr float sleepDuration = 5.0f;
+
+        glm::dvec3 SleepingEye(glm::ivec3 bedHead, bool strawBed) {
+            const double eyeY = strawBed ? 19.0 / 32.0 : 29.0 / 32.0;
+            return glm::dvec3(bedHead) + glm::dvec3(0.5, eyeY, 0.5);
+        }
+    }
+
+    glm::dvec3 SleepingAnchor(glm::ivec3 bedHead, bool strawBed) {
+        constexpr double eyeOffset = 0.2;
+        constexpr double modelOffset = 1.0 / 128.0;
+        return SleepingEye(bedHead, strawBed) + glm::dvec3(0, modelOffset - eyeOffset, 0);
+    }
+
+    CameraPose SleepingCamera(glm::ivec3 bedHead, int direction, bool strawBed, float seconds) {
+        const float t = std::clamp(seconds / sleepDuration, 0.0f, 1.0f);
+        const float remaining = 1.0f - t;
+        const float weight = t < 0.5f ? 1.0f - 4.0f * t * t * t : 4.0f * remaining * remaining * remaining;
+        const float pitch = 40.0f * weight;
+        const float bedYaw = -90.0f * (direction & 3);
+        auto rotation = glm::rotate(glm::mat4(1), glm::radians(bedYaw), glm::vec3(0, 1, 0));
+        rotation = glm::rotate(rotation, glm::radians(pitch), glm::vec3(1, 0, 0));
+        const glm::vec3 offset = glm::vec3(rotation * glm::vec4(0, -0.9f, 0.8f, 0)) + glm::vec3(0, 1.55f, 0);
+        return {glm::vec3(SleepingEye(bedHead, strawBed) + glm::dvec3(offset)), -90.0f - bedYaw, pitch};
+    }
+
+    float SleepingFade(float seconds) {
+        const float opacity =
+            seconds < sleepDuration ? seconds / sleepDuration : 1 - (seconds - sleepDuration) / 0.5f;
+        return 0.863f * std::clamp(opacity, 0.0f, 1.0f);
+    }
+
     glm::mat4 RiptideTransform(float pitch, double lifeTicks) {
         const auto tilt = glm::rotate(glm::mat4(1), glm::radians(-90.0f - pitch), glm::vec3(1, 0, 0));
         // The entity renderer mirrors the model's Z axis before applying this transform.
@@ -327,8 +361,18 @@ namespace perlin::entity::bedrock {
         if (c.swimAmount > 0 || (!e.javaEdition && e.crawling))
             Swim(pose, c, leftHanded ? mainSpear != nullptr : offSpear != nullptr,
                  leftHanded ? offSpear != nullptr : mainSpear != nullptr);
-        if (e.sleeping)
+        if (e.sleeping) {
             pose["head"].rotation = {30, 0, 0};
+            if (!e.javaEdition && e.bedDirection >= 0) {
+                constexpr std::array<float, 4> rotations = {90, 0, 270, 180};
+                const float bed = rotations[e.bedDirection & 3];
+                const float yaw = bed + c.bodyYaw;
+                const float radians = glm::radians(yaw);
+                auto& root = pose["root"];
+                root.position = {24 * std::cos(radians), 0, 24 * std::sin(radians)};
+                root.rotation = {-90, 270 - yaw, 0};
+            }
+        }
         if (attack > 0 && attack < 1 && !(offhandSwing ? offSpear : mainSpear)) {
             const float side = attackLeft ? -1.0f : 1.0f;
             const float remaining = 1 - attack;

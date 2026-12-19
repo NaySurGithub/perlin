@@ -9,6 +9,10 @@ namespace perlin::attachable {
     struct Quad;
 }
 
+namespace perlin {
+    struct CameraPose;
+}
+
 namespace perlin::entity::bedrock {
     float RiderRootYOffset(std::string_view mountType);
     bool UsePlayerPose(bool standardRig, bool firstPerson, bool bedrockAnimations);
@@ -25,6 +29,9 @@ namespace perlin::entity::bedrock {
 
     molang::Scope PlayerRenderScope(const QueryContext& context, float attackTime, bool paperDoll);
     float CapeFlapAmount(glm::vec3 lag, float bodyYaw);
+    glm::dvec3 SleepingAnchor(glm::ivec3 bedHead, bool strawBed);
+    CameraPose SleepingCamera(glm::ivec3 bedHead, int direction, bool strawBed, float seconds);
+    float SleepingFade(float seconds);
     glm::mat4 RiptideTransform(float pitch, double lifeTicks);
     std::vector<attachable::Quad> RiptideEffect(double lifeTicks);
     struct SwimBlend {

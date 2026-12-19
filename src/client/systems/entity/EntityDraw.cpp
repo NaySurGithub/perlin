@@ -126,7 +126,10 @@ namespace perlin::entity {
             model = glm::translate(model, glm::vec3(0, 0.0f, 0));
             model = glm::rotate(model, f * 90.0f * kDeg, glm::vec3(0, 0, 1));
         }
-        const float bodyPitch = e.isPlayer ? java::PlayerBodyPitch(e.sleeping, v.glideTime, v.pitch) : 0.0f;
+        const bool bedrockSleep =
+            builtinPlayer && !v.fp && !e.javaEdition && e.sleeping && e.bedDirection >= 0;
+        const float bodyPitch =
+            e.isPlayer && !bedrockSleep ? java::PlayerBodyPitch(e.sleeping, v.glideTime, v.pitch) : 0.0f;
         const bool riptide = builtinPlayer && !v.fp && !e.javaEdition && e.Has(flag::SpinAttack);
         glm::mat4 bodyRotation(1);
         if (riptide)
