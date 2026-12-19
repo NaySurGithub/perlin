@@ -105,6 +105,21 @@ namespace perlin::selftest {
                     "a changed band refreshes once it is past the debounce");
         }
         {
+            // Deferred relighting (a chunk mesher is running): a refresh may show the old light for a
+            // while, but never past the bound, even when nothing else relights the chunk.
+            auto level = OpenLevel(1);
+            perlin::LightBandCache cache(selftest::G().lightRegistry);
+            cache.SetDeferRelight(true);
+            const auto now = start;
+            const uint8_t first = cache.At(*level, 9, 64, 8, now);
+            t.Check(ChunkLighting::Result::Sky(first) == 15, "a new band is lit in full while deferring");
+            level->SetBlock(8, 64, 8, blocks.lamp);
+            cache.At(*level, 9, 64, 8, now + 500ms);
+            const uint8_t bounded = cache.At(*level, 9, 64, 8, now + 2000ms);
+            t.Check(ChunkLighting::Result::Block(bounded) >= 12,
+                    "deferred relighting still reaches the band within its bound");
+        }
+        {
             auto level = OpenLevel(3);
             perlin::LightBandCache cache(selftest::G().lightRegistry);
             const auto now = start;

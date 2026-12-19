@@ -128,6 +128,9 @@ namespace perlin {
     LightStore::~LightStore() = default;
 
     LightStore& LightStore::For(Level& level, const LightRegistry& registry) {
+        // Readers holding the level lock shared can get here together: create the store once.
+        static std::mutex creation;
+        std::lock_guard lock(creation);
         if (!level.lightCache)
             level.lightCache = std::make_shared<LightStore>(registry);
         return *static_cast<LightStore*>(level.lightCache.get());
@@ -338,6 +341,7 @@ namespace perlin {
     }
 
     void LightStore::SyncAll(const Level& level) {
+        std::lock_guard storeLock(storeMutex);
         std::vector<ChunkPos> gone;
         for (const auto& [pos, c] : columns)
             if (!level.chunks.contains(pos))
@@ -607,6 +611,7 @@ namespace perlin {
 
     void LightStore::Extract(const Level& level, const ChunkPos& pos, int yLo, int yHi,
                              ChunkLighting::Result& out) {
+        std::lock_guard storeLock(storeMutex);
         CheckGeneration();
         // Chunks unloaded far from anything still meshed are never next to an extract again, so sweep them out
         // once the store holds noticeably more than the level does; otherwise a moving player leaves a trail.
@@ -630,7 +635,34 @@ namespace perlin {
             for (int dx = -1; dx <= 1; dx++)
                 Sync(level, {pos.x + dx, pos.z + dz});
         stats.extracts++;
+        ExtractRows(pos, yLo, yHi, out);
+    }
 
+    bool LightStore::ExtractLitOnly(const Level& level, const ChunkPos& pos, int yLo, int yHi,
+                                    ChunkLighting::Result& out) {
+        std::lock_guard storeLock(storeMutex);
+        CheckGeneration();
+        bool current = true;
+        for (int dz = -1; dz <= 1; dz++)
+            for (int dx = -1; dx <= 1; dx++) {
+                const ChunkPos p{pos.x + dx, pos.z + dz};
+                const auto chunk = level.chunks.find(p);
+                const auto lit = columns.find(p);
+                if (chunk == level.chunks.end()) {
+                    current &= lit == columns.end();
+                    continue;
+                }
+                if (lit == columns.end())
+                    Update(level, p, &chunk->second); // never lit: nothing older to show
+                else if (lit->second.version != chunk->second.version)
+                    current = false;
+            }
+        stats.extracts++;
+        ExtractRows(pos, yLo, yHi, out);
+        return current;
+    }
+
+    void LightStore::ExtractRows(const ChunkPos& pos, int yLo, int yHi, ChunkLighting::Result& out) const {
         constexpr int kPadded = ChunkLighting::kPadded;
         out.yBase = yLo;
         out.rows = yHi - yLo + 1;

@@ -447,6 +447,22 @@ namespace perlin::entity {
         const auto findAnimation = [&](const std::string& id) {
             return assets.animations.Find(id, classic ? &assets.javaAnimationOverrides : nullptr);
         };
+        if (v.animRoutesDef != &def || v.animRoutesClassic != classic) {
+            v.animRoutes.clear();
+            v.animRoutesDef = &def;
+            v.animRoutesClassic = classic;
+        }
+        const auto routeOf = [&](const std::string& shortName) -> const View::AnimRoute& {
+            auto [it, inserted] = v.animRoutes.try_emplace(&shortName);
+            if (inserted) {
+                if (const auto found = def.animations.find(shortName); found != def.animations.end()) {
+                    it->second.id = &found->second;
+                    it->second.controller = assets.animations.FindController(found->second);
+                    it->second.animation = findAnimation(found->second);
+                }
+            }
+            return it->second;
+        };
         const attachable::BindLookup restRotation = attachable::RestRotationLookup(bindGeometry);
         const attachable::BindLookup defaultTranslation = attachable::DefaultTranslationLookup(bindGeometry);
         molang::Scope& scope = v.scope;
@@ -481,23 +497,24 @@ namespace perlin::entity {
         };
 
         std::function<void(const std::string&, float, int, const std::string&)> run;
-        std::function<void(const std::string&, float, int, const std::string&)> runId;
+        std::function<void(const std::string&, float, int, const std::string&, const View::AnimRoute*)> runId;
         run = [&](const std::string& shortName, float weight, int depth, const std::string& path) {
             if (weight == 0.0f || depth > 4)
                 return;
-            const auto found = def.animations.find(shortName);
-            if (found == def.animations.end())
+            const View::AnimRoute& route = routeOf(shortName);
+            if (!route.id)
                 return;
-            runId(found->second, weight, depth, path);
+            runId(*route.id, weight, depth, path, &route);
         };
-        runId = [&](const std::string& id, float weight, int depth, const std::string& path) {
+        runId = [&](const std::string& id, float weight, int depth, const std::string& path,
+                    const View::AnimRoute* route) {
             if (id == "animation.actor.billboard")
                 return;
             if (weight == 0.0f || depth > 4)
                 return;
             // Keys are built in a reused buffer; map references stay valid.
             thread_local std::string scratchKey;
-            if (const auto* controller = assets.animations.FindController(id)) {
+            if (const auto* controller = route ? route->controller : assets.animations.FindController(id)) {
                 attachable::StateTimeGuard restore{scope};
                 scratchKey.assign(path).append(id);
                 auto& cs = v.ctrl[scratchKey];
@@ -515,15 +532,14 @@ namespace perlin::entity {
                         bool all = true, any = false;
                         for (const auto& [animShort, blend] : st->second.animations) {
                             (void)blend;
-                            const auto child = def.animations.find(animShort);
-                            const Animation* ca =
-                                child != def.animations.end() ? findAnimation(child->second) : nullptr;
+                            const View::AnimRoute& child = routeOf(animShort);
+                            const Animation* ca = child.animation;
                             if (!ca) {
                                 all = false;
                                 continue;
                             }
                             key.assign(path).append(id).append("/").append(cs.state).append("/").append(
-                                child->second);
+                                *child.id);
                             const auto startIt = v.animStart.find(key);
                             const bool done =
                                 startIt != v.animStart.end() && startIt->second.clock.Finished(*ca, now);
@@ -554,7 +570,7 @@ namespace perlin::entity {
                 cs.FinishPose(st->second, pose);
                 return;
             }
-            const Animation* a = findAnimation(id);
+            const Animation* a = route ? route->animation : findAnimation(id);
             if (!a)
                 return;
             scratchKey.assign(path).append(id);
@@ -582,7 +598,7 @@ namespace perlin::entity {
                 const float w = entry.weight ? static_cast<float>(entry.weight->Number(scope)) : 1.0f;
                 if (entry.name.starts_with("ctrl:")) {
                     if (const auto c = def.controllers.find(entry.name.substr(5)); c != def.controllers.end())
-                        runId(c->second, w, 0, "");
+                        runId(c->second, w, 0, "", nullptr);
                 } else {
                     run(entry.name, w, 0, "");
                 }
@@ -602,7 +618,7 @@ namespace perlin::entity {
             auto& stamp = v.animStart[path + id];
             if (stamp.clock.start != playback.started)
                 stamp = {{playback.started}, epoch};
-            runId(id, weight, 0, path);
+            runId(id, weight, 0, path, nullptr);
             return stamp.clock.sample;
         };
 

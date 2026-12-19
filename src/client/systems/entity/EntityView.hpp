@@ -67,6 +67,17 @@ namespace perlin::entity {
         std::unordered_map<std::string, AnimStamp> animStart;
         uint32_t animEpoch = 0;
         std::unordered_map<std::string, attachable::ControllerPlayback> ctrl;
+        // Short animation names (owned by the entity definition and the controllers, so their
+        // addresses are stable until the assets reload, which clears every view) resolved to the
+        // full id, controller and clip: RunAnimations repeated these string lookups every frame.
+        struct AnimRoute {
+            const std::string* id = nullptr;
+            const attachable::AnimationLibrary::Controller* controller = nullptr;
+            const attachable::Animation* animation = nullptr;
+        };
+        std::unordered_map<const std::string*, AnimRoute> animRoutes;
+        const void* animRoutesDef = nullptr;
+        bool animRoutesClassic = false;
         struct ServerPlayback {
             std::shared_ptr<const ServerAnimation> request;
             double started = 0;

@@ -61,7 +61,7 @@ namespace perlin {
         int yLo = 0, yHi = 0;
         BlockCache::Snapshot snapshot;
         {
-            std::lock_guard<std::mutex> lk(level.mutex);
+            std::shared_lock lk(level.mutex);
             auto it = level.chunks.find(pos);
             if (it == level.chunks.end())
                 return;
@@ -117,7 +117,7 @@ namespace perlin {
         {
             // The light kept for the chunk and its neighbours, brought up to date where they changed (see
             // LightStore); the same values ChunkLighting::Compute would work out for this window.
-            std::lock_guard<std::mutex> lk(level.mutex);
+            std::shared_lock lk(level.mutex);
             LightStore::For(level, lights)
                 .Extract(level, pos, std::max(cache.yBase, lowAir - 3), cache.yBase + cache.yRows - 1,
                          lighting);

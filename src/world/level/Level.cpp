@@ -1,5 +1,6 @@
 #include <utility>
 #include <mutex>
+#include <shared_mutex>
 #include <condition_variable>
 #include <thread>
 #include "world/level/Level.hpp"
@@ -72,7 +73,7 @@ namespace perlin {
     }
 
     bool Level::CanRewindTo(int64_t epoch) const {
-        std::lock_guard lock(mutex);
+        std::shared_lock lock(mutex);
         return undoOn && epoch >= undoFloor;
     }
 
@@ -161,7 +162,7 @@ namespace perlin {
             return {};
         std::vector<SnapshotCell> out;
         out.reserve(size_t(w) * h * d);
-        std::lock_guard lock(mutex);
+        std::shared_lock lock(mutex);
         for (uint32_t dy = 0; dy < h; ++dy)
             for (uint32_t dz = 0; dz < d; ++dz)
                 for (uint32_t dx = 0; dx < w; ++dx) {
@@ -179,20 +180,20 @@ namespace perlin {
     }
 
     uint16_t Level::GetBlock(int x, int y, int z) const {
-        std::lock_guard lock(mutex);
+        std::shared_lock lock(mutex);
         const auto it = chunks.find({x >> 4, z >> 4});
         return it == chunks.end() ? 0 : it->second.Get(x & 15, y, z & 15);
     }
 
     uint16_t Level::GetBlock(int x, int y, int z, bool& loaded) const {
-        std::lock_guard lock(mutex);
+        std::shared_lock lock(mutex);
         const auto it = chunks.find({x >> 4, z >> 4});
         loaded = it != chunks.end();
         return loaded ? it->second.Get(x & 15, y, z & 15) : 0;
     }
 
     uint16_t Level::GetLiquid(int x, int y, int z) const {
-        std::lock_guard lock(mutex);
+        std::shared_lock lock(mutex);
         const auto it = chunks.find({x >> 4, z >> 4});
         return it == chunks.end() ? 0 : it->second.GetLiquid(x & 15, y, z & 15);
     }
@@ -214,13 +215,13 @@ namespace perlin {
     }
 
     uint8_t Level::GetBiome(int x, int y, int z) const {
-        std::lock_guard lock(mutex);
+        std::shared_lock lock(mutex);
         const auto it = chunks.find({x >> 4, z >> 4});
         return it == chunks.end() ? Chunk::DEFAULT_BIOME : it->second.GetBiome(x & 15, y, z & 15);
     }
 
     uint8_t Level::GetBiomeWithWeather(int x, int y, int z, std::optional<BiomeWeather>& climate) const {
-        std::lock_guard lock(mutex);
+        std::shared_lock lock(mutex);
         const auto it = chunks.find({x >> 4, z >> 4});
         const uint8_t id = it == chunks.end() ? Chunk::DEFAULT_BIOME : it->second.GetBiome(x & 15, y, z & 15);
         climate = biomeWeather[id];
@@ -228,7 +229,7 @@ namespace perlin {
     }
 
     int Level::FindBlockBelow(int x, int z, int fromY, const std::function<bool(uint16_t)>& accept) const {
-        std::lock_guard lock(mutex);
+        std::shared_lock lock(mutex);
         const auto it = chunks.find({x >> 4, z >> 4});
         if (it == chunks.end())
             return Chunk::MIN_Y - 1;
@@ -242,7 +243,7 @@ namespace perlin {
 
     int Level::FindBlockBelowPure(int x, int z, int fromY,
                                   const std::function<bool(uint16_t)>& accept) const {
-        std::lock_guard lock(mutex);
+        std::shared_lock lock(mutex);
         const auto it = chunks.find({x >> 4, z >> 4});
         if (it == chunks.end())
             return Chunk::MIN_Y - 1;
@@ -344,7 +345,7 @@ namespace perlin {
     }
 
     std::shared_ptr<const JavaChunkStates> Level::JavaStatesSnapshot(int cx, int cz) const {
-        std::lock_guard lock(mutex);
+        std::shared_lock lock(mutex);
         const auto it = chunks.find({cx, cz});
         return it == chunks.end() ? nullptr : it->second.javaStates;
     }
@@ -352,7 +353,7 @@ namespace perlin {
     std::optional<uint16_t> Level::GetJavaBlock(int x, int y, int z) const {
         if (!HasJavaStates())
             return std::nullopt;
-        std::lock_guard lock(mutex);
+        std::shared_lock lock(mutex);
         const auto it = chunks.find({x >> 4, z >> 4});
         if (it == chunks.end() || !it->second.javaStates)
             return std::nullopt;
@@ -362,7 +363,7 @@ namespace perlin {
     std::optional<int> Level::GetJavaLight(int x, int y, int z) const {
         if (y < -64 || y > 319)
             return std::nullopt;
-        std::lock_guard lock(mutex);
+        std::shared_lock lock(mutex);
         const auto it = chunks.find({x >> 4, z >> 4});
         if (it == chunks.end() || !it->second.javaLight)
             return std::nullopt;
@@ -686,13 +687,13 @@ namespace perlin {
     }
 
     bool Level::HasSectionAt(int x, int y, int z) const {
-        std::lock_guard lock(mutex);
+        std::shared_lock lock(mutex);
         const auto it = chunks.find({x >> 4, z >> 4});
         return it != chunks.end() && !it->second.lodOnly && it->second.HasSection(y);
     }
 
     uint64_t Level::AreaVersion(int cx, int cz) const {
-        std::lock_guard lock(mutex);
+        std::shared_lock lock(mutex);
         uint64_t h = 1469598103934665603ull;
         for (int dz = -1; dz <= 1; dz++)
             for (int dx = -1; dx <= 1; dx++) {
@@ -704,12 +705,12 @@ namespace perlin {
     }
 
     bool Level::HasChunk(int cx, int cz) const {
-        std::lock_guard lock(mutex);
+        std::shared_lock lock(mutex);
         return chunks.contains({cx, cz});
     }
 
     bool Level::ColumnReady(int cx, int cz) const {
-        std::lock_guard lock(mutex);
+        std::shared_lock lock(mutex);
         const auto it = chunks.find({cx, cz});
         return it != chunks.end() && !it->second.streaming && !it->second.lodOnly;
     }
@@ -725,7 +726,7 @@ namespace perlin {
     }
 
     Level::ChunkWriteTarget Level::CaptureChunkWriteTarget(int cx, int cz) const {
-        std::lock_guard lock(mutex);
+        std::shared_lock lock(mutex);
         const auto found = chunks.find({cx, cz});
         return {IngestGeneration(), found == chunks.end() ? 0 : found->second.incarnation};
     }
@@ -804,7 +805,7 @@ namespace perlin {
     }
 
     JavaChunkLight Level::JavaLightSnapshot(int cx, int cz) const {
-        std::lock_guard lock(mutex);
+        std::shared_lock lock(mutex);
         auto it = chunks.find({cx, cz});
         return it != chunks.end() && it->second.javaLight ? *it->second.javaLight : JavaChunkLight{};
     }

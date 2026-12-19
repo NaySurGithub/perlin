@@ -481,6 +481,9 @@ namespace perlin::worldview {
         auto& frameStart = f.frameStart;
         auto& dyn = f.dyn;
         auto& params = f.params;
+        // The chunk mesher relights changed chunks on its workers; entity light may lag it by a moment
+        // rather than relighting those chunks on the render thread.
+        lightCache.SetDeferRelight(levelRenderer != nullptr);
         ein.groundY = [&](double x, double y, double z) -> double {
             const int top = entityLevel.FindBlockBelowPure(
                 static_cast<int>(std::floor(x)), static_cast<int>(std::floor(z)),

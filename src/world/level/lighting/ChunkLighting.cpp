@@ -213,7 +213,7 @@ namespace perlin {
         };
         int lo = Chunk::MIN_Y + Chunk::HEIGHT, hi = Chunk::MIN_Y;
         {
-            std::unique_lock lock(level.mutex, std::defer_lock);
+            std::shared_lock lock(level.mutex, std::defer_lock);
             if (!tryLock)
                 lock.lock();
             else if (!lock.try_lock())

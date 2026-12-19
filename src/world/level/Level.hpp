@@ -6,6 +6,8 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <shared_mutex>
+#include "util/FairSharedMutex.hpp"
 #include <optional>
 #include <span>
 #include <unordered_map>
@@ -362,7 +364,11 @@ namespace perlin {
 
         std::unordered_map<ChunkPos, Chunk, ChunkPosHash> chunks;
         std::vector<ChunkPos> dirty;
-        mutable std::mutex mutex;
+        // Reader/writer: block reads (physics, rendering, the mesher's lighting) share it; chunk and
+        // block writes take it exclusively, ahead of new readers. Lighting held it exclusively for
+        // milliseconds while relighting columns, stalling every GetBlock on the render thread
+        // (stutter, input lag).
+        mutable FairSharedMutex mutex;
         std::atomic<int> lodOnlyCount{0};
         std::vector<physics::java1201::PistonCell> activePistons;
         std::atomic<bool> javaStateEnabled{false};
