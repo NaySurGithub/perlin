@@ -24,13 +24,14 @@
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 
 namespace perlin::ui {
     namespace {
         UiBackend::ImageSource gImageSource;
-        std::atomic<int> gMissingTextures{0};
 
         void Premultiply(Texture& t) {
             for (size_t i = 0; i + 3 < t.pixels.size(); i += 4) {
@@ -49,7 +50,7 @@ namespace perlin::ui {
         RenderContext* renderer = nullptr;
         int guiW = 0, guiH = 0, scale = 1;
         struct Doc {
-            Scene scene;
+            SceneDoc document;
             draw::Rendered rendered;
             draw::HoverSet hover;
             bool dirty = true;
@@ -63,10 +64,9 @@ namespace perlin::ui {
             std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
         };
         struct Slot {
-            std::vector<std::unique_ptr<Doc>> cache;
-            Doc* current = nullptr;
+            std::unique_ptr<Doc> current;
         };
-        Slot slots[5];
+        Slot slots[kUiDrawSlots.size()];
         ExitVisualLifetime exitLifetime;
         std::unordered_map<std::string, draw::TexInfo> textures;
         std::unordered_map<std::string, std::pair<float, float>> moves;
@@ -78,6 +78,18 @@ namespace perlin::ui {
         uint64_t headRevision = 0;
         std::unordered_set<std::string> pendingHeadIcons;
         std::vector<uint8_t> fontScratch;
+        bool settled = false;
+        uint32_t settledFont = 0;
+
+        struct MissingImage {
+            std::string source, key;
+            bool bilinear, grayscale;
+        };
+        std::deque<MissingImage> missing;
+        size_t retryCount = 0;
+        unsigned retries = 0;
+        uint32_t roots = 0;
+        std::chrono::steady_clock::time_point retryAt{};
 
         int Device() const override {
             return scale;
@@ -93,10 +105,11 @@ namespace perlin::ui {
                     SyncFontRevision(it->second.handle);
                 return it->second;
             }
-            const std::string head = key.starts_with("mcicon:") ? playerheads::FromItemKey(key) : std::string{};
+            const std::string head =
+                key.starts_with("mcicon:") ? playerheads::FromItemKey(key) : std::string{};
             if (!head.empty() && !playerheads::Available(head))
                 pendingHeadIcons.insert(key);
-            draw::TexInfo info = Load(key);
+            draw::TexInfo info = Load(key, false, false, &key);
             if (key.starts_with("mcfont:")) {
                 fontKey = key;
                 fontRevision = Font().Revision();
@@ -112,7 +125,7 @@ namespace perlin::ui {
                 std::string("\x01image:") + (bilinear ? "l" : "p") + (grayscale ? "g:" : "c:") + key;
             if (const auto it = textures.find(cacheKey); it != textures.end())
                 return it->second;
-            const auto info = Load(key, bilinear, grayscale);
+            const auto info = Load(key, bilinear, grayscale, &cacheKey);
             textures.emplace(cacheKey, info);
             return info;
         }
@@ -156,7 +169,8 @@ namespace perlin::ui {
             return info;
         }
 
-        draw::TexInfo Load(const std::string& source, bool bilinear = false, bool grayscale = false) {
+        draw::TexInfo Load(const std::string& source, bool bilinear, bool grayscale,
+                           const std::string* cacheKey) {
             draw::TexInfo none;
             if (source == "mchead:perlin:badge") {
                 std::vector<Texture> chain;
@@ -268,11 +282,16 @@ namespace perlin::ui {
                     return none;
             } else if (source.starts_with("mcicon:")) {
                 UiAssets& assets = UiAssets::Instance();
+                if (!assets.BlocksReady()) {
+                    if (!cacheKey)
+                        return none;
+                    missing.push_back({source, *cacheKey, bilinear, grayscale});
+                }
                 if (!assets.ItemIcon(source.substr(7), t))
                     return none;
-                if (!assets.BlocksReady())
-                    gMissingTextures++;
             } else if (!UiAssets::Instance().Image(source, t)) {
+                if (!cacheKey)
+                    return none;
                 std::string tail = source;
                 const size_t slash = tail.find_last_of("/\\:");
                 if (slash != std::string::npos)
@@ -282,7 +301,7 @@ namespace perlin::ui {
                 if (tail == "null" || tail == "null.png" || tail == "null.tga")
                     return none;
                 Log("ui", "missing texture {}", source);
-                gMissingTextures++;
+                missing.push_back({source, *cacheKey, bilinear, grayscale});
                 t.width = t.height = 2;
                 t.pixels = {248, 0, 248, 255, 0, 0, 0, 255, 0, 0, 0, 255, 248, 0, 248, 255};
             }
@@ -308,16 +327,21 @@ namespace perlin::ui {
             frame::ProfileScope profile(frame::Profiler::UiGeometry);
             d.hitValid = false;
             d.hoverValid = false;
-            draw::Rendered next;
-            draw::RenderScene(d.scene, d.hover, *this, guiW, guiH, next);
-            draw::ReconcileMeshes(d.rendered.batches, next.batches,
-                [this](uint32_t id) { renderer->UiDestroyMesh(id); },
-                [this](uint32_t id, const draw::Batch& b) {
-                    return renderer->UiUpdateMesh(id, b.vertices.data(), static_cast<uint32_t>(b.vertices.size()),
-                                                  b.indices.data(), static_cast<uint32_t>(b.indices.size()));
-                });
-            d.rendered = std::move(next);
+            draw::RenderScene(d.document.scene, d.hover, *this, guiW, guiH, d.rendered);
             d.upload = true;
+        }
+
+        void Reconcile(std::vector<draw::Batch>& previous, Doc& d) {
+            draw::ReconcileMeshes(
+                previous, d.rendered.batches,
+                [this](uint32_t id) {
+                    renderer->UiDestroyMesh(id);
+                },
+                [this](uint32_t id, const draw::Batch& b) {
+                    return renderer->UiUpdateMesh(id, b.vertices.data(),
+                                                  static_cast<uint32_t>(b.vertices.size()), b.indices.data(),
+                                                  static_cast<uint32_t>(b.indices.size()));
+                });
         }
 
         void UploadDoc(Doc& d) {
@@ -337,10 +361,11 @@ namespace perlin::ui {
 
         void Clear(int slotIndex) {
             Slot& slot = slots[slotIndex];
-            for (auto& d : slot.cache)
-                DestroyMeshes(*d);
-            slot.cache.clear();
-            slot.current = nullptr;
+            if (slot.current) {
+                DestroyMeshes(*slot.current);
+                slot.current.reset();
+                settled = false;
+            }
         }
 
         int Hit(Doc& d) {
@@ -355,17 +380,26 @@ namespace perlin::ui {
             return d.hitIndex;
         }
 
-        void Refresh(Doc& d, bool claimMouse, bool& claimed) {
+        void Refresh(Doc& d, bool claimMouse, bool& claimed, uint32_t fontStamp) {
             if (d.renderW != guiW || d.renderH != guiH || d.renderScale != scale ||
-                d.rendered.fontStamp != FontStampNow())
+                d.rendered.fontStamp != fontStamp)
                 d.dirty = true;
-            if (d.dirty) {
+            // Hold on to uploaded meshes until hover is resolved. A first paint is sometimes
+            // needed for hit testing, but only the final geometry should reach the GPU.
+            std::vector<draw::Batch> previous;
+            bool rebuilt = false;
+            const auto paint = [&] {
+                if (!rebuilt)
+                    previous.swap(d.rendered.batches);
+                rebuilt = true;
                 Rebuild(d);
+            };
+            if (d.dirty) {
+                paint();
                 d.renderW = guiW;
                 d.renderH = guiH;
                 d.renderScale = scale;
                 d.dirty = false;
-                d.upload = true;
             }
             if (claimMouse && mouse) {
                 const int hit = Hit(d);
@@ -378,10 +412,8 @@ namespace perlin::ui {
                         draw::HoverChain(d.rendered, hit, next);
                     if (next != d.hover) {
                         d.hover = std::move(next);
-                        if (d.rendered.usesHover) {
-                            Rebuild(d);
-                            d.upload = true;
-                        }
+                        if (d.rendered.usesHover)
+                            paint();
                     }
                 }
                 if (hit >= 0)
@@ -390,46 +422,50 @@ namespace perlin::ui {
                 d.hoverValid = false;
                 if (!d.hover.empty()) {
                     d.hover.clear();
-                    if (d.rendered.usesHover) {
-                        Rebuild(d);
-                        d.upload = true;
-                    }
+                    if (d.rendered.usesHover)
+                        paint();
                 }
             }
+            if (rebuilt)
+                Reconcile(previous, d);
             UploadDoc(d);
         }
 
         static const McFont& Font() {
             return McFont::Instance();
         }
-        static uint32_t FontStampNow() {
-            return draw::FontStamp();
-        }
-
         void UpdateAll() {
+            const uint32_t fontStamp = draw::FontStamp();
+            if (settled && fontStamp == settledFont && !slots[kSlotExit].current)
+                return;
+            settledFont = fontStamp;
+            settled = true;
             if (slots[kSlotExit].current) {
                 if (!exitLifetime.Active(std::chrono::steady_clock::now()))
                     Clear(kSlotExit);
                 else {
                     bool ignored = false;
-                    Refresh(*slots[kSlotExit].current, false, ignored);
+                    Refresh(*slots[kSlotExit].current, false, ignored, fontStamp);
                 }
             }
             bool claimed = false;
             for (const int s : kUiInputSlots) {
-                Doc* d = slots[s].current;
+                Doc* d = slots[s].current.get();
                 if (!d)
                     continue;
-                Refresh(*d, !claimed, claimed);
+                bool hover = !claimed && mouse;
+                Refresh(*d, !claimed, claimed, fontStamp);
+                if (d->upload || (hover && !d->hoverValid))
+                    settled = false;
             }
         }
 
-        bool Load(int slotIndex, const Scene& scene, std::string& error) {
+        template <class S> bool Load(int slotIndex, S&& scene, std::string& error) {
             (void)error;
             if (!renderer)
                 return false;
             Slot& slot = slots[slotIndex];
-            if (slot.current && slot.current->scene == scene)
+            if (slot.current && slot.current->document.scene == scene)
                 return true;
             static const bool dump = std::getenv("PERLIN_UI_DUMP") != nullptr;
             if (dump) {
@@ -437,18 +473,17 @@ namespace perlin::ui {
                 sd.scene = scene;
                 Log("ui", "scene slot {}\n{}", slotIndex, DumpScene(sd));
             }
-            if (!slot.current) {
-                slot.cache.push_back(std::make_unique<Doc>());
-                slot.current = slot.cache.back().get();
-            }
+            if (!slot.current)
+                slot.current = std::make_unique<Doc>();
             // Hit and hover entries point into Scene; invalidate before replacing it.
             Doc& current = *slot.current;
             current.hover.clear();
             current.hitValid = false;
             current.hoverValid = false;
             current.rendered.hits.clear();
-            current.scene = scene;
+            current.document.scene = std::forward<S>(scene);
             current.dirty = true;
+            settled = false;
             return true;
         }
 
@@ -510,10 +545,11 @@ namespace perlin::ui {
                 }
                 auto& info = found->second;
                 Texture t;
-                if (info.handle && UiAssets::Instance().ItemIcon(it->substr(7), t) &&
-                    t.width == info.w && t.height == info.h) {
+                if (info.handle && UiAssets::Instance().ItemIcon(it->substr(7), t) && t.width == info.w &&
+                    t.height == info.h) {
                     Premultiply(t);
-                    if (renderer->UiUpdateTexture(info.handle, 0, 0, t.width, t.height, t.pixels.data(), t.width * 4)) {
+                    if (renderer->UiUpdateTexture(info.handle, 0, 0, t.width, t.height, t.pixels.data(),
+                                                  t.width * 4)) {
                         it = pendingHeadIcons.erase(it);
                         continue;
                     }
@@ -525,7 +561,59 @@ namespace perlin::ui {
             }
         }
 
+        // A permanently missing pack image must never force an atlas reload.
+        // Check at most one pending source per frame, using wall time so that
+        // uncapped rendering does not also accelerate filesystem retries.
+        void RetryMissingImage() {
+            if (missing.empty())
+                return;
+            const auto now = std::chrono::steady_clock::now();
+            const auto generation = UiAssets::RootGeneration().load();
+            if (roots != generation) {
+                roots = generation;
+                retries = 0;
+                retryCount = 0;
+                retryAt = now;
+            }
+            if (now < retryAt || assets::Busy(assets::Samples()) || assets::Busy(assets::Client()))
+                return;
+            if (!retryCount)
+                retryCount = missing.size();
+            MissingImage item = std::move(missing.front());
+            missing.pop_front();
+            auto& previous = textures.at(item.key);
+            auto replacement = Load(item.source, item.bilinear, item.grayscale, nullptr);
+            if (!replacement.handle) {
+                missing.push_back(std::move(item));
+            } else {
+                for (auto& slot : slots) {
+                    if (auto& d = slot.current;
+                        d &&
+                        (!previous.handle || std::ranges::any_of(d->rendered.batches, [&](const auto& b) {
+                            return b.texture == previous.handle;
+                        })))
+                        d->dirty = true;
+                }
+                if (previous.handle)
+                    renderer->UiDestroyTexture(previous.handle);
+                previous = replacement;
+                settled = false;
+            }
+            if (!--retryCount) {
+                retryAt = now + std::chrono::seconds(++retries <= 2 ? 1 : 8);
+                if (missing.empty()) {
+                    retries = 0;
+                    retryAt = {};
+                }
+            }
+        }
+
         void DropTextures() {
+            missing.clear();
+            retries = 0;
+            retryCount = 0;
+            retryAt = {};
+            settled = false;
             for (auto& [key, info] : textures)
                 if (info.handle)
                     renderer->UiDestroyTexture(info.handle);
@@ -539,7 +627,7 @@ namespace perlin::ui {
 
         void Reload() {
             for (Slot& slot : slots)
-                for (auto& d : slot.cache) {
+                if (auto& d = slot.current) {
                     DestroyMeshes(*d);
                     d->rendered.batches.clear();
                     d->dirty = true;
@@ -567,13 +655,7 @@ namespace perlin::ui {
     void UiBackend::Shutdown() {
         if (!ready)
             return;
-        for (Impl::Slot& slot : impl->slots) {
-            for (auto& d : slot.cache)
-                impl->DestroyMeshes(*d);
-            slot.cache.clear();
-            slot.current = nullptr;
-        }
-        impl->DropTextures();
+        UnloadDocuments();
         impl.reset();
         ready = false;
     }
@@ -581,11 +663,21 @@ namespace perlin::ui {
     void UiBackend::Resize(int w, int h, int s) {
         if (!impl)
             return;
+        if (impl->guiW != w || impl->guiH != h || impl->scale != std::max(1, s))
+            impl->settled = false;
         impl->guiW = w;
         impl->guiH = h;
         impl->scale = std::max(1, s);
     }
 
+    const SceneDoc& UiBackend::Document() const {
+        static const SceneDoc empty;
+        return impl && impl->slots[kSlotDocument].current ? impl->slots[kSlotDocument].current->document
+                                                          : empty;
+    }
+    bool UiBackend::SetDocument(SceneDoc&& doc, std::string& error) {
+        return impl && impl->Load(kSlotDocument, std::move(doc.scene), error);
+    }
     bool UiBackend::SetDocument(const Scene& scene, std::string& error) {
         return impl && impl->Load(kSlotDocument, scene, error);
     }
@@ -595,6 +687,13 @@ namespace perlin::ui {
         ClearExitOverlay();
         return impl->Load(kSlotOverlay, scene, error);
     }
+    bool UiBackend::SetOverlay(SceneDoc&& doc, std::string& error) {
+        if (!impl)
+            return false;
+        ClearExitOverlay();
+        return impl->Load(kSlotOverlay, std::move(doc.scene), error);
+    }
+
     bool UiBackend::SetPluginLayer(const Scene& scene, std::string& error) {
         return impl && impl->Load(kSlotPlugin, scene, error);
     }
@@ -649,6 +748,8 @@ namespace perlin::ui {
     void UiBackend::MouseMove(float guiX, float guiY) {
         if (!impl)
             return;
+        if (!impl->mouse || impl->mx != guiX || impl->my != guiY)
+            impl->settled = false;
         impl->mx = guiX;
         impl->my = guiY;
         impl->mouse = true;
@@ -680,7 +781,8 @@ namespace perlin::ui {
             return {};
         impl->UpdateAll();
         auto& d = *impl->slots[kSlotOverlay].current;
-        for (int index = impl->Hit(d); index >= 0; index = d.rendered.hits[static_cast<size_t>(index)].parent) {
+        for (int index = impl->Hit(d); index >= 0;
+             index = d.rendered.hits[static_cast<size_t>(index)].parent) {
             const auto* node = d.rendered.hits[static_cast<size_t>(index)].node;
             if (node && !node->animatedWidgetPath.empty())
                 return node->animatedWidgetPath;
@@ -726,7 +828,7 @@ namespace perlin::ui {
             return {};
         impl->UpdateAll();
         for (const int s : kUiInputSlots) {
-            Impl::Doc* d = impl->slots[s].current;
+            Impl::Doc* d = impl->slots[s].current.get();
             if (!d || !impl->mouse)
                 continue;
             int index = impl->Hit(*d);
@@ -750,31 +852,7 @@ namespace perlin::ui {
     void UiBackend::Render() {
         if (!impl)
             return;
-        {
-            static uint64_t lastSignature = ~0ull;
-            static int sinceRetry = 0, retries = 0;
-            const assets::Job& samples = assets::Samples();
-            const assets::Job& client = assets::Client();
-            const bool busy = assets::Busy(samples) || assets::Busy(client);
-            const uint64_t signature = (static_cast<uint64_t>(UiAssets::RootGeneration().load()) << 40) ^
-                                       (static_cast<uint64_t>(samples.stage.load()) << 56) ^
-                                       (static_cast<uint64_t>(client.stage.load()) << 48) ^
-                                       (samples.filesDone.load() << 16) ^ client.filesDone.load();
-            sinceRetry++;
-            if (gMissingTextures.load() > 0 && !busy) {
-                const bool changed = signature != lastSignature;
-                const int interval = retries < 2 ? 300 : 3600;
-                if (changed || sinceRetry > interval) {
-                    retries = changed ? 0 : retries + 1;
-                    lastSignature = signature;
-                    sinceRetry = 0;
-                    gMissingTextures = 0;
-                    ReloadTextures();
-                }
-            } else if (gMissingTextures.load() == 0) {
-                lastSignature = signature;
-            }
-        }
+        impl->RetryMissingImage();
         impl->RefreshPlayerHeads();
         impl->UpdateAll();
         for (const int s : kUiDrawSlots)
@@ -785,12 +863,8 @@ namespace perlin::ui {
     void UiBackend::UnloadDocuments() {
         if (!impl)
             return;
-        for (Impl::Slot& slot : impl->slots) {
-            for (auto& d : slot.cache)
-                impl->DestroyMeshes(*d);
-            slot.cache.clear();
-            slot.current = nullptr;
-        }
+        for (int slot : kUiDrawSlots)
+            impl->Clear(slot);
         impl->DropTextures();
     }
 

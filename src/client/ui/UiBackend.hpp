@@ -26,7 +26,9 @@ namespace perlin::ui {
         void SetImageSource(ImageSource source);
 
         void Resize(int guiW, int guiH, int scale);
+        const SceneDoc& Document() const;
         bool SetDocument(const Scene& scene, std::string& error);
+        bool SetDocument(SceneDoc&& doc, std::string& error);
         bool SetDocument(const SceneDoc& doc, std::string& error) {
             return SetDocument(doc.scene, error);
         }
@@ -34,6 +36,7 @@ namespace perlin::ui {
         bool SetOverlay(const SceneDoc& doc, std::string& error) {
             return SetOverlay(doc.scene, error);
         }
+        bool SetOverlay(SceneDoc&& doc, std::string& error);
         void ClearOverlay();
         // Detached outgoing forms render without participating in hover or input.
         bool DetachOverlay(std::chrono::steady_clock::time_point deadline);

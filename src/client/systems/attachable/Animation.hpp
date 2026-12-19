@@ -19,8 +19,11 @@ namespace perlin::attachable {
         glm::vec3 position{0.0f};
         glm::vec3 rotation{0.0f};
         glm::vec3 scale{1.0f};
+        bool entityRelativeRotation = false;
     };
-    using Pose = std::map<std::string, BoneXform>;
+    // Looked up by bone name for every channel of every animation, per entity per frame; no code
+    // depends on bone order (ResolveMatrices walks the geometry's bones).
+    using Pose = std::unordered_map<std::string, BoneXform>;
 
     struct Vec3Expr {
         std::shared_ptr<molang::Expr> e[3];

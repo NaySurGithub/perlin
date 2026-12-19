@@ -459,7 +459,7 @@ namespace perlin::screen {
             screenAnimation = {};
         applyModSlotOverlays(s);
         s.visible = options.showHud && (live || preview) && !(replayHidesHud()) && !form.IsOpen() &&
-                    !inventory.IsOpen() && !screens.IsOpen(Id::Emotes) && !worldCovered();
+                    !inventory.IsOpen() && !worldCovered(); // the emote wheel shows the HUD, as chat does
         s.tick = preview ? static_cast<uint64_t>(
                                std::chrono::duration<double>(Clock::now().time_since_epoch()).count() * 20.0)
                          : hudAnim.ticks;
@@ -672,22 +672,13 @@ namespace perlin::screen {
         if (!hudState.visible || !dollSelf || !hud || screens.AnyCoveringOpen() || pause.IsOpen() ||
             hudState.mode == ui::GameMode::Spectator)
             return;
-        // Show the wave in first person without changing the player's camera or settings.
-        const bool waving = camera.mode == PerspectiveMode::FirstPerson &&
-                            dollSelf->emote.id != emotes::Id::None && dollSelf->emote.Active(SimClock::Now());
-        if (!hudState.paperDoll && !waving)
+        // The paper doll follows its own options only: emoting never brings it up (in first
+        // person it used to appear to preview the emote, even with the paper doll turned off).
+        if (!hudState.paperDoll)
             return;
         const auto [scale, guiW, guiH] = ui::OverlayViewport(*hud, fbW, fbH);
-        // The vanilla HUD control animates its position. Keep the actual doll anchored
-        // instead, and make the former 135% scale the new 100% baseline.
-        const float requested = 22.f * std::clamp(options.paperDollScale, .5f, 2.5f);
-        const float block =
-            std::min({requested, std::max(1.f, (guiW - 4.f) / 1.2f), std::max(1.f, (guiH - 4.f) / 2.05f)});
-        // Leave space on the left for the hand as the arm passes horizontal.
-        const float cx = 3.f + block * (waving ? 1.1f : .55f), feetY = 3.f + block * 2.05f;
-        entity::Entity doll = *dollSelf;
-        doll.runtimeId = 0xFFFFFFFFFFFF0004ull;
-        doll.isSelf = true;
+        const auto placement = ui::PlacePaperDoll(guiW, guiH, scale, options.paperDollScale);
+        const entity::Entity& doll = *dollSelf;
         entity::EntityRenderer::FrameIn din;
         din.bedrockAnimations = options.bedrockAnimations;
         din.damageTint = options.entityDamageTint;
@@ -698,7 +689,8 @@ namespace perlin::screen {
         din.ownLeftHanded = options.hand.leftHanded;
         din.camera = doll.pos;
         const int clip[4] = {0, 0, fbW, fbH};
-        entityRenderer.RenderDoll(doll, din, cx * scale, feetY * scale, block * scale, clip, 22.5f, true);
+        entityRenderer.RenderDoll(doll, din, placement.centerX, placement.feetY, placement.pixelsPerBlock,
+                                  clip, 22.5f, true);
     }
 
     void HudScreen::DrawJavaMap(GameSession& live, int fbW, int fbH) {

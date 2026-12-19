@@ -17,7 +17,7 @@ set(TEXTURE_TEST_SOURCES
 
 add_executable(texture_selftest
     tests/texture_selftest.cpp ${TEXTURE_TEST_SOURCES}
-    src/client/systems/config/Options.cpp src/client/systems/bindings/KeyMapping.cpp
+    ${PERLIN_TEST_OPTIONS_SOURCES} src/client/systems/bindings/KeyMapping.cpp
     src/util/Json.cpp src/util/Paths.cpp
     src/world/level/block/BlockPalette.cpp src/util/Resources.cpp
     src/client/systems/resources/ServerPackRegistry.cpp
@@ -35,7 +35,7 @@ find_package(Python3 QUIET COMPONENTS Interpreter)
 
 add_executable(block_library_dump
     tests/block_library_dump.cpp ${TEXTURE_TEST_SOURCES}
-    src/client/systems/config/Options.cpp src/client/systems/bindings/KeyMapping.cpp
+    ${PERLIN_TEST_OPTIONS_SOURCES} src/client/systems/bindings/KeyMapping.cpp
     src/util/Json.cpp src/util/Paths.cpp
     src/world/level/block/BlockPalette.cpp src/util/Resources.cpp
     src/client/systems/resources/ServerPackRegistry.cpp
@@ -59,7 +59,7 @@ function(perlin_add_mesher_test target)
     add_executable(${target}
         ${ARGN} ${TEXTURE_TEST_SOURCES}
         ${PERLIN_CHUNK_MESHER_SOURCES} src/client/systems/gfx/Tessellator.cpp
-        src/client/systems/config/Options.cpp
+        ${PERLIN_TEST_OPTIONS_SOURCES}
         src/client/systems/bindings/KeyMapping.cpp
         src/client/systems/bindings/Keys.cpp
         src/util/Json.cpp src/util/Paths.cpp

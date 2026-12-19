@@ -23,18 +23,39 @@ namespace perlin::ui::draw {
         scissors.push_back({false, {0, 0, 0, 0}});
     }
 
-    Batch& Canvas::Current(uint32_t texture, bool glint) {
+    bool Canvas::Outside(Bounds box) const {
+        const auto& s = scissors.back();
+        // Movable batches can enter the scissor later without rebuilding their geometry.
+        return s.on &&
+               (s.r[2] == 0 || s.r[3] == 0 ||
+                (shift < 0 && (box.right * device <= s.r[0] || box.left * device >= s.r[0] + s.r[2] ||
+                               box.bottom * device <= s.r[1] || box.top * device >= s.r[1] + s.r[3])));
+    }
+
+    Batch& Canvas::Current(uint32_t texture, bool glint, Bounds box) {
         const Scissor& sc = scissors.back();
-        if (!out.empty()) {
-            Batch& b = out.back();
-            if (b.texture == texture && b.glint == glint && b.layer == layer && b.scissor == sc.on &&
-                b.shift == shift &&
-                (!sc.on || (b.rect[0] == sc.r[0] && b.rect[1] == sc.r[1] && b.rect[2] == sc.r[2] &&
-                            b.rect[3] == sc.r[3])) &&
-                b.vertices.size() < 24000)
+        // Look back only across disjoint quads. Crossing overlapping artwork would change
+        // alpha blending. Movable layers and different clip regions are ordering barriers.
+        const size_t stop = out.size() > 8 ? out.size() - 8 : 0;
+        for (size_t i = out.size(); i > stop; --i) {
+            auto& b = out[i - 1];
+            if (b.layer != layer || b.shift != shift || b.scissor != sc.on ||
+                (sc.on && !std::equal(sc.r, sc.r + 4, b.rect)))
+                break;
+            auto& a = b.bounds;
+            if (b.texture == texture && b.glint == glint && b.vertices.size() < 24000) {
+                a = {std::min(a.left, box.left), std::min(a.top, box.top), std::max(a.right, box.right),
+                     std::max(a.bottom, box.bottom)};
                 return b;
+            }
+            if (shift >= 0 ||
+                !(box.right <= a.left || box.left >= a.right || box.bottom <= a.top || box.top >= a.bottom))
+                break;
         }
         Batch b;
+        b.bounds = box;
+        b.vertices.reserve(4);
+        b.indices.reserve(6);
         b.texture = texture;
         b.glint = glint;
         b.layer = layer;
@@ -57,40 +78,43 @@ namespace perlin::ui::draw {
 
     void Canvas::Quad(uint32_t texture, float x, float y, float w, float h, float u0, float v0, float u1,
                       float v1, uint32_t color) {
-        if (!texture)
+        if (!texture || !(color >> 24) || !w || !h)
             return;
-        Append(Current(texture, false), {x, y, x + w, y, x + w, y + h, x, y + h},
+        const Bounds bounds{std::min(x, x + w), std::min(y, y + h), std::max(x, x + w), std::max(y, y + h)};
+        if (Outside(bounds))
+            return;
+        Append(Current(texture, false, bounds), {x, y, x + w, y, x + w, y + h, x, y + h},
                {u0, v0, u1, v0, u1, v1, u0, v1}, color);
     }
 
     void Canvas::Skewed(uint32_t texture, const float xy[8], const float uv[8], uint32_t color) {
-        if (!texture)
+        if (!texture || !(color >> 24))
             return;
-        Append(Current(texture, false), {xy[0], xy[1], xy[2], xy[3], xy[4], xy[5], xy[6], xy[7]},
+        const Bounds bounds{std::min({xy[0], xy[2], xy[4], xy[6]}), std::min({xy[1], xy[3], xy[5], xy[7]}),
+                            std::max({xy[0], xy[2], xy[4], xy[6]}), std::max({xy[1], xy[3], xy[5], xy[7]})};
+        if (Outside(bounds))
+            return;
+        Append(Current(texture, false, bounds), {xy[0], xy[1], xy[2], xy[3], xy[4], xy[5], xy[6], xy[7]},
                {uv[0], uv[1], uv[2], uv[3], uv[4], uv[5], uv[6], uv[7]}, color);
     }
 
     void Canvas::Solid(float x, float y, float w, float h, Color c) {
         if (c.a == 0 || w <= 0 || h <= 0)
             return;
-        const TexInfo white = tex.Get("mc:white");
-        if (!white.handle)
-            return;
         const float x0 = Snap(x), y0 = Snap(y), x1 = Snap(x + w), y1 = Snap(y + h);
-        if (x1 <= x0 || y1 <= y0)
+        if (x1 <= x0 || y1 <= y0 || Outside({x0, y0, x1, y1}) || !White())
             return;
-        Append(Current(white.handle, false), {x0, y0, x1, y0, x1, y1, x0, y1}, {0, 0, 1, 0, 1, 1, 0, 1},
-               PackPremultiplied(c));
+        Append(Current(whiteHandle, false, {x0, y0, x1, y1}), {x0, y0, x1, y0, x1, y1, x0, y1},
+               {0, 0, 1, 0, 1, 1, 0, 1}, PackPremultiplied(c));
     }
 
     void Canvas::Gradient(float x, float y, float w, float h, bool vertical, Color a, Color b) {
-        const TexInfo white = tex.Get("mc:white");
-        if (!white.handle || w <= 0 || h <= 0)
+        if ((!a.a && !b.a) || w <= 0 || h <= 0)
             return;
         const float x0 = Snap(x), y0 = Snap(y), x1 = Snap(x + w), y1 = Snap(y + h);
-        if (x1 <= x0 || y1 <= y0)
+        if (x1 <= x0 || y1 <= y0 || Outside({x0, y0, x1, y1}) || !White())
             return;
-        Batch& batch = Current(white.handle, false);
+        Batch& batch = Current(whiteHandle, false, {x0, y0, x1, y1});
         const uint32_t c0 = PackPremultiplied(a), c1 = PackPremultiplied(b);
         const uint32_t base = static_cast<uint32_t>(batch.vertices.size());
         const uint32_t tr = vertical ? c0 : c1, bl = vertical ? c1 : c0;
@@ -109,7 +133,7 @@ namespace perlin::ui::draw {
     }
 
     void Canvas::Item(const std::string& key, float x, float y, float w, float h, float alpha, bool glint) {
-        if (key.empty() || w <= 0 || h <= 0)
+        if (key.empty() || w <= 0 || h <= 0 || alpha <= 0)
             return;
         const TexInfo t = tex.Get("mcicon:" + key);
         if (!t.handle) {
@@ -129,10 +153,13 @@ namespace perlin::ui::draw {
         }
         const float x0 = Snap(x), y0 = Snap(y), x1 = Snap(x + w), y1 = Snap(y + h);
         const uint32_t color = Packed(1, 1, 1, alpha);
-        Append(Current(t.handle, false), {x0, y0, x1, y0, x1, y1, x0, y1}, {0, 0, 1, 0, 1, 1, 0, 1}, color);
+        if (x1 <= x0 || y1 <= y0 || Outside({x0, y0, x1, y1}))
+            return;
+        Append(Current(t.handle, false, {x0, y0, x1, y1}), {x0, y0, x1, y0, x1, y1, x0, y1},
+               {0, 0, 1, 0, 1, 1, 0, 1}, color);
         if (glint)
-            Append(Current(t.handle, true), {x0, y0, x1, y0, x1, y1, x0, y1}, {0, 0, 1, 0, 1, 1, 0, 1},
-                   color);
+            Append(Current(t.handle, true, {x0, y0, x1, y1}), {x0, y0, x1, y0, x1, y1, x0, y1},
+                   {0, 0, 1, 0, 1, 1, 0, 1}, color);
     }
 
     void Canvas::PushClip(float x0f, float y0f, float x1f, float y1f) {
@@ -161,7 +188,8 @@ namespace perlin::ui::draw {
     }
 
     void Canvas::Image(const ImageSpec& e) {
-        if (e.src.empty() || e.w <= 0 || e.h <= 0)
+        if (e.src.empty() || e.w <= 0 || e.h <= 0 || e.alpha <= 0 ||
+            Outside({e.x, e.y, e.x + e.w, e.y + e.h}))
             return;
         const TexInfo t = tex.GetImage(e.src, e.bilinear, e.grayscale);
         if (!t.handle || t.w <= 0 || t.h <= 0)
@@ -260,9 +288,9 @@ namespace perlin::ui::draw {
             const float fu0 = (u0 + (x0 - x) * ku) / tw, fv0 = (v0 + (y0 - y) * kv) / th;
             const float fu1 = (u0 + (x1 - x) * ku) / tw, fv1 = (v0 + (y1 - y) * kv) / th;
             const float ax = Snap(e.x + x0), ay = Snap(e.y + y0), bx = Snap(e.x + x1), by = Snap(e.y + y1);
-            if (bx <= ax || by <= ay)
+            if (bx <= ax || by <= ay || Outside({ax, ay, bx, by}))
                 return;
-            Append(Current(t.handle, false), {ax, ay, bx, ay, bx, by, ax, by},
+            Append(Current(t.handle, false, {ax, ay, bx, by}), {ax, ay, bx, ay, bx, by, ax, by},
                    {fu0, fv0, fu1, fv0, fu1, fv1, fu0, fv1}, color);
         };
 

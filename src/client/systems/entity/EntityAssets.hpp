@@ -8,6 +8,7 @@
 #include <array>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -81,8 +82,10 @@ namespace perlin::entity {
         uint64_t Revision() const {
             return revision;
         }
-        const ClientEntityDef* Entity(const std::string& identifier) const;
-        const RenderControllerDef* RenderController(const std::string& id) const;
+        const ClientEntityDef* Entity(const std::string& identifier, bool nativePlayer = false) const;
+        const RenderControllerDef* RenderController(const std::string& id, bool nativePlayer = false) const;
+        const attachable::Geometry* Geometry(const std::string& id, bool nativePlayer) const;
+        MaterialInfo Material(const std::string& name, bool nativePlayer) const;
         bool CollisionBox(const std::string& identifier, float& width, float& height) const;
         MaterialLibrary materialLibrary;
         attachable::AnimationLibrary animations;
@@ -99,6 +102,13 @@ namespace perlin::entity {
         bool Seat(const std::string& identifier, float& x, float& y, float& z) const;
 
     private:
+        struct NativePlayerRig {
+            ClientEntityDef definition;
+            std::unordered_map<std::string, RenderControllerDef> controllers;
+            std::unordered_map<std::string, attachable::Geometry> geometries;
+            std::unordered_map<std::string, MaterialInfo> materials;
+        };
+        void CaptureNativePlayerRig();
         void LoadAll();
         void LoadDirectory(const std::string& dir, bool overlay);
         uint32_t overlayGeneration = 0;
@@ -107,6 +117,7 @@ namespace perlin::entity {
         bool loaded = false;
         std::unordered_map<std::string, ClientEntityDef> entities;
         std::unordered_map<std::string, RenderControllerDef> controllers;
+        std::optional<NativePlayerRig> nativePlayerRig;
         std::unordered_map<std::string, std::pair<float, float>> collisionBoxes;
         std::unordered_map<std::string, std::array<float, 3>> seats;
         std::shared_ptr<EntityAssets> staged;

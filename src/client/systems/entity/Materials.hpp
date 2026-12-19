@@ -1,4 +1,5 @@
 #pragma once
+#include <shared_mutex>
 #include "client/systems/gfx/MaterialDb.hpp"
 #include "client/systems/gfx/RenderStates.hpp"
 
@@ -52,5 +53,16 @@ namespace perlin::entity {
         material::Db db;
         // Derived immutable material state is consumed on the render thread.
         mutable std::unordered_map<std::string, MaterialInfo> resolvedInfo;
+        // Poses are built on frame workers, which share this cache.
+        // Reloads swap whole libraries on the render thread, outside parallel pose work, so a
+        // moved library simply gets a fresh lock.
+        struct MovableLock {
+            mutable std::shared_mutex mutex;
+            MovableLock() = default;
+            MovableLock(MovableLock&&) noexcept {}
+            MovableLock& operator=(MovableLock&&) noexcept {
+                return *this;
+            }
+        } resolvedLock;
     };
 }

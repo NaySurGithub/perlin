@@ -24,6 +24,15 @@ namespace perlin::gpu {
             }
             return bytes;
         }
+        static void Ranges(ChunkMeshStore& store, bool enabled) {
+            for (auto& [key, chunk] : store.chunks) {
+                if (enabled)
+                    chunk.PrepareLayerRanges();
+                else
+                    chunk.contiguous.fill(false);
+            }
+            Miss(store);
+        }
         static void Miss(ChunkMeshStore& store) {
             store.selections[store.selected].valid = false;
         }
@@ -38,7 +47,8 @@ namespace perlin::gpu {
                     chunk.minY = 0;
                     chunk.maxY = 128;
                     chunk.visMin = 0;
-                    chunk.conn.assign(8, 0x7FFF);
+                    for (int layer = 0; layer < 8; ++layer)
+                        chunk.conn.Append(0x7FFF);
                     for (int layer = 0; layer < kRenderLayerCount; layer++) {
                         chunk.iOff[layer] = static_cast<uint32_t>(
                             ((z + radius) * (radius * 2 + 1) + x + radius) * 300 + layer * 48);
@@ -53,8 +63,9 @@ namespace perlin::gpu {
                         section.count.fill(6);
                         chunk.sections.push_back(section);
                     }
+                    chunk.PrepareLayerRanges();
                     auto& stored = store.chunks[ChunkMeshStore::Key(x, z)] = std::move(chunk);
-                    store.blended.insert(&stored);
+                    store.IndexChunk(stored);
                 }
             store.meshEpoch++;
             store.generation++;
@@ -164,6 +175,28 @@ namespace {
         Store store;
         Access::Synthetic(store, 4);
         Query q;
+        for (bool reverse : {false, true}) {
+            for (float bottom : {-1.f, 35.f, 127.f, 129.f}) {
+                Query cut;
+                cut.frustum.planes[0][1] = 1;
+                cut.frustum.planes[0][3] = -bottom;
+                Access::Ranges(store, false);
+                cut.Apply(store);
+                const auto split = Runs(store, reverse);
+                Access::Ranges(store, true);
+                cut.Apply(store);
+                Check(Same(split, Runs(store, reverse)), "whole layers match individual section runs");
+            }
+        }
+        Store::Chunk sparse;
+        sparse.sections.resize(2);
+        sparse.sections[0].count.fill(6);
+        sparse.sections[1].start.fill(6);
+        sparse.sections[1].count.fill(6);
+        sparse.layerCount.fill(12);
+        sparse.sections[1].start[0] = 12;
+        sparse.PrepareLayerRanges();
+        Check(!sparse.contiguous[0] && sparse.contiguous[1], "noncontiguous ranges bypass fast path");
         Differential(store, q, "cached all-terrain ordering matches forced rebuild");
         // A fresh selection writes only scratch; an unchanged selection borrows its run cache.
         Access::Miss(store);

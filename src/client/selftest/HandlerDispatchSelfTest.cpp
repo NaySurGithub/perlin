@@ -1,4 +1,5 @@
 #include "client/systems/multiplayer/GameSession.hpp"
+#include "client/systems/entity/EntityRenderer.hpp"
 #include "client/systems/multiplayer/HudItemConvert.hpp"
 #include "client/systems/multiplayer/InventorySlots.hpp"
 #include "client/systems/multiplayer/bedrock/Emote.hpp"
@@ -32,6 +33,108 @@ namespace perlin::selftest::handler {
 }
 namespace {
     using namespace perlin::selftest::handler;
+    void MountedPlayerPackets() {
+        using namespace perlin;
+        using namespace proto;
+        GameSession session;
+        session.BeginReplayMode("mount", 7, kBedrockProtocol);
+
+        AddEntityPacket mount;
+        mount.runtimeId = 8;
+        mount.uniqueId = 28;
+        mount.entityType = "minecraft:boat";
+        mount.position = {10, 64, 20};
+        mount.yaw = 90;
+        auto& link = mount.links.emplace_back();
+        link.riddenEntityId = 28;
+        link.riderEntityId = 29;
+        link.type = 2;
+        Inject(session, mount);
+
+        AddPlayerPacket rider;
+        rider.runtimeId = 9;
+        rider.uniqueId = 29;
+        rider.username = "Passenger";
+        rider.position = {12, 64, 20};
+        rider.headYaw = 40;
+        Inject(session, rider);
+        entity::Entity actor, boat;
+        Check(session.Entities().Find(9, actor) && actor.vehicleUid == 28 && !actor.riderSeatOffset,
+              "a spawn-time link attaches a player once the rider arrives");
+        Check(session.Entities().Find(8, boat), "the mount exists for the passenger pose");
+        boat.prevPos = {11, 65, 21};
+        boat.prevYaw = 0;
+        std::vector<entity::Entity> actors{boat, actor};
+        entity::EntityRenderer renderer;
+        renderer.ResolveSeats(actors, true);
+        Check(actors[1].pos == actor.pos && actors[1].riderRootYOffset == -3 &&
+                  actors[1].Has(entity::flag::Riding) && actors[1].yaw == actor.headYaw,
+              "without seat metadata, the native pose preserves the player's server position");
+
+        SetEntityDataPacket data;
+        data.runtimeEntityId = 9;
+        auto& seat = data.metadata.emplace_back();
+        seat.key = MetadataDictionaryEntryKey::RiderSeatPosition;
+        seat.type = MetadataDictionaryEntryType::Vec3F;
+        const Vec3F offset{0.25f, 1.5f, 0.75f};
+        seat.value.emplace<4>().emplace<Vec3F>(offset);
+        Inject(session, data);
+        Check(session.Entities().Find(9, actor) && actor.riderSeatOffset == std::array{0.25f, 1.5f, 0.75f},
+              "the server's seat is tracked on the remote rider");
+        actors = {boat, actor};
+        renderer.ResolveSeats(actors, true);
+        Check(glm::distance(actors[1].pos, glm::dvec3(9.25, 63.87999, 20.25)) < 1e-5 &&
+                  glm::distance(actors[1].prevPos, glm::dvec3(11.25, 64.87999, 21.75)) < 1e-5,
+              "native rider feet follow both sampled positions and angles of the vehicle");
+        actors = {boat, actor};
+        renderer.ResolveSeats(actors, false);
+        Check(actors[1].riderRootYOffset == 0 && actors[1].pos == renderer.SeatPosition(boat),
+              "the classic rendering setting retains the previous seat calculation");
+        data.runtimeEntityId = 7;
+        Inject(session, data);
+        Check(session.OwnSeatOffset() == std::array{0.25f, 1.5f, 0.75f},
+              "the local player decodes the same seat metadata");
+
+        SetEntityDataPacket rotation;
+        rotation.runtimeEntityId = 9;
+        auto& lock = rotation.metadata.emplace_back();
+        lock.key = MetadataDictionaryEntryKey::RiderRotationLocked;
+        lock.type = MetadataDictionaryEntryType::Byte;
+        lock.value.emplace<4>().emplace<1>(1);
+        Inject(session, rotation);
+        rotation.runtimeEntityId = 7;
+        Inject(session, rotation);
+        rotation.metadata.clear();
+        for (const auto& [key, angle] :
+             {std::pair{MetadataDictionaryEntryKey::RiderSeatRotationOffset, -90.0f},
+              std::pair{MetadataDictionaryEntryKey::RiderMaxRotation, 50.0f}}) {
+            auto& field = rotation.metadata.emplace_back();
+            field.key = key;
+            field.type = MetadataDictionaryEntryType::Float;
+            field.value.emplace<4>().emplace<float>(angle);
+        }
+        Inject(session, rotation);
+        Check(session.OwnRiderRotation().ViewYaw(90, 90, 0) == 50,
+              "local camera clamp uses the seat offset and limit across partial metadata updates");
+        rotation.runtimeEntityId = 9;
+        Inject(session, rotation);
+        Check(session.Entities().Find(9, actor), "the remote rider receives the rotation update");
+        actors = {boat, actor};
+        renderer.ResolveSeats(actors, true);
+        Check(actors[1].yaw == 0 && actors[1].prevYaw == -90 && actors[1].headYaw == actor.headYaw,
+              "a locked remote rider follows the offset seat heading and keeps the transmitted head pose");
+        actors = {boat, actor};
+        renderer.ResolveSeats(actors, false);
+        Check(actors[1].yaw == boat.yaw, "the classic boat pose uses the existing heading");
+
+        SetEntityLinkPacket dismount;
+        dismount.link = link;
+        dismount.link.type = 0;
+        Inject(session, dismount);
+        Check(session.Entities().Find(9, actor) && actor.vehicleUid == 0,
+              "the dismount packet detaches the player even if seat metadata remains");
+    }
+
     void HeldMapPackets() {
         using namespace perlin;
         constexpr int64_t mapId = -0x5012345678LL;
@@ -369,6 +472,7 @@ namespace {
 namespace perlin::selftest {
     int HandlerDispatch() {
         handler::CheckLoginAndPlayer();
+        MountedPlayerPackets();
         HeldMapPackets();
         ProjectilePackets();
         PlayerJumpPackets();
@@ -694,20 +798,28 @@ namespace perlin::selftest {
             MovementProtocolTestAccess::ReplayTransport(session, true);
             session.Entities().AddPlayer(8, 80, "remote", "Player", {}, 0, 0, 0, 0, "");
             entity::Entity actor;
-            auto packet = bedrock::WavePacket(8);
+            auto packet = bedrock::EmotePacketFor(8, emotes::kWave);
             packet.emoteId = "unknown";
             Inject(session, packet);
             Check(session.Entities().Find(8, actor) && actor.emote.id == emotes::Id::None,
                   "unknown emote IDs are ignored");
-            Inject(session, bedrock::WavePacket(8));
+            Inject(session, bedrock::EmotePacketFor(8, emotes::kWave));
             Check(session.Entities().Find(8, actor) && actor.emote.id == emotes::Id::Wave,
                   "emote reaches the tracked player by runtime ID");
-            Inject(session, bedrock::WavePacket(7));
+            session.Entities().AddPlayer(9, 90, "viewer", "Player", {}, 0, 0, 0, 0, "");
+            proto::AnimateEntityPacket bridge{};
+            bridge.animation = "animation.perlin.emote.wave";
+            bridge.controller = emotes::kController;
+            bridge.runtimeEntityIds = {7, 9};
+            Inject(session, bridge);
+            Check(session.Entities().Find(9, actor) && actor.emote.id == emotes::Id::Wave,
+                  "bridge animation resolves a catalog clip for remote players");
+            Inject(session, bedrock::EmotePacketFor(7, emotes::kWave));
             session.Entities().CopyLocalAnimations(actor);
             Check(actor.emote.id == emotes::Id::None, "server echo cannot start a local emote");
         }
-        for (const auto version : {java::Version::Release189, java::Version::Release1122,
-                                   java::Version::Release1201}) {
+        for (const auto version :
+             {java::Version::Release189, java::Version::Release1122, java::Version::Release1201}) {
             GameSession session;
             session.SelectJavaVersion(version);
             session.BeginReplayMode("java", 7, kBedrockProtocol);
@@ -1041,7 +1153,8 @@ namespace perlin::selftest {
             start.serverAuthoritativeInventory = true;
             start.experiments.push_back({"offhand_parity", true});
             Inject(rig.session, start);
-            Check(rig.session.BedrockOffhandParity(), "StartGame negotiates offhand parity without a brand check");
+            Check(rig.session.BedrockOffhandParity(),
+                  "StartGame negotiates offhand parity without a brand check");
             rig.Store(119, C::Offhand, 0, 7, 91);
             rig.session.Inventory().DropSlot(inventory::kOffhand, false);
             Check(rig.session.GetInventory().offhand.count == 6 && rig.requests.size() == 1 &&
@@ -1060,7 +1173,8 @@ namespace perlin::selftest {
                 rig.session.Inventory().DropSlot(inventory::kOffhand, true);
                 Check(rig.requests.size() == 2 && !rig.requests.back().actions.empty() &&
                           rig.requests.back().actions[0].count == 7 &&
-                          rig.session.GetInventory().offhand.Empty(), "Ctrl+Q drops the full offhand stack");
+                          rig.session.GetInventory().offhand.Empty(),
+                      "Ctrl+Q drops the full offhand stack");
             }
         }
         {

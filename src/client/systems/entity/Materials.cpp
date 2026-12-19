@@ -1,3 +1,4 @@
+#include <mutex>
 #include "client/systems/entity/Materials.hpp"
 #include "util/Strings.hpp"
 
@@ -81,10 +82,14 @@ namespace perlin::entity {
     }
 
     MaterialInfo MaterialLibrary::Find(const std::string& name) const {
-        if (const auto it = resolvedInfo.find(name); it != resolvedInfo.end())
-            return it->second;
+        {
+            std::shared_lock lock(resolvedLock.mutex);
+            if (const auto it = resolvedInfo.find(name); it != resolvedInfo.end())
+                return it->second;
+        }
         const material::Def* d = db.Find(name);
         const MaterialInfo info = d ? InfoFromDef(*d) : Builtin(str::Lower(name));
+        std::unique_lock lock(resolvedLock.mutex);
         if (resolvedInfo.size() < 4096)
             resolvedInfo.emplace(name, info);
         return info;

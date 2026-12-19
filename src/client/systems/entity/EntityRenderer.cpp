@@ -1,5 +1,6 @@
 #include "client/systems/entity/EntityView.hpp"
 #include "client/systems/entity/BedrockAnimation.hpp"
+#include "client/systems/model/EntityMotion.hpp"
 #include "client/systems/model/ProjectileMotion.hpp"
 #include "client/systems/entity/GeometryPolicy.hpp"
 #include <string_view>
@@ -16,6 +17,7 @@
 
 #include <cstdio>
 #include "util/Env.hpp"
+#include "util/ThreadPool.hpp"
 #include "client/systems/diagnostics/ProfileSettings.hpp"
 #include "util/Paths.hpp"
 #include "client/systems/entity/EntityQuery.hpp"
@@ -34,6 +36,7 @@
 #include <glm/gtc/constants.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <map>
 #include <string>
 #include <unordered_set>
@@ -83,20 +86,19 @@ namespace perlin::entity {
                glm::dvec3(0.0, sy + lift, 0.0);
     }
 
-    void EntityRenderer::ResolveSeats(std::vector<Entity>& entities) const {
+    void EntityRenderer::ResolveSeats(std::vector<Entity>& entities, bool bedrockAnimations) const {
         ridden.clear();
         for (const Entity& e : entities)
             if (e.vehicleUid != 0)
                 ridden.insert(e.vehicleUid);
         // Most frames have no mounted actors. Do not allocate an index in that case.
-        if (std::ranges::none_of(entities, [](const Entity& e) {
-                return e.vehicleUid != 0;
-            }))
+        if (ridden.empty())
             return;
         std::unordered_map<int64_t, size_t> byUid;
         byUid.reserve(entities.size());
         for (size_t i = 0; i < entities.size(); i++)
             byUid[entities[i].uniqueId] = i;
+        const bool nativePlayers = bedrock::UsePlayerPose(false, false, bedrockAnimations);
         for (Entity& e : entities) {
             if (e.vehicleUid == 0)
                 continue;
@@ -105,6 +107,7 @@ namespace perlin::entity {
                 continue;
             const Entity& v = entities[it->second];
             const bool rails = v.type.contains("boat") || v.type.contains("minecart");
+            const bool nativeRider = nativePlayers && e.isPlayer && !e.javaEdition;
 
             float turn = 0;
             if (e.javaSeat && (v.type == "minecraft:boat" || v.type == "minecraft:chest_boat")) {
@@ -128,6 +131,14 @@ namespace perlin::entity {
                 const double height = rider.shulker && v.type == "minecraft:minecart" ? 0.1875 : rider.offset;
                 e.pos = v.pos + glm::dvec3(0, height, 0);
                 e.prevPos = v.prevPos + glm::dvec3(0, height, 0);
+            } else if (nativeRider) {
+                e.riderRootYOffset = bedrock::RiderRootYOffset(v.type);
+                e.yaw = e.riderRotation.BodyYaw(v.yaw, e.headYaw);
+                e.prevYaw = e.riderRotation.BodyYaw(v.prevYaw, e.prevHeadYaw);
+                if (e.riderSeatOffset) {
+                    e.pos = motion::BedrockPlayerSeat(v.pos, v.yaw, *e.riderSeatOffset);
+                    e.prevPos = motion::BedrockPlayerSeat(v.prevPos, v.prevYaw, *e.riderSeatOffset);
+                }
             } else {
                 e.pos = SeatPosition(v, e.isPlayer, v.pos, v.yaw);
                 e.prevPos = SeatPosition(v, e.isPlayer, v.prevPos, v.prevYaw);
@@ -135,7 +146,7 @@ namespace perlin::entity {
 
             e.flags |= flag::Riding;
             e.onGround = true;
-            if (rails) {
+            if (rails && !nativeRider) {
                 e.yaw = v.yaw + turn;
                 e.prevYaw = v.prevYaw + turn;
             }
@@ -167,11 +178,14 @@ namespace perlin::entity {
 
     std::shared_ptr<EntityRenderer::SkinCache> EntityRenderer::SkinFor(const attachable::Geometry& geometry,
                                                                        bool mirror) {
+        // Called from frame workers while poses are built in parallel. GPU
+        // resources are released on the render thread in BeginFrame.
+        std::lock_guard lock(sharedMutex);
         auto& slot = skinCache[mirror ? 1 : 0][&geometry];
         if (slot && (slot->bones != geometry.bones.size() || slot->textureWidth != geometry.textureWidth ||
                      slot->textureHeight != geometry.textureHeight)) {
-            if (renderer && slot->gpu)
-                renderer->UiDestroySkin(slot->gpu);
+            if (slot->gpu)
+                retiredSkins.push_back(slot->gpu);
             slot->gpu = 0;
             slot.reset();
         }
@@ -209,6 +223,7 @@ namespace perlin::entity {
 
     void EntityRenderer::ResetReplayViews() {
         views.clear();
+        lastViewFrame = nextViewExpiry = 0;
     }
 
     void EntityRenderer::ClearCaches() {
@@ -245,6 +260,7 @@ namespace perlin::entity {
         particleSheet = 0;
         armorGlintTexture = 0;
         particleSheetTried = false;
+        decoding.clear(); // waits for decodes in flight: their results belong to the old packs
         textures.clear();
         mapTextures.clear();
         skinTextures.clear();
@@ -252,8 +268,10 @@ namespace perlin::entity {
         capeModelTextures.clear();
         pendingMeshes.clear();
         views.clear();
+        lastViewFrame = nextViewExpiry = 0;
         skinGeometry.clear();
-        voxelGeometry.clear();
+        for (auto& cache : voxelGeometry)
+            cache.clear();
         skinOwners.clear();
         for (auto& geometry : orbGeometry)
             geometry.clear();
@@ -294,10 +312,11 @@ namespace perlin::entity {
                     });
                 skinGeometry.erase(geometry);
             }
-            if (const auto geometry = voxelGeometry.find(serial); geometry != voxelGeometry.end()) {
-                ForgetSkinGeometry(geometry->second.get());
-                voxelGeometry.erase(geometry);
-            }
+            for (auto& cache : voxelGeometry)
+                if (const auto geometry = cache.find(serial); geometry != cache.end()) {
+                    ForgetSkinGeometry(geometry->second.get());
+                    cache.erase(geometry);
+                }
             it = skinOwners.erase(it);
         }
     }
@@ -362,7 +381,9 @@ namespace perlin::entity {
     }
 
     namespace {
-        double gEntityProf[6] = {};
+        double gEntityProf[7] = {};
+        // Summed across frame workers: CPU spent building poses, and how many.
+        std::atomic<uint64_t> gPoseNs{0}, gPoseBuilds{0};
         int gEntityProfFrames = 0;
         bool EntityProfileEnabled() {
             static const bool enabled = diagnostics::Profile().enabled;
@@ -389,6 +410,8 @@ namespace perlin::entity {
         if (!renderer)
             return false;
         PruneSkinCaches();
+        for (uint32_t skin : std::exchange(retiredSkins, {}))
+            renderer->UiDestroySkin(skin);
         for (uint32_t mesh : pendingMeshes)
             renderer->UiDestroyMesh(mesh);
         pendingMeshes.clear();
@@ -599,25 +622,85 @@ namespace perlin::entity {
                                      : 0.0035;
     }
 
+    bool EntityRenderer::WarnOnce(const std::string& key) {
+        std::lock_guard lock(sharedMutex);
+        auto& seen = warned[key];
+        return !std::exchange(seen, true);
+    }
+
+    bool EntityRenderer::PoseReusable(const Entity& e, const View& v, const FrameIn& in, double dist2) const {
+        const uint64_t skinSerial = e.skin ? e.skin->serial : 0;
+        const bool classic = anim::ClassicThirdPerson(in.bedrockAnimations);
+        const bool builtinPlayer = e.isPlayer && in.bedrockAnimations && !classic;
+        if (v.cachedLayers.empty() || v.cachedClassic != classic || v.cachedSkinSerial != skinSerial ||
+            v.cachedBuiltinPlayer != builtinPlayer)
+            return false;
+        if (in.paused)
+            return true;
+        const double age = in.time - v.cacheTime;
+        const double reuseFor = builtinPlayer ? 0.0 : LayerReuseSeconds(e, dist2);
+        return reuseFor > 0.0 && age < reuseFor;
+    }
+
+    void EntityRenderer::PrebuildActor(const Entity& e, const PreparedActor& actor, const FrameIn& in) {
+        // Mirrors the early exits of RenderEntity and DrawModelEntity. Anything
+        // not built here is built (or skipped) by the draw pass as before.
+        if (!actor.view || actor.special || (actor.hidden && !actor.equipment) || in.modStyle)
+            return;
+        View& v = *actor.view;
+        if (v.headingPending || e.isItem || (e.dying && v.deathTime >= 1.0f) ||
+            e.type == "minecraft:xp_orb" || e.type == "minecraft:falling_block" || e.type == "minecraft:tnt")
+            return;
+        const glm::dvec3 delta = v.pos - in.camera;
+        const double dist2 = glm::dot(delta, delta);
+        if (dist2 > static_cast<double>(in.maxDistance) * in.maxDistance)
+            return;
+        if (in.frustum) {
+            const auto hb = HitBox(e);
+            const float r = std::max(hb.first, hb.second) * 0.5f + 0.75f + 0.5f * hb.second;
+            const float x = static_cast<float>(v.pos.x), y = static_cast<float>(v.pos.y),
+                        z = static_cast<float>(v.pos.z);
+            if (!in.frustum->Visible(x - r, y - 0.5f, z - r, x + r, y + std::max(hb.second, 0.5f) + r, z + r))
+                return;
+        }
+        if (PoseReusable(e, v, in, dist2))
+            return;
+        v.cachedLayers.clear();
+        float scale = 1.0f;
+        const bool timed = EntityProfileEnabled();
+        const auto start = timed ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+        v.prebuiltOk = Build(e, v, in, v.cachedLayers, scale);
+        if (timed) {
+            gPoseNs.fetch_add(static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                                        std::chrono::steady_clock::now() - start)
+                                                        .count()),
+                              std::memory_order_relaxed);
+            gPoseBuilds.fetch_add(1, std::memory_order_relaxed);
+        }
+        v.prebuiltScale = scale;
+        v.prebuiltFrame = frameSerial;
+    }
+
     void EntityRenderer::DrawModelEntity(const Entity& e, View& v, const FrameIn::ModStyle* style,
                                          const glm::dvec3& delta, const FrameIn& in) {
         const uint64_t skinSerial = e.skin ? e.skin->serial : 0;
         const bool classic = anim::ClassicThirdPerson(in.bedrockAnimations);
         const bool builtinPlayer = e.isPlayer && in.bedrockAnimations && !classic;
-        const double reuseFor = builtinPlayer ? 0.0 : LayerReuseSeconds(e, glm::dot(delta, delta));
-        if ((reuseFor > 0.0 || in.paused) && v.cachedClassic == classic && v.cachedSkinSerial == skinSerial &&
-            v.cachedBuiltinPlayer == builtinPlayer && (in.paused || in.time - v.cacheTime < reuseFor) &&
-            !v.cachedLayers.empty()) {
-            DrawStyledLayers(e, v, v.cachedLayers, v.cachedScale, style, in);
-            drawn++;
-            return;
-        }
-        // Keep the per-entity vector capacity between pose evaluations.
         auto& layers = v.cachedLayers;
-        layers.clear();
         float scale = 1.0f;
         bool built;
-        {
+        if (v.prebuiltFrame == frameSerial && frameSerial != 0) {
+            v.prebuiltFrame = 0;
+            built = v.prebuiltOk;
+            scale = v.prebuiltScale;
+        } else {
+            if (PoseReusable(e, v, in, glm::dot(delta, delta))) {
+                DrawStyledLayers(e, v, v.cachedLayers, v.cachedScale, style, in);
+                drawn++;
+                return;
+            }
+            // Keep the per-entity vector capacity between pose evaluations.
+            layers.clear();
             EntityProfileScope profile(0);
             built = Build(e, v, in, layers, scale);
         }
@@ -625,10 +708,9 @@ namespace perlin::entity {
             layers.clear();
             v.cacheTime = 0;
             unrenderable++;
-            if (assets.Current() && !warned["build:" + e.type]) {
-                warned["build:" + e.type] = true;
+            if (assets.Current() && WarnOnce("build:" + e.type)) {
                 Log("entity", "cannot render {}{}", e.type,
-                    (assets.Entity(e.type) ? " (no usable layer)" : " (no definition)"));
+                    (assets.Entity(e.type, builtinPlayer) ? " (no usable layer)" : " (no definition)"));
             }
             return;
         }
@@ -641,14 +723,8 @@ namespace perlin::entity {
         drawn++;
     }
 
-    void EntityRenderer::RenderEntity(const Entity& e, const FrameIn& in) {
-        EntityProfileScope profile(2);
+    EntityRenderer::PreparedActor EntityRenderer::PrepareActor(const Entity& e, const FrameIn& in) {
         const bool shadowOnlySelf = e.isSelf && in.firstPerson;
-        const bool hiddenSelf = shadowOnlySelf && (!in.selfShadow || e.spectator);
-        if (!hiddenSelf) {
-            shadowOnlyPass = shadowOnlySelf;
-            considered++;
-        }
         const bool modelHidden = e.HiddenByMetadata();
         const auto equipped = [](const auto& item) {
             return !item.empty() && item != "minecraft:air";
@@ -659,31 +735,47 @@ namespace perlin::entity {
         // A zero-scale hologram must never become visible through its equipment.
         const bool equipmentVisible = !e.isItem && !shadowOnlySelf &&
                                       RenderHiddenEquipment(e.flags, e.scale, hasEquipment, e.spectator);
-        const bool namePossible =
-            in.nametags &&
-            (in.javaNameTag
-                 ? (e.isPlayer || (e.type == "minecraft:armor_stand" && e.alwaysShowNameTag.value_or(false)))
-                 : (e.NameAllowedByMetadata() && !e.NameTagText().empty()));
-        if (modelHidden && !equipmentVisible && !namePossible)
-            return;
-        if (e.type == "minecraft:painting") {
-            if (!modelHidden)
-                DrawPainting(e, in);
-            return;
+        if (modelHidden && !equipmentVisible) {
+            const bool namePossible =
+                in.nametags && (in.javaNameTag ? (e.isPlayer || (e.type == "minecraft:armor_stand" &&
+                                                                 e.alwaysShowNameTag.value_or(false)))
+                                               : (e.NameAllowedByMetadata() && !e.NameTagText().empty()));
+            if (!namePossible)
+                return {};
         }
-        if (e.type == "minecraft:item_frame" || e.type == "minecraft:glow_item_frame") {
-            DrawItemFrame(e, in);
-            return;
-        }
+        if (e.type == "minecraft:painting" || e.type == "minecraft:item_frame" ||
+            e.type == "minecraft:glow_item_frame")
+            return {nullptr, modelHidden, equipmentVisible, true};
         auto& slot = views[e.runtimeId];
         if (!slot)
             slot = std::make_unique<View>();
-        View& v = *slot;
+        return {slot.get(), modelHidden, equipmentVisible, false};
+    }
+
+    void EntityRenderer::RenderEntity(const Entity& e, const FrameIn& in, PreparedActor actor,
+                                      bool advanced) {
+        const bool shadowOnlySelf = e.isSelf && in.firstPerson;
+        const bool hiddenSelf = shadowOnlySelf && (!in.selfShadow || e.spectator);
+        if (!hiddenSelf) {
+            shadowOnlyPass = shadowOnlySelf;
+            considered++;
+        }
+        const bool modelHidden = actor.hidden, equipmentVisible = actor.equipment;
+        if (!actor.view) {
+            if (actor.special) {
+                if (e.type != "minecraft:painting")
+                    DrawItemFrame(e, in);
+                else if (!modelHidden)
+                    DrawPainting(e, in);
+            }
+            return;
+        }
+        View& v = *actor.view;
         v.lastSeen = in.time;
         if (shadowOnlySelf)
             v.hurtTimer = 0.0f;
         // the hidden first-person body keeps being tracked so pose transitions are current in third person
-        if (!(in.paused && v.init))
+        if (!advanced && !(in.paused && v.init))
             Track(e, v, in);
         if (hiddenSelf) {
             v.hurtSerial = e.hurtSerial;
@@ -720,23 +812,97 @@ namespace perlin::entity {
     }
 
     void EntityRenderer::ReportProfile() {
-        if (!EntityProfileEnabled() || ++gEntityProfFrames < 120)
+        if (!EntityProfileEnabled())
             return;
+        // Every 120 frames, or every 5 seconds when the frame rate is low.
+        static auto since = std::chrono::steady_clock::now();
+        if (++gEntityProfFrames < 120 && std::chrono::steady_clock::now() - since < std::chrono::seconds(5))
+            return;
+        since = std::chrono::steady_clock::now();
         Log("profile",
-            "entity avg ms: build={} draw={} tracking+cull+other={} particle_draw={} nametags={} extras={}",
+            "entity avg ms: build={} draw={} tracking+cull+other={} particle_draw={} nametags={} extras={} "
+            "parallel_pose={} pose_cpu={} pose_builds={}",
             gEntityProf[0] / gEntityProfFrames, gEntityProf[1] / gEntityProfFrames,
-            std::max(0.0, gEntityProf[2] - gEntityProf[0] - gEntityProf[1]) / gEntityProfFrames,
+            std::max(0.0, gEntityProf[2] - gEntityProf[0] - gEntityProf[1] - gEntityProf[6]) /
+                gEntityProfFrames,
             gEntityProf[3] / gEntityProfFrames, gEntityProf[4] / gEntityProfFrames,
-            gEntityProf[5] / gEntityProfFrames);
+            gEntityProf[5] / gEntityProfFrames, gEntityProf[6] / gEntityProfFrames,
+            static_cast<double>(gPoseNs.exchange(0)) / 1e6 / gEntityProfFrames,
+            gPoseBuilds.exchange(0) / gEntityProfFrames);
         std::ranges::fill(gEntityProf, 0.0);
         gEntityProfFrames = 0;
     }
 
-    void EntityRenderer::Render(const std::vector<Entity>& entities, const FrameIn& in) {
+    EntityRenderer::SceneCounts EntityRenderer::Render(const std::vector<Entity>& entities, const FrameIn& in,
+                                                       std::span<const Entity> sceneActors) {
         if (!BeginFrame())
-            return;
-        for (const Entity& e : entities)
-            RenderEntity(e, in);
+            return {};
+        ++frameSerial;
+        bool hasHooks = false, hasBolts = false;
+        const auto draw = [&](std::span<const Entity> actors, bool world) {
+            if (actors.empty())
+                return;
+            EntityProfileScope profile(2);
+            const auto prepare = [&](const Entity& e) {
+                if (world) {
+                    hasHooks = hasHooks || (e.ownerUid != 0 && e.type == "minecraft:fishing_hook");
+                    hasBolts = hasBolts || e.type == "minecraft:lightning_bolt";
+                }
+                return PrepareActor(e, in);
+            };
+            // Diagnostics: PERLIN_SERIAL_ENTITIES compares against the single-threaded pass.
+            static const bool serialOnly = PERLIN_ENV("PERLIN_SERIAL_ENTITIES") != nullptr;
+            // A pose costs tens of microseconds (controllers, MoLang, bone matrices): a few actors
+            // already pay for waking the frame workers. Typical servers show 10-100 entities, so a
+            // high threshold left every pose of a normal scene on the render thread.
+            constexpr size_t kParallelActors = 8;
+            if (!in.frameWorkers || in.paused || actors.size() < kParallelActors || serialOnly) {
+                for (const Entity& e : actors)
+                    RenderEntity(e, in, prepare(e), false);
+                return;
+            }
+            // Resolve and allocate views before dispatch. A duplicate runtime ID
+            // needs the original sequential update/draw order for the whole span.
+            ++trackingBatch;
+            preparedActors.resize(actors.size());
+            bool unique = true;
+            size_t eligible = 0;
+            const auto parallel = [&](size_t i) {
+                return preparedActors[i].view && !actors[i].isSelf && !actors[i].dying;
+            };
+            for (size_t i = 0; i < actors.size(); ++i) {
+                auto& actor = preparedActors[i];
+                actor = prepare(actors[i]);
+                if (actor.view) {
+                    if (actor.view->trackingBatch == trackingBatch)
+                        unique = false;
+                    actor.view->trackingBatch = trackingBatch;
+                    eligible += parallel(i);
+                }
+            }
+            const bool advance = unique && eligible >= kParallelActors;
+            if (advance) {
+                // Tracking and pose evaluation (animation controllers, MoLang,
+                // render controllers, bone matrices) are isolated per view and run
+                // on the frame workers; draws are then submitted in actor order.
+                EntityProfileScope pose(6);
+                in.frameWorkers->ParallelFor(
+                    actors.size(),
+                    [&](size_t i) {
+                        if (!parallel(i))
+                            return;
+                        AdvanceView(actors[i], *preparedActors[i].view, in);
+                        PrebuildActor(actors[i], preparedActors[i], in);
+                    },
+                    (eligible + 3) / 4); // at least four poses per helper; the pool caps helpers
+            }
+            for (size_t i = 0; i < actors.size(); ++i)
+                RenderEntity(actors[i], in, preparedActors[i], advance && parallel(i));
+        };
+        draw(entities, true);
+        const auto beforeConsidered = considered, beforeDrawn = drawn;
+        draw(sceneActors, false);
+        const SceneCounts counts{considered - beforeConsidered, drawn - beforeDrawn};
         shadowOnlyPass = false;
         {
             EntityProfileScope profile(3);
@@ -748,8 +914,21 @@ namespace perlin::entity {
         }
         {
             EntityProfileScope profile(5);
-            for (auto it = views.begin(); it != views.end();)
-                it = in.time - it->second->lastSeen > 5.0 ? views.erase(it) : std::next(it);
+            // lastSeen only advances during normal playback. The earliest possible
+            // expiry is a lower bound even when a view is refreshed between sweeps.
+            if (in.time < lastViewFrame || in.time > nextViewExpiry) {
+                nextViewExpiry = in.time + 5.0;
+                for (auto it = views.begin(); it != views.end();) {
+                    const double seen = it->second->lastSeen;
+                    if (in.time - seen > 5.0)
+                        it = views.erase(it);
+                    else {
+                        nextViewExpiry = std::min(nextViewExpiry, seen + 5.0);
+                        ++it;
+                    }
+                }
+            }
+            lastViewFrame = in.time;
             if (in.hitboxes)
                 QueueHitboxes(entities, in);
             if (in.modLines)
@@ -759,8 +938,10 @@ namespace perlin::entity {
             DrawAttachedMeshes(entities, in);
             if (in.chunkBorders)
                 QueueChunkBorders(in);
-            QueueFishingLines(entities, in);
-            QueueLightning(entities, in);
+            if (hasHooks)
+                QueueFishingLines(entities, in);
+            if (hasBolts)
+                QueueLightning(entities, in);
             if (in.javaBorder) {
                 const auto b = *in.javaBorder;
                 const double radius = std::clamp<double>(in.maxDistance, 16, 128);
@@ -800,6 +981,6 @@ namespace perlin::entity {
             DrawLines(in);
         }
         ReportProfile();
+        return counts;
     }
-
 }

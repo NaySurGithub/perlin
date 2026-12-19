@@ -58,6 +58,23 @@ namespace perlin::gpu {
         }
     };
 
+    // Within a program and frame all values outside this interval are immutable.
+    // Include any frame constants between dynamic registers to keep the key contiguous.
+    struct PackDrawRegisters {
+        size_t begin = 0, end = 0;
+        void include(size_t first, size_t count) {
+            if (!count)
+                return;
+            begin = end == 0 ? first : std::min(begin, first);
+            end = std::max(end, first + count);
+        }
+        std::span<const float> key(std::span<const float> block) const {
+            if (!end || end > block.size() / 4)
+                return block;
+            return block.subspan(begin * 4, (end - begin) * 4);
+        }
+    };
+
     // Exact-byte uniform reuse within one GPU frame. Ring offsets never survive
     // a frame change. Only small register blocks participate; no hash collision
     // can substitute the wrong draw constants (including NaNs and signed zero).

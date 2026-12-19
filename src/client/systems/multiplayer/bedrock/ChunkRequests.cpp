@@ -184,7 +184,7 @@ namespace perlin {
             }
         }
         {
-            std::lock_guard<std::mutex> lk(game.netLevel.mutex);
+            std::shared_lock lk(game.netLevel.mutex);
             candidates.erase(std::remove_if(candidates.begin(), candidates.end(),
                                             [&](const ChunkPos& p) {
                                                 const auto found = game.netLevel.chunks.find(p);

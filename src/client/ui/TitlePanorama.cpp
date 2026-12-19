@@ -2,6 +2,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <atomic>
+#include <system_error>
+#include <thread>
+#include <vector>
 
 namespace perlin::ui {
     namespace {
@@ -147,28 +151,50 @@ namespace perlin::ui {
             SampleFace(in[best], Dot(rel, b.u) * 0.25f, Dot(rel, b.v) * 0.25f, out);
         }
 
-        void BoxPass(std::vector<float>& buf, std::vector<float>& tmp, int side, int r, bool vertical) {
+        // Sliding box filter along rows (vertical=false) or columns. Columns are swept row by row
+        // with one running sum per column, so memory is read in order; each pixel still sees the
+        // same additions in the same order as a per-column sweep, so the result is unchanged.
+        void BoxPass(std::vector<float>& buf, std::vector<float>& tmp, std::vector<double>& sums, int side, int r,
+                     bool vertical) {
             const float inv = 1.0f / static_cast<float>(2 * r + 1);
-            const size_t step = vertical ? static_cast<size_t>(side) * 4 : 4;
-            for (int line = 0; line < side; line++) {
-                const size_t base =
-                    vertical ? static_cast<size_t>(line) * 4 : static_cast<size_t>(line) * side * 4;
-                const auto at = [&](int i) {
-                    return &buf[base + static_cast<size_t>(std::clamp(i, 0, side - 1)) * step];
-                };
-                double sum[4] = {0, 0, 0, 0};
-                for (int i = -r; i <= r; i++)
-                    for (int ch = 0; ch < 4; ch++)
-                        sum[ch] += at(i)[ch];
-                for (int i = 0; i < side; i++) {
-                    float* o = &tmp[base + static_cast<size_t>(i) * step];
-                    for (int ch = 0; ch < 4; ch++)
-                        o[ch] = static_cast<float>(sum[ch]) * inv;
-                    const float* add = at(i + r + 1);
-                    const float* drop = at(i - r);
-                    for (int ch = 0; ch < 4; ch++)
-                        sum[ch] += static_cast<double>(add[ch]) - drop[ch];
+            const size_t row = static_cast<size_t>(side) * 4;
+            if (!vertical) {
+                for (int line = 0; line < side; line++) {
+                    const float* src = &buf[static_cast<size_t>(line) * row];
+                    float* dst = &tmp[static_cast<size_t>(line) * row];
+                    const auto at = [&](int i) { return src + static_cast<size_t>(std::clamp(i, 0, side - 1)) * 4; };
+                    double sum[4] = {0, 0, 0, 0};
+                    for (int i = -r; i <= r; i++)
+                        for (int ch = 0; ch < 4; ch++)
+                            sum[ch] += at(i)[ch];
+                    for (int i = 0; i < side; i++) {
+                        float* o = dst + static_cast<size_t>(i) * 4;
+                        for (int ch = 0; ch < 4; ch++)
+                            o[ch] = static_cast<float>(sum[ch]) * inv;
+                        const float* add = at(i + r + 1);
+                        const float* drop = at(i - r);
+                        for (int ch = 0; ch < 4; ch++)
+                            sum[ch] += static_cast<double>(add[ch]) - drop[ch];
+                    }
                 }
+                buf.swap(tmp);
+                return;
+            }
+            const auto rowAt = [&](int j) { return &buf[static_cast<size_t>(std::clamp(j, 0, side - 1)) * row]; };
+            sums.assign(row, 0.0);
+            for (int j = -r; j <= r; j++) {
+                const float* src = rowAt(j);
+                for (size_t k = 0; k < row; k++)
+                    sums[k] += src[k];
+            }
+            for (int j = 0; j < side; j++) {
+                float* dst = &tmp[static_cast<size_t>(j) * row];
+                for (size_t k = 0; k < row; k++)
+                    dst[k] = static_cast<float>(sums[k]) * inv;
+                const float* add = rowAt(j + r + 1);
+                const float* drop = rowAt(j - r);
+                for (size_t k = 0; k < row; k++)
+                    sums[k] += static_cast<double>(add[k]) - drop[k];
             }
             buf.swap(tmp);
         }
@@ -201,8 +227,9 @@ namespace perlin::ui {
 
         const int pad = radius * 3 + 2;
         const int side = size + pad * 2;
-        std::vector<float> buf(static_cast<size_t>(side) * side * 4), tmp(buf.size());
-        for (int f = 0; f < 6; f++) {
+        const auto blurFace = [&](int f) {
+            std::vector<float> buf(static_cast<size_t>(side) * side * 4), tmp(buf.size());
+            std::vector<double> sums;
             const FaceBasis& b = basis[f];
             for (int j = 0; j < side; j++) {
                 const float v = (static_cast<float>(j - pad) + 0.5f) / static_cast<float>(size);
@@ -219,8 +246,8 @@ namespace perlin::ui {
                 }
             }
             for (int pass = 0; pass < 3 && radius > 0; pass++) {
-                BoxPass(buf, tmp, side, radius, false);
-                BoxPass(buf, tmp, side, radius, true);
+                BoxPass(buf, tmp, sums, side, radius, false);
+                BoxPass(buf, tmp, sums, side, radius, true);
             }
             PanoramaImage& o = out[f];
             o.width = o.height = size;
@@ -228,11 +255,33 @@ namespace perlin::ui {
             for (int j = 0; j < size; j++)
                 for (int i = 0; i < size; i++)
                     for (int ch = 0; ch < 3; ch++)
-                        o.rgba[(static_cast<size_t>(j) * size + i) * 4 + ch] =
-                            static_cast<uint8_t>(std::clamp(
-                                std::lround(buf[(static_cast<size_t>(j + pad) * side + i + pad) * 4 + ch]),
-                                0L, 255L));
+                        o.rgba[(static_cast<size_t>(j) * size + i) * 4 + ch] = static_cast<uint8_t>(std::clamp(
+                            std::lround(buf[(static_cast<size_t>(j + pad) * side + i + pad) * 4 + ch]), 0L, 255L));
+        };
+        // Faces are independent: blur them on worker threads (the caller already runs off the
+        // main thread). Threads are joined before returning.
+#if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
+        for (int f = 0; f < 6; f++)
+            blurFace(f);
+#else
+        const unsigned workers = std::clamp(std::thread::hardware_concurrency(), 1u, 6u);
+        std::atomic<int> next{0};
+        const auto worker = [&] {
+            for (int f; (f = next.fetch_add(1)) < 6;)
+                blurFace(f);
+        };
+        std::vector<std::thread> pool;
+        for (unsigned t = 1; t < workers; t++) {
+            try {
+                pool.emplace_back(worker);
+            } catch (const std::system_error&) {
+                break; // no more threads: the remaining faces run on the threads that exist
+            }
         }
+        worker();
+        for (std::thread& t : pool)
+            t.join();
+#endif
         return true;
     }
 }

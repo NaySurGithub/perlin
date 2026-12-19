@@ -11,6 +11,8 @@ namespace perlin {
     };
 
     bool LoadTexture(const std::string& path, Texture& out);
+    // The size LoadTexture would give `path`, read from the image header without decoding pixels.
+    bool ProbeTextureSize(const std::string& path, int& width, int& height);
 
     bool TextureSetColor(const std::string& jsonText, std::string& image, unsigned char rgba[4]);
     void MakeFlatTexture(const unsigned char rgba[4], int size, Texture& out);

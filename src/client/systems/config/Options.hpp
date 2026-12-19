@@ -79,8 +79,10 @@ namespace perlin {
 
     struct Options {
         bool webTuned = false;
-        int maxFps = 120;
-        bool vsync = true;
+        static constexpr int kDefaultFpsCap = platform::kDesktop ? 0 : 120;
+        static constexpr bool kDefaultVsync = !platform::kDesktop;
+        int maxFps = kDefaultFpsCap;
+        bool vsync = kDefaultVsync;
         bool fullscreen = false;
         display::FullscreenMode fullscreenMode;
         bool centerCursor = false;
@@ -91,6 +93,7 @@ namespace perlin {
         bool discordJoin = true;
         bool eulaAccepted = false;
         int renderDistance = 8;
+        int savedSceneDistance = 0; // Runtime only. Keep scene overrides out of options.json.
         float fov = 70.0f;
         float gamma = 0.5f;
         std::string shaderPack;
@@ -166,7 +169,7 @@ namespace perlin {
         int upscaleTargetFps = 0;
         std::string frameGen = "off";
         bool skins3d = false;
-        emotes::Slots emoteSlots{emotes::Id::Wave};
+        emotes::Pages emotePages{emotes::Slots{emotes::Id::Wave}};
         bool paperDoll = false;
         bool paperDollAlways = false;
         // Size of the HUD paper doll, 0.5x to 2.5x.

@@ -13,6 +13,8 @@
 // Purely CPU-side; no settings or environment variables involved.
 
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <cstdint>
 
 namespace perlin {
@@ -44,6 +46,17 @@ namespace perlin {
                 smooth = 0;
             }
         }
+        // Each power-of-two size class learns driver and copy overhead together.
+        // Charge a slow upload immediately and let the estimate recover gradually.
+        void RecordUpload(uint64_t bytes, double ms) {
+            if (!(ms > 0.0) || ms > 250.0)
+                return;
+            auto& cost = costs[Bucket(bytes)];
+            cost = ms > cost ? ms : cost + (ms - cost) * 0.2;
+        }
+        bool Fits(uint64_t bytes, double remainingMs) const {
+            return remainingMs > costs[Bucket(bytes)];
+        }
         double Scale() const {
             return scale;
         }
@@ -58,6 +71,12 @@ namespace perlin {
         }
 
     private:
+        static unsigned Bucket(uint64_t bytes) {
+            // <=64 KiB, <=128 KiB, ... >16 MiB.
+            return std::min(9u,
+                            static_cast<unsigned>(std::bit_width((std::max<uint64_t>(bytes, 1) - 1) >> 16)));
+        }
+        std::array<double, 10> costs{};
         double scale = 1.0, baseline = 0.0;
         bool baselineValid = false;
         uint32_t smooth = 0, spikes = 0;

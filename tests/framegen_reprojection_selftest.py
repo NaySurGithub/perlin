@@ -115,14 +115,14 @@ for cx,cy in [(12.5,-12.5),(-13,0),(0,21.5),(4.5,3.5)]:
 assert search(lambda x,y: 0.) is None
 assert search(lambda x,y: min(2.,.02*((abs(x)-12)**2+y*y))) is None
 assert search(lambda x,y: 2.) is None
-for _ in range(1000):
-    v=r.uniform(-24,24)
-    decoded=(round((.5+v/48)*255)/255-.5)*48
-    assert abs(decoded-v)<=24/255+1e-12
-    phase=r.uniform(0,.75)
-    target=r.uniform(0,1920)
-    assert abs((target+decoded*phase-v*phase)-target)<=24/255+1e-12
-print('residual motion search, ambiguous matches and 1000 quantization checks passed')
+for step in range(-48,49):
+    v = step / 2
+    decoded = (round(((v * 2 + 128) / 255) * 255) - 128) * .5
+    assert decoded == v
+    for phase in (.25, 1/3, .5, 2/3, .75):
+        assert decoded * phase == v * phase
+assert 'round(flow.xy * 255.0)' in shader
+print('residual motion search, ambiguous matches and 97 exact half-pixel offsets passed')
 
 # Faster high-FPS searches and algebraically identical depth checks.
 for radius, offsets in [(8, [(2.5, -2), (6, 0)]), (16, [(8.5, 8), (0, -13)])]:

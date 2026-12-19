@@ -1,6 +1,7 @@
 #include <cassert>
 #include <cstdio>
 #include <vector>
+#include <thread>
 #include "world/level/Level.hpp"
 using namespace perlin;
 int main() {
@@ -35,7 +36,20 @@ int main() {
         std::vector<uint16_t> cells(4096, 3);
         l2.SetSubChunk(0, 0, 4, cells.data());
         std::vector<DirtyChunk> d1;
-        l2.DrainDirty(d1);
+        {
+            // Hold the world lock on another thread relative to the reader.
+            // A failed try must leave the entry queued for the next frame.
+            std::lock_guard held(l2.mutex);
+            bool drained = true;
+            std::thread reader([&] {
+                drained = l2.DrainDirty(d1, false);
+            });
+            reader.join();
+            if (drained || !d1.empty())
+                return 1;
+        }
+        if (!l2.DrainDirty(d1) || d1.empty())
+            return 1;
         l2.SetEpoch(1);
         l2.SetSubChunk(0, 0, 4, cells.data());
         std::vector<DirtyChunk> d2;

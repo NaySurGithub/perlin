@@ -1018,9 +1018,9 @@ namespace perlin {
     }
 
     bool HandRenderer::ArmorAttachable(const std::string& identifier, std::string& geometry,
-                                       std::string& texture) {
+                                       std::string& texture, bool vanillaOnly) {
         attachables.Configure(uiAssets.VanillaRoot());
-        return attachables.ArmorInfo(identifier, geometry, texture);
+        return attachables.ArmorInfo(identifier, geometry, texture, vanillaOnly);
     }
 
     void HandRenderer::Render(const FrameIn& in, const HandSettings& s) {
@@ -1050,35 +1050,37 @@ namespace perlin {
                 offhandSwing = offSwing.Progress(in.partial);
             }
         }
-        const float mainEquip = 1.0f - Lerp(in.partial, oMainHandHeight, mainHandHeight);
-        const float offEquip = 1.0f - Lerp(in.partial, oOffHandHeight, offHandHeight);
+        glm::vec2 equip(1.0f - Lerp(in.partial, oMainHandHeight, mainHandHeight),
+                        1.0f - Lerp(in.partial, oOffHandHeight, offHandHeight));
         const bool mainRight = !s.leftHanded;
         const bool classic = !modernJavaHands && anim::ClassicFirstPerson(local.bedrockAnimations);
         javaItems = local.javaEdition;
-        const bool bedrockMap = local.bedrockAnimations && !local.javaEdition && !classic;
-        if (!in.mainRigRendered && bedrockMap && mainShown.name == "minecraft:filled_map" &&
-            offShown.Empty() && RenderMap(local, s, mainShown, mainRight, true, swing, mainEquip))
+        const bool nativeBedrock = local.bedrockAnimations && !local.javaEdition && !classic;
+        if (nativeBedrock)
+            equip = entity::bedrock::FirstPersonSwapOffsets(equip, local.equippedOffhand, blocking);
+        if (!in.mainRigRendered && nativeBedrock && mainShown.name == "minecraft:filled_map" &&
+            offShown.Empty() && RenderMap(local, s, mainShown, mainRight, true, swing, equip.x))
             return;
-        const auto item = [&](const ui::HudItem& held, bool right, float progress, float equip) {
-            if (bedrockMap && held.name == "minecraft:filled_map" &&
-                RenderMap(local, s, held, right, false, progress, equip))
+        const auto item = [&](const ui::HudItem& held, bool right, float progress, float offset) {
+            if (nativeBedrock && held.name == "minecraft:filled_map" &&
+                RenderMap(local, s, held, right, false, progress, offset))
                 return;
             if (classic && !ModernItem(held.name) && (local.javaEdition || !LegacySkull(held)))
-                RenderClassicItem(local, s, held, right, progress, equip);
+                RenderClassicItem(local, s, held, right, progress, offset);
             else
-                RenderItem(local, s, held, right, progress, equip);
+                RenderItem(local, s, held, right, progress, offset);
         };
         if (!in.mainRigRendered) {
             if (mainShown.Empty())
-                RenderArm(local, s, mainRight, swing, mainEquip);
+                RenderArm(local, s, mainRight, swing, equip.x);
             else
-                item(mainShown, mainRight, swing, mainEquip);
+                item(mainShown, mainRight, swing, equip.x);
         }
-        const bool hideOffhandMap = bedrockMap && offShown.name == "minecraft:filled_map" && useHeld &&
+        const bool hideOffhandMap = nativeBedrock && offShown.name == "minecraft:filled_map" && useHeld &&
                                     !useOffhandAnim && mainShown.name == "minecraft:bow" &&
                                     usedItemName == mainShown.name && mainSlot == usedItemSlot;
         if ((modernJavaHands || s.showOffhand || bedrockOffhandParity) && !offShown.Empty() &&
             !hideOffhandMap)
-            item(offShown, !mainRight, offhandSwing, offEquip);
+            item(offShown, !mainRight, offhandSwing, equip.y);
     }
 }

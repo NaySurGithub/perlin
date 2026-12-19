@@ -14,6 +14,15 @@ static bool Near(float a, float b) {
     return std::abs(a - b) < 0.00001f;
 }
 int main() {
+    for (int centre : {-10000, -32, -1, 0, 31, 10000}) {
+        bool used[perlin::weather_visuals::CacheSide * perlin::weather_visuals::CacheSide]{};
+        for (int z = -15; z <= 15; ++z)
+            for (int x = -15; x <= 15; ++x) {
+                const auto slot = perlin::weather_visuals::ColumnIndex(centre + x, -centre + z);
+                CHECK(!used[slot]);
+                used[slot] = true;
+            }
+    }
     CHECK(Near(Opacity(false, 0, 10, 1), 1));
     CHECK(Near(Opacity(true, 0, 10, 1), 0.8f));
     CHECK(Near(Opacity(false, 100, 10, 1), 0.5f));

@@ -510,16 +510,16 @@ namespace perlin::gpu {
         std::unique_ptr<IndexedAtlasTable> indexedAtlasTable;
         bool indexedAtlasEnabled = false;
         std::unordered_map<uint32_t, const char*> pipelineNames;
-        std::array<uint64_t, 4> lastPipelineKey{};
-        conduit::pipeline_handle lastPipeline;
-        bool lastPipelineValid = false;
+        // Draws alternate between a handful of pipelines (entity, mask, glint,
+        // items, UI); remember several instead of only the last one.
+        RecentMaterialGroups<std::array<uint64_t, 4>, conduit::pipeline_handle, 8> recentPipelines;
         std::array<conduit::sampler_handle, static_cast<size_t>(SamplerKind::Count)> samplers{};
         uint32_t uniformRangeBytes = 4096;
         bool ringStorage = true;
 
         std::unordered_map<PipelineKey, conduit::pipeline_handle, PipelineKeyHash> pipelines;
         std::unordered_map<TextureSet, conduit::bind_group_handle, TextureSetHash> textureGroups;
-        RecentMaterialGroups<TextureSet, conduit::bind_group_handle, 4> recentTextureGroups;
+        RecentMaterialGroups<TextureSet, conduit::bind_group_handle, 8> recentTextureGroups;
         std::vector<conduit::bind_group_entry> textureEntryScratch;
         std::vector<conduit::bind_group_handle> retiredGroups;
 

@@ -9,12 +9,33 @@ namespace perlin {
 }
 
 namespace perlin::entity::bedrock {
+    float RiderRootYOffset(std::string_view mountType);
     bool UsePlayerPose(bool standardRig, bool firstPerson, bool bedrockAnimations);
+    bool RemoteUseOffhand(const Entity& player, bool parity);
+
+    struct HeldItemUse {
+        float ticks = -1.0f;
+        bool offhand = false;
+
+        float TicksFor(bool mainHand) const {
+            return mainHand != offhand ? ticks : -1.0f;
+        }
+    };
+
     molang::Scope PlayerRenderScope(const QueryContext& context, float attackTime, bool paperDoll);
     float CapeFlapAmount(glm::vec3 lag, float bodyYaw);
     glm::dvec3 SleepingAnchor(glm::ivec3 bedHead, bool strawBed);
     CameraPose SleepingCamera(glm::ivec3 bedHead, int direction, bool strawBed, float seconds);
     float SleepingFade(float seconds);
+    struct SwimBlend {
+        void Tick(const Entity& entity);
+        float Sample(float partialTick) const;
+
+    private:
+        float previous = 0;
+        float current = 0;
+    };
+
     void HoldCrossbow(attachable::Pose& pose, const QueryContext& c, bool leftHanded);
     attachable::Pose PlayerPose(const QueryContext& context, float attack, bool leftHanded, bool eating,
                                 bool offhandSwing = false,

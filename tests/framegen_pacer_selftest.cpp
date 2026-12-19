@@ -23,7 +23,39 @@ namespace {
 }
 
 int main() {
+    static_assert(!gpu::FrameGenHistoryUsable(true, true, false));
+    static_assert(gpu::FrameGenHistoryUsable(true, false, true));
+    static_assert(gpu::FrameGenHistoryUsable(false, true, false));
+    static_assert(!gpu::FrameGenHistoryUsable(false, false, false));
     using P = FrameGenPacer;
+    Check(P::BudgetTotal(4, 10, 2.4, 0, 0, 0.4) == 4, "reuse flow for cheap followups");
+    Check(P::BudgetTotal(4, 10, 2.4, 0, 0, 1.2) == 2, "reject unaffordable followups");
+    {
+        P p;
+        for (int i = 0; i < 4; ++i)
+            p.RealFrame(Clock::now(), 1, 10);
+        p.ObserveGeneratedGpuMs(2.4);
+        p.ObserveGeneratedGpuMs(.4, true);
+        Check(p.RecommendTotal(4, 0) == 4, "delayed GPU samples retain pass identity");
+        p.RealFrame(Clock::now(), 4, 40);
+        Check(!p.Pump(Clock::now(),
+                      [](int, int, double) {
+                          return true;
+                      }),
+              "skip generation on isolated hitch");
+        for (int i = 0; i < 3; ++i) {
+            p.RealFrame(Clock::now(), 2, 10);
+            p.Pump(
+                Clock::now(),
+                [](int, int, double) {
+                    return true;
+                },
+                [] {
+                    return false;
+                });
+        }
+        Check(p.RecommendTotal(2, 0) == 1 && !p.CaptureHistory(1), "queue pressure pauses captures");
+    }
     Check(P::BudgetTotal(2, 2.5, 0.9, 0) == 2, "400 FPS can afford a 0.9ms synthesis");
     Check(P::BudgetTotal(4, 2.5, 0.4, 0) == 4, "400 FPS can afford three inexpensive syntheses");
     Check(P::BudgetTotal(2, 2.5, 2.5, 0) == 1, "no synthesis when it costs a real frame");

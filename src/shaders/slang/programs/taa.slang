@@ -75,7 +75,14 @@ void stageMain()
     // Preserve center-sample priority for equal depths, but do not read
     // depth or accumulate history moments when history is unavailable.
     bool history = u_taa.y > 0.5;
-    float nearest = history ? fetchDepth(base) : 0.0;
+    float centreDepth = history ? fetchDepth(base) : 0.0;
+    float nearest = centreDepth;
+    // The Gaussian is separable. Reuse the axis weights across the footprint.
+    vec2 delta = base - centre;
+    vec3 dx = vec3(-1.0, 0.0, 1.0) + delta.x;
+    vec3 dy = vec3(-1.0, 0.0, 1.0) + delta.y;
+    vec3 wx = exp(-1.6 * dx * dx);
+    vec3 wy = exp(-1.6 * dy * dy);
     vec2 depthTexel = base;
     for (int y = -1; y <= 1; y++)
     {
@@ -83,8 +90,7 @@ void stageMain()
         {
             vec2 texel = base + vec2(float(x), float(y));
             vec3 c = fetchCur(texel);
-            vec2 d = texel - centre;
-            float w = exp(-1.6 * dot(d, d));
+            float w = wx[x + 1] * wy[y + 1];
             sum += c * w;
             wsum += w;
             if (history)
@@ -133,7 +139,12 @@ void stageMain()
     float rejected = clamp(length(hist - clamped) * 6.0, 0.0, 0.7);
     // Stronger rejection on rapidly changing pixels limits moving-entity trails.
     float motion = length((puv - uv) * u_taaSize.zw);
-    float alpha = clamp(u_taa.x + rejected + min(motion * 0.015, 0.35), 0.0, 1.0);
+    // Dilation can choose the motion of a foreground block for a
+    // newly uncovered background pixel. Trust the current sample there.
+    float silhouette = smoothstep(0.08, 0.36, (nearest - centreDepth) / nearest);
+    float changed = smoothstep(0.08, 0.35, length(resolved - clamped));
+    float reactive = silhouette * max(changed, smoothstep(0.5, 5.0, motion));
+    float alpha = clamp(u_taa.x + rejected + min(motion * 0.015, 0.35) + 0.80 * reactive, 0.0, 1.0);
     gl_FragColor = vec4(mix(clamped, resolved, alpha), 1.0);
 }
 }

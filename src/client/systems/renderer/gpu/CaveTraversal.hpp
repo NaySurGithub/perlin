@@ -1,92 +1,125 @@
 #pragma once
 
 #include <algorithm>
-#include <bit>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
 #include <vector>
 
 namespace perlin::gpu {
-    // Same first-arrival, direction-constrained flood as the mesh store's
-    // original FIFO. Reject invalid/duplicate entries on enqueue, not on
-    // dequeue, and retain only the two active breadth-first frontiers.
-    class CaveTraversal {
-        struct Move {
-            int x, z, s;
-            uint8_t entry, dirs;
-        };
-        static constexpr uint16_t ConnectionBit(int a, int b) {
+    // Transpose each column's 15 face pairs at mesh upload. Missing sections
+    // have no blocked pairs, including the padding above and below a mesh.
+    struct CaveColumn {
+        std::array<uint32_t, 15> blocked{};
+        unsigned count = 0;
+        void Append(uint16_t connections) {
+            if (count == 32)
+                return;
+            const uint32_t bit = 1u << count++;
+            if ((connections & 0x7fff) != 0x7fff)
+                for (unsigned i = 0; i < blocked.size(); ++i)
+                    if (!(connections & (1u << i)))
+                        blocked[i] |= bit;
+        }
+    };
+    struct CaveColumnView {
+        const CaveColumn* column = nullptr;
+        unsigned shift = 0;
+        uint32_t Links(int a, int b) const {
             if (a == b)
                 return 0;
             if (a > b)
                 std::swap(a, b);
-            return static_cast<uint16_t>(1u << (a * (11 - a) / 2 + b - a - 1));
+            const int pair = a * (11 - a) / 2 + b - a - 1;
+            return column ? ~(column->blocked[pair] << shift) : ~0u;
         }
-        static uint32_t Exits(uint16_t conn, int entry) {
-            if ((conn & 0x7fffu) == 0x7fffu)
-                return 63u & ~(1u << entry);
-            uint32_t mask = 0;
-            for (int d = 0; d < 6; ++d)
-                if (conn & ConnectionBit(entry, d))
-                    mask |= 1u << d;
-            return mask;
+    };
+
+    // A path cannot reverse on any axis. All arrivals at a cell therefore
+    // have the same forbidden directions, determined by its offset from the
+    // camera. Visit columns from the inside out and merge arrivals before
+    // reading connectivity. Each horizontal face holds one bit per section.
+    class CaveTraversal {
+        struct Faces {
+            uint32_t west, east, north, south;
+        };
+        // Propagate arrivals through vertically connected runs. After each
+        // step the link mask describes runs twice as long. At most 32 floors.
+        template <bool up> static uint32_t Vertical(uint32_t starts, uint32_t links) {
+            if (!starts)
+                return 0;
+            if constexpr (up) {
+                uint32_t arrivals = starts << 1;
+                for (int n = 1; n < 32; n *= 2) {
+                    arrivals |= (arrivals & links) << n;
+                    links &= links >> n;
+                }
+                return arrivals;
+            } else {
+                uint32_t arrivals = starts >> 1;
+                for (int n = 1; n < 32; n *= 2) {
+                    arrivals |= (arrivals & links) >> n;
+                    links &= links << n;
+                }
+                return arrivals;
+            }
         }
-        std::vector<uint8_t> entered;
+        std::vector<Faces> faces;
         std::vector<uint32_t> reached;
-        std::vector<Move> frontier, next;
+
+        template <class Visit> static void Outward(int center, int count, Visit visit) {
+            visit(center);
+            for (int i = center - 1; i >= 0; --i)
+                visit(i);
+            for (int i = center + 1; i < count; ++i)
+                visit(i);
+        }
 
     public:
-        // Coordinates are local to the grid. A missing section is open, as
-        // before; callers supply its 15-bit connectivity in that case.
+        // Coordinates are local to the grid. Each callback returns a
+        // CaveColumnView aligned to the lowest section of this grid.
         template <class Connectivity>
         std::span<const uint32_t> Walk(int w, int d, int h, int sx, int sz, int ss,
                                        Connectivity&& connectivity) {
             const size_t columns = size_t(w) * d;
-            entered.assign(columns * h, 0);
-            reached.assign(columns, 0);
-            frontier.clear();
-            next.clear();
+            const uint32_t valid = ~0u >> (32 - h);
+            const uint32_t above = ~0u << ss;
+            const uint32_t below = ~0u >> (31 - ss);
+            faces.resize(columns);
+            reached.resize(columns);
             const auto column = [w](int x, int z) {
                 return size_t(z) * w + x;
             };
-            constexpr int dx[6] = {0, 0, 0, 0, -1, 1};
-            constexpr int dz[6] = {0, 0, -1, 1, 0, 0};
-            constexpr int ds[6] = {-1, 1, 0, 0, 0, 0};
-            const auto enqueue = [&](std::vector<Move>& queue, int x, int z, int s, int dir, uint8_t dirs) {
-                x += dx[dir];
-                z += dz[dir];
-                s += ds[dir];
-                if (static_cast<unsigned>(x) >= static_cast<unsigned>(w) ||
-                    static_cast<unsigned>(z) >= static_cast<unsigned>(d) ||
-                    static_cast<unsigned>(s) >= static_cast<unsigned>(h))
-                    return;
-                const size_t col = column(x, z);
-                uint8_t& done = entered[col * h + s];
-                const int entry = dir ^ 1;
-                if (done & (1u << entry))
-                    return;
-                done |= static_cast<uint8_t>(1u << entry);
-                reached[col] |= 1u << s;
-                queue.push_back({x, z, s, static_cast<uint8_t>(entry), dirs});
-            };
-            reached[column(sx, sz)] |= 1u << ss;
-            for (int dir = 0; dir < 6; ++dir)
-                enqueue(frontier, sx, sz, ss, dir, static_cast<uint8_t>(1u << dir));
-            while (!frontier.empty()) {
-                for (const Move& m : frontier) {
-                    // Swap even/odd direction bits to obtain forbidden reversals.
-                    const uint32_t reverse = ((m.dirs & 0x15u) << 1) | ((m.dirs & 0x2au) >> 1);
-                    uint32_t exits = Exits(connectivity(column(m.x, m.z), m.s), m.entry) & ~reverse;
-                    while (exits) {
-                        const int dir = std::countr_zero(exits);
-                        exits &= exits - 1;
-                        enqueue(next, m.x, m.z, m.s, dir, static_cast<uint8_t>(m.dirs | (1u << dir)));
+            Outward(sz, d, [&](int z) {
+                Outward(sx, w, [&](int x) {
+                    const size_t col = column(x, z);
+                    const uint32_t fromX = x < sx ? faces[col + 1].west : x > sx ? faces[col - 1].east : 0;
+                    const uint32_t fromZ = z < sz ? faces[col + w].north : z > sz ? faces[col - w].south : 0;
+                    const uint32_t seed = x == sx && z == sz ? (1u << ss) : 0;
+                    const uint32_t direct = fromX | fromZ | seed;
+                    if (!direct) {
+                        faces[col] = {};
+                        reached[col] = 0;
+                        return;
                     }
-                }
-                frontier.clear();
-                frontier.swap(next);
-            }
+                    const auto links = connectivity(col);
+                    const int entryX = x < sx ? 5 : 4;
+                    const int entryZ = z < sz ? 3 : 2;
+                    const auto lateral = [&](int exit) {
+                        return seed | (fromX & links.Links(entryX, exit)) |
+                               (fromZ & links.Links(entryZ, exit));
+                    };
+                    const uint32_t vertical = links.Links(0, 1);
+                    const uint32_t up = Vertical<true>(lateral(1) & above, vertical) & valid;
+                    const uint32_t down = Vertical<false>(lateral(0) & below, vertical);
+                    const auto exits = [&](int exit) {
+                        return lateral(exit) | (up & links.Links(0, exit)) | (down & links.Links(1, exit));
+                    };
+                    faces[col] = {exits(4), exits(5), exits(2), exits(3)};
+                    reached[col] = direct | up | down;
+                });
+            });
             for (int z = std::max(0, sz - 1); z <= std::min(d - 1, sz + 1); ++z)
                 for (int x = std::max(0, sx - 1); x <= std::min(w - 1, sx + 1); ++x)
                     for (int s = std::max(0, ss - 1); s <= std::min(h - 1, ss + 1); ++s)
@@ -94,8 +127,7 @@ namespace perlin::gpu {
             return reached;
         }
         size_t ScratchBytes() const noexcept {
-            return entered.capacity() + reached.capacity() * sizeof(uint32_t) +
-                   (frontier.capacity() + next.capacity()) * sizeof(Move);
+            return faces.capacity() * sizeof(Faces) + reached.capacity() * sizeof(uint32_t);
         }
     };
 }

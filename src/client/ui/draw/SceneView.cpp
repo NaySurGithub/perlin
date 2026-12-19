@@ -8,23 +8,30 @@
 #include <string_view>
 #include <array>
 #include <cerrno>
+#include <utility>
 
 namespace perlin::ui::draw {
     namespace {
         struct FloatList {
             std::array<float, 4> values{};
             size_t count = 0;
-            bool empty() const { return count == 0; }
-            size_t size() const { return count; }
-            float operator[](size_t i) const { return values[i]; }
+            bool empty() const {
+                return count == 0;
+            }
+            size_t size() const {
+                return count;
+            }
+            float operator[](size_t i) const {
+                return values[i];
+            }
         };
         FloatList Floats(const std::string& text) {
             FloatList out;
             const char* at = text.data();
             const char* end = at + text.size();
             while (at != end) {
-                while (at != end && (*at == ' ' || *at == '\t' || *at == '\r' || *at == '\n' ||
-                                     *at == '\v' || *at == '\f'))
+                while (at != end && (*at == ' ' || *at == '\t' || *at == '\r' || *at == '\n' || *at == '\v' ||
+                                     *at == '\f'))
                     ++at;
                 if (at == end)
                     break;
@@ -156,6 +163,12 @@ namespace perlin::ui::draw {
                 Style root;
                 root.pointer = scene.theme != Theme::Hud;
                 std::vector<Entry> list;
+                const size_t count = scene.nodes.size();
+                list.reserve(count);
+                arena.reserve(count);
+                hitParents.reserve(count);
+                hitIndex.reserve(count);
+                out.hits.reserve(count);
                 rootStyle = root;
                 Collect(-1, scene.nodes, 0, 0, list);
                 Paint(list);
@@ -174,7 +187,9 @@ namespace perlin::ui::draw {
             struct Ctx {
                 const SceneNode* n = nullptr;
                 int parent = -1;
+                int z = INT_MIN;
                 Style style;
+                std::vector<Line> measuredLines;
                 float ax = 0, ay = 0, w = 0, h = 0;
                 bool hasInheritedClip = false;
                 std::array<float, 4> inheritedClip{};
@@ -207,10 +222,8 @@ namespace perlin::ui::draw {
             }
 
             static bool CreatesContext(const Ctx& c) {
-                return ZOf(*c.n) != INT_MIN || (c.style.clip && !c.n->inheritedClip);
+                return c.z != INT_MIN || (c.style.clip && !c.n->inheritedClip);
             }
-
-            std::vector<SceneRun> NoRuns;
 
             void Measure(Ctx& c) {
                 const SceneNode& n = *c.n;
@@ -219,7 +232,8 @@ namespace perlin::ui::draw {
                 if (n.kind == SceneNode::Label || n.kind == SceneNode::Text) {
                     if (c.w <= 0 || c.h <= 0) {
                         Style s = TextStyle(c);
-                        const std::vector<Line> lines = Flow(n.runs, s, c.w > 0 ? c.w : -1);
+                        c.measuredLines = Flow(n.runs, s, c.w > 0 ? c.w : -1);
+                        const auto& lines = c.measuredLines;
                         float width = 0;
                         for (const Line& l : lines)
                             width = std::max(width, l.width);
@@ -283,11 +297,12 @@ namespace perlin::ui::draw {
                             }
                         }
                     }
-                    arena.push_back(c);
+                    c.z = ZOf(n);
+                    arena.push_back(std::move(c));
                     const int idx = static_cast<int>(arena.size()) - 1;
-                    list.push_back({idx, ZOf(n)});
-                    if (!CreatesContext(arena[static_cast<size_t>(idx)]))
-                        Collect(idx, n.children, c.ax, c.ay, list);
+                    list.push_back({idx, arena.back().z});
+                    if (!n.children.empty() && !CreatesContext(arena.back()))
+                        Collect(idx, n.children, arena.back().ax, arena.back().ay, list);
                 }
             }
 
@@ -376,7 +391,7 @@ namespace perlin::ui::draw {
                 RecordHit(idx);
                 PaintBox(c);
                 PaintContent(c);
-                if (CreatesContext(c)) {
+                if (!n.children.empty() && CreatesContext(c)) {
                     const bool clip = c.style.clip;
                     const float ax = c.ax, ay = c.ay, cw = c.w, ch = c.h;
                     bool visible = true;
@@ -386,6 +401,7 @@ namespace perlin::ui::draw {
                     }
                     if (visible) {
                         std::vector<Entry> inner;
+                        inner.reserve(n.children.size());
                         Collect(idx, n.children, ax, ay, inner);
                         Paint(inner);
                     }
@@ -537,11 +553,15 @@ namespace perlin::ui::draw {
                 canvas.Image(spec);
             }
 
-            void PaintText(const Ctx& c, const Style& s, float offX, float offY, float width,
+            void PaintText(Ctx& c, const Style& s, float offX, float offY, float width,
                            const std::vector<SceneRun>& runs) {
                 if (runs.empty())
                     return;
-                std::vector<Line> lines = Flow(runs, s, width > 0 ? width : -1);
+                // Auto height already measured this label. Reuse its fragments unless
+                // the measured width changed the wrapping constraint.
+                auto lines = !c.measuredLines.empty() && (c.n->w > 0 || s.nowrap)
+                                 ? std::move(c.measuredLines)
+                                 : Flow(runs, s, width > 0 ? width : -1);
                 if (HasClass(*c.n, "ellipsis") && width > 0 && !lines.empty()) {
                     const bool extra = lines.size() > 1;
                     lines.resize(1);
@@ -647,7 +667,7 @@ namespace perlin::ui::draw {
                 }
             }
 
-            void PaintButton(const Ctx& c) {
+            void PaintButton(Ctx& c) {
                 const SceneNode& n = *c.n;
                 const bool slider = n.kind == SceneNode::Slider;
                 const bool off = HasClass(n, "off");
@@ -716,11 +736,9 @@ namespace perlin::ui::draw {
                         canvas.Solid(x + w - 2, y + 1, 1, 16, Rgb(edge));
                     }
                 }
-                Ctx lc = c;
-                lc.ay = y + 6;
                 if (w > 4 && h > 4) {
                     PushPaintClip(x + 2, y + 2, x + w - 2, y + h - 2);
-                    PaintText(lc, label, 2, 0, w - 4, n.runs);
+                    PaintText(c, label, 2, 6, w - 4, n.runs);
                     PopPaintClip();
                 }
                 if (slider && !useSprites) {

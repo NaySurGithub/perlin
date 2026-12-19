@@ -2,7 +2,17 @@
 
 ## Build and selection
 
-Use the updated Conduit shader packer before building Perlin. `PERLIN_BUILD_SOFTWARE_RT` defaults to `ON`; set it to `OFF` if experimental shader compilation is not desired. In the shader selection UI, select `Path-Tracing (RTX) [Experimental]`. Its default low setting traces up to 12 blocks, medium up to 24, and high up to 32 with an additional approximate diffuse bounce. Unsupported optional shader variants fall back to the normal Vibrant Visuals renderer. The log records that fallback.
+Build with the Conduit shader packer and `PERLIN_BUILD_SOFTWARE_RT=ON` (the default). Rebuild the shader pack and client together. Choose **Path-Tracing (RTX) [Experimental]** in the shader menu. F3 reports `RTX software: world rays ready` and the active quality tier. Missing required shader programs select the vanilla fallback.
+
+**Balanced** starts at the lowest tier and uses GPU timings when available. **Performance** locks the lowest tier. **Visuals** locks the highest tier. The presets also adjust shadow distance, shadow resolution and bloom. The presets leave world reflections available.
+
+| Path Quality | Secondary bounces | Maximum ray distance | Diffuse paths per nearby pixel without temporal reconstruction |
+| --- | ---: | ---: | ---: |
+| Low (Q0) | 1 | 16 blocks, 7 for diffuse | 1 |
+| Medium (Q1) | 2 | 32 blocks | 2 |
+| High (Q2) | 3 | 48 blocks | 4 |
+
+Adaptive mode ignores repeated frames and consumes each completed GPU sample once. Sustained overload can lower the tier after six slow samples. An upgrade needs a 45-sample window with headroom. After a downgrade, upgrades wait at least 135 samples. Manual quality stays fixed.
 
 ## Third-party shader packs
 
@@ -14,22 +24,38 @@ The loader now retains supported required feature flags, discovers lettered comp
 
 The built-in shader adds optional pixel-aligned shadow sampling, approximate atmospheric light shafts and indirect sky lighting. These build on the existing water, atmospheric, foliage and shadow implementation. Performance-oriented settings can disable the additional effects. The Java pack was inspected as a reference, not used as implementation source. Exact visual matching has not been established.
 
-## Experimental tracing implementation
+## Native lighting and materials
 
-The shader traverses a camera-local 64 x 64 x 64 block occupancy volume using ordinary fragment shader texture reads and grid traversal. The volume uses a 512 x 512 RGBA8 texture (1 MiB) and a compact material lookup. No hardware ray-tracing extensions or compute shader support are required by the tracing algorithm. The volume follows the camera and refreshes after world/material changes; edits are coalesced at up to 250 ms intervals.
+The renderer rasterizes the visible surfaces. In sky-enabled worlds, it traces secondary rays in a 64 × 64 × 64 volume around the camera. Terrain intersections include opaque cubes, alpha-tested foliage, supported slabs and half-block stair shapes. Missing chunks and unsupported shapes end the local query. Raster shadow maps supply distant and moving shadows and transmit light through stained glass. Entities do not have ray-intersection geometry.
 
-The tracer provides hard visibility shadows from fully opaque blocks and world-space water reflection rays, including blocks outside the viewport. Reflected material shading is approximate. At high quality a limited diffuse bounce is sampled. Raster shadows remain relevant for entities and unsupported or distant geometry. Unknown, partial, out-of-volume or otherwise unsupported reflection intersections fall back to the existing reflection/sky path. The tracing path is limited to sky-enabled worlds and supported coordinate ranges.
+- **Cave Visibility** adds a dim blue-grey light to otherwise unlit surfaces. Set it to zero for complete darkness. Unlit diffuse surfaces skip stochastic sky samples. Authored emission and direct block lighting are evaluated separately.
+- **Atmospheric Scattering** controls distance haze. Medium and High also integrate shadowed light along the view ray near the sun.
+- **World Reflections** enables local world-space reflections. Water can continue the search on screen beyond the volume. Refraction uses the local terrain and the opaque scene. Water depth affects absorption. Medium and High estimate caustics from the wave slopes and approximate thin-glass refraction from screen color and depth.
+- **Traced Indirect Light** blends the sampled diffuse path with a lower-noise sky estimate. Native resolution uses a stable spatial sequence. With temporal upscaling active, the path sequence rotates and the existing resolver accumulates history.
 
-This is a bounded hybrid voxel ray tracer, not a full progressive path tracer or a complete RTX implementation. It does not trace arbitrary meshes, entities, transparent or partial blocks, every material or infinite-distance rays. It does not provide universally exact hard shadows. The optional backend variants need native compiler and device testing; no hardware compatibility or speed guarantee is made. Software tracing can be expensive even at low quality.
+For whole block tiles, the loader reads a sibling `*.texture_set.json` in the same resource-pack layer. The optional material atlas stores 16 × 16 samples per map. It accepts metalness/emissive/roughness (MER) and tangent-space normal images or RGB byte arrays. A height image supplies slopes when a normal map is absent. Image names are relative to the texture-set directory. PNG and TGA references are supported. Animated maps use the first square frame. Cropped tiles and ordinary assets retain their material hints. A local light grid selects one candidate per 4 × 4 × 4 region from emissive full cubes. Secondary hits use material color, MER and geometric normals.
 
-## Validation performed
+The implementation uses software voxel traversal. It has no DXR acceleration structures, per-triangle entity tracing, dedicated ray denoiser or vendor upscaling integration. Reflections outside the volume depend on screen data or sky lighting. Glass and water are transmissive during opaque visibility queries.
 
-- C++ Java shader capability tests using real directory-loader sources and a stub for the unavailable ZIP dependency.
-- Main fullscreen pass source expansion for the supplied Vibrant Java and RTXPathTracing_2 directories; required tessellation reported for Derivative.
-- C++ volume indexing and material encoding tests (262,144 grid indexes, 131,072 material combinations), and built-in settings metadata checks.
-- Python traversal-model tests (20,000 randomized comparisons and boundary cases).
-- C++ syntax check for the volume snapshot with real chunk and block types and a mock renderer.
-- Six Java-to-Slang translation tests and source portability, layering and Windows identifier checks.
-- Conduit optional shader variant packer tests (seven cases).
+## Frame pacing and uploads
 
-A complete Perlin build, native Slang/GLSL compilation, GPU output, visual parity, and performance measurement were not possible in this environment. These remain necessary before enabling this experimental mode for production use.
+The 512 × 904 RGBA8 volume contains 512 geometry rows, 384 material rows and 8 light rows. Moving the origin by one section on one axis reuses 48 of 64 sections if their columns are unchanged. Nearby edits are coalesced for 125 ms. A change confined to one 16-block vertical band with unchanged materials and lights uploads 256 KiB instead of the full 1,851,392 bytes. New or out-of-sequence textures receive a full upload.
+
+The renderer can skip a busy world snapshot and use its previous valid one. Mesh notifications can wait up to two frames before the renderer blocks to drain the queue. The upload scheduler measures recent costs by mesh size. It admits the first valid mesh to prevent starvation and checks later uploads against both the world and upload deadlines.
+
+## Checking a change
+
+The renderer tests cover material decoding, atlas addressing, volume moves, traversal, light selection, adaptive quality, mesh pacing, partial uploads, dark surfaces, emissive tiles and removing packs. The Vulkan prepass tests compare single-pass, equal-or-nearer and strict-equal output pixel by pixel. Tests with unavailable graphics backends can skip. Check that the GPU log actually reports the RTX software pipeline.
+
+```sh
+ctest --test-dir build -R 'ray_materials|software_ray|streaming_pacer|builtin_shader_settings|level_undo|prepass_gpu|gpu_level_unload'
+```
+
+For repeatable renderer measurements, build `render_bench` and use the matching shader pack. The examples use radius 8, 1,200 measured frames, one mesh refresh per frame, Direct3D 12, Q0 and 1920 × 1051. Substitute `vulkan` for Vulkan. Omitting the final `cave` selects the waterfront.
+
+```sh
+render_bench perlin_shaders.pack 8 1200 1 dx12 0 1920 1051 cave
+render_bench perlin_shaders.pack 8 1200 1 dx12 0 1920 1051
+```
+
+The PT benchmark uses a fixed voxel snapshot and an orbiting camera. It discards 60 warmup frames and reports offscreen submission time including mesh refreshes. The 1% low is 1000 divided by the mean duration in milliseconds of the slowest 1% of submissions. There is no presentation, simulation, network traffic or live world streaming. Compare multiple runs at identical settings. For player-visible results, repeat the route in the client with the same render distance, packs, frame cap, upscaling and frame generation settings. Check the `[perf]` entries in the client log.

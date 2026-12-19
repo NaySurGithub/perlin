@@ -6,8 +6,11 @@
 #include <algorithm>
 #include <initializer_list>
 #include <cmath>
+#include <cstring>
+#include <string_view>
 
 namespace perlin::ui {
+    using namespace std::string_view_literals;
     namespace {
         json::Value B(bool v) {
             return json::Value(v);
@@ -140,110 +143,119 @@ namespace perlin::ui {
             return true;
         };
 
-        if (name == "#hud_visible")
+        if (name == "#hud_visible"sv)
             return set(B(hud));
-        if (name == "#hud_visible_centered" || name == "#hud_visible_centered_gui_elements")
+        if (name == "#hud_visible_centered"sv || name == "#hud_visible_centered_gui_elements"sv)
             return set(B(hud));
-        if (name == "#hud_visible_centered_touch" || name == "#hud_visible_not_centered" ||
-            name == "#hotbar_visible_not_centered" || name == "#hotbar_visible_not_centered_resizable")
+        if (name == "#hud_visible_centered_touch"sv || name == "#hud_visible_not_centered"sv ||
+            name == "#hotbar_visible_not_centered"sv || name == "#hotbar_visible_not_centered_resizable"sv)
             return set(B(false));
-        if (name == "#editor_chat_visible")
+        if (name == "#editor_chat_visible"sv)
             return set(B(true));
-        if (name == "#editor_chat_layout_active")
+        if (name == "#editor_chat_layout_active"sv)
             return set(B(false));
-        if (name == "#editor_chat_offset") {
+        if (name == "#editor_chat_offset"sv) {
             json::Value zero = json::Value::MakeArray();
             zero.As<json::Value::Array>() = {json::Value(0), json::Value(0)};
             return set(std::move(zero));
         }
-        if (name == "#hud_alpha")
+        if (name == "#hud_alpha"sv)
             return set(N(1.0));
-        if (name == "#hud_propagate_alpha")
+        if (name == "#hud_propagate_alpha"sv)
             return set(B(false));
-        if (name == "#hotbar_visible")
+        if (name == "#hotbar_visible"sv)
             return set(B(hud));
-        if (name == "#hotbar_with_xp_bar")
+        if (name == "#hotbar_with_xp_bar"sv)
             return set(B(hud && survival && !s.locatorActive));
-        if (name == "#hotbar_no_xp_bar")
+        if (name == "#hotbar_no_xp_bar"sv)
             return set(B(hud && !survival && !spectator && !s.locatorActive));
-        if (name == "#hotbar_with_locator_bar")
+        if (name == "#hotbar_with_locator_bar"sv)
             return set(B(hud && !spectator && s.locatorActive));
-        if (name == "#show_survival_ui")
+        if (name == "#show_survival_ui"sv)
             return set(B(hud && survival));
-        if (name == "#is_armor_visible")
+        if (name == "#is_armor_visible"sv)
             return set(B(hud && survival && s.armor > 0));
-        if (name == "#is_not_riding_bubbles")
+        if (name == "#is_not_riding_bubbles"sv)
             return set(B(true));
-        if (name == "#is_riding_bubbles" || name == "#survival_horse_hearts" ||
-            name == "#creative_horse_hearts" || name == "#horse_hearts_touch")
+        if (name == "#is_riding_bubbles"sv || name == "#survival_horse_hearts"sv ||
+            name == "#creative_horse_hearts"sv || name == "#horse_hearts_touch"sv)
             return set(B(false));
-        if (name == "#is_spectator_mode")
+        if (name == "#is_spectator_mode"sv)
             return set(B(spectator));
-        if (name == "#paper_doll_visible")
+        if (name == "#paper_doll_visible"sv)
             return set(B(hud && s.paperDoll));
-        if (name == "#exp_progress")
+        if (name == "#exp_progress"sv)
             return set(N(std::clamp(s.xpProgress, 0.0f, 1.0f)));
-        if (name == "#level_number")
+        if (name == "#level_number"sv)
             return set(json::Value(std::to_string(s.xpLevel)));
-        if (name == "#level_number_visible")
+        if (name == "#level_number_visible"sv)
             return set(B(survival && s.xpLevel > 0));
-        if (name == "#boss_hud_padding" || name == "#boss_hud_touch_padding")
+        if (name == "#boss_hud_padding"sv || name == "#boss_hud_touch_padding"sv)
             return set(B(false));
-        if (name == "#boss_grid_dimension") {
+        if (name == "#boss_grid_dimension"sv) {
             json::Value a = json::Value::MakeArray();
             a.Push(N(1));
             a.Push(N(static_cast<double>(s.bossBars.size())));
             return set(std::move(a));
         }
-        if (name == "#hotbar_grid_dimensions") {
+        if (name == "#hotbar_grid_dimensions"sv) {
             json::Value a = json::Value::MakeArray();
             a.Push(N(9));
             a.Push(N(1));
             return set(std::move(a));
         }
-        if (name == "#item_text")
+        if (name == "#perlin_java_item_name_offset"sv) {
+            // Java (Gui.extractSelectedItemName): the held item name's top is 59 px above the bottom
+            // of the screen, 14 px lower when the player cannot be hurt. In survival the vanilla
+            // item_name_text_root adds its 17 px survival buffer (bound to #show_survival_ui).
+            json::Value a = json::Value::MakeArray();
+            a.Push(N(0));
+            a.Push(N(survival ? -23 : -26));
+            return set(std::move(a));
+        }
+        if (name == "#item_text"sv)
             return set(json::Value(s.itemName));
-        if (name == "#item_name_alpha")
+        if (name == "#item_name_alpha"sv)
             return set(N(s.itemNameAlpha));
-        if (name == "#actionbar_alpha")
+        if (name == "#actionbar_alpha"sv)
             return set(N(s.actionBarAlpha));
-        if (name == "#title_alpha")
+        if (name == "#title_alpha"sv)
             return set(N(s.titleAlpha));
-        if (name == "#hud_actionbar_text_string")
+        if (name == "#hud_actionbar_text_string"sv)
             return set(json::Value(s.actionBar));
-        if (name == "#hud_title_text_string")
+        if (name == "#hud_title_text_string"sv)
             return set(json::Value(s.title));
-        if (name == "#hud_subtitle_text_string")
+        if (name == "#hud_subtitle_text_string"sv)
             return set(json::Value(s.subtitle));
-        if (name == "#tooltip_visible")
+        if (name == "#tooltip_visible"sv)
             return set(B(!s.itemName.empty()));
-        if (name == "#status_effects_visible")
+        if (name == "#status_effects_visible"sv)
             return set(B(hud && !s.effects.empty()));
-        if (name == "#scoreboard_sidebar_visible")
+        if (name == "#scoreboard_sidebar_visible"sv)
             return set(B(hud && s.sidebarVisible && !s.javaSidebar));
-        if (name == "#objective_sidebar_name")
+        if (name == "#objective_sidebar_name"sv)
             return set(json::Value(s.sidebarTitle));
-        if (name == "#scoreboard_sidebar_size")
+        if (name == "#scoreboard_sidebar_size"sv)
             return set(N(static_cast<double>(s.sidebar.size())));
-        if (name == "#objective_background_opacity")
+        if (name == "#objective_background_opacity"sv)
             return set(N(kSidebarRowOpacity));
-        if (name == "#scoreboard_objective_background_opacity")
+        if (name == "#scoreboard_objective_background_opacity"sv)
             return set(N(kSidebarHeaderOpacity));
-        if (name == "#interact_visible")
+        if (name == "#interact_visible"sv)
             return set(B(false));
-        if (name == "#hud_text_background_alpha")
+        if (name == "#hud_text_background_alpha"sv)
             return set(N(kHudTextBackgroundOpacity));
         return false;
     }
 
     int HudData::CollectionSize(const std::string& collection) const {
-        if (collection == "chat_text_grid")
+        if (collection == "chat_text_grid"sv)
             return static_cast<int>(s.rawChat.size());
-        if (collection == "boss_bars")
+        if (collection == "boss_bars"sv)
             return static_cast<int>(s.bossBars.size());
-        if (collection == "scoreboard_players" || collection == "scoreboard_scores")
+        if (collection == "scoreboard_players"sv || collection == "scoreboard_scores"sv)
             return static_cast<int>(s.sidebar.size());
-        return collection == "hotbar_items" ? 9 : 0;
+        return collection == "hotbar_items"sv ? 9 : 0;
     }
 
     bool HudData::CollectionValue(const std::string& collection, int index, const std::string& binding,
@@ -252,67 +264,67 @@ namespace perlin::ui {
             out = std::move(v);
             return true;
         };
-        if (collection == "chat_text_grid") {
+        if (collection == "chat_text_grid"sv) {
             if (index < 0 || static_cast<size_t>(index) >= s.rawChat.size())
                 return false;
             const auto& message = s.rawChat[static_cast<size_t>(index)];
-            if (binding == "#chat_text" || binding == "#text")
+            if (binding == "#chat_text"sv || binding == "#text"sv)
                 return set(json::Value(message.text));
-            if (binding == "#chat_visible")
+            if (binding == "#chat_visible"sv)
                 return set(B(s.visible));
-            if (binding == "#chat_alpha")
+            if (binding == "#chat_alpha"sv)
                 return set(N(1.0));
             return false;
         }
-        if (collection == "boss_bars") {
-            if (binding == "#bar_visible")
+        if (collection == "boss_bars"sv) {
+            if (binding == "#bar_visible"sv)
                 return set(B(s.visible && index >= 0 && static_cast<size_t>(index) < s.bossBars.size()));
             if (index < 0 || static_cast<size_t>(index) >= s.bossBars.size())
                 return false;
             const auto& bar = s.bossBars[static_cast<size_t>(index)];
-            if (binding == "#bossName")
+            if (binding == "#bossName"sv)
                 return set(json::Value(bar.title));
-            if (binding == "#progress_percentage")
+            if (binding == "#progress_percentage"sv)
                 return set(N(std::clamp(bar.progress, 0.0f, 1.0f)));
             return false;
         }
-        if (collection == "scoreboard_players" || collection == "scoreboard_scores") {
+        if (collection == "scoreboard_players"sv || collection == "scoreboard_scores"sv) {
             if (index < 0 || static_cast<size_t>(index) >= s.sidebar.size())
                 return false;
             const HudSidebarRow& row = s.sidebar[static_cast<size_t>(index)];
-            if (binding == "#player_name_sidebar" || binding == "#player_name")
+            if (binding == "#player_name_sidebar"sv || binding == "#player_name"sv)
                 return set(json::Value(row.name));
-            if (binding == "#player_score_sidebar" || binding == "#player_score")
+            if (binding == "#player_score_sidebar"sv || binding == "#player_score"sv)
                 return set(json::Value(std::to_string(row.score)));
             return false;
         }
-        if (collection != "hotbar_items" || index < 0 || index >= 9)
+        if (collection != "hotbar_items"sv || index < 0 || index >= 9)
             return false;
         const HudItem& item = s.hotbar[index];
-        if (binding == "#slot_selected")
+        if (binding == "#slot_selected"sv)
             return set(B(index == s.selectedSlot));
-        if (binding == "#hotbar_visible")
+        if (binding == "#hotbar_visible"sv)
             return set(B(s.visible));
-        if (binding == "#item_id_aux")
+        if (binding == "#item_id_aux"sv)
             return set(N(item.Empty() ? 0 : 1));
-        if (binding == "#inventory_stack_count")
+        if (binding == "#inventory_stack_count"sv)
             return set(
                 json::Value(!item.Empty() && item.count > 1 ? std::to_string(item.count) : std::string()));
-        if (binding == "#stack_count_visible")
+        if (binding == "#stack_count_visible"sv)
             return set(B(!item.Empty() && item.count > 1));
-        if (binding == "#item_durability_visible")
+        if (binding == "#item_durability_visible"sv)
             return set(B(!item.Empty() && item.maxDamage > 0 && item.aux > 0));
-        if (binding == "#item_durability_total_amount")
+        if (binding == "#item_durability_total_amount"sv)
             return set(N(item.maxDamage));
-        if (binding == "#item_durability_current_amount")
+        if (binding == "#item_durability_current_amount"sv)
             return set(N(std::max(0, item.maxDamage - item.aux)));
-        if (binding == "#item_storage_visible")
+        if (binding == "#item_storage_visible"sv)
             return set(B(false));
-        if (binding == "#item_storage_total_amount" || binding == "#item_storage_current_amount")
+        if (binding == "#item_storage_total_amount"sv || binding == "#item_storage_current_amount"sv)
             return set(N(0));
-        if (binding == "#inactive_item")
+        if (binding == "#inactive_item"sv)
             return set(B(false));
-        if (binding == "#item_renderer_data")
+        if (binding == "#item_renderer_data"sv)
             return set(N(item.Empty() ? 0 : 1));
         return false;
     }
@@ -335,7 +347,9 @@ namespace perlin::ui {
                 items.push_back({players ? "scoreboard_sidebar_player" : "scoreboard_sidebar_score",
                                  {},
                                  players ? "scoreboard_players" : "scoreboard_scores",
-                                 static_cast<int>(i), {}, 0});
+                                 static_cast<int>(i),
+                                 {},
+                                 0});
         } else if (name == "item_text_factory") {
             if (s.visible && !s.itemName.empty() && s.itemNameAlpha > 0.0f)
                 items.push_back({"item_text", {{"$show_text_background", B(false)}}, {}, -1, {}, 0});
@@ -352,7 +366,11 @@ namespace perlin::ui {
         } else if (name == "hud_title_text_factory" || name == "hud_transition_image_factory") {
             if (s.visible && !s.title.empty()) {
                 FactoryItem f{name == "hud_title_text_factory" ? "hud_title_text" : "transition_image",
-                              {}, {}, -1, {}, 0};
+                              {},
+                              {},
+                              -1,
+                              {},
+                              0};
                 // Native HUD factory variables are runtime data, not pack globals.
                 f.vars["$title_text"] = json::Value(s.title);
                 f.vars["$subtitle_text"] = json::Value(s.subtitle);
@@ -384,9 +402,22 @@ namespace perlin::ui {
             mix(static_cast<uint64_t>(static_cast<int64_t>(std::lround(v * 24.0f))));
         };
         const auto mixs = [&](const std::string& t) {
-            for (const char c : t)
-                mix(static_cast<uint8_t>(c));
-            mix(0xff);
+            // The fingerprint is frame-local. Read unaligned words safely, including
+            // on ARM, instead of chaining a multiply for every byte of chat or player lists.
+            mix(t.size());
+            size_t pos = 0;
+            while (t.size() - pos >= sizeof(uint64_t)) {
+                uint64_t word;
+                std::memcpy(&word, t.data() + pos, sizeof(word));
+                mix(word);
+                h ^= h >> 32;
+                pos += sizeof(word);
+            }
+            if (pos < t.size()) {
+                uint64_t tail = 0;
+                std::memcpy(&tail, t.data() + pos, t.size() - pos);
+                mix(tail);
+            }
         };
         mix(i18n::Lang::Get().Version());
         mix(s.paperDoll);
@@ -449,8 +480,13 @@ namespace perlin::ui {
         mix(static_cast<uint64_t>(s.javaHotbarAttack + 1));
         mix(s.slotOverlays.size());
         for (const auto& overlay : s.slotOverlays) {
-            mix(overlay.slot); mixs(overlay.text); mix(overlay.textColor);
-            mix(overlay.corner); mix(overlay.background); mixf(overlay.bar); mix(overlay.barColor);
+            mix(overlay.slot);
+            mixs(overlay.text);
+            mix(overlay.textColor);
+            mix(overlay.corner);
+            mix(overlay.background);
+            mixf(overlay.bar);
+            mix(overlay.barColor);
         }
         mixs(s.itemName);
         mix(s.burning);
@@ -532,7 +568,9 @@ namespace perlin::ui {
             mix(static_cast<uint64_t>(l.row));
             mix(l.clicks.size());
             for (const auto& click : l.clicks) {
-                mixf(click.x); mixf(click.w); mixs(click.command);
+                mixf(click.x);
+                mixf(click.w);
+                mixs(click.command);
             }
         }
         if (s.chatOpen) {

@@ -55,6 +55,7 @@
 #include "client/application/ReplayHostAdapter.hpp"
 #include "client/screen/screens/title/ReplayLibrary.hpp"
 #include "client/screen/screens/title/WorldLibrary.hpp"
+#include "client/systems/storage/LinkedWorld.hpp"
 #include "util/Paths.hpp"
 #include "client/systems/replay/ReplayController.hpp"
 #include "client/systems/replay/Timeline.hpp"
@@ -144,6 +145,7 @@ namespace perlin {
         void ApplyJavaWardrobe(std::shared_ptr<screen::JavaWardrobe> wardrobe, std::string path,
                                screen::JavaWardrobeChange change);
         bool StartControl();
+        bool LinkLaunchWorld();
         void StartInitialScreen();
         void StopRenderThread();
         void StopServices();
@@ -166,6 +168,8 @@ namespace perlin {
         void RenderThreadMain();
         void InitRenderThread();
         void RecordFrameStats(bool submitted);
+        // One [perf] line every 10 s: fps, frame, cpu, gpu, bound, 1% low, resolution, renderer.
+        void RecordPerfLine(const FrameContext& f, bool submitted);
         void FrameStep();
         bool PumpBatch();
         bool batchStarted = false;
@@ -218,8 +222,9 @@ namespace perlin {
         void UpdateDiscord();
         void JoinSingleplayer(const std::string& worldDir = {}, uint64_t seed = 0, int gameMode = -1,
                               bool persistent = true, const std::string& extraConfig = {});
-        // A world from the world list: an existing one by folder, or a new one with its creation settings.
-        void JoinWorld(const screen::WorldLaunch& world);
+        // A world from the world list: an existing one by folder, or a new one with its creation settings. root is
+        // the server data directory holding worlds/<folder>; empty means the world list's own.
+        void JoinWorld(const screen::WorldLaunch& world, const std::string& root = {});
         void RejoinConnection();
         // A few seconds into a singleplayer world, one frame without the HUD becomes its preview icon.
         void UpdateWorldIcon();
@@ -461,7 +466,7 @@ namespace perlin {
                                          form.signature.clear();
                                      }}};
         screen::EmoteScreen& emoteScreen =
-            screens.Emplace<screen::EmoteScreen>(screenHost, options.emoteSlots, [this] {
+            screens.Emplace<screen::EmoteScreen>(screenHost, options.emotePages, [this] {
                 options.Save();
             });
         screen::BedScreen& bed =
@@ -598,10 +603,13 @@ namespace perlin {
         std::unique_ptr<bench::Driver> benchmark;
         bool benchmarkCliStarted = false;
         bench::Telemetry benchmarkTelemetry;
+        std::vector<entity::Entity> sceneActors;
+        std::chrono::steady_clock::time_point sceneStarted{};
         screen::ConnectionPorts::VersionOverride versionOverride;
         std::unique_ptr<Transport> pendingSingleplayer;
         bool inSingleplayer = false;
         std::string worldIconPath;
+        storage::LinkedWorld launchWorld;
         int worldIconStage = 0; // 0 none, 1 waiting for the world, 2-4 HUD hidden, 5 captured, 6 done
         bool worldIconHud = true;
         std::chrono::steady_clock::time_point worldIconReadyAt;
@@ -688,6 +696,7 @@ namespace perlin {
             int anyShotFrames = 0;
             float glideLostFor = 0.0f;
             bool wasSeated = false;
+            bool rideViewLocked = false;
             entity::Entity lastSeat;
             std::vector<entity::CollisionActor> collisionActors;
             Clock::time_point lastTrim = Clock::now();

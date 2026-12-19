@@ -4,6 +4,10 @@
 
 #include <chrono>
 #include <cstdio>
+#include <set>
+#include <array>
+#include <cmath>
+#include "util/Strings.hpp"
 
 using namespace perlin;
 using namespace std::chrono_literals;
@@ -42,12 +46,48 @@ namespace {
                   "browse clears slot 7");
             Check(inside(wheel.assignments[i]), "assignment grid fits");
         }
-        Check(inside(wheel.cards[0]) && inside(wheel.clear) && inside(wheel.done), "gallery fits");
+        Check(inside(wheel.Card(0, 0)) && inside(wheel.clear) && inside(wheel.done), "gallery fits");
         Check(menu.Activate(hit(wheel.browse), assigned) == Id::None && menu.browsing, "open gallery");
+        Check(inside(wheel.search) && hit(wheel.search).part == Part::Search, "search field fits");
+        Check(menu.Count() == static_cast<int>(emotes::kCatalog.size()), "catalog visible before search");
+        Check(hit(wheel.Thumb(menu)).part == Part::Scrollbar, "thumb is draggable");
+        menu.Navigate(wheel.visibleRows, wheel.visibleRows);
+        Check(menu.Index() == wheel.visibleRows && menu.scroll > 0, "Page Down from the initial list");
+        menu.Refilter();
+        menu.scroll = wheel.DragScroll(menu, wheel.track.y + wheel.track.h, 0);
+        Check(menu.scroll == wheel.MaxScroll(menu), "scroll to bottom");
+        const int last = menu.Count() - 1;
+        const auto lastBox = wheel.Card(last, menu.scroll);
+        Check(inside(lastBox) && hit(lastBox).index == last, "bottom row hit");
+        Check(wheel.Preview(last, true, menu.scroll).w > 0 && !wheel.Preview(0, true, menu.scroll).w,
+              "only visible rows have previews");
+        Check(ui::SceneHasText(wheel.Build(menu, assigned, {}), "Zombie"), "last row is painted");
+        menu.Activate(hit(wheel.search), assigned);
+        Check(menu.searching, "focus search");
+        menu.query = "not in list";
+        menu.Refilter();
+        Check(!menu.Count() && !menu.scroll && !wheel.MaxScroll(menu) &&
+                  ui::SceneHasText(wheel.Build(menu, assigned, {}), "No matches") &&
+                  hit(wheel.Card(0, 0)).part == Part::None,
+              "empty search cannot select hidden clips");
+        menu.Activate(hit(wheel.reset), assigned);
+        Check(menu.query.empty() && menu.Count() > 150 && menu.searching, "clear query");
+        menu.query = "  AiR Gui  ";
+        menu.Refilter();
+        Check(menu.Count() == 1 && menu.At(0)->id == Id::AirGuitar && !menu.At(1), "case insensitive search");
+        menu.Activate(hit(wheel.Card(0, 0)), assigned);
+        Check(menu.selected == Id::AirGuitar && !menu.searching, "select filtered card");
+        menu.query = "wave";
+        menu.Refilter();
+        Check(menu.Count() == 2 && menu.At(0)->id == Id::DoubleWave && menu.At(1)->id == Id::Wave,
+              "all matching rows remain sorted");
+        menu.Navigate(1, wheel.visibleRows);
+        menu.Navigate(1, wheel.visibleRows);
+        Check(menu.selected == Id::Wave, "navigate filtered results");
         const auto gallery = wheel.Build(menu, assigned, {});
         Check(ui::SceneHasId(gallery, "emote.card.wave") && ui::SceneHasText(gallery, "Wave"),
               "library lists Wave");
-        Check(menu.Activate(hit(wheel.cards[0]), assigned) == Id::None && menu.selected == Id::Wave,
+        Check(menu.Activate(hit(wheel.Card(1, 0)), assigned) == Id::None && menu.selected == Id::Wave,
               "select without playing");
         for (int i = 0; i < 8; ++i) {
             Check(menu.Activate(hit(wheel.assignments[i]), assigned) == Id::None, "assign without playing");
@@ -60,9 +100,11 @@ namespace {
         menu.Activate(hit(wheel.done), assigned);
         Check(!menu.browsing && hit(wheel.slots[7]).part == Part::None, "cleared slot cannot play");
         menu.Activate(hit(wheel.browse), assigned);
+        menu.query = "wave";
+        menu.Refilter();
         Check(ui::SceneHasId(wheel.Build(menu, assigned, {}), "emote.card.wave"),
               "unequipped Wave is still available");
-        menu.Activate(hit(wheel.cards[0]), assigned);
+        menu.Activate(hit(wheel.Card(1, 0)), assigned);
         menu.Activate(hit(wheel.assignments[5]), assigned);
         menu.Activate(hit(wheel.done), assigned);
         Check(menu.Activate(hit(wheel.slots[5]), assigned) == Id::Wave &&
@@ -72,9 +114,126 @@ namespace {
               "skip missing and duplicate clips");
     }
 
+    void Pages() {
+        using Part = ui::EmotePart;
+        using Id = emotes::Id;
+        auto pages = emotes::LoadPages({"wave", "", "robot"});
+        Check(pages[0][2] == Id::Robot && pages.back() == emotes::Slots{},
+              "legacy settings stay on page one");
+        ui::EmoteMenu menu;
+        ui::EmoteWheel wheel(320, 180);
+        const auto click = [&](const auto& box) {
+            auto& slots = pages[menu.page];
+            auto result = menu.Activate(wheel.Hit(box.MidX(), box.MidY(), menu, slots), slots);
+            menu.SyncPages(pages);
+            return result;
+        };
+        click(wheel.prev);
+        menu.TurnPage(5);
+        Check(menu.page == 0 && menu.pageCount == 1, "locked wheel ignores arrows and scroll");
+        for (int i = 0; i < 7; ++i)
+            pages[0][i] = emotes::kCatalog[i + 10].id;
+        pages[0][0] = Id::Wave;
+        menu.SyncPages(pages);
+        Check(menu.pageCount == 1, "seven slots stay on one wheel");
+        pages[0][7] = Id::Robot;
+        menu.SyncPages(pages);
+        click(wheel.prev);
+        Check(menu.page == 1 && menu.pageCount == 2, "eighth slot unlocks one more wheel");
+        click(wheel.browse);
+        menu.query = "guitar";
+        menu.Refilter();
+        click(wheel.Card(0, 0));
+        click(wheel.assignments[7]);
+        click(wheel.galleryNext);
+        Check(menu.page == 0 && menu.selected == Id::AirGuitar && menu.Count() == 1,
+              "keep selection and search");
+        click(wheel.assignments[3]);
+        click(wheel.galleryPrev);
+        click(wheel.done);
+        Check(click(wheel.slots[7]) == Id::AirGuitar && !menu.browsing, "play on the chosen page");
+        click(wheel.next);
+        Check(click(wheel.slots[0]) == Id::Wave && click(wheel.slots[3]) == Id::AirGuitar,
+              "independent pages");
+        pages[0][0] = Id::None;
+        menu.SyncPages(pages);
+        Check(menu.pageCount == 2, "preserve populated later wheels");
+        pages[1] = {};
+        menu.SyncPages(pages);
+        Check(menu.pageCount == 1 && !menu.page, "relock unused trailing wheel");
+        pages.back()[3] = Id::Wave;
+        menu.SyncPages(pages);
+        Check(menu.pageCount == 20, "legacy sparse assignments remain accessible");
+        pages = {};
+        for (size_t i = 0; i < emotes::kCatalog.size(); ++i)
+            pages[i / 8][i % 8] = emotes::kCatalog[i].id;
+        Check(emotes::LoadPages(emotes::SavePages(pages)) == pages, "all pages survive restart");
+        Check(emotes::LoadPages(emotes::SavePages({})) == emotes::Pages{}, "empty wheels survive restart");
+    }
+
+    void Catalog() {
+        using namespace emotes;
+        Check(kCatalog.size() == 151, "150 new clips plus Wave");
+        std::set<std::string_view> keys, packets;
+        std::set<std::vector<float>> traces;
+        std::string previous;
+        const auto start = Playback::Time{};
+        for (const auto& clip : kCatalog) {
+            const auto name = str::Lower(std::string(clip.name));
+            Check(previous < name, "strict alphabetical order");
+            ui::EmoteMenu menu;
+            menu.query = std::string(clip.name);
+            menu.Refilter();
+            menu.selected = clip.id;
+            Check(menu.Index() >= 0, "display name can be searched");
+            previous = name;
+            Check(keys.insert(clip.key).second && packets.insert(clip.packetId).second, "unique stable keys");
+            auto upper = std::string(clip.packetId);
+            for (auto& c : upper)
+                if (c >= 'a' && c <= 'f')
+                    c = static_cast<char>(c - 'a' + 'A');
+            Check(FindPacket(upper) == &clip, "case insensitive relayed UUID");
+            auto event = std::string(kAnimationPrefix) + std::string(clip.key);
+            Check(FindAnimation(event, kController) == &clip && !FindAnimation(event, "other") &&
+                      !FindAnimation(event + ".unknown", kController),
+                  "exact animation bridge namespace");
+            Check(Find(clip.id) == &clip && FindPacket(clip.packetId) == &clip, "catalog lookup");
+            Check(LoadSlots(SaveSlots({clip.id}))[0] == clip.id, "slot round trip");
+            const auto packet = bedrock::EmotePacketFor(8, clip);
+            std::vector<uint8_t> bytes;
+            net::WriteStream out(bytes);
+            proto::Write(out, packet);
+            net::ReadStream in(bytes.data(), bytes.size());
+            proto::EmotePacket decoded;
+            Check(proto::Read(in, decoded) && !in.remaining() &&
+                      bedrock::RemoteEmote(decoded, 7) == clip.id && decoded.emoteLengthTicks == clip.ticks,
+                  "codec and remote lookup");
+            emotes::Playback player;
+            Check(player.Start(clip.id, start) && !player.Active(start - 1ms) &&
+                      !player.Active(start + 50ms * clip.ticks),
+                  "bounded playback");
+            std::vector<float> trace;
+            for (int frame = 0; frame <= 40; ++frame) {
+                const auto pose = Sample(player, start + 50ms * clip.ticks * frame / 40);
+                Check(pose.weight >= 0 && pose.weight <= 1, "finite blend");
+                if (frame == 0 || frame == 40)
+                    Check(!pose.weight, "rest at both ends");
+                for (const auto joint :
+                     {pose.head, pose.body, pose.leftArm, pose.rightArm, pose.leftLeg, pose.rightLeg})
+                    for (int axis = 0; axis < 3; ++axis) {
+                        Check(std::isfinite(joint[axis]), "finite pose");
+                        trace.push_back(joint[axis]);
+                    }
+                trace.push_back(pose.rise);
+            }
+            Check(traces.insert(std::move(trace)).second, "unique sampled motion");
+        }
+        Check(!Find(Id::None) && !Find(static_cast<Id>(255)) && !FindPacket("invalid"), "reject unknown");
+    }
+
     void Packet() {
         constexpr uint64_t actor = (uint64_t{1} << 48) + 8;
-        const auto wave = bedrock::WavePacket(actor);
+        const auto wave = bedrock::EmotePacketFor(actor, emotes::kWave);
         std::vector<uint8_t> bytes;
         net::WriteStream out(bytes);
         proto::Write(out, wave);
@@ -119,8 +278,8 @@ namespace {
                   emotes::Sample(remote.emote, start + 160ms).weight == .5f &&
                   emotes::Sample(remote.emote, start + 320ms).weight == 1,
               "smooth lift");
-        Check(emotes::Sample(local.emote, start + 610ms).armRoll >
-                  emotes::Sample(remote.emote, start + 900ms).armRoll,
+        Check(emotes::Sample(local.emote, start + 610ms).rightArm.z >
+                  emotes::Sample(remote.emote, start + 900ms).rightArm.z,
               "arm swings back and forth");
         SimClock::Advance(1100);
         Check(!tracker.StartLocalEmote(wave) && !tracker.StartRemoteEmote(8, wave),
@@ -144,6 +303,8 @@ int main() {
     Layout(427, 240);
     Layout(240, 427);
     Layout(320, 180);
+    Pages();
+    Catalog();
     Packet();
     Playback();
     return failures != 0;

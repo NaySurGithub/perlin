@@ -4,11 +4,11 @@
 #include "protocol/Packets.hpp"
 
 namespace perlin::bedrock {
-    inline proto::EmotePacket WavePacket(uint64_t runtimeId) {
+    inline proto::EmotePacket EmotePacketFor(uint64_t runtimeId, const emotes::Clip& clip) {
         proto::EmotePacket packet;
         packet.entityId = runtimeId;
-        packet.emoteId = emotes::kWave.packetId;
-        packet.emoteLengthTicks = emotes::kWave.ticks;
+        packet.emoteId = clip.packetId;
+        packet.emoteLengthTicks = clip.ticks;
         packet.flags = proto::EmotePacketFlags::MuteChat;
         return packet;
     }
@@ -17,6 +17,7 @@ namespace perlin::bedrock {
     inline emotes::Id RemoteEmote(const proto::EmotePacket& packet, uint64_t self) {
         if (!self || !packet.entityId || packet.entityId == self)
             return emotes::Id::None;
-        return packet.emoteId == emotes::kWave.packetId ? emotes::Id::Wave : emotes::Id::None;
+        const auto* clip = emotes::FindPacket(packet.emoteId);
+        return clip ? clip->id : emotes::Id::None;
     }
 }

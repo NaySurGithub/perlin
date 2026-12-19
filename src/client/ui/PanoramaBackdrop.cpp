@@ -13,40 +13,15 @@ namespace perlin::ui {
         const auto now = Clock::now();
         const uint64_t stamp = (texturePack.Generation() << 32) ^ serverPacks.Generation();
         if (stamp != packStamp) {
+            // Keep the current sharp and blurred faces on screen until the new pack's faces are
+            // ready: destroying them first made the next frame wait for a decode and blur.
             packStamp = stamp;
-            for (uint32_t& id : textures) {
-                if (id)
-                    renderer->UiDestroyTexture(id);
-                id = 0;
-            }
-
-            if (!blurJob.valid())
-                for (uint32_t& id : blurTextures) {
-                    if (id)
-                        renderer->UiDestroyTexture(id);
-                    id = 0;
-                }
+            facesStale = true;
             blurKey = -1;
-            ready = false;
             retryAt = {};
             blurRetryAt = {};
         }
-        if (!ready && now >= retryAt) {
-            retryAt = now + std::chrono::milliseconds(150);
-            int loaded = 0;
-            for (int i = 0; i < 6; i++) {
-                if (textures[i])
-                    continue;
-                Texture t;
-                if (assets.Image("textures/ui/panorama_" + std::to_string(i), t) && t.width > 0)
-                    textures[i] = renderer->UiCreateTexture(t.width, t.height, t.pixels.data(), true);
-            }
-            for (uint32_t id : textures)
-                loaded += id != 0;
-            ready = loaded == 6;
-            if (ready && !clock.time_since_epoch().count())
-                clock = now;
-        }
+        PollFaces(now);
         const bool wantBlur = wantBlurred && options.menuBlur > 0;
         if (!ready && !(wantBlur && blurTextures[0]))
             return false;
@@ -83,12 +58,62 @@ namespace perlin::ui {
         return true;
     }
 
+    void PanoramaBackdrop::PollFaces(TimePoint now) {
+        // With nothing on screen yet (first use), wait for the decode as before so the backdrop
+        // never shows a frame without its panorama; afterwards the old faces cover the wait.
+        const auto launch = [&] {
+            retryAt = now + std::chrono::milliseconds(150);
+            faceJobStamp = packStamp;
+            facesStale = false;
+            faceJob = std::async(std::launch::async, [&assets = assets] {
+                std::array<Texture, 6> faces;
+                for (int i = 0; i < 6; i++)
+                    if (!assets.Image("textures/ui/panorama_" + std::to_string(i), faces[static_cast<size_t>(i)]))
+                        faces[static_cast<size_t>(i)] = {};
+                return faces;
+            });
+        };
+        if (!faceJob.valid() && (facesStale || !ready) && now >= retryAt)
+            launch();
+        if (!faceJob.valid())
+            return;
+        if (ready && faceJob.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+            return;
+        std::array<Texture, 6> faces = faceJob.get();
+        const bool current = faceJobStamp == packStamp;
+        if (std::ranges::all_of(faces, [](const Texture& t) { return t.width > 0; })) {
+            for (int i = 0; i < 6; i++) {
+                if (textures[i])
+                    renderer->UiDestroyTexture(textures[i]);
+                const Texture& t = faces[static_cast<size_t>(i)];
+                textures[i] = renderer->UiCreateTexture(t.width, t.height, t.pixels.data(), true);
+            }
+            ready = std::ranges::all_of(textures, [](uint32_t id) { return id != 0; });
+            if (ready && !clock.time_since_epoch().count())
+                clock = now;
+        } else if (current) {
+            // The current packs have no complete panorama: stop showing the previous one.
+            for (uint32_t& id : textures) {
+                if (id)
+                    renderer->UiDestroyTexture(id);
+                id = 0;
+            }
+            ready = false;
+        }
+    }
+
     bool PanoramaBackdrop::PollBlurred(int fbH, bool wait) {
         const auto now = Clock::now();
         const auto take = [&] {
             std::vector<ui::PanoramaImage> faces = blurJob.get();
             if (faces.size() != 6) {
                 blurRetryAt = now + std::chrono::milliseconds(150);
+                if (blurJobStamp == packStamp) // the current packs have no panorama to blur
+                    for (uint32_t& id : blurTextures) {
+                        if (id)
+                            renderer->UiDestroyTexture(id);
+                        id = 0;
+                    }
                 return;
             }
             for (int i = 0; i < 6; i++) {
@@ -111,28 +136,19 @@ namespace perlin::ui {
             blurJobKey = radius;
             blurJobStamp = packStamp;
 
-            std::array<ui::PanoramaImage, 6> in;
-            int size = 512;
-            bool complete = true;
-            for (int i = 0; i < 6 && complete; i++) {
-                Texture t;
-                if (!assets.Image("textures/ui/panorama_" + std::to_string(i), t) || t.width <= 0) {
-                    complete = false;
-                    break;
-                }
-                size = std::min(size, std::max(t.width, t.height));
-                in[static_cast<size_t>(i)].width = t.width;
-                in[static_cast<size_t>(i)].height = t.height;
-                in[static_cast<size_t>(i)].rgba = std::move(t.pixels);
-            }
-            if (!complete) {
-                blurRetryAt = now + std::chrono::milliseconds(150);
-                return blurTextures[0] != 0;
-            }
-            blurJob = std::async(std::launch::async, [radius, size, in = std::move(in)]() mutable {
+            blurJob = std::async(std::launch::async, [radius, &assets = assets]() {
+                // Decoding runs here too, so the main thread never decodes the six faces.
                 ui::PanoramaImage src[6];
-                for (size_t i = 0; i < 6; i++)
-                    src[i] = std::move(in[i]);
+                int size = 512;
+                for (int i = 0; i < 6; i++) {
+                    Texture t;
+                    if (!assets.Image("textures/ui/panorama_" + std::to_string(i), t) || t.width <= 0)
+                        return std::vector<ui::PanoramaImage>{};
+                    size = std::min(size, std::max(t.width, t.height));
+                    src[i].width = t.width;
+                    src[i].height = t.height;
+                    src[i].rgba = std::move(t.pixels);
+                }
                 ui::PanoramaImage out[6];
                 if (!ui::BlurPanorama(src, size, std::max(1, radius * size / 512), out))
                     return std::vector<ui::PanoramaImage>{};

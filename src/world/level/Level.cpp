@@ -1,3 +1,8 @@
+#include <utility>
+#include <mutex>
+#include <shared_mutex>
+#include <condition_variable>
+#include <thread>
 #include "world/level/Level.hpp"
 
 #include <algorithm>
@@ -68,7 +73,7 @@ namespace perlin {
     }
 
     bool Level::CanRewindTo(int64_t epoch) const {
-        std::lock_guard lock(mutex);
+        std::shared_lock lock(mutex);
         return undoOn && epoch >= undoFloor;
     }
 
@@ -157,7 +162,7 @@ namespace perlin {
             return {};
         std::vector<SnapshotCell> out;
         out.reserve(size_t(w) * h * d);
-        std::lock_guard lock(mutex);
+        std::shared_lock lock(mutex);
         for (uint32_t dy = 0; dy < h; ++dy)
             for (uint32_t dz = 0; dz < d; ++dz)
                 for (uint32_t dx = 0; dx < w; ++dx) {
@@ -175,20 +180,20 @@ namespace perlin {
     }
 
     uint16_t Level::GetBlock(int x, int y, int z) const {
-        std::lock_guard lock(mutex);
+        std::shared_lock lock(mutex);
         const auto it = chunks.find({x >> 4, z >> 4});
         return it == chunks.end() ? 0 : it->second.Get(x & 15, y, z & 15);
     }
 
     uint16_t Level::GetBlock(int x, int y, int z, bool& loaded) const {
-        std::lock_guard lock(mutex);
+        std::shared_lock lock(mutex);
         const auto it = chunks.find({x >> 4, z >> 4});
         loaded = it != chunks.end();
         return loaded ? it->second.Get(x & 15, y, z & 15) : 0;
     }
 
     uint16_t Level::GetLiquid(int x, int y, int z) const {
-        std::lock_guard lock(mutex);
+        std::shared_lock lock(mutex);
         const auto it = chunks.find({x >> 4, z >> 4});
         return it == chunks.end() ? 0 : it->second.GetLiquid(x & 15, y, z & 15);
     }
@@ -210,13 +215,13 @@ namespace perlin {
     }
 
     uint8_t Level::GetBiome(int x, int y, int z) const {
-        std::lock_guard lock(mutex);
+        std::shared_lock lock(mutex);
         const auto it = chunks.find({x >> 4, z >> 4});
         return it == chunks.end() ? Chunk::DEFAULT_BIOME : it->second.GetBiome(x & 15, y, z & 15);
     }
 
     uint8_t Level::GetBiomeWithWeather(int x, int y, int z, std::optional<BiomeWeather>& climate) const {
-        std::lock_guard lock(mutex);
+        std::shared_lock lock(mutex);
         const auto it = chunks.find({x >> 4, z >> 4});
         const uint8_t id = it == chunks.end() ? Chunk::DEFAULT_BIOME : it->second.GetBiome(x & 15, y, z & 15);
         climate = biomeWeather[id];
@@ -224,7 +229,7 @@ namespace perlin {
     }
 
     int Level::FindBlockBelow(int x, int z, int fromY, const std::function<bool(uint16_t)>& accept) const {
-        std::lock_guard lock(mutex);
+        std::shared_lock lock(mutex);
         const auto it = chunks.find({x >> 4, z >> 4});
         if (it == chunks.end())
             return Chunk::MIN_Y - 1;
@@ -238,7 +243,7 @@ namespace perlin {
 
     int Level::FindBlockBelowPure(int x, int z, int fromY,
                                   const std::function<bool(uint16_t)>& accept) const {
-        std::lock_guard lock(mutex);
+        std::shared_lock lock(mutex);
         const auto it = chunks.find({x >> 4, z >> 4});
         if (it == chunks.end())
             return Chunk::MIN_Y - 1;
@@ -340,7 +345,7 @@ namespace perlin {
     }
 
     std::shared_ptr<const JavaChunkStates> Level::JavaStatesSnapshot(int cx, int cz) const {
-        std::lock_guard lock(mutex);
+        std::shared_lock lock(mutex);
         const auto it = chunks.find({cx, cz});
         return it == chunks.end() ? nullptr : it->second.javaStates;
     }
@@ -348,7 +353,7 @@ namespace perlin {
     std::optional<uint16_t> Level::GetJavaBlock(int x, int y, int z) const {
         if (!HasJavaStates())
             return std::nullopt;
-        std::lock_guard lock(mutex);
+        std::shared_lock lock(mutex);
         const auto it = chunks.find({x >> 4, z >> 4});
         if (it == chunks.end() || !it->second.javaStates)
             return std::nullopt;
@@ -358,7 +363,7 @@ namespace perlin {
     std::optional<int> Level::GetJavaLight(int x, int y, int z) const {
         if (y < -64 || y > 319)
             return std::nullopt;
-        std::lock_guard lock(mutex);
+        std::shared_lock lock(mutex);
         const auto it = chunks.find({x >> 4, z >> 4});
         if (it == chunks.end() || !it->second.javaLight)
             return std::nullopt;
@@ -492,6 +497,67 @@ namespace perlin {
         return RemoveChunkIf(cx, cz, 0);
     }
 
+    namespace {
+        // Freeing a column (24 sections of block, liquid and biome storage) is pure
+        // memory work. Unloading a strip of a hundred columns at once while the
+        // player moves made a visible frame spike and held the level lock for its
+        // duration, so unloaded columns are freed on a background thread.
+        using ChunkNode = std::unordered_map<ChunkPos, Chunk, ChunkPosHash>::node_type;
+        class ChunkRetirer {
+        public:
+            void Retire(ChunkNode&& node) {
+#if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
+                node = {};
+                return;
+#endif
+                {
+                    std::lock_guard lock(mutex);
+                    queue.push_back(std::move(node));
+                    if (!worker.joinable())
+                        worker = std::thread([this] {
+                            Run();
+                        });
+                }
+                wake.notify_one();
+            }
+            ~ChunkRetirer() {
+                {
+                    std::lock_guard lock(mutex);
+                    stop = true;
+                }
+                wake.notify_one();
+                if (worker.joinable())
+                    worker.join();
+            }
+
+        private:
+            void Run() {
+                std::vector<ChunkNode> batch;
+                std::unique_lock lock(mutex);
+                for (;;) {
+                    wake.wait(lock, [&] {
+                        return stop || !queue.empty();
+                    });
+                    if (queue.empty())
+                        return;
+                    batch.swap(queue);
+                    lock.unlock();
+                    batch.clear();
+                    lock.lock();
+                }
+            }
+            std::mutex mutex;
+            std::condition_variable wake;
+            std::vector<ChunkNode> queue;
+            std::thread worker;
+            bool stop = false;
+        };
+        ChunkRetirer& Retirer() {
+            static ChunkRetirer retirer;
+            return retirer;
+        }
+    }
+
     bool Level::RemoveChunkIf(int cx, int cz, uint64_t incarnation) {
         std::lock_guard lock(mutex);
         const auto found = chunks.find({cx, cz});
@@ -500,7 +566,7 @@ namespace perlin {
         LogBefore(found->first);
         if (found->second.lodOnly)
             lodOnlyCount--;
-        chunks.erase(found);
+        Retirer().Retire(chunks.extract(found));
         if (chunks.empty())
             loadedBounds = {};
         dirty.push_back({cx, cz});
@@ -529,8 +595,12 @@ namespace perlin {
             Touch(pos, chunk);
     }
 
-    void Level::DrainDirty(std::vector<DirtyChunk>& out) {
-        std::lock_guard lock(mutex);
+    bool Level::DrainDirty(std::vector<DirtyChunk>& out, bool wait) {
+        std::unique_lock lock(mutex, std::defer_lock);
+        if (wait)
+            lock.lock();
+        else if (!lock.try_lock())
+            return false;
         for (const ChunkPos& pos : dirty) {
             const auto it = chunks.find(pos);
             DirtyChunk d;
@@ -548,6 +618,7 @@ namespace perlin {
             out.push_back(d);
         }
         dirty.clear();
+        return true;
     }
 
     bool Level::PromoteLodOnly(int cx, int cz) {
@@ -616,13 +687,13 @@ namespace perlin {
     }
 
     bool Level::HasSectionAt(int x, int y, int z) const {
-        std::lock_guard lock(mutex);
+        std::shared_lock lock(mutex);
         const auto it = chunks.find({x >> 4, z >> 4});
         return it != chunks.end() && !it->second.lodOnly && it->second.HasSection(y);
     }
 
     uint64_t Level::AreaVersion(int cx, int cz) const {
-        std::lock_guard lock(mutex);
+        std::shared_lock lock(mutex);
         uint64_t h = 1469598103934665603ull;
         for (int dz = -1; dz <= 1; dz++)
             for (int dx = -1; dx <= 1; dx++) {
@@ -634,12 +705,12 @@ namespace perlin {
     }
 
     bool Level::HasChunk(int cx, int cz) const {
-        std::lock_guard lock(mutex);
+        std::shared_lock lock(mutex);
         return chunks.contains({cx, cz});
     }
 
     bool Level::ColumnReady(int cx, int cz) const {
-        std::lock_guard lock(mutex);
+        std::shared_lock lock(mutex);
         const auto it = chunks.find({cx, cz});
         return it != chunks.end() && !it->second.streaming && !it->second.lodOnly;
     }
@@ -655,7 +726,7 @@ namespace perlin {
     }
 
     Level::ChunkWriteTarget Level::CaptureChunkWriteTarget(int cx, int cz) const {
-        std::lock_guard lock(mutex);
+        std::shared_lock lock(mutex);
         const auto found = chunks.find({cx, cz});
         return {IngestGeneration(), found == chunks.end() ? 0 : found->second.incarnation};
     }
@@ -734,7 +805,7 @@ namespace perlin {
     }
 
     JavaChunkLight Level::JavaLightSnapshot(int cx, int cz) const {
-        std::lock_guard lock(mutex);
+        std::shared_lock lock(mutex);
         auto it = chunks.find({cx, cz});
         return it != chunks.end() && it->second.javaLight ? *it->second.javaLight : JavaChunkLight{};
     }

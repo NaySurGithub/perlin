@@ -945,6 +945,13 @@ namespace perlin {
             queued.instanceOffset = slot.offset;
             queued.cullable = world && worldBounds[3] >= 0.0f && !draw.scissor;
             std::memcpy(queued.bounds, worldBounds, sizeof(worldBounds));
+            // Only plain opaque entity draws may be regrouped by state. Anything
+            // blended, depth-equal (glint, eyes) or not writing depth keeps its place.
+            queued.reorderable = view == View::Entity && domain == DrawMaterial::Entity && !glint &&
+                                 !state.blend && draw.depth && draw.depthWrite && draw.colorWrite &&
+                                 !draw.scissor && !draw.alphaToCoverage &&
+                                 (draw.depthFunc == DepthFunc::Less || draw.depthFunc == DepthFunc::LessEqual);
+            queued.afterOpaque = view == View::Entity && !queued.reorderable && draw.depth && !draw.scissor;
         }
         ResetBindings();
     }

@@ -1,6 +1,8 @@
 #pragma once
 #include <unordered_set>
 #include "client/systems/text/FontTexture.hpp"
+#include <future>
+#include <mutex>
 #include <optional>
 #include <span>
 #include "client/systems/particle/DataParticles.hpp"
@@ -54,7 +56,7 @@ namespace perlin::entity {
         void SetItemRenderer(HandRenderer* items) {
             itemRenderer = items;
         }
-        void ResolveSeats(std::vector<Entity>& entities) const;
+        void ResolveSeats(std::vector<Entity>& entities, bool bedrockAnimations) const;
         mutable std::unordered_set<int64_t> ridden; // entities with a passenger this frame
         void Shutdown();
         void ClearCaches();
@@ -62,6 +64,7 @@ namespace perlin::entity {
         void PrepareAssets();
 
         struct FrameIn {
+            ThreadPool* frameWorkers = nullptr;
             bool bedrockAnimations = false;
             bool damageTint = true;
             float HurtTint(float remaining) const {
@@ -188,7 +191,11 @@ namespace perlin::entity {
             bool selfShadow = false;
             int capePhysics = 1;
         };
-        void Render(const std::vector<Entity>& entities, const FrameIn& in);
+        struct SceneCounts {
+            size_t considered = 0, drawn = 0;
+        };
+        SceneCounts Render(const std::vector<Entity>& entities, const FrameIn& in,
+                           std::span<const Entity> sceneActors = {});
         void RenderBlockEntities(const std::vector<BlockEntityDraw>& draws, const FrameIn& in);
         uint32_t MapTexture(int64_t id, int width, int height, const std::vector<uint32_t>& pixels,
                             uint64_t revision);
@@ -267,6 +274,7 @@ namespace perlin::entity {
             bool body = true;
             bool glint = false;
         };
+        std::vector<Layer> previewLayers;
         bool Build(const Entity& e, View& v, const FrameIn& in, std::vector<Layer>& layers, float& scale,
                    bool paperDoll = false);
         bool RunAnimations(const Entity& e, View& v, const ClientEntityDef& def, attachable::Pose& pose,
@@ -285,7 +293,15 @@ namespace perlin::entity {
         uint32_t TextureFor(const Entity& e, const std::string& key);
         void Track(const Entity& e, View& v, const FrameIn& in);
         bool BeginFrame();
-        void RenderEntity(const Entity& e, const FrameIn& in);
+        struct PreparedActor {
+            View* view = nullptr;
+            bool hidden = false, equipment = false, special = false;
+        };
+        PreparedActor PrepareActor(const Entity& e, const FrameIn& in);
+        static bool AdvanceView(const Entity& e, View& v, const FrameIn& in);
+        void RenderEntity(const Entity& e, const FrameIn& in, PreparedActor actor, bool advanced);
+        std::vector<PreparedActor> preparedActors;
+        uint64_t trackingBatch = 0;
         bool OutsideFrustum(const Entity& e, const View& v, const FrameIn& in);
         void QueueBlobShadow(const Entity& e, const View& v, bool modelHidden, const FrameIn& in);
         void QueueNameTag(const Entity& e, const View& v, const FrameIn::ModStyle* style,
@@ -297,6 +313,19 @@ namespace perlin::entity {
         void DrawStyledLayers(const Entity& e, const View& v, const std::vector<Layer>& layers, float scale,
                               const FrameIn::ModStyle* style, const FrameIn& in);
         static double LayerReuseSeconds(const Entity& e, double dist2);
+        // Whether the layers cached in v can be drawn again this frame instead of
+        // evaluating the pose. Pure apart from reading v, safe on frame workers.
+        bool PoseReusable(const Entity& e, const View& v, const FrameIn& in, double dist2) const;
+        // Pose evaluation for one actor on a frame worker, ahead of the draw pass.
+        void PrebuildActor(const Entity& e, const PreparedActor& actor, const FrameIn& in);
+        // Guards the caches Build shares between actors (skins, geometry libraries,
+        // warnings, particle requests, the item renderer's attachables).
+        mutable std::mutex sharedMutex;
+        // The item renderer's attachables keep animation and lookup state of their own.
+        std::mutex itemMutex;
+        bool WarnOnce(const std::string& key);
+        std::vector<uint32_t> retiredSkins;
+        uint64_t frameSerial = 0;
         void DrawModelEntity(const Entity& e, View& v, const FrameIn::ModStyle* style,
                              const glm::dvec3& delta, const FrameIn& in);
         static void ReportProfile();
@@ -304,7 +333,7 @@ namespace perlin::entity {
         void QueueChunkBorders(const FrameIn& in);
         void QueueFishingLines(const std::vector<Entity>& entities, const FrameIn& in);
         void QueueLightning(const std::vector<Entity>& entities, const FrameIn& in);
-        void TickPlayerBody(const Entity& e, View& v, float dt, float prevYaw, bool classic);
+        static void TickPlayerBody(const Entity& e, View& v, float dt, float prevYaw, bool classic);
         void DrawShadow(const glm::dvec3& pos, float radius, float strength, const FrameIn& in);
         uint32_t shadowTexture = 0;
         struct Tag {
@@ -323,6 +352,9 @@ namespace perlin::entity {
         int FlipbookFrames(const std::string& name);
         using ParticleBatchPool = BoundedVectorPool<ParticleQuadInstance, 1024 * 1024>;
         ParticleBatchPool particleBatchPool;
+        std::vector<UiVertex> particleVertices;
+        std::vector<uint32_t> particleIndices;
+        std::vector<int8_t> particleLights;
         unsigned particleIdleFrames = 0;
         uint32_t particleSheet = 0;
         uint32_t armorGlintTexture = 0;
@@ -341,7 +373,15 @@ namespace perlin::entity {
         EntityAssets assets;
         bool assetsReady = false;
         std::unordered_map<uint64_t, std::unique_ptr<View>> views;
+        double lastViewFrame = 0, nextViewExpiry = 0;
         std::unordered_map<std::string, uint32_t> textures;
+        // Entity textures decoded (and colour-masked / emissive-split) off the render thread; a
+        // layer whose texture is still decoding is skipped until it is ready.
+        struct DecodedTexture {
+            Texture texture;
+            bool found = false, upload = false;
+        };
+        std::unordered_map<std::string, std::future<DecodedTexture>> decoding;
         struct DynamicMapTexture {
             uint32_t texture = 0;
             uint64_t revision = 0;
@@ -352,7 +392,7 @@ namespace perlin::entity {
         std::unordered_map<uint64_t, std::weak_ptr<const SkinData>> skinOwners;
         void PruneSkinCaches();
         std::unordered_map<uint64_t, std::unique_ptr<attachable::GeometryLibrary>> skinGeometry;
-        std::unordered_map<uint64_t, std::unique_ptr<attachable::Geometry>> voxelGeometry;
+        std::array<std::unordered_map<uint64_t, std::unique_ptr<attachable::Geometry>>, 2> voxelGeometry;
         attachable::GeometryLibrary capeGeometries;
         bool capeGeometriesTried = false;
         std::vector<uint32_t> pendingMeshes;

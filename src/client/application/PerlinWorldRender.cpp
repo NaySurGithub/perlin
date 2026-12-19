@@ -67,11 +67,12 @@ namespace perlin {
                     screens.Close(emoteScreen);
                 modHost.UpdateModLayer(*hud, replaced);
             }
-            const bool titleUp = !pause.optionsUi.touchEditing && !asset.IsOpen() &&
-                                 screens.TookFrame(screen::Id::Title);
+            const bool titleUp =
+                !pause.optionsUi.touchEditing && !asset.IsOpen() && screens.TookFrame(screen::Id::Title);
             {
                 {
-                    bool keyboard = chat.IsOpen() || (form.IsOpen() && form.WantsBookKeyboard());
+                    bool keyboard = chat.IsOpen() || emoteScreen.WantsKeyboard() ||
+                                    (form.IsOpen() && form.WantsBookKeyboard());
                     if (titleUp) {
                         using Page = ui::TitlePage;
                         const bool server = title.page == Page::Edit || title.page == Page::Direct;

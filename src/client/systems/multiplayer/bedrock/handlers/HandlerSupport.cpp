@@ -77,6 +77,37 @@ namespace perlin::handlers {
         return false;
     }
 
+    std::optional<std::array<float, 3>> MetaRiderSeat(const MetadataDictionaryEntry& m) {
+        if (m.key != MetadataDictionaryEntryKey::RiderSeatPosition ||
+            m.type != MetadataDictionaryEntryType::Vec3F)
+            return std::nullopt;
+        const auto* inner = std::get_if<4>(&m.value);
+        const auto* seat = inner ? std::get_if<Vec3F>(inner) : nullptr;
+        if (seat && SaneWorldPos(seat->x, seat->y, seat->z))
+            return std::array{seat->x, seat->y, seat->z};
+        return std::nullopt;
+    }
+
+    bool MetaRiderRotation(const MetadataDictionaryEntry& m, entity::BedrockRiderRotation& rotation) {
+        if (m.key == MetadataDictionaryEntryKey::RiderRotationLocked) {
+            int64_t value = 0;
+            if (m.type == MetadataDictionaryEntryType::Byte && MetaInt(m, value))
+                rotation.locked = value != 0;
+            return true;
+        }
+        const auto key = m.key;
+        if (key != MetadataDictionaryEntryKey::RiderMaxRotation &&
+            key != MetadataDictionaryEntryKey::RiderSeatRotationOffset)
+            return false;
+        double value = 0;
+        if (m.type == MetadataDictionaryEntryType::Float && MetaNumber(m, value) && std::isfinite(value)) {
+            auto& field = key == MetadataDictionaryEntryKey::RiderMaxRotation ? rotation.maxAngle
+                                                                              : rotation.seatYawOffset;
+            field = static_cast<float>(value);
+        }
+        return true;
+    }
+
     bool MetaInt(const MetadataDictionaryEntry& m, int64_t& out) {
         const auto take = [&](const auto& v) {
             out = static_cast<int64_t>(v);
@@ -122,7 +153,14 @@ namespace perlin::handlers {
         std::optional<glm::ivec3> bedPosition;
         float boxWidth = -1.0f, boxHeight = -1.0f;
         static const bool debugTags = std::getenv("PERLIN_DEBUG_NAMETAGS") != nullptr;
+        entity::BedrockRiderRotation ridingRotation;
         for (const MetadataDictionaryEntry& m : metadata) {
+            if (MetaRiderRotation(m, ridingRotation))
+                continue;
+            if (const auto seat = MetaRiderSeat(m)) {
+                tracker.SetRiderSeatOffset(rid, *seat);
+                continue;
+            }
             if (m.key == MetadataDictionaryEntryKey::ScoreTag) {
                 if (const auto* inner = std::get_if<4>(&m.value))
                     if (const auto* text = std::get_if<5>(inner))
@@ -231,6 +269,8 @@ namespace perlin::handlers {
         const auto clamp = [](std::optional<int> v) {
             return v ? std::optional<int>(std::max(*v, 0)) : v;
         };
+        if (ridingRotation.locked || ridingRotation.maxAngle || ridingRotation.seatYawOffset)
+            tracker.ApplyRiderRotation(rid, ridingRotation);
         if (variant || mark || color)
             tracker.SetVariant(rid, clamp(variant), clamp(mark), clamp(color));
 

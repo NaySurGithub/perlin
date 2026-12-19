@@ -27,6 +27,7 @@ namespace perlin::ui {
         void ResetInteraction();
         bool SelectTab(std::string_view command);
         void Scroll(float delta);
+        bool ScrollPointer(float x, float y, bool pressed, bool down);
         unsigned InteractionRevision() const;
         void Warm(const std::vector<std::string>& packDirs);
         bool Ready() const {
@@ -47,6 +48,7 @@ namespace perlin::ui {
         std::string contextualKey;
         SceneEmitter emitter;
         UiServices services;
+        EvaluationCache evalCache;
         HudState hudState;
         const InventoryView* current = nullptr;
         std::string problem, key;
@@ -54,6 +56,7 @@ namespace perlin::ui {
         std::unordered_set<std::string> overriddenNamespaces;
         std::unordered_map<std::string, int> radioSelection;
         float scroll = 0;
+        JsonScrollDrag scrollDrag;
         unsigned interactionRevision = 0;
         std::thread worker;
         std::atomic<int> state{0};

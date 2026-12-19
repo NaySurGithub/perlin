@@ -353,7 +353,8 @@ namespace perlin::gpu {
                 if (!r.program)
                     continue;
                 Program& p = *r.program;
-                const conduit::texture_handle skin = d->texture ? d->texture : white;
+                // Shadow and untextured programs can share a single group across skins.
+                const conduit::texture_handle skin = p.samplesAtlas && d->texture ? d->texture : white;
                 const auto texKey =
                     std::make_pair(static_cast<const Program*>(r.program), static_cast<uint64_t>(skin.value));
                 if (!recentTextures.get(texKey, r.textures)) {
@@ -486,14 +487,24 @@ namespace perlin::gpu {
             Program* boundStorageProgram = nullptr;
             conduit::buffer_handle boundVertex{};
             uint64_t boundOffset = 0;
+            bool uniformBound = false;
+            uint32_t boundChunk = 0, boundUniform = 0;
             for (Ready& r : ready) {
-                if (!BindUniforms(list, *r.program, r.state)) {
+                if (!BindUniforms(list, *r.program, r.state, false)) {
                     if (shadowPass &&
                         loggedMissing.insert(std::string("shadow-uniforms:") + programName).second)
                         Log("jshader", "{}: uniform binding failed in the shadow pass", programName);
                     continue;
                 }
                 const bool pipelineChanged = boundPipeline != r.pipe;
+                if (!uniformBound || pipelineChanged || boundChunk != r.program->uniformChunk ||
+                    boundUniform != r.program->uniformOffset) {
+                    boundChunk = r.program->uniformChunk;
+                    boundUniform = r.program->uniformOffset;
+                    list.set_bind_group(0, gpu.UniformGroup(boundChunk),
+                                        std::span<const uint32_t>(&boundUniform, 1));
+                    uniformBound = true;
+                }
                 if (pipelineChanged || boundTextures != r.textures) {
                     list.set_bind_group(1, r.textures);
                     boundTextures = r.textures;

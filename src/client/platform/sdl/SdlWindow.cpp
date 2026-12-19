@@ -221,13 +221,24 @@ void AppPlatform_SDL::ApplyNativeCursorRequest() {
     const bool want = perlin::platform::WantsNativeCapture(cursorRequested.load(std::memory_order_acquire),
                                                            focused, minimized, input.TextMode(), touchMode,
                                                            input.FreeCursor(), input.FocusPausePending());
-    if (want != SDL_GetWindowRelativeMouseMode(window)) {
+    nativeCaptureWanted = want;
+    if (want != SDL_GetWindowRelativeMouseMode(window) && !(want && relativeUnavailable)) {
         std::optional<perlin::platform::CursorPosition> position;
         if (perlin::platform::kDesktop && want && SDL_GetMouseFocus() == window) {
             position.emplace();
             SDL_GetMouseState(&position->x, &position->y);
         }
-        if (SDL_SetWindowRelativeMouseMode(window, want) && perlin::platform::kDesktop) {
+        const bool changed = SDL_SetWindowRelativeMouseMode(window, want);
+#if defined(__ANDROID__)
+        if (!changed && want) {
+            // Some phones (USB OTG mice) refuse pointer capture: without this fallback the mouse
+            // wheel and buttons worked but the camera never turned.
+            relativeUnavailable = true;
+            perlin::Log("input", "relative mouse mode unavailable ({}); using pointer motion for look",
+                        SDL_GetError());
+        }
+#endif
+        if (changed && perlin::platform::kDesktop) {
             if (want) {
                 cursorReturn = position;
             } else {
@@ -249,7 +260,16 @@ void AppPlatform_SDL::ApplyNativeCursorRequest() {
 void AppPlatform_SDL::SyncNativeCursorCapture() {
     if (!window || args.hidden)
         return;
-    const bool nativeCaptured = SDL_GetWindowRelativeMouseMode(window);
+    const bool nativeCaptured =
+        SDL_GetWindowRelativeMouseMode(window) || (relativeUnavailable && nativeCaptureWanted);
+#if defined(__ANDROID__)
+    if (relativeUnavailable) {
+        if (nativeCaptured)
+            SDL_HideCursor();
+        else
+            SDL_ShowCursor();
+    }
+#endif
     if (cursorCaptured != nativeCaptured) {
         cursorCaptured = nativeCaptured;
         if (game) {

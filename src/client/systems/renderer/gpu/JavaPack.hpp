@@ -303,6 +303,8 @@ namespace perlin::gpu {
                 uint32_t chunk = 0, offset = 0;
             };
             PackUniformReuse<UniformLocation> uniformReuse;
+            PackDrawRegisters dynamicRegisters;
+            bool samplesAtlas = false;
             bool anyPerDraw = false;
             bool valid = false;
             float alphaRef = 0.0f;

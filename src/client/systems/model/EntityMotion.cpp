@@ -17,6 +17,15 @@ namespace perlin::entity {
                 return 0.0f;
             return std::clamp(math::WrapDegrees(degrees), -90.0f, 90.0f);
         }
+
+        glm::dvec3 BedrockPlayerSeat(glm::dvec3 vehiclePos, float vehicleYaw,
+                                     const std::array<float, 3>& offset) {
+            const auto [x, y, z] = offset;
+            const double yaw = glm::radians(static_cast<double>(vehicleYaw));
+            const double cosine = std::cos(yaw), sine = std::sin(yaw);
+            // The wire seat locates the player's eye. Perlin's model origin is at the feet.
+            return vehiclePos + glm::dvec3(x * cosine - z * sine, y - kPlayerEye, x * sine + z * cosine);
+        }
     }
     namespace {
         void ItemServerUpdate(Entity& e, const glm::dvec3& target, bool onGround) {
@@ -381,8 +390,8 @@ namespace perlin::entity {
 
         auto& e = it->second;
         if (paddles) {
-            e.props["java_left_paddle"] = (*paddles)[0] ? 1.f : 0.f;
-            e.props["java_right_paddle"] = (*paddles)[1] ? 1.f : 0.f;
+            e.props.Set("java_left_paddle", (*paddles)[0] ? 1.f : 0.f);
+            e.props.Set("java_right_paddle", (*paddles)[1] ? 1.f : 0.f);
         }
 
         e.pos = pos;

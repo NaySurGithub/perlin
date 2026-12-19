@@ -36,10 +36,14 @@ namespace perlin::worldview {
             std::chrono::duration<double, std::milli>(Clock::now() - frameStart).count());
         renderer->BeginFrame(params);
         const auto updateRayVolume = [&](const Level& level) {
-            if (renderer->WantsRayVolume() && levelRenderer->Blocks().Complete())
-                rayScene.Update(*renderer, level, levelRenderer->Blocks(), params.cameraPosition[0],
-                                params.cameraPosition[1], params.cameraPosition[2]);
-            else
+            if (renderer->WantsRayVolume() && levelRenderer->Blocks().Complete()) {
+                frame::ProfileScope p(frame::Profiler::RayVolume);
+                const auto& blocks = levelRenderer->Blocks();
+                const auto& materials = blocks.RayMaterials();
+                renderer->SetRayMaterials(blocks.CacheIdentity(), materials.Count(), materials.Bytes());
+                rayScene.Update(*renderer, level, blocks, params.cameraPosition[0], params.cameraPosition[1],
+                                params.cameraPosition[2]);
+            } else
                 rayScene.Reset();
         };
         if (!live && !previewLevel)
@@ -134,6 +138,7 @@ namespace perlin::worldview {
             HandRenderer::FrameIn handFrame;
             handFrame.javaEdition = live && live->IsJava();
             handFrame.bedrockAnimations = options.bedrockAnimations;
+            handFrame.equippedOffhand = hudState.offhand.name;
             if (live && !handFrame.javaEdition && handFrame.bedrockAnimations) {
                 handFrame.map = [this, live](int64_t id) -> HandRenderer::FrameIn::MapPaper {
                     auto map = live->Map(id);

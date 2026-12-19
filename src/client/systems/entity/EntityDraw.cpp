@@ -97,9 +97,9 @@ namespace perlin::entity {
                               const FrameIn& in, const FrameIn::ModStyle* style) {
         static const glm::vec3 l0 = glm::normalize(glm::vec3(0.2f, 1.0f, -0.7f));
         static const glm::vec3 l1 = glm::normalize(glm::vec3(-0.2f, 1.0f, 0.7f));
-        const ClientEntityDef* bd = assets.Entity(e.type);
         const bool builtinPlayer = e.isPlayer && bedrock::UsePlayerPose(false, v.fp, in.bedrockAnimations);
-        const bool billboard = bd && bd->billboard && !builtinPlayer;
+        const ClientEntityDef* bd = builtinPlayer ? nullptr : assets.Entity(e.type);
+        const bool billboard = bd && bd->billboard;
         const bool faceCamera = !fpModel && (billboard || FacesCamera(e.type));
 
         float toCameraYaw = 0.0f, toCameraPitch = 0.0f;
@@ -216,29 +216,52 @@ namespace perlin::entity {
                     std::snprintf(maskKey, sizeof(maskKey), "#mask%06x", layer.maskRgb & 0xFFFFFFu);
 
                 const auto fetch = [&](const char* split) {
-                    const std::string key = texturePath + maskKey + (layer.uvAnim ? "#repeat" : "") + split;
-                    auto it = textures.find(key);
-                    if (it == textures.end()) {
-                        Texture t;
-                        uint32_t id = 0;
-                        if (uiAssets.Image(texturePath, t) && t.width > 0) {
-                            if (layer.material.colorMask)
-                                BakeColorMask(t, layer.maskRgb);
-                            bool glow = !*split;
-                            for (size_t i = 3; !glow && i < t.pixels.size(); i += 4)
-                                glow = t.pixels[i] > 0 && t.pixels[i] < 255;
-                            if (*split)
-                                SplitEmissive(t, split[1] == 'e');
-                            if (glow || split[1] != 'e')
-                                id = renderer->UiCreateTexture(t.width, t.height, t.pixels.data(), false,
-                                                               layer.uvAnim);
-                        } else if (!warned[texturePath]) {
-                            warned[texturePath] = true;
-                            Log("entity", "texture {} not found", texturePath);
-                        }
-                        it = textures.emplace(key, id).first;
+                    // One key buffer for every layer: no string is built per layer per frame.
+                    thread_local std::string key;
+                    key.assign(texturePath).append(maskKey).append(layer.uvAnim ? "#repeat" : "").append(split);
+                    if (const auto it = textures.find(key); it != textures.end())
+                        return it->second;
+                    auto job = decoding.find(key);
+                    if (job == decoding.end()) {
+                        // Decoding a texture the first time it is drawn stalled whole frames when a
+                        // server spawned many new entity types at once: decode it on a worker.
+                        const bool mask = layer.material.colorMask;
+                        const uint32_t maskRgb = layer.maskRgb;
+                        const std::string splitMode = split;
+                        job = decoding
+                                  .emplace(key, std::async(std::launch::async,
+                                                           [this, path = texturePath, mask, maskRgb, splitMode] {
+                                                               DecodedTexture d;
+                                                               Texture& t = d.texture;
+                                                               d.found = uiAssets.Image(path, t) && t.width > 0;
+                                                               if (!d.found)
+                                                                   return d;
+                                                               if (mask)
+                                                                   BakeColorMask(t, maskRgb);
+                                                               bool glow = splitMode.empty();
+                                                               for (size_t i = 3; !glow && i < t.pixels.size(); i += 4)
+                                                                   glow = t.pixels[i] > 0 && t.pixels[i] < 255;
+                                                               if (!splitMode.empty())
+                                                                   SplitEmissive(t, splitMode[1] == 'e');
+                                                               d.upload = glow || splitMode[1] != 'e';
+                                                               return d;
+                                                           }))
+                                  .first;
                     }
-                    return it->second;
+                    if (job->second.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+                        return uint32_t{0};
+                    DecodedTexture d = job->second.get();
+                    decoding.erase(job);
+                    uint32_t id = 0;
+                    if (d.found && d.upload)
+                        id = renderer->UiCreateTexture(d.texture.width, d.texture.height, d.texture.pixels.data(),
+                                                       false, layer.uvAnim);
+                    else if (!d.found && !warned[texturePath]) {
+                        warned[texturePath] = true;
+                        Log("entity", "texture {} not found", texturePath);
+                    }
+                    textures.emplace(key, id);
+                    return id;
                 };
                 texture = fetch(packSplit ? "#body" : "");
                 if (packSplit)
@@ -503,6 +526,7 @@ namespace perlin::entity {
         }
         if (itemRenderer && !e.spectator && !fpModel && (!dollModel || dollClip)) {
             const bool leftMain = e.isSelf && in.ownLeftHanded;
+            const bool nativeHeldPose = builtinPlayer && !e.javaEdition;
             const auto held = [&](const std::string& name, int aux, const std::string& headTexture,
                                   const glm::mat4& arm, bool left) {
                 if (name.empty())
@@ -515,29 +539,39 @@ namespace perlin::entity {
                 item.maxDamage = ui::MaxDurability(name);
                 const bool main = left == leftMain;
                 item.crossbow = main ? e.mainHandCrossbow : e.offHandCrossbow;
+                const float useTicks = v.nativeItemUse.TicksFor(main);
+                float bowTicks = useTicks;
                 const bool classic = anim::ClassicThirdPerson(in.bedrockAnimations);
-                const bool drawing =
-                    e.AimingBow() ||
-                    (!classic && v.wasUsing && (name == "minecraft:bow" || name == "minecraft:crossbow"));
-                const bool active = main != (!classic && e.isSelf && in.ownUseOffhand);
-                float bowTicks =
-                    active && drawing ? static_cast<float>((v.now - v.usingSince) * 20.0) : -1.0f;
-                if (e.isPlayer && !e.javaEdition && in.bedrockAnimations && !classic &&
-                    name == "minecraft:bow" && (left ? v.hasItemL : v.hasItemR)) {
+                if (!nativeHeldPose) {
+                    const bool drawing =
+                        e.AimingBow() ||
+                        (!classic && v.wasUsing && (name == "minecraft:bow" || name == "minecraft:crossbow"));
+                    const bool active = main != (!classic && e.isSelf && in.ownUseOffhand);
+                    bowTicks = active && drawing ? static_cast<float>((v.now - v.usingSince) * 20.0) : -1.0f;
+                    if (active && e.isSelf && name == "minecraft:crossbow" && in.bedrockAnimations &&
+                        !classic)
+                        bowTicks = in.ownRangedUseTicks;
+                }
+                if (nativeHeldPose && name == "minecraft:bow" && (left ? v.hasItemL : v.hasItemR)) {
                     const glm::mat4& itemBone = left ? v.itemL : v.itemR;
-                    const float useTicks = e.isSelf && active ? in.ownRangedUseTicks : bowTicks;
                     if (itemRenderer->DrawBedrockRanged(
                             item, model * itemBone * bedrock::BowAttachmentTransform(left), light, useTicks,
                             true))
                         return;
                 }
-                if (active && e.isSelf && name == "minecraft:crossbow" && in.bedrockAnimations && !classic)
-                    bowTicks = in.ownRangedUseTicks;
                 // Only the hand that holds the raised shield uses shield_blocking; with a shield in
                 // both hands the main hand is the one in use.
                 const bool raised = v.blockingShield && name == "minecraft:shield" &&
                                     (main || e.mainHand != "minecraft:shield");
                 glm::mat4 grip = model * arm;
+                if (builtinPlayer && !e.javaEdition && main && name == "minecraft:heavy_core" &&
+                    (left ? v.hasItemL : v.hasItemR)) {
+                    // The generic block pose starts at the shoulder. Apply the heavy core's
+                    // held-item animation around the wrist before drawing that same pose.
+                    const glm::mat4& wrist = left ? v.itemL : v.itemR;
+                    grip = model * wrist * bedrock::HeavyCoreAttachmentTransform(left) * glm::inverse(wrist) *
+                           arm;
+                }
                 if (e.isPlayer && !e.javaEdition && in.bedrockAnimations && !classic &&
                     name == "minecraft:goat_horn" && (left ? v.hasItemL : v.hasItemR)) {
                     const glm::mat4& itemBone = left ? v.itemL : v.itemR;
@@ -552,10 +586,8 @@ namespace perlin::entity {
                             item, model * itemBone * bedrock::BrushSpriteTransform(left), light, true))
                         return;
                 }
-                if (e.isPlayer && !e.javaEdition && in.bedrockAnimations && !classic &&
-                    name == "minecraft:spyglass") {
-                    const bool scoped =
-                        v.hasHeadItem && active && (e.isSelf ? in.ownSpyglassScope : e.Has(flag::UsingItem));
+                if (nativeHeldPose && name == "minecraft:spyglass") {
+                    const bool scoped = v.hasHeadItem && useTicks >= 0.0f;
                     const glm::mat4& bone = scoped ? v.headItem : left ? v.itemL : v.itemR;
                     if ((scoped || (left ? v.hasItemL : v.hasItemR)) &&
                         itemRenderer->DrawBedrockHeld(
@@ -571,17 +603,15 @@ namespace perlin::entity {
                             true))
                         return;
                 }
-                if (e.isPlayer && !e.javaEdition && in.bedrockAnimations && !classic &&
-                    name == "minecraft:trident" && (left ? v.hasItemL : v.hasItemR)) {
+                if (nativeHeldPose && name == "minecraft:trident" && (left ? v.hasItemL : v.hasItemR)) {
                     const glm::mat4& itemBone = left ? v.itemL : v.itemR;
-                    const bool charging = active && (e.isSelf ? in.ownRangedUseTicks >= 0.0f : v.wasUsing);
+                    const bool charging = useTicks >= 0.0f;
                     if (itemRenderer->DrawBedrockHeld(
                             item, model * itemBone * bedrock::TridentAttachmentTransform(charging, left),
                             light, true))
                         return;
                 }
-                if (e.isPlayer && !e.javaEdition && in.bedrockAnimations && !classic &&
-                    name == "minecraft:crossbow" && (left ? v.hasItemL : v.hasItemR)) {
+                if (nativeHeldPose && name == "minecraft:crossbow" && (left ? v.hasItemL : v.hasItemR)) {
                     const glm::mat4& itemBone = left ? v.itemL : v.itemR;
                     if (itemRenderer->DrawBedrockRanged(
                             item, model * itemBone * bedrock::CrossbowAttachmentTransform(left), light,
@@ -652,7 +682,8 @@ namespace perlin::entity {
         // The world pass normally tracked the hidden local body already.
         if (!v.init || v.now != in.time)
             Track(e, v, in);
-        std::vector<Layer> layers;
+        auto& layers = previewLayers;
+        layers.clear();
         float scale = 1.0f;
         const bool built = Build(e, v, in, layers, scale) && v.hasArmR;
         if (PERLIN_ENV("PERLIN_FP_DEBUG"))
@@ -686,6 +717,7 @@ namespace perlin::entity {
             Draw(e, v, layers, scale, in);
             fpModel = nullptr;
         }
+        layers.clear();
         v.fp = false;
         fp = nullptr;
         return built;
@@ -707,7 +739,8 @@ namespace perlin::entity {
         View& v = *slot;
         v.lastSeen = in.time;
         Track(e, v, in);
-        std::vector<Layer> layers;
+        auto& layers = previewLayers;
+        layers.clear();
         float scale = 1.0f;
         if (Build(e, v, in, layers, scale, hudLayer)) {
             glm::mat4 m = glm::translate(glm::mat4(1.0f), glm::vec3(cx, feetY, 0.0f)) *
@@ -722,6 +755,7 @@ namespace perlin::entity {
             dollFacing.reset();
             dollLayer = UiLayer::Doll;
         }
+        layers.clear();
     }
 
 }

@@ -74,8 +74,14 @@ namespace perlin::ui {
             return revision;
         }
         bool WaitReady(int timeoutMs);
+        // True when the last Build found the evaluated layout and the edit fields unchanged since
+        // the scene it last emitted: `doc` was left empty and the current overlay is still right.
+        bool LastBuildUnchanged() const {
+            return lastBuildUnchanged;
+        }
+        bool ScrollOnly(const FormModel& form, int guiW, int guiH, float scroll, SceneDoc& doc);
         bool Build(const FormModel& form, int guiW, int guiH, float scroll, SceneDoc& doc,
-                   float& contentHeight, float& viewHeight);
+                   float& contentHeight, float& viewHeight, bool reuseUnchanged = false);
         const std::string& Problem() const {
             return problem;
         }
@@ -102,8 +108,11 @@ namespace perlin::ui {
             widgetInput["#pressed"] = json::Value(pressed);
             return true;
         }
+        bool HasAnimatedWidgets() const {
+            return evalCache.Tree() && evalCache.Tree()->hasArtworkAnimation;
+        }
         bool BeginExit() {
-            if (anim.rootKey.empty())
+            if (anim.rootKey.empty() || !anim.observedEvents.contains("screen.exit_pop"))
                 return false;
             anim.now = std::chrono::duration<double>(std::chrono::steady_clock::now() - animStart).count();
             anim.Fire("screen.exit_pop");
@@ -117,13 +126,29 @@ namespace perlin::ui {
             return animStart + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
                                    std::chrono::duration<double>(duration));
         }
+        float ScrollSpeed() const {
+            return emitter.ScrollSpeed();
+        }
         const SceneEmitter::ScrollThumb& Thumb() const {
             return emitter.Thumb();
         }
         void BeginForm() {
+            lastBuildDigest = 0;
+            emitter.ClearScrollIndex();
             SetWidgetInput({}, false);
-            evalCache.Reset();
-            anim = AnimHost{};
+            // Plain forms can validate and reuse the previous tree. Never
+            // reuse memo pointers into binding or animation state across opens.
+            if (!anim.bindingRecs.empty() || !anim.recs.empty() || anim.animating || anim.replayNeeded ||
+                !anim.activeWidgetArtwork.empty() || !anim.destroyed.empty()) {
+                evalCache.Reset();
+                anim = AnimHost{};
+            } else {
+                auto key = std::move(anim.rootKey);
+                anim = AnimHost{};
+                anim.rootKey = std::move(key);
+                if (!anim.rootKey.empty())
+                    anim.Fire("screen.entrance_push");
+            }
             buttonValidation = {};
             textValidation = {};
             animStart = std::chrono::steady_clock::now();
@@ -133,6 +158,8 @@ namespace perlin::ui {
         UiLibrary library;
         std::unique_ptr<Node> tree, modalTree;
         EvaluationCache evalCache;
+        uint64_t lastBuildDigest = 0, pendingDigest = 0;
+        bool lastBuildUnchanged = false;
         SceneEmitter emitter;
         FormContentGate buttonValidation, textValidation;
         UiServices services;
@@ -176,10 +203,18 @@ namespace perlin::screen {
         ui::FormUi ui;
         bool engine = false, engineFailed = false;
         uint64_t uiRevision = 0;
+        struct FormStamp {
+            uint32_t id;
+            int focus, dropdown;
+            uint64_t images, language, assets, font, ten;
+            int width, height;
+            bool engine;
+            bool operator==(const FormStamp&) const = default;
+        } lastFormStamp{};
+        float presentedScroll = 0;
         float scroll = 0.0f, contentH = 0.0f, viewH = 0.0f;
         int dragSlider = -1;
-        bool dragScroll = false;
-        float dragScrollOffset = 0;
+        ui::JsonScrollDrag scrollDrag;
         std::chrono::steady_clock::time_point lastWarm, lastAnim;
         std::chrono::milliseconds animDelay{33};
         bool previewOpened = false, closing = false;

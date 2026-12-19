@@ -24,6 +24,27 @@ namespace {
 }
 
 int main() {
+    using conduit::api;
+    using perlin::gpu::RendererLabel;
+    conduit::device_caps caps;
+    Check(RendererLabel(api::vulkan, caps) == "Vulkan (version unavailable)", "unknown version");
+    caps.adapter.api_version = (1u << 22) | (3u << 12) | 296;
+    Check(RendererLabel(api::vulkan, caps) == "Vulkan 1.3.296", "Vulkan patch");
+    caps.adapter.api_version = (4u << 22) | (6u << 12);
+    Check(RendererLabel(api::opengl, caps) == "OpenGL 4.6.0", "desktop GL");
+    caps.adapter.api_version = 0xc200;
+    Check(RendererLabel(api::d3d12, caps) == "Direct3D 12 (FL 12_2)", "D3D12 feature level");
+    caps.adapter.api_version = 0xb100;
+    Check(RendererLabel(api::d3d11, caps) == "Direct3D 11 (FL 11_1)", "D3D11 feature level");
+    caps.adapter.api_version = 1008;
+    Check(RendererLabel(api::metal, caps) == "Metal (Apple8)", "Metal GPU family");
+#ifndef __EMSCRIPTEN__
+    caps.adapter.api_version = 0x19000202;
+    Check(RendererLabel(api::webgpu, caps) == "WebGPU (wgpu-native 25.0.2.2)", "WebGPU native version");
+#endif
+    caps.adapter.api_version = 0;
+    caps.limits.max_texture2d = 8192;
+    Check(RendererLabel(api::webgpu, caps) == "WebGPU (max 2D 8192)", "WebGPU device limit");
     std::array<bool, GpuFeatures::kFeatureCount> on{};
     GpuFeatures::Profile p = Desktop();
     Check(GpuFeatures::Choose(p, on) == GpuFeatures::Level::GpuDrivenOcclusion,

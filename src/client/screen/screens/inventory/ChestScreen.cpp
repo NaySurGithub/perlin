@@ -2,6 +2,7 @@
 #include "client/screen/screens/inventory/ChestScreen.hpp"
 #include "util/Resources.hpp"
 #include "client/ui/AssetServices.hpp"
+#include "client/systems/i18n/Lang.hpp"
 
 #include "client/systems/resources/TexturePack.hpp"
 #include "client/ui/Hud.hpp"
@@ -233,6 +234,7 @@ namespace perlin::ui {
     void ChestUi::ResetInteraction() {
         radioSelection.clear();
         scroll = 0;
+        scrollDrag = {};
         ++interactionRevision;
     }
 
@@ -250,8 +252,19 @@ namespace perlin::ui {
             return false;
         radioSelection.insert_or_assign(std::string(command.substr(split + 1)), index);
         scroll = 0;
+        scrollDrag = {};
         ++interactionRevision;
         return true;
+    }
+
+    bool ChestUi::ScrollPointer(float x, float y, bool pressed, bool down) {
+        const float previous = scroll;
+        const auto& thumb = emitter.Thumb();
+        const bool captured = scrollDrag.Update(thumb.Bar(), thumb.horizontal, emitter.ViewportHeight(), x, y,
+                                                pressed, down, scroll);
+        if (previous != scroll)
+            ++interactionRevision;
+        return captured;
     }
 
     void ChestUi::Scroll(float delta) {
@@ -259,7 +272,7 @@ namespace perlin::ui {
             return;
         const float range = std::max(
             0.0f, std::max(emitter.Thumb().range, emitter.ContentHeight() - emitter.ViewportHeight()));
-        const float next = std::clamp(scroll - delta * 20.0f, 0.0f, range);
+        const float next = std::clamp(scroll - delta * emitter.ScrollSpeed(), 0.0f, range);
         if (next != scroll) {
             scroll = next;
             ++interactionRevision;
@@ -287,6 +300,7 @@ namespace perlin::ui {
         problem.clear();
         trees.clear();
         overriddenNamespaces.clear();
+        evalCache.Reset();
         contextualTree.reset();
         contextualKey.clear();
         library = UiLibrary{};
@@ -306,6 +320,7 @@ namespace perlin::ui {
         key = wanted;
         state = 1;
         dumped.clear();
+        evalCache.Reset();
         contextualTree.reset();
         contextualKey.clear();
         std::vector<std::string> roots;
@@ -361,6 +376,7 @@ namespace perlin::ui {
             return false;
         const std::string context = screen + '\n' + view.title;
         if (contextualKey != context) {
+            evalCache.Reset();
             ResetInteraction();
             contextualKey = context;
             Vars vars = EngineRootVariables();
@@ -383,8 +399,11 @@ namespace perlin::ui {
             return false;
         ChestData data(view, assets);
         services.scrollOffset = scroll;
-        const auto root =
-            EvaluateTree(*tree, data, services, static_cast<float>(guiW), static_cast<float>(guiH));
+        // Reuse unchanged slot controls. Item artwork, cursor and tooltip still read the live view.
+        services.contentGeneration = (i18n::Lang::Get().Version() << 32) ^ assets.Generation() ^
+                                     ((uint64_t(McFont::Instance().Version()) + TenFont::Revision()) << 8);
+        const auto* root = EvaluateTree(*tree, data, services, evalCache, static_cast<float>(guiW),
+                                        static_cast<float>(guiH));
         if (!root)
             return false;
         current = &view;

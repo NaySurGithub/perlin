@@ -86,6 +86,8 @@ namespace perlin::ui {
     private:
         bool ReadFile(const std::string& rel, std::string& out) const;
         bool FindImage(const std::string& rel, Texture& out, bool includeVanilla = true) const;
+        // FindImage's lookup order, reading only image headers where the file is on disk.
+        bool FindImageSize(const std::string& rel, int& w, int& h) const;
         void LoadItemTextureTable();
         std::string FindByStem(const std::string& stem);
         void BuildStemIndex();

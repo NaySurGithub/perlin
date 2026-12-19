@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 #include <functional>
+#include <future>
 #include <memory>
 #include <optional>
 #include <random>
@@ -11,6 +12,10 @@
 #include <glm/glm.hpp>
 
 #include "client/systems/attachable/Molang.hpp"
+
+namespace perlin {
+    struct Frustum;
+}
 
 namespace perlin::particle {
     struct CustomQuad {
@@ -29,6 +34,7 @@ namespace perlin::particle {
         glm::vec3 right{1.0f, 0.0f, 0.0f};
         glm::vec3 up{0.0f, 1.0f, 0.0f};
         glm::vec3 forward{0.0f, 0.0f, 1.0f};
+        const Frustum* frustum = nullptr;
     };
 
     struct DataWorld {
@@ -40,6 +46,8 @@ namespace perlin::particle {
     class DataParticles {
     public:
         void Configure(const std::vector<std::string>& packDirs);
+        // Loads synchronously; for tools and tests that need the definitions now.
+        void ConfigureNow(const std::vector<std::string>& packDirs);
         bool Has(const std::string& identifier) const;
 
         bool Spawn(const std::string& identifier, const glm::dvec3& at,
@@ -55,6 +63,7 @@ namespace perlin::particle {
 
         struct Curve {
             std::string name;
+            molang::Symbol symbol = molang::NoSymbol;
             std::string type;
             ExprPtr input, range;
             std::vector<ExprPtr> nodes;
@@ -128,7 +137,7 @@ namespace perlin::particle {
             bool done = false;
             bool fired = false;
             float random[4] = {0, 0, 0, 0};
-            std::unordered_map<std::string, molang::Value> variables;
+            molang::VariableTable variables;
             int alive = 0;
         };
 
@@ -148,9 +157,26 @@ namespace perlin::particle {
             uint64_t id = 0;
         };
 
-        void LoadFile(const std::string& path);
-        void LoadDirectory(const std::string& dir);
+        using DefMap = std::unordered_map<std::string, Def>;
+        static void LoadFile(const std::string& path, DefMap& out);
+        static void LoadDirectory(const std::string& dir, DefMap& out);
+        static std::string PackKey(const std::vector<std::string>& dirs);
+        // Scanning pack folders and parsing every particle file (seconds for a
+        // large server pack) runs on a background thread; Configure swaps the
+        // result in on the render thread once it is ready.
+        struct Loaded {
+            std::string key;
+            bool changed = false;
+            DefMap defs;
+        };
+        std::future<Loaded> pending;
         void Prepare(molang::Scope& scope, const Emitter& e, const Particle* p) const;
+        // Evaluates expressions for particles of one definition as
+        // structure-of-arrays batches. Returns false when the definition must
+        // use per-particle scopes (variable writes or random numbers); lanes
+        // whose inputs are not plain numbers are flagged in `scalarLanes`.
+        bool EvaluateGroup(const Def& d, std::span<const uint32_t> indices, std::span<const ExprPtr* const> exprs,
+                           std::vector<std::vector<double>>& results, std::vector<uint8_t>& scalarLanes) const;
         void SpawnOne(Live& live);
         double Rand() const;
 
