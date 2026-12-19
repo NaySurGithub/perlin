@@ -637,14 +637,18 @@ namespace perlin::gpu {
         }
         if (const auto* pre = config.Find("shadowcomp_pre"))
             shadowCompositeTargets |= !pre->flip.empty();
-        gpuTerrainEligible = config.frustumCulling && config.images.empty() && config.bufferObjects.empty() &&
-                             instance->GetDirectives().Number("countInstances", 1) == 1;
+        // Custom images and SSBOs elsewhere in the pack (BSL's and Complementary's lighting and
+        // voxel passes) do not matter here: GPU culling only changes which main-view terrain
+        // draws run, with the same bindings as the CPU path. The terrain programs themselves are
+        // rejected below if they write images, use atomics or declare a storage buffer.
+        gpuTerrainEligible = config.frustumCulling && instance->GetDirectives().Number("countInstances", 1) == 1;
         for (const char* n : {"gbuffers_terrain_solid", "gbuffers_terrain_cutout"}) {
             const auto program = instance->Program(n);
             if (!program || !program->found || program->HasTessellation() || !program->geometry.text.empty() ||
                 !program->compute.empty() || !jshader::DrawPartitionIndependent(program->vertex.text) ||
                 !jshader::DrawPartitionIndependent(program->fragment.text)) gpuTerrainEligible = false;
         }
+        Log("javapack", "gpu terrain culling {}", gpuTerrainEligible ? "eligible" : "not eligible (CPU culling)");
         ResetShadowState(cfg);
         timer.Lap("parsed config");
 
