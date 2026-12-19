@@ -117,10 +117,9 @@ namespace perlin::entity {
         const glm::mat4 tilt = faceCamera
                                    ? glm::rotate(glm::mat4(1.0f), toCameraPitch * kDeg, glm::vec3(1, 0, 0))
                                    : glm::mat4(1.0f);
-        const glm::mat3 rot =
-            glm::mat3(glm::rotate(glm::mat4(1.0f), rotation * kDeg, glm::vec3(0, 1, 0)) * tilt * mirrorZ);
-        glm::mat4 model = glm::translate(glm::mat4(1.0f), glm::vec3(v.pos));
-        model = glm::rotate(model, rotation * kDeg, glm::vec3(0, 1, 0)) * tilt * mirrorZ;
+        const glm::mat4 orientation =
+            glm::rotate(glm::mat4(1.0f), rotation * kDeg, glm::vec3(0, 1, 0)) * tilt * mirrorZ;
+        glm::mat4 model = glm::translate(glm::mat4(1.0f), glm::vec3(v.pos)) * orientation;
         if (v.deathTime > 0.0f) {
             const float t = v.deathTime * 20.0f;
             const float f = std::min(std::sqrt(std::max(0.0f, (t - 1.0f) / 20.0f * 1.6f)), 1.0f);
@@ -128,8 +127,16 @@ namespace perlin::entity {
             model = glm::rotate(model, f * 90.0f * kDeg, glm::vec3(0, 0, 1));
         }
         const float bodyPitch = e.isPlayer ? java::PlayerBodyPitch(e.sleeping, v.glideTime, v.pitch) : 0.0f;
-        if (bodyPitch != 0.0f)
-            model = glm::rotate(model, bodyPitch * kDeg, glm::vec3(1, 0, 0));
+        const bool riptide = builtinPlayer && !v.fp && !e.javaEdition && e.Has(flag::SpinAttack);
+        glm::mat4 bodyRotation(1);
+        if (riptide)
+            bodyRotation = bedrock::RiptideTransform(v.pitch, (v.now - v.born) * 20.0);
+        else if (bodyPitch != 0.0f)
+            bodyRotation = glm::rotate(bodyRotation, bodyPitch * kDeg, glm::vec3(1, 0, 0));
+        const bool rotateBody = riptide || bodyPitch != 0.0f;
+        if (rotateBody)
+            model *= bodyRotation;
+        const glm::mat3 rot(riptide ? orientation * bodyRotation : orientation);
         if (e.isSelf && (in.ownPose.x != 0.0f || in.ownPose.y != 0.0f || in.ownPose.z != 0.0f)) {
             model = glm::translate(model, glm::vec3(0.0f, 0.9f, 0.0f));
             model = glm::rotate(model, in.ownPose.y * kDeg, glm::vec3(0, 1, 0));
@@ -161,8 +168,8 @@ namespace perlin::entity {
             const float dollRotation = dollFacing ? *dollFacing : rotation;
             model =
                 *dollModel * glm::rotate(glm::mat4(1.0f), dollRotation * kDeg, glm::vec3(0, 1, 0)) * mirrorZ;
-            if (dollLayer == UiLayer::HudDoll && bodyPitch != 0.0f)
-                model = glm::rotate(model, bodyPitch * kDeg, glm::vec3(1, 0, 0));
+            if (dollLayer == UiLayer::HudDoll && rotateBody)
+                model *= bodyRotation;
             model = glm::scale(model, glm::vec3(scale / 16.0f) * v.axisScale);
             light = glm::vec3(1.0f);
         }

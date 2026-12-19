@@ -3,6 +3,11 @@
 #include "client/systems/attachable/BedrockHandAnimation.hpp"
 #include "client/systems/entity/EntityQuery.hpp"
 #include <array>
+#include <vector>
+
+namespace perlin::attachable {
+    struct Quad;
+}
 
 namespace perlin::entity::bedrock {
     float RiderRootYOffset(std::string_view mountType);
@@ -20,6 +25,8 @@ namespace perlin::entity::bedrock {
 
     molang::Scope PlayerRenderScope(const QueryContext& context, float attackTime, bool paperDoll);
     float CapeFlapAmount(glm::vec3 lag, float bodyYaw);
+    glm::mat4 RiptideTransform(float pitch, double lifeTicks);
+    std::vector<attachable::Quad> RiptideEffect(double lifeTicks);
     struct SwimBlend {
         void Tick(const Entity& entity);
         float Sample(float partialTick) const;

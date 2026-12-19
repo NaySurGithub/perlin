@@ -336,6 +336,38 @@ int main() {
     Check(shieldGrip(false, true, -1)[3].z < 0 && shieldGrip(false, true, -1, true)[3].z > 0,
           "drawing the bow moves the offhand shield out of view");
 
+    const auto dive = bedrock::RiptideTransform(30, 0);
+    Check(Close(dive[1].y, -0.5f) && Close(dive[1].z, -std::sqrt(3.0f) / 2),
+          "Riptide tilts the body along the look pitch");
+    const auto spin = bedrock::RiptideTransform(0, 1.2);
+    const auto laterSpin = bedrock::RiptideTransform(0, 25.2);
+    Check(Close(spin[0].y, -1) && Close(spin[1].z, -1) && Close(laterSpin[0].y, spin[0].y),
+          "Riptide spins around the tilted body at 75 degrees per tick, including fractional ticks");
+    const auto effect = bedrock::RiptideEffect(0);
+    const auto turningEffect = bedrock::RiptideEffect(1);
+    Check(effect.size() == 12 && Close(effect[0].p[0].x, 6) && Close(effect[6].p[0].x, 12) &&
+              Close(effect[0].p[0].y, 31.2f) && Close(effect[6].p[0].y, 24),
+          "the textured Riptide shells have separate scales and offsets");
+    Check(Close(turningEffect[0].n.z, std::sin(glm::radians(50.0f))) &&
+              Close(turningEffect[6].n.z, std::sin(glm::radians(55.0f))),
+          "the two shells spin at separate rates");
+
+    Entity riptidePlayer;
+    riptidePlayer.mainHand = "minecraft:trident";
+    riptidePlayer.SetFlag(flag::SpinAttack);
+    QueryContext riptide;
+    riptide.e = &riptidePlayer;
+    riptide.limbAmount = 1;
+    const auto riptidePose = bedrock::PlayerPose(riptide, 0, false, false);
+    Check(riptidePose.at("leftarm").rotation == glm::vec3(-45, 0, 0) &&
+              riptidePose.at("rightarm").rotation == glm::vec3(45, 0, 0) &&
+              riptidePose.at("leftleg").rotation == glm::vec3(45, -0.1f, -0.1f) &&
+              riptidePose.at("rightleg").rotation == glm::vec3(-45, 0.1f, 0.1f),
+          "Riptide replaces walking and holding rotations with the spin pose");
+    riptidePlayer.javaEdition = true;
+    Check(bedrock::PlayerPose(riptide, 0, false, false).at("rightarm").rotation != glm::vec3(45, 0, 0),
+          "the Bedrock spin pose does not apply to a Java actor");
+
     const auto tridentGrip = [](float ticks, bool left, bool riptide, double life) {
         return bedrock::FirstPersonTridentTransform(ticks, 0, 0, left, false, riptide, 0, life);
     };
